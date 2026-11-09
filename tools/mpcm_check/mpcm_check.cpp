@@ -14,6 +14,7 @@
 extern "C" {
 #include "mpcm.h"
 }
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -117,16 +118,29 @@ std::vector<Scenario> scenarios() {
           pitch(s.writes, b, 1, 0, 4, uint8_t(oct & 0xf), fns);
       }
       key_off(s.writes, 900, 1, 0); out.push_back(s); }
+    { Scenario s{"retrigger a playing slot, new sample", 900, {}};
+      key_on(s.writes, 1, 0, 2, 0, 0, 0x000, 4, 0);
+      key_on(s.writes, 300, 0, 2, 1, 0, 0x0aa, 10, 0);
+      key_on(s.writes, 500, 0, 2, 4, 0, 0x155, 2, 0);
+      key_off(s.writes, 800, 0, 2); out.push_back(s); }
+    // 16 voices at least 15 dB down (TL >= 40): MAME clamps each chip's sum to
+    // 16 bits before the board mixes the two; the mixer has no per-chip stage
+    // (it saturates only its final output), so a scenario that drives a chip
+    // past full scale measures that clamp, not the engine.
     { Scenario s{"16 voices, both chips, retriggers", 1200, {}};
       for (unsigned v = 0; v < 16; ++v) {
           const uint8_t chip = uint8_t(v & 1), slot = uint8_t(v * 3 % 28);
           const uint32_t at = 1 + v * 37;
           key_on(s.writes, at, chip, slot, uint16_t(v % 5), uint8_t(v % 3 == 2 ? 0xf : v % 3), uint16_t(v * 61 & 0x3ff),
-                 uint8_t(v * 5 % 50), uint8_t(v & 0xf));
-          key_on(s.writes, at + 300, chip, slot, uint16_t((v + 1) % 5), 0, uint16_t(v * 23 & 0x3ff), uint8_t(v * 3 % 40), 0);
+                 uint8_t(40 + v * 5 % 50), uint8_t(v & 0xf));
+          key_on(s.writes, at + 300, chip, slot, uint16_t((v + 1) % 5), 0, uint16_t(v * 23 & 0x3ff), uint8_t(40 + v * 3 % 40), 0);
           key_off(s.writes, at + 700, chip, slot);
       }
       out.push_back(s); }
+    // Writes are applied in time order by a forward cursor (here and on the
+    // N64): sort each scenario's by block, keeping the order within a block.
+    for (Scenario &sc : out)
+        std::stable_sort(sc.writes.begin(), sc.writes.end(), [](const Write &a, const Write &b) { return a.block < b.block; });
     return out;
 }
 
@@ -246,8 +260,17 @@ void write_wav(const std::string &path, const std::vector<float> &stereo, double
 } // namespace
 
 int main(int argc, char **argv) {
-    std::string wav_dir;
-    for (int i = 1; i < argc; ++i) if (!std::strcmp(argv[i], "--wav") && i + 1 < argc) wav_dir = argv[++i];
+    std::string wav_dir, export_dir;
+    for (int i = 1; i < argc; ++i) {
+        if (!std::strcmp(argv[i], "--wav") && i + 1 < argc) wav_dir = argv[++i];
+        else if (!std::strcmp(argv[i], "--export") && i + 1 < argc) export_dir = argv[++i];
+    }
+    // --export: the inputs and expected loudness for the N64 test ROM
+    // (audiotest/): the two sample ROMs (their used part), every scenario's
+    // register writes, and RMS per 20 ms window of MAME's output and of this
+    // engine's Catmull-Rom render (what the RSP mixer should produce).
+    std::FILE *header = nullptr;
+    std::vector<std::vector<double>> windows_mame, windows_engine;
 
     const std::vector<SampleSpec> specs = {
         {false, 0x2000, 0, 256, 0xd4, 0x23, 0x47, 0x00, 0x0, 0, 4},     // sine, 8-bit
@@ -311,6 +334,19 @@ int main(int argc, char **argv) {
                     done += n;
                 }
             }
+            if (mode.catmull) {
+                const size_t win = size_t(std::lround(0.020 * double(kClock) / 224));
+                std::vector<double> wm, we;
+                for (size_t at = 0; at + win <= ref_out.size() / 2; at += win) {
+                    double sm = 0, se = 0;
+                    for (size_t k = at; k < at + win; ++k) {
+                        sm += 0.5 * (double(ref_out[2 * k]) * ref_out[2 * k] + double(ref_out[2 * k + 1]) * ref_out[2 * k + 1]);
+                        se += 0.5 * (double(eng_out[2 * k]) * eng_out[2 * k] + double(eng_out[2 * k + 1]) * eng_out[2 * k + 1]);
+                    }
+                    wm.push_back(std::sqrt(sm / win)); we.push_back(std::sqrt(se / win));
+                }
+                windows_mame.push_back(wm); windows_engine.push_back(we);
+            }
             double signal = 0, error = 0, peak = 0;
             for (size_t i = 0; i < ref_out.size(); ++i) {
                 const double d = double(eng_out[i]) - ref_out[i];
@@ -327,6 +363,41 @@ int main(int argc, char **argv) {
             }
             std::free(engine);
         }
+    }
+    if (!export_dir.empty()) {
+        constexpr size_t kUsed = 0x40000;  // the synthetic data ends below this
+        for (int c = 0; c < 2; ++c) {
+            const std::string path = export_dir + "/pcm" + std::to_string(c) + ".bin";
+            std::FILE *f = std::fopen(path.c_str(), "wb");
+            if (!f) { std::perror(path.c_str()); return 2; }
+            std::fwrite((c ? rom1 : rom0).data(), 1, kUsed, f);
+            std::fclose(f);
+        }
+        const std::string path = export_dir + "/audiotest_data.h";
+        header = std::fopen(path.c_str(), "w");
+        if (!header) { std::perror(path.c_str()); return 2; }
+        std::fprintf(header, "/* Generated by tools/mpcm_check --export: do not edit. */\n#include <stdint.h>\n");
+        std::fprintf(header, "typedef struct { uint32_t block; uint8_t chip, slot, reg, data; } at_write_t;\n");
+        std::fprintf(header, "typedef struct { const char *name; uint32_t blocks; const at_write_t *writes; uint32_t write_count;\n"
+                             "  const float *rms_mame, *rms_engine; uint32_t windows; } at_scenario_t;\n");
+        const std::vector<Scenario> list = scenarios();
+        for (size_t i = 0; i < list.size(); ++i) {
+            std::fprintf(header, "static const at_write_t at_writes_%zu[] = {\n", i);
+            for (const Write &x : list[i].writes)
+                std::fprintf(header, "  {%u,%u,%u,%u,0x%02x},\n", x.block, x.chip, x.slot, x.reg, x.data);
+            std::fprintf(header, "};\nstatic const float at_rms_mame_%zu[] = {", i);
+            for (double r : windows_mame[i]) std::fprintf(header, "(float)%.9g,", r);
+            std::fprintf(header, "};\nstatic const float at_rms_engine_%zu[] = {", i);
+            for (double r : windows_engine[i]) std::fprintf(header, "(float)%.9g,", r);
+            std::fprintf(header, "};\n");
+        }
+        std::fprintf(header, "static const at_scenario_t at_scenarios[] = {\n");
+        for (size_t i = 0; i < list.size(); ++i)
+            std::fprintf(header, "  {\"%s\", %u, at_writes_%zu, %zu, at_rms_mame_%zu, at_rms_engine_%zu, %zu},\n",
+                         list[i].name, list[i].blocks, i, list[i].writes.size(), i, i, windows_mame[i].size());
+        std::fprintf(header, "};\n#define AT_CLOCK %uu\n", kClock);
+        std::fclose(header);
+        std::printf("exported to %s\n", export_dir.c_str());
     }
     std::printf(failures ? "FAIL: %d scenario(s) below threshold\n" : "PASS\n", failures);
     return failures ? 1 : 0;

@@ -2,10 +2,17 @@
 
 Daytona USA (Sega Model 2, 1993) on the Nintendo 64, for real hardware.
 
-**Status: early foundation. Not playable yet.** What exists today is the
-build, a self-test ROM that runs the game's verified gameplay code on the
-N64's CPU, and the floating-point layer that makes that code produce
-arcade-identical results. The renderer, audio and the game loop are next (see
+**Status: early foundation. Not playable yet.** What exists today:
+
+- the build, and a self-test ROM that runs the game's verified gameplay code
+  on the N64's CPU;
+- the floating-point layer that makes that code produce arcade-identical
+  results on the VR4300;
+- the live sound-effects engine (a MultiPCM at control rate on libdragon's
+  RSP mixer), checked against MAME's MultiPCM on the host and on the
+  console ([docs/audio.md](docs/audio.md), with its open problems).
+
+The renderer, the music renderer and the game loop are next (see
 [Roadmap](#roadmap)).
 
 No game data is in this repository, and none ever will be. You need your own
@@ -68,8 +75,10 @@ make -C sloptona64/extern/tiny3d
 make -C sloptona64
 ```
 
-That builds `sloptona64-selftest.z64`. `make check` also runs it in ares (see
-[docs/testing.md](docs/testing.md)).
+That builds `sloptona64-selftest.z64` and `sloptona64-audiotest.z64` (both
+ROM-free). `make check` also runs them in ares (see
+[docs/testing.md](docs/testing.md)). The audio test needs a host C++
+compiler for `tools/mpcm_check`, which generates its inputs.
 
 ## Self-test ROM
 
@@ -99,7 +108,9 @@ canonical) form of those structs; that is the next step for the self-test.
 2. The game loop on N64: upstream's per-tick sequence (`code/practice.c`)
    without the Dreamcast/enDjinn layer; controller input; checkpoint replay of
    upstream's scripted races, compared row for row on the console.
-3. Audio: MultiPCM music renderer (host) and the MultiPCM voice engine (N64).
+3. Audio: fix the resident-sample deviation and cut the mixing cost
+   ([docs/audio.md](docs/audio.md)); connect upstream's native sound
+   sequencer to the engine; the offline music renderer (needs a ROM set).
 4. Renderer: world, cars, sky, HUD, 2D screens on tiny3d.
 5. Performance and memory work for real hardware (Expansion Pak expected).
 
@@ -108,6 +119,8 @@ canonical) form of those structs; that is the next step for the self-test.
 | Path | What |
 | --- | --- |
 | `src/platform/` | N64 platform layer (FPU layer, SoftFloat platform header) |
+| `src/audio/` | MultiPCM engine (`mpcm.c`) and its libdragon mixer backend |
+| `audiotest/` | the audio test ROM |
 | `selftest/` | the self-test ROM |
 | `tools/` | host tools: ares runner, FPU reference generator, object checks |
 | `extern/` | submodules: daytona-arcade-recomp, tiny3d, SoftFloat |

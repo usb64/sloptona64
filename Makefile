@@ -14,7 +14,7 @@ UPSTREAM := extern/daytona-arcade-recomp
 DN       := $(UPSTREAM)/platform/dreamcast-native
 SF       := extern/softfloat
 
-all: sloptona64-selftest.z64
+all: sloptona64-selftest.z64 sloptona64-audiotest.z64
 .PHONY: all check clean
 
 # ---------------------------------------------------------------------------
@@ -99,9 +99,33 @@ $(BUILD_DIR)/sloptona64-selftest.elf: $(SELFTEST_SRCS:%.c=$(BUILD_DIR)/%.o) $(SE
     $(GAMEPLAY_OBJS) $(BUILD_DIR)/libsoftfloat.a
 sloptona64-selftest.z64: N64_ROM_TITLE = "sloptona64 selftest"
 
-check: sloptona64-selftest.z64
+# ---------------------------------------------------------------------------
+# Audio test ROM: the MultiPCM engine on the RSP mixer against host references
+# (audiotest/main.c). Its inputs come from the host tool tools/mpcm_check:
+# synthetic sample ROMs (no game data) and the expected loudness.
+MPCM_CHECK := tools/mpcm_check/mpcm_check
+$(MPCM_CHECK): tools/mpcm_check/mpcm_check.cpp src/audio/mpcm.c src/audio/mpcm.h
+	$(MAKE) -C tools/mpcm_check CC=cc CXX=c++
+AUDIOTEST_GEN := $(BUILD_DIR)/audiotest/gen
+$(AUDIOTEST_GEN)/audiotest_data.h: $(MPCM_CHECK)
+	@mkdir -p $(AUDIOTEST_GEN)/filesystem
+	$(MPCM_CHECK) --export $(AUDIOTEST_GEN)/filesystem > /dev/null
+	mv $(AUDIOTEST_GEN)/filesystem/audiotest_data.h $@
+$(AUDIOTEST_GEN)/filesystem/pcm0.bin: $(AUDIOTEST_GEN)/audiotest_data.h
+$(BUILD_DIR)/audiotest.dfs: N64_MKDFS_ROOT = $(AUDIOTEST_GEN)/filesystem
+$(BUILD_DIR)/audiotest.dfs: $(AUDIOTEST_GEN)/filesystem/pcm0.bin
+$(BUILD_DIR)/audiotest/main.o: $(AUDIOTEST_GEN)/audiotest_data.h
+$(BUILD_DIR)/audiotest/main.o: CFLAGS += -Isrc/audio -I$(AUDIOTEST_GEN)
+$(BUILD_DIR)/src/audio/%.o: CFLAGS += -Isrc/audio
+AUDIOTEST_SRCS := audiotest/main.c src/audio/mpcm.c src/audio/mpcm_mixer.c
+$(BUILD_DIR)/sloptona64-audiotest.elf: $(AUDIOTEST_SRCS:%.c=$(BUILD_DIR)/%.o)
+sloptona64-audiotest.z64: $(BUILD_DIR)/audiotest.dfs
+sloptona64-audiotest.z64: N64_ROM_TITLE = "sloptona64 audiotest"
+
+check: sloptona64-selftest.z64 sloptona64-audiotest.z64
 	tools/check_fpu_object.sh $(BUILD_DIR)/src/platform/fpu_ieee.o
 	tools/run-ares.sh sloptona64-selftest.z64 --timeout 300 --until "SELFTEST END"
+	tools/run-ares.sh sloptona64-audiotest.z64 --timeout 900 --until "AUDIOTEST END"
 
 clean:
 	rm -rf $(BUILD_DIR) *.z64
