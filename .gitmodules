@@ -1,6 +1,7 @@
 [submodule "extern/daytona-arcade-recomp"]
 	path = extern/daytona-arcade-recomp
 	url = https://github.com/alphanu1/daytona-arcade-recomp
+	ignore = dirty
 [submodule "extern/tiny3d"]
 	path = extern/tiny3d
 	url = https://github.com/HailToDodongo/tiny3d
