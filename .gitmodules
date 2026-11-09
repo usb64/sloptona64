@@ -1,0 +1,9 @@
+[submodule "extern/daytona-arcade-recomp"]
+	path = extern/daytona-arcade-recomp
+	url = https://github.com/alphanu1/daytona-arcade-recomp
+[submodule "extern/tiny3d"]
+	path = extern/tiny3d
+	url = https://github.com/HailToDodongo/tiny3d
+[submodule "extern/softfloat"]
+	path = extern/softfloat
+	url = https://github.com/ucb-bar/berkeley-softfloat-3

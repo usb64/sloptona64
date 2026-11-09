@@ -1,0 +1,109 @@
+# sloptona64: Daytona USA for the Nintendo 64.
+#
+#   make             the self-test ROM (ROM-free; see README.md)
+#   make check       build it and run it in ares (tools/run-ares.sh)
+#
+# Needs N64_INST (libdragon preview toolchain and library) and tiny3d built
+# in extern/tiny3d (make -C extern/tiny3d). See docs/building.md.
+
+BUILD_DIR = build
+include $(N64_INST)/include/n64.mk
+include extern/tiny3d/t3d.mk
+
+UPSTREAM := extern/daytona-arcade-recomp
+DN       := $(UPSTREAM)/platform/dreamcast-native
+SF       := extern/softfloat
+
+all: sloptona64-selftest.z64
+.PHONY: all check clean
+
+# ---------------------------------------------------------------------------
+# Float rules.
+#
+# libdragon compiles everything with -ffast-math. The gameplay is bit-exact to
+# the arcade only with IEEE semantics and no contraction, exactly as upstream
+# builds it for its host lockstep tests and for the Dreamcast
+# (-fno-fast-math -ffp-contract=off). These flags come last on the command line
+# of every gameplay object, so they override libdragon's.
+STRICT_FP := -fno-fast-math -ffp-contract=off -fno-associative-math -fno-reciprocal-math \
+             -fsigned-zeros -fno-finite-math-only -ftrapping-math
+
+# ---------------------------------------------------------------------------
+# Berkeley SoftFloat 3e (8086-SSE specialisation) for src/platform/fpu_ieee.c.
+SF_PRIMITIVES := s_eq128 s_le128 s_lt128 s_shortShiftLeft128 s_shortShiftRight128 \
+  s_shortShiftRightJam64 s_shortShiftRightJam64Extra s_shortShiftRightJam128 \
+  s_shortShiftRightJam128Extra s_shiftRightJam32 s_shiftRightJam64 s_shiftRightJam64Extra \
+  s_shiftRightJam128 s_shiftRightJam128Extra s_countLeadingZeros8 s_countLeadingZeros16 \
+  s_countLeadingZeros32 s_countLeadingZeros64 s_add128 s_sub128 s_mul64ByShifted32To128 \
+  s_mul64To128 s_mul128By32 s_approxRecip_1Ks s_approxRecip32_1 s_approxRecipSqrt_1Ks \
+  s_approxRecipSqrt32_1
+SF_SPECIALIZE := softfloat_raiseFlags s_f32UIToCommonNaN s_commonNaNToF32UI s_propagateNaNF32UI \
+  s_f64UIToCommonNaN s_commonNaNToF64UI s_propagateNaNF64UI
+SF_OTHERS := s_roundToI32 s_roundToI64 s_normSubnormalF32Sig s_roundPackToF32 s_normRoundPackToF32 \
+  s_addMagsF32 s_subMagsF32 s_mulAddF32 s_normSubnormalF64Sig s_roundPackToF64 \
+  s_normRoundPackToF64 s_addMagsF64 s_subMagsF64 s_mulAddF64 softfloat_state \
+  i32_to_f32 i32_to_f64 i64_to_f32 i64_to_f64 f32_to_i32 f32_to_i64 f32_to_i32_r_minMag \
+  f32_to_i64_r_minMag f32_to_f64 f32_roundToInt f32_add f32_sub f32_mul f32_mulAdd f32_div \
+  f32_sqrt f32_eq f32_le f32_lt f32_eq_signaling f32_le_quiet f32_lt_quiet f32_isSignalingNaN \
+  f64_to_i32 f64_to_i64 f64_to_i32_r_minMag f64_to_i64_r_minMag f64_to_f32 f64_roundToInt \
+  f64_add f64_sub f64_mul f64_mulAdd f64_div f64_sqrt f64_eq f64_le f64_lt f64_eq_signaling \
+  f64_le_quiet f64_lt_quiet f64_isSignalingNaN
+SF_OBJS := $(SF_PRIMITIVES:%=$(BUILD_DIR)/softfloat/%.o) $(SF_SPECIALIZE:%=$(BUILD_DIR)/softfloat/8086-SSE/%.o) \
+           $(SF_OTHERS:%=$(BUILD_DIR)/softfloat/%.o)
+SF_CFLAGS := -DSOFTFLOAT_FAST_INT64 -DSOFTFLOAT_ROUND_ODD -DINLINE_LEVEL=5 -DSOFTFLOAT_FAST_DIV32TO16 \
+             -DSOFTFLOAT_FAST_DIV64TO32 -Isrc/platform/softfloat -I$(SF)/source/8086-SSE -I$(SF)/source/include
+$(BUILD_DIR)/softfloat/%.o: $(SF)/source/%.c
+	@mkdir -p $(dir $@)
+	@echo "    [CC] $<"
+	$(CC) -c $(CFLAGS) $(SF_CFLAGS) $(STRICT_FP) -w -o $@ $<
+$(BUILD_DIR)/libsoftfloat.a: $(SF_OBJS)
+	@echo "    [AR] $@"
+	$(N64_AR) -rcs $@ $^
+
+# The FPU trap handler. tools/check_fpu_object.sh verifies it has no FPU code of its own.
+PLATFORM_CFLAGS := -Isrc/platform -I$(SF)/source/include -Isrc/platform/softfloat
+$(BUILD_DIR)/src/platform/fpu_ieee.o: CFLAGS += $(PLATFORM_CFLAGS) $(STRICT_FP)
+
+# ---------------------------------------------------------------------------
+# Upstream gameplay (platform/dreamcast-native/code), unmodified sources.
+GAMEPLAY_SRCS := drive.c contact.c road.c path.c visibility.c geometry.c
+GAMEPLAY_OBJS := $(GAMEPLAY_SRCS:%.c=$(BUILD_DIR)/gameplay/%.o)
+GAMEPLAY_CFLAGS := -I$(DN)/include -I$(DN)/code -G0
+# Upstream's printf formats assume uint32_t is unsigned int; on this ABI it is
+# unsigned long, the same 32 bits. Not our code: keep the warning, not the error.
+UPSTREAM_WARNINGS := -Wno-error=format
+$(BUILD_DIR)/gameplay/%.o: $(DN)/code/%.c
+	@mkdir -p $(dir $@)
+	@echo "    [CC] $<"
+	$(CC) -c $(CFLAGS) $(GAMEPLAY_CFLAGS) $(STRICT_FP) $(UPSTREAM_WARNINGS) -o $@ $<
+
+# ---------------------------------------------------------------------------
+# Self-test ROM: upstream's ROM-free gameplay tests, the FPU layer's checks and
+# a hardware report, run on the console. See selftest/README.md.
+# round_i32 and finite_bits walk all 2^32 floats (hours on the VR4300): sampled
+# versions of them are in selftest/sampled_bits.c instead.
+SELFTEST_UPSTREAM := drive contact road path visibility steer_curve wrong_way slot_machine contact_clear
+SELFTEST_UPSTREAM_OBJS := $(SELFTEST_UPSTREAM:%=$(BUILD_DIR)/selftest/upstream/test_%.o)
+$(BUILD_DIR)/selftest/upstream/test_%.o: $(DN)/tests/test_%.c selftest/include/assert.h selftest/upstream_shim.h
+	@mkdir -p $(dir $@)
+	@echo "    [CC] $<"
+	$(CC) -c $(CFLAGS) -Iselftest/include $(GAMEPLAY_CFLAGS) -I$(DN)/tests $(STRICT_FP) $(UPSTREAM_WARNINGS) \
+	  -include selftest/upstream_shim.h -Dmain=selftest_upstream_$* -o $@ $<
+
+SELFTEST_SRCS := selftest/main.c selftest/fpu_checks.c selftest/sampled_bits.c src/platform/fpu_ieee.c
+$(BUILD_DIR)/selftest/main.o: CFLAGS += -Isrc/platform
+$(BUILD_DIR)/selftest/fpu_checks.o: CFLAGS += -Isrc/platform $(STRICT_FP)
+$(BUILD_DIR)/selftest/sampled_bits.o: CFLAGS += -Isrc/platform $(GAMEPLAY_CFLAGS) $(STRICT_FP) $(UPSTREAM_WARNINGS)
+
+$(BUILD_DIR)/sloptona64-selftest.elf: $(SELFTEST_SRCS:%.c=$(BUILD_DIR)/%.o) $(SELFTEST_UPSTREAM_OBJS) \
+    $(GAMEPLAY_OBJS) $(BUILD_DIR)/libsoftfloat.a
+sloptona64-selftest.z64: N64_ROM_TITLE = "sloptona64 selftest"
+
+check: sloptona64-selftest.z64
+	tools/check_fpu_object.sh $(BUILD_DIR)/src/platform/fpu_ieee.o
+	tools/run-ares.sh sloptona64-selftest.z64 --timeout 300 --until "SELFTEST END"
+
+clean:
+	rm -rf $(BUILD_DIR) *.z64
+
+-include $(wildcard $(BUILD_DIR)/*.d $(BUILD_DIR)/*/*.d $(BUILD_DIR)/*/*/*.d $(BUILD_DIR)/*/*/*/*.d)

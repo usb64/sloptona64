@@ -1,0 +1,10 @@
+# Build output
+build/
+*.z64
+*.v64
+*.n64
+# ROM-derived data never goes in this repository
+roms/
+assets/
+*.zip
+*.7z

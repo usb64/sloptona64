@@ -1,0 +1,36 @@
+diff --git a/ruby/audio/audio.cpp b/ruby/audio/audio.cpp
+index 1623f2a..cfdc85f 100644
+--- a/ruby/audio/audio.cpp
++++ b/ruby/audio/audio.cpp
+@@ -1,6 +1,10 @@
+ #include "audio.hpp"
+ 
++#if defined(AUDIO_SDL)
+ #include <SDL3/SDL.h>
++#else
++#include "sdl_null.hpp"
++#endif
+ 
+ namespace ruby {
+ 
+diff --git a/ruby/input/input.cpp b/ruby/input/input.cpp
+index fbe0684..6c2e025 100644
+--- a/ruby/input/input.cpp
++++ b/ruby/input/input.cpp
+@@ -1,4 +1,6 @@
++#if defined(INPUT_SDL)
+ #include <ruby/input/sdl.cpp>
++#endif
+ 
+ namespace ruby {
+ 
+@@ -46,7 +48,9 @@ auto Input::doChange(std::shared_ptr<HID::Device> device, u32 group, u32 input,
+ auto Input::create(string driver) -> bool {
+   self.instance.reset();
+ 
++#if defined(INPUT_SDL)
+   self.instance = std::make_unique<InputSDL>(*this);
++#endif
+ 
+   if(!self.instance) self.instance = std::make_unique<InputDriver>(*this);
+ 
