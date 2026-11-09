@@ -194,11 +194,19 @@ $(SCENE_FS)/course0.scn: tools/scene/convert_cells.py $(EXPORT)/cells240/manifes
 $(SCENE_FS)/intro0.cam: tools/scene/camera_path.py $(EXPORT)/attract3600.trace $(EXPORT)/tiles-intro/tiles_01786.bin
 	@mkdir -p $(SCENE_FS)
 	python3 -I tools/scene/camera_path.py $(EXPORT)/attract3600.trace $@ --phase 3 --course 0 --tiles $(EXPORT)/tiles-intro
+# Every object drawn in the cinematic (frames 180..1789) and its mesh.
+$(EXPORT)/objects-intro.trace:
+	@mkdir -p $(EXPORT)
+	rm -rf $(CURDIR)/$(EXPORT)/objects-intro
+	$(M2SEGMENT) $(M2IMAGES) 1790 --trace-objects $(CURDIR)/$@ 180 1789 --trace-objects-models $(CURDIR)/$(EXPORT)/objects-intro
+$(SCENE_FS)/intro0.act: tools/scene/convert_actors.py tools/scene/convert_cells.py $(EXPORT)/objects-intro.trace $(EXPORT)/cells240/manifest.json $(EXPORT)/video300/palram.bin $(SCENE_FS)/intro0.cam
+	@mkdir -p $(SCENE_FS)
+	python3 -I tools/scene/convert_actors.py $(EXPORT)/objects-intro $(EXPORT)/objects-intro.trace $(EXPORT)/cells240 $(EXPORT)/video300 $(SCENE_FS)/intro0.cam $@ $(SCENE_FS)/intro0.afr
 $(SCENE_FS)/sky0.sky: tools/scene/convert_sky.py $(EXPORT)/sky0/panorama.tga
 	@mkdir -p $(SCENE_FS)
 	python3 -I tools/scene/convert_sky.py $(EXPORT)/sky0 $@
 $(BUILD_DIR)/scene.dfs: N64_MKDFS_ROOT = $(SCENE_FS)
-$(BUILD_DIR)/scene.dfs: $(SCENE_FS)/course0.scn $(SCENE_FS)/intro0.cam $(SCENE_FS)/sky0.sky
+$(BUILD_DIR)/scene.dfs: $(SCENE_FS)/course0.scn $(SCENE_FS)/intro0.cam $(SCENE_FS)/sky0.sky $(SCENE_FS)/intro0.act
 $(BUILD_DIR)/sloptona64-scene.elf: $(BUILD_DIR)/scene/main.o
 sloptona64-scene.z64: $(BUILD_DIR)/scene.dfs
 sloptona64-scene.z64: N64_ROM_TITLE = "Daytona scene"

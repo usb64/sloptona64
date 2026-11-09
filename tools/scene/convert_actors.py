@@ -1,0 +1,361 @@
+#!/usr/bin/env python3
+"""Everything the arcade draws besides the scenery cells (cars, wheels,
+props, logos), with each object's transform for every frame of a camera path.
+
+    convert_actors.py OBJECTS_DIR OBJECTS_TRACE CELLS_DIR VIDEO_DIR CAMERA_PATH OUT.act OUT.afr
+        [--max-texels 4096]
+
+OBJECTS_TRACE, OBJECTS_DIR: `m2segment ROM N --trace-objects FILE FIRST LAST
+--trace-objects-models DIR` (patches/upstream/0003-trace-objects.patch): every
+object the geometry board draws in those frames (source address, the
+object-to-view matrix it is drawn with) and the mesh of each address. Objects
+of the scenery cells (CELLS_DIR's instances, and objects most of whose
+vertices are cell vertices) are left out: the scene file
+(tools/scene/convert_cells.py) has those. VIDEO_DIR: the video tables, as for
+convert_cells.py. CAMERA_PATH: tools/scene/camera_path.py's output; objects
+traced at frame F + 1 are drawn with the view of the path's frame F (checked:
+equal matrices for the cells), and the arcade shows them at frame F + 1
+(checked against camera cuts and model switches).
+
+Colours as convert_cells.py stores them (ramps and nibble lumas per material).
+The objects move, so the N64 lights every face every frame
+(include/lighting.h upstream: the race light, the side test, specular). A
+solid face's colour is exact; a textured batch gets the palette of its
+brightest face and every face a shade (its light over that one), multiplied
+in: exact for that face, close for the others (a batch is one material of one
+mesh, mostly faces turned the same way).
+
+OUT.act (loaded whole), big-endian: "ACT1", counts of materials, meshes,
+batches, faces; material records (as convert_cells.py), mesh records
+(first batch, batches, first face, faces, vertex offset, vertices, scale
+shift), batch records (material, top bit set for decals: faces on an earlier
+face, drawn after the rest in decal depth mode; first vertex, vertices, triangles,
+triangle offset, first face, faces), face records (16 bytes: the normal in
+1/127, the centre in the mesh's units, diffuse, ambient, specular control and
+scale, first vertex, vertices); padding to 16; blob. Vertices are tiny3d's packed pairs (each
+batch starts on a pair), positions in 1/2^shift units.
+
+OUT.afr (read a frame at a time), big-endian: "AFR1", frames, first frame,
+the most objects, vertices and batches of any frame, then an offset per frame; at each offset a count and per object the mesh
+(halfword), a zero halfword and the 12 floats of the object-to-view matrix
+(column-major 3x4 as the camera path's).
+
+Every output is ROM-derived: build/ only.
+"""
+import argparse
+import glob
+import os
+import struct
+import sys
+
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import convert_cells as cc  # noqa: E402
+
+MAX_BATCH_VERTICES = 64
+
+
+def load_mesh(path):
+    faces, mode, cur = [], 0, None
+    for p in cc.rows(path):
+        if p[0] == "mode":
+            mode = int(p[1])
+        elif p[0] == "face":
+            cur = {"mode": mode, "h": tuple(map(int, p[3:7])), "n": np.array(list(map(float, p[7:10]))),
+                   "diffuse": int(p[10]), "ambient": int(p[11]), "spec_control": int(p[12]),
+                   "spec_scale": int(p[13]), "v": []}
+            faces.append(cur)
+        elif p[0] == "v":
+            cur["v"].append((float(p[1]), float(p[2]), float(p[3]), int(p[4]), int(p[5])))
+    return faces
+
+
+def clip_convex(subject, clip):
+    """Sutherland-Hodgman: the part of convex polygon `subject` inside convex
+    polygon `clip` (2D, counter-clockwise)."""
+    out = subject
+    for k in range(len(clip)):
+        a, b = clip[k - 1], clip[k]
+        inp, out = out, []
+        if not inp:
+            break
+        side = lambda p: (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])
+        for m in range(len(inp)):
+            p, q = inp[m - 1], inp[m]
+            sp, sq = side(p), side(q)
+            if sq >= 0:
+                if sp < 0:
+                    t = sp / (sp - sq); out.append((p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t))
+                out.append(q)
+            elif sp >= 0:
+                t = sp / (sp - sq); out.append((p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t))
+    return out
+
+
+def area2(poly):
+    return sum(poly[k - 1][0] * poly[k][1] - poly[k][0] * poly[k - 1][1] for k in range(len(poly))) / 2
+
+
+def decals(faces):
+    """Faces lying on part of an earlier face of the mesh (liveries,
+    numbers): the arcade sorts polygons, the N64 has a depth buffer, so these
+    are drawn after the rest of the mesh in the RDP's decal depth mode."""
+    planes = []
+    for fc in faces:
+        v = np.array([p[:3] for p in fc["v"]])
+        n = np.zeros(3)
+        for i in range(1, len(v) - 1):
+            n += np.cross(v[i] - v[0], v[i + 1] - v[0])
+        length = np.linalg.norm(n)
+        n = n / length if length > 1e-9 else n
+        planes.append((n, float(n @ v[0]), v))
+    out = []
+    for j, (nj, dj, vj) in enumerate(planes):
+        hit = False
+        for i in range(j):
+            ni, di, vi = planes[i]
+            dot = float(ni @ nj)
+            if abs(dot) < 0.995 or abs(di - dj * (1 if dot > 0 else -1)) > 0.01:
+                continue
+            # Both in the plane's 2D coordinates, counter-clockwise.
+            e1 = vj[1] - vj[0]; e1 = e1 / (np.linalg.norm(e1) or 1); e2 = np.cross(nj, e1)
+            pj = [(float(p @ e1), float(p @ e2)) for p in vj]
+            pi = [(float(p @ e1), float(p @ e2)) for p in vi]
+            if area2(pj) < 0: pj = pj[::-1]
+            if area2(pi) < 0: pi = pi[::-1]
+            small = min(abs(area2(pj)), abs(area2(pi)))
+            inter = clip_convex(pj, pi)
+            if small > 1e-6 and len(inter) >= 3 and area2(inter) > 0.05 * small:
+                hit = True
+                break
+        out.append(hit)
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    for name in ("objects", "trace", "cells", "video", "camera_path", "output", "frames_output"):
+        ap.add_argument(name)
+    ap.add_argument("--max-texels", type=int, default=4096)
+    args = ap.parse_args()
+    tables = cc.Tables(args.video)
+
+    cell_addresses = {int(p[1]) for p in cc.rows(os.path.join(args.cells, "instances.txt"))}
+    texture_files = {}
+    for p in cc.rows(os.path.join(args.objects, "materials", "materials.txt")):
+        texture_files.setdefault(tuple(map(int, p[4:8])), (p[0], int(p[2]), int(p[3])))
+
+    cam = open(args.camera_path, "rb").read()
+    assert cam[:4] == b"CAM3", "camera path: not CAM3"
+    count, first = struct.unpack_from(">II", cam, 4)
+
+    # The cells' vertices, to recognise objects the scene file already has.
+    cell_points = set()
+    for path in glob.glob(os.path.join(args.cells, "mesh_*.txt")):
+        for p in cc.rows(path):
+            if p[0] == "v":
+                cell_points.add(tuple(round(float(x), 1) for x in p[1:4]))
+
+    def duplicates_cells(mesh, matrix, index):
+        """Most of the mesh's vertices, placed in the world, on cell vertices."""
+        m = struct.unpack_from(">12f", cam, 12 + index * 88)
+        r = np.array([[m[c * 3 + a] for c in range(3)] for a in range(3)])
+        rm = np.array([[matrix[c * 3 + a] for c in range(3)] for a in range(3)])
+        points = [np.array(list(map(float, p[1:4]))) for p in cc.rows(os.path.join(args.objects, "mesh_%d.txt" % mesh))
+                  if p[0] == "v"]
+        world = [r.T @ (rm @ v + np.array(matrix[9:12]) - np.array(m[9:12])) for v in points]
+        hits = sum(1 for w in world if tuple(np.round(w, 1)) in cell_points)
+        return points and hits > len(points) // 2
+
+    # Objects per path frame: those traced one frame later (the geometry
+    # board draws a frame with the view of the frame before). An object is
+    # its address and its mesh (the window glass is a RAM model whose
+    # reflection moves: one mesh per decoding).
+    per_frame = [[] for _ in range(count)]
+    used, checked, first_mesh = {}, {}, {}
+    for line in open(args.trace):
+        p = line.split()
+        if p[0] != "O":
+            continue
+        index = int(p[1]) - 1 - first
+        address, mesh = int(p[2], 16), int(p[-1])
+        if not 0 <= index < count or address in cell_addresses or mesh < 0:
+            continue
+        matrix = [float(x) for x in p[4:16]]
+        if address < 0x10000:
+            # A RAM model (the window glass): its reflection's texture
+            # coordinates move every frame; for now, its first decoding.
+            mesh = first_mesh.setdefault(address, mesh)
+        if address not in checked:
+            checked[address] = duplicates_cells(mesh, matrix, index)
+        if checked[address]:
+            continue
+        used.setdefault(mesh, len(used))
+        per_frame[index].append((mesh, matrix))
+    duplicates = sorted(a for a, d in checked.items() if d)
+
+    materials, material_index = [], {}
+
+    def material(h):
+        key = h if h[0] & 0x4000 else (0,) + h[1:]
+        if key in material_index:
+            return material_index[key]
+        m = {"h": h, "textured": bool(h[0] & 0x4000), "ramps": tables.ramps(h)}
+        if m["textured"]:
+            name, w, hh = texture_files[h]
+            idx = cc.m2t_indices(os.path.join(args.objects, "materials", name[:-4] + ".m2t"), w, hh)
+            small, sx, sy = cc.reduce(idx, args.max_texels)
+            m.update(small=small, sx=sx, sy=sy, lumas=tables.nibble_lumas(h), cutout=((h[0] >> 13) & 3) == 3)
+        material_index[key] = len(materials)
+        materials.append(m)
+        return material_index[key]
+
+    blob = bytearray()
+
+    def align(n=8):
+        while len(blob) % n:
+            blob.append(0)
+
+    meshes, batches, face_records = [], [], []
+    mesh_number = {}
+    skipped = 0
+    for source_mesh in sorted(used, key=used.get):
+        faces = []
+        for fc in load_mesh(os.path.join(args.objects, "mesh_%d.txt" % source_mesh)):
+            h = fc["h"]
+            if h[0] & 0x8000 or (h[0] & 0x4000 and h not in texture_files):
+                skipped += 1  # checker (translucent) faces: later
+                continue
+            faces.extend(cc.split_long(fc))
+        if not faces:
+            continue
+        extent = max(abs(c) for fc in faces for v in fc["v"] for c in v[:3])
+        shift = 0
+        while extent * (1 << (shift + 1)) < 30000 and shift < 6:  # tiny3d matrices are 16.16
+            shift += 1
+        scale = 1 << shift
+        decal = decals(faces)
+        by_material = {}
+        for fc, is_decal in zip(faces, decal):
+            by_material.setdefault((is_decal, material(fc["h"])), []).append(fc)
+        verts = []      # (x, y, z, u, v) in output units
+        mesh_batches, mesh_faces = [], []
+        for (is_decal, mi), flist in sorted(by_material.items()):
+            m = materials[mi]
+            chunk = []
+
+            def flush():
+                if not chunk:
+                    return
+                if len(verts) % 2:
+                    verts.append(verts[-1])
+                start, tris, face_first = len(verts), [], len(face_records) + len(mesh_faces)
+                for fc in chunk:
+                    base = len(verts) - start
+                    us = [v[3] / 8.0 for v in fc["v"]]; vs = [v[4] / 8.0 for v in fc["v"]]
+                    if m["textured"]:
+                        w, hh = m["small"].shape[1], m["small"].shape[0]
+                        us = [u / m["sx"] for u in us]; vs = [v / m["sy"] for v in vs]
+                        du = np.floor(min(us) / w) * w; dv = np.floor(min(vs) / hh) * hh
+                        us = [u - du for u in us]; vs = [v - dv for v in vs]
+                    for (x, y, z, _, _), u, v in zip(fc["v"], us, vs):
+                        verts.append((int(round(x * scale)), int(round(y * scale)), int(round(z * scale)),
+                                      int(round(u * 32)), int(round(v * 32))))
+                    n = len(fc["v"])
+                    for k in range(1, n - 1):
+                        tris.append((base, base + k, base + k + 1))
+                    centre = np.mean([v[:3] for v in fc["v"]], axis=0)
+                    mesh_faces.append(struct.pack(">3b3hBBBBHB",
+                                                  *(int(round(max(-1.0, min(1.0, c)) * 127)) for c in fc["n"]),
+                                                  *(int(round(c * scale)) for c in centre), fc["diffuse"], fc["ambient"],
+                                                  fc["spec_control"] if fc["mode"] & 1 else 0, fc["spec_scale"],
+                                                  start + base, n))
+                mesh_batches.append((is_decal, mi, start, len(verts) - start, tris, face_first,
+                                     len(face_records) + len(mesh_faces) - face_first))
+                chunk.clear()
+            used_verts = 0
+            for fc in flist:
+                if used_verts + len(fc["v"]) > MAX_BATCH_VERTICES:
+                    flush(); used_verts = 0
+                chunk.append(fc); used_verts += len(fc["v"])
+            flush()
+        if len(verts) % 2:
+            verts.append(verts[-1])
+        align(16)
+        vert_off = len(blob)
+        for a, b in zip(verts[0::2], verts[1::2]):
+            blob += struct.pack(">hhhHhhhHII", a[0], a[1], a[2], 0, b[0], b[1], b[2], 0, 0xFFFFFFFF, 0xFFFFFFFF)
+            blob += struct.pack(">hhhh", a[3], a[4], b[3], b[4])
+        first_batch = len(batches)
+        for is_decal, mi, start, nverts, tris, face_first, nfaces in mesh_batches:
+            tri_off = len(blob)
+            for t in tris:
+                blob += bytes(t)
+            batches.append(struct.pack(">HHHHIHH", mi | (0x8000 if is_decal else 0), start, nverts, len(tris),
+                                       tri_off, face_first, nfaces))
+        mesh_number[source_mesh] = len(meshes)
+        meshes.append(struct.pack(">HHHHIHH", first_batch, len(mesh_batches), len(face_records), len(mesh_faces),
+                                  vert_off, len(verts), shift))
+        face_records.extend(mesh_faces)
+
+    mat_records = []
+    texel_cache = {}
+    for m in materials:
+        align(8)
+        ramp_off = len(blob)
+        blob += m["ramps"]
+        texel_off, w, hh, flags = 0, 0, 0, 0
+        if m["textured"]:
+            blob += m["lumas"]
+            small = m["small"]
+            w, hh = small.shape[1], small.shape[0]
+            texels = bytes((int(small[y, x]) << 4) | int(small[y, x + 1]) for y in range(hh) for x in range(0, w, 2))
+            if texels not in texel_cache:  # materials often share a texture, with other colours
+                align(8)
+                texel_cache[texels] = len(blob)
+                blob += texels
+            texel_off = texel_cache[texels]
+            h0 = m["h"][0]
+            flags = 1 | (2 if m["cutout"] else 0) | (4 if h0 & 0x40 else 0) | (8 if h0 & 0x80 else 0) \
+                | (16 if h0 & 0x100 else 0) | (32 if h0 & 0x200 else 0)
+        mat_records.append(struct.pack(">HHHHII", w, hh, flags, 0, ramp_off, texel_off))
+
+    header = struct.pack(">4sIIII", b"ACT1", len(materials), len(meshes), len(batches), len(face_records))
+    table = header + b"".join(mat_records) + b"".join(meshes) + b"".join(batches) + b"".join(face_records)
+    pad = (-len(table)) % 16
+    with open(args.output, "wb") as out:
+        out.write(table + bytes(pad) + blob)
+
+    # The frames.
+    mesh_verts = [struct.unpack_from(">HHHHIHH", rec)[5] for rec in meshes]
+    mesh_batches_n = [struct.unpack_from(">HHHHIHH", rec)[1] for rec in meshes]
+    body = bytearray()
+    offsets = []
+    base = 24 + 4 * count
+    max_objects = max_verts = max_batches = 0
+    for objs in per_frame:
+        objs = [(mesh_number[a], m) for a, m in objs if a in mesh_number]
+        max_objects = max(max_objects, len(objs))
+        max_verts = max(max_verts, sum(mesh_verts[k] for k, _ in objs))
+        max_batches = max(max_batches, sum(mesh_batches_n[k] for k, _ in objs))
+        offsets.append(base + len(body))
+        body += struct.pack(">HH", len(objs), 0)
+        for mesh, m in objs:
+            body += struct.pack(">HH12f", mesh, 0, *m)
+        while len(body) % 8:
+            body.append(0)
+    with open(args.frames_output, "wb") as out:
+        out.write(struct.pack(">4sIIIII", b"AFR1", count, first, max_objects, max_verts, max_batches))
+        out.write(struct.pack(">%dI" % count, *offsets))
+        out.write(body)
+    per = [len(o) for o in per_frame]
+    print("left out, as the cells have them: %s" % " ".join("%x" % a for a in duplicates))
+    print("actors: %d meshes, %d materials, %d batches, %d faces (skipped %d checker), %d KiB; "
+          "frames %d, objects per frame up to %d, %d KiB"
+          % (len(meshes), len(materials), len(batches), len(face_records), skipped,
+             (len(table) + pad + len(blob)) // 1024, count, max(per), (12 + 4 * count + len(body)) // 1024))
+
+
+if __name__ == "__main__":
+    main()

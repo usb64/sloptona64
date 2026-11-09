@@ -1,0 +1,103 @@
+diff --git a/platform/dreamcast-native/tools/m2segment.cpp b/platform/dreamcast-native/tools/m2segment.cpp
+index c0879fc..5a1a3b1 100644
+--- a/platform/dreamcast-native/tools/m2segment.cpp
++++ b/platform/dreamcast-native/tools/m2segment.cpp
+@@ -106,6 +106,8 @@ void usage() {
+     std::fprintf(stderr, "--trace-props NEW_FILE with --trace-race: every tick of the course props as a run of platform/dreamcast-native/tests/test_props.c (spec in platform/dreamcast-native/tools/trace_race.hpp).\n");
+     std::fprintf(stderr, "--dump-frames DIR FIRST LAST EVERY writes the screen of the frames FIRST..LAST (every EVERY-th) as raw 0xAARRGGBB dumps DIR/frame_N.rgb (scripts/rgb2png.py), their tile RAM DIR/tiles_N.bin and final pen colours DIR/pens_N.bin (host only, game output: keep under build/).\n");
+     std::fprintf(stderr, "--dump-2d DIR FIRST LAST EVERY as --dump-frames without the screens: the tile RAM of each frame, the pens of the first (tools/prepare_attract_2d.py, tests/test_attract_2d.c).\n");
++    std::fprintf(stderr, "--trace-objects NEW_FILE FIRST LAST writes every object the geometry board draws in frames FIRST..LAST: a row per draw (frame, source address, window, matrix, focus, light, mesh number with --trace-objects-models) (sloptona64).\n");
++    std::fprintf(stderr, "--trace-objects-models NEW_DIR with --trace-objects: one mesh per distinct decoding of the objects traced (the faces' headers follow the geometry board's state), as --export-native-models writes them (sloptona64).\n");
+     std::fprintf(stderr, "--trace-attract with --trace-race: rows in the attract loop too (phases 2..11; cars in the cinematic and the V.R. demo, 3..7), for tests/test_attract_lockstep.py.\n");
+     std::fprintf(stderr, "--trace-frontend NEW_FILE writes a host-only per-iteration trace of the original's front end (attract, game start, course/transmission select, race entry, game over: phase bytes, select state, its inputs, the frame counter) and the entity pool around the game start; combinable with --trace-race.\n");
+     std::fprintf(stderr, "--trace-sound NEW_FILE writes a host-only line per frame in which the original sent sound-board UART bytes (phase, course, timer, raw bytes in hex).\n");
+@@ -171,6 +173,7 @@ int main(int argc, char **argv) {
+         bool check_native_race=false;
+         std::string result_label_colors, name_label_colors;
+         std::string name_exit_output;
++        std::string objects_trace_output, objects_models; uint64_t objects_first = 0, objects_last = 0;
+         std::string race_trace_output, hud_trace_output, sound_trace_output, frontend_trace_output, clock_trace_output, props_trace_output;
+         bool clock_trace_expert = false;
+         uint64_t hud_snapshot_every = 0;
+@@ -183,6 +186,10 @@ int main(int argc, char **argv) {
+             else if (!std::strcmp(argv[i], "--export-name-exit") && i+1<argc) name_exit_output=argv[++i];
+             else if (!std::strcmp(argv[i], "--check-native-race")) check_native_race=true;
+             else if (!std::strcmp(argv[i], "--trace-race") && i+1<argc) race_trace_output=argv[++i];
++            else if (!std::strcmp(argv[i], "--trace-objects") && i+3<argc) {
++                objects_trace_output=argv[++i]; objects_first=std::strtoull(argv[++i],nullptr,10); objects_last=std::strtoull(argv[++i],nullptr,10);
++            }
++            else if (!std::strcmp(argv[i], "--trace-objects-models") && i+1<argc) objects_models=argv[++i];
+             else if (!std::strcmp(argv[i], "--trace-clock") && i+1<argc) clock_trace_output=argv[++i];
+             else if (!std::strcmp(argv[i], "--trace-clock-expert")) clock_trace_expert=true;
+             else if (!std::strcmp(argv[i], "--trace-props") && i+1<argc) props_trace_output=argv[++i];
+@@ -376,8 +383,56 @@ int main(int argc, char **argv) {
+                 board.read_dword(camera+0x70),board.read_dword(camera+0x74),board.read_dword(camera+0x78),
+                 board.read_dword(camera+0x7c),board.read_dword(camera+0x80));
+         };
++        // sloptona64: --trace-objects, one row per object drawn.
++        struct ObjectsTrace {
++            FILE *file = nullptr; uint64_t frame = 0; uint64_t rows = 0;
++            daytona::native::ModelExport *models = nullptr;
++            std::set<int> meshes;
++            // Every draw is decoded: the faces' headers depend on the geometry
++            // board's state too (one model, other colours for other cars), and
++            // the export keeps one mesh per distinct decoding.
++            static void observe(void *data, const rt::Geo::geo_state &state, const rt::Geo::ObjectSource &source,
++                                std::span<const uint32_t> words) {
++                auto *t = static_cast<ObjectsTrace *>(data);
++                int mesh = -1;
++                if (t->models) {
++                    const size_t before = t->models->instances.size();
++                    t->models->add(state, source, words);
++                    if (t->models->instances.size() > before) {
++                        mesh = std::atoi(t->models->instances.back().c_str());
++                        if (t->models->instances.size() > 1) t->models->instances.pop_back();  // keep one
++                    }
++                }
++                t->meshes.insert(mesh);
++                std::fprintf(t->file, "O %llu %x %u", (unsigned long long)t->frame, source.address,
++                             state.raster ? unsigned(state.raster->cur_window) : 0u);
++                for (float v : state.matrix) std::fprintf(t->file, " %.9g", v);
++                std::fprintf(t->file, " %.9g %.9g %.9g %.9g %.9g %d\n", state.focus.x, state.focus.y,
++                             state.light.x, state.light.y, state.light.p[0], mesh);
++                ++t->rows;
++            }
++        } objects_trace;
++        if (!objects_trace_output.empty()) {
++            if (std::filesystem::exists(objects_trace_output)) throw std::runtime_error("objects trace output already exists");
++            objects_trace.file = std::fopen(objects_trace_output.c_str(), "w");
++            if (!objects_trace.file) throw std::runtime_error("cannot write objects trace");
++        }
++        daytona::native::ModelExport objects_model_export;
++        if (!objects_models.empty()) {
++            if (!objects_trace.file) throw std::runtime_error("--trace-objects-models needs --trace-objects");
++            objects_trace.models = &objects_model_export;
++        }
+         for (uint64_t frame = 0; frame < frames; ++frame) {
+             const rt::Inputs input = script.at(game.board().frame());
++            if (objects_trace.file) {
++                auto &geo = game.board().geometry();
++                const uint64_t at = game.board().frame();
++                const bool on = at >= objects_first && at <= objects_last;
++                geo.object_observer = on ? ObjectsTrace::observe : nullptr;
++                geo.object_observer_data = on ? &objects_trace : nullptr;
++                geo.record_pushes = on;
++                objects_trace.frame = at;
++            }
+             if (inspect_vehicles && frame+1 == frames) inspect_poses("before");
+             if (!native_models.empty() && frame + 1 == frames) {
+                 auto &geo = game.board().geometry();
+@@ -549,6 +604,13 @@ int main(int argc, char **argv) {
+             course_export.write(native_cells, game.board().video());
+         }
+         if (!native_objects.empty()) object_export.write(native_objects, game.board().video());
++        if (objects_trace.file) {
++            std::fclose(objects_trace.file);
++            if (!objects_models.empty())
++                objects_model_export.write(objects_models, game.board().video(), false,
++                    "every object traced by --trace-objects, at its first draw (sloptona64)");
++            std::printf("objects_trace rows=%llu objects=%zu\n", (unsigned long long)objects_trace.rows, objects_trace.meshes.size());
++        }
+         if (!native_models.empty()) {
+             model_export.write(native_models, game.board().video(), all_solid_lights);
+             // Host evidence for the authored scenery inventory; no target board state.

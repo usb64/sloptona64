@@ -83,4 +83,6 @@ Then `make sceneview` runs it for what the scene needs (the course's cells
 and video tables, the sky panorama, the attract loop's trace and the intro's
 tile RAM, all under `build/romdata/export`) and converts the result into
 `build/scene/filesystem`. `make scenehold HOLD=N` holds the view of trace
-frame N (the arcade shows it at frame N + 2), for comparisons.
+frame N (the arcade shows it at frame N + 1: the geometry board draws the
+view of the frame before, checked against camera cuts and model switches), for
+comparisons.

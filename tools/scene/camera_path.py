@@ -15,23 +15,19 @@ low 10 bits are the rows' scroll (upstream include/render/scene/sky.h).
 
 Output, big-endian: "CAM3", frame count, first frame; then per frame 12 floats,
 8 words, the sky's heading >> 5 (0..2047) and vertical scroll (0..1023) as
-halfwords (0xffff without --tiles), and the projection's focus as drawn (a
-float). The shots of a cinematic change the camera's focus word 501734 (the
-trace's `focus=`); the drawn focus is that moved an eighth of the way toward
-the reset record's (`rfocus=`), in single precision (upstream
-code/render/scene/practice.c). The fields need
-patches/upstream/0002-trace-camera-focus.patch. The display shows a frame's view two
-frames later; the viewer plays the views in order. ROM-derived: keep under
-build/."""
+halfwords (0xffff without --tiles), and the projection's focus (a float). The
+shots of a cinematic change the camera's focus word 501734 (the trace's
+`focus=`, from patches/upstream/0002-trace-camera-focus.patch); the geometry
+board draws a frame's view with the word of the frame before (checked against
+`m2segment --trace-objects`, which records the focus of every draw). ROM-derived:
+keep under build/."""
 import argparse
 import math
 import os
 import re
 import struct
 
-import numpy as np
-
-LAG = 2  # the screen shows a frame's view this many frames later
+LAG = 1  # the screen shows a frame's view this many frames later
 
 ap = argparse.ArgumentParser()
 ap.add_argument("trace")
@@ -41,6 +37,7 @@ ap.add_argument("--course", default="0")
 ap.add_argument("--tiles")
 args = ap.parse_args()
 frames = []
+focus_of = {}
 for line in open(args.trace):
     if not line.startswith("T "):
         continue
@@ -49,12 +46,11 @@ for line in open(args.trace):
     frame = int(re.search(r" frame=(\d+)", line).group(1))
     view = re.findall(r"view=([0-9a-f.]+)", line)[-1].split(".")
     cells = re.search(r"cells=([0-9a-f.]+)", line).group(1).split(".")[:8]
-    focus = re.search(r" focus=([0-9a-f]{8}) rfocus=([0-9a-f]{8})", line)
+    focus = re.search(r" focus=([0-9a-f]{8})", line)
     if not focus:
         raise SystemExit("trace has no focus= fields: m2segment needs patches/upstream/0002-trace-camera-focus.patch")
-    key, reset = (np.frombuffer(bytes.fromhex(f), ">f4")[0] for f in focus.groups())
-    drawn = np.float32(key + np.float32(np.float32(reset - key) * np.float32(0.125)))
-    frames.append((frame, [bytes.fromhex(v) for v in view], [int(c, 16) for c in cells], struct.pack(">f", drawn)))
+    focus_of[frame] = bytes.fromhex(focus.group(1))
+    frames.append((frame, [bytes.fromhex(v) for v in view], [int(c, 16) for c in cells]))
 
 
 def sky(frame, view):
@@ -71,9 +67,9 @@ def sky(frame, view):
 
 with open(args.output, "wb") as out:
     out.write(struct.pack(">4sII", b"CAM3", len(frames), frames[0][0]))
-    for frame, view, cells, focus in frames:
+    for frame, view, cells in frames:
         out.write(b"".join(view))
         out.write(struct.pack(">8I", *cells))
         out.write(struct.pack(">2H", *sky(frame, view)))
-        out.write(focus)
+        out.write(focus_of.get(frame - 1, focus_of[frame]))
 print("frames %d..%d (%d)" % (frames[0][0], frames[-1][0], len(frames)))

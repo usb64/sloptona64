@@ -292,6 +292,7 @@ def main():
         while len(blob) % n:
             blob.append(0)
     mat_records = []
+    texel_cache = {}
     for m in materials:
         align(8)
         ramp_off = len(blob)
@@ -299,13 +300,14 @@ def main():
         texel_off, w, hh, flags = 0, 0, 0, 0
         if m["textured"]:
             blob += m["lumas"]
-            align(8)
-            texel_off = len(blob)
             small = m["small"]
             w, hh = small.shape[1], small.shape[0]
-            for y in range(hh):
-                for x in range(0, w, 2):
-                    blob.append((int(small[y, x]) << 4) | int(small[y, x + 1]))
+            texels = bytes((int(small[y, x]) << 4) | int(small[y, x + 1]) for y in range(hh) for x in range(0, w, 2))
+            if texels not in texel_cache:  # materials often share a texture, with other colours
+                align(8)
+                texel_cache[texels] = len(blob)
+                blob += texels
+            texel_off = texel_cache[texels]
             h0 = m["h"][0]
             flags = 1 | (2 if m["cutout"] else 0) | (4 if h0 & 0x40 else 0) | (8 if h0 & 0x80 else 0) \
                 | (16 if h0 & 0x100 else 0) | (32 if h0 & 0x200 else 0)
