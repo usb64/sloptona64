@@ -8,7 +8,8 @@
  * is computed here, as the arcade's rasterizer computes each texel's colour.
  * Faces with a specular term get their light from the current view every
  * frame (include/lighting.h upstream). Only the cells in the arcade's draw
- * bitmap for the frame are drawn. */
+ * bitmap for the frame are drawn. Behind them, the sky panorama
+ * (tools/scene/convert_sky.py) at the arcade's scroll for the frame. */
 #include <libdragon.h>
 #include <t3d/t3d.h>
 #include <string.h>
@@ -32,7 +33,7 @@ static const uint8_t *mat_table, *batch_table, *cell_table;
 
 static uint8_t *path;
 static uint32_t path_frames, path_first;
-static const uint8_t *path_frame(uint32_t i) { return path + 12 + i * 80; }
+static const uint8_t *path_frame(uint32_t i) { return path + 12 + i * 88; }
 
 static uint16_t be16(const uint8_t *p) { return (uint16_t)(p[0] << 8 | p[1]); }
 static uint32_t be32(const uint8_t *p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
@@ -114,14 +115,14 @@ static unsigned specular_luma(const batch_rec_t *b, const float view[12], const 
 /* The arcade's projection, scaled to 320x240: on its 496x384 screen
  * x = 248 + f x / z and y = (384 - centre_y) + 128 - f y / z (raster.cpp
  * upstream); here uniformly scaled by 320/496 and cropped vertically. */
-static void arcade_projection(T3DMat4 *p, float near, float far) {
+static void arcade_projection(T3DMat4 *p, float f, float near, float far) {
     const float k = 320.0f / 496.0f;
     const float cy = (384.0f - center[1]) + 128.0f;
     const float crop = (384.0f * k - 240.0f) * 0.5f;
     const float c0 = (120.0f - (k * cy - crop)) / 120.0f;
     memset(p, 0, sizeof *p);
-    p->m[0][0] = focus[0] / 248.0f;
-    p->m[1][1] = k * focus[1] / 120.0f;
+    p->m[0][0] = f / 248.0f;
+    p->m[1][1] = k * f / 120.0f;
     p->m[2][1] = c0;
     p->m[2][2] = (far + near) / (far - near);
     p->m[3][2] = -2.0f * far * near / (far - near);
@@ -134,6 +135,91 @@ static void arcade_view(T3DMat4 *v, const float *m) {
         for (int r = 0; r < 3; ++r) v->m[c][r] = m[c * 3 + r];
     for (int r = 0; r < 3; ++r) v->m[3][r] = m[9 + r];
     v->m[3][3] = 1.0f;
+}
+
+/* ---- Sky ------------------------------------------------------------------- */
+/* The arcade's sky layer, as upstream's include/render/scene/sky.h lays it out
+ * on the 496x384 screen: per 1024-row vertical period, rows 0..47 sky fill,
+ * 48.. the panorama's authored rows (here: the sky rows, then the ground rows,
+ * which repeat every ground_w pixels), then ground fill to row 671, then sky
+ * fill; horizontally u = (x - heading >> 5) mod 2048. */
+static struct {
+    uint8_t *file;
+    uint16_t w, sky_rows, ground_w, ground_rows;
+    color_t fill_sky, fill_ground;
+    surface_t pages[4], ground;
+    uint16_t *tlut;
+} sky;
+
+static color_t from5551(uint16_t c) {
+    return RGBA32((c >> 11 & 31) * 255 / 31, (c >> 6 & 31) * 255 / 31, (c >> 1 & 31) * 255 / 31, 255);
+}
+
+static void load_sky(const char *name) {
+    int size;
+    sky.file = asset_load(name, &size);
+    assertf(sky.file && !memcmp(sky.file, "SKY1", 4), "%s: not a sky file", name);
+    const uint8_t *p = sky.file;
+    sky.w = be16(p + 4); sky.sky_rows = be16(p + 6); sky.ground_w = be16(p + 8); sky.ground_rows = be16(p + 10);
+    sky.fill_sky = from5551(be16(p + 12)); sky.fill_ground = from5551(be16(p + 14));
+    sky.tlut = (uint16_t *)(sky.file + 32);
+    uint8_t *texels = sky.file + 32 + 512;
+    assertf(sky.w == 2048, "%s: unexpected panorama width", name);
+    for (int i = 0; i < 4; ++i)
+        sky.pages[i] = surface_make_linear(texels + (size_t)i * 512 * sky.sky_rows, FMT_CI8, 512, sky.sky_rows);
+    sky.ground = surface_make_linear(texels + (size_t)sky.w * sky.sky_rows, FMT_CI8, sky.ground_w, sky.ground_rows);
+    data_cache_hit_writeback(sky.file, size);
+}
+
+/* One run of panorama rows (source rows `row`.. of the pages, `rows` of them,
+ * each page `period` wide) at screen row y (in arcade pixels), from
+ * horizontal source position u. */
+static void sky_run(const surface_t *pages, int npages, int period, int u, int row, int rows, float y, float k, float crop) {
+    int x = 0;
+    while (x < 496) {
+        const int at = u % (npages * period), uu = at % period;
+        const surface_t *surf = &pages[at / period];
+        int w = 496 - x;
+        if (w > period - uu) w = period - uu;
+        rdpq_tex_blit(surf, x * k, y * k - crop, &(rdpq_blitparms_t){
+            .s0 = uu, .t0 = row, .width = w, .height = rows, .scale_x = k, .scale_y = k });
+        x += w; u += w;
+    }
+}
+
+static void draw_sky(uint16_t heading5, uint16_t scroll) {
+    const float k = 320.0f / 496.0f, crop = (384.0f * k - 240.0f) * 0.5f;
+    rdpq_mode_push();
+    rdpq_set_mode_standard();
+    rdpq_mode_tlut(TLUT_RGBA16);
+    rdpq_mode_filter(FILTER_BILINEAR);
+    rdpq_tex_upload_tlut(sky.tlut, 0, 256);
+    const int u0 = (int)((2048u - (heading5 & 2047u)) & 2047u);
+    int y = 0, v = scroll & 1023;
+    while (y < 384) {
+        int end, kind;   /* 0 sky fill, 1 sky rows, 2 ground rows, 3 ground fill */
+        const int sky_end = 48 + sky.sky_rows, ground_end = sky_end + sky.ground_rows;
+        if (v < 48) { end = 48; kind = 0; }
+        else if (v < sky_end) { end = sky_end; kind = 1; }
+        else if (v < ground_end) { end = ground_end; kind = 2; }
+        else if (v < 672) { end = 672; kind = 3; }
+        else { end = 1024; kind = 0; }
+        const int h = end - v < 384 - y ? end - v : 384 - y;
+        if (kind == 1) sky_run(sky.pages, 4, 512, u0, v - 48, h, y, k, crop);
+        else if (kind == 2) sky_run(&sky.ground, 1, sky.ground_w, u0, v - sky_end, h, y, k, crop);
+        else {
+            /* Fills: a rectangle in the fill colour, edges rounded outward
+             * so neighbouring runs leave no gap. */
+            rdpq_set_mode_fill(kind == 0 ? sky.fill_sky : sky.fill_ground);
+            const float y0 = y * k - crop, y1 = (y + h) * k - crop;
+            rdpq_fill_rectangle(0, (int)y0, 320, (int)(y1 + 0.999f));
+            rdpq_set_mode_standard();
+            rdpq_mode_tlut(TLUT_RGBA16);
+            rdpq_mode_filter(FILTER_BILINEAR);
+        }
+        y += h; v = (v + h) & 1023;
+    }
+    rdpq_mode_pop();
 }
 
 /* ---- Drawing --------------------------------------------------------------- */
@@ -171,6 +257,10 @@ static void use_material(draw_state_t *st, uint32_t mi) {
 /* Static palettes and solid-colour vertices, computed once at load. */
 static uint16_t *static_palettes;       /* 16 entries a batch, uncached */
 static uint8_t *solid_vertices;         /* recoloured copies of solid batches' vertices, uncached */
+static uint16_t *spec_palettes;         /* the same for specular batches, per frame in flight */
+static uint8_t *spec_vertices;
+static uint32_t spec_pal_count, spec_solid_bytes;
+static uint32_t *place;                 /* each batch's place in its buffer */
 
 static void draw_batch(draw_state_t *st, uint32_t i, const uint16_t *pal, const void *verts) {
     const batch_rec_t b = batch_at(i);
@@ -206,8 +296,8 @@ static rspq_block_t *record_cell(T3DMat4FP *model, uint32_t first, uint32_t coun
         const batch_rec_t b = batch_at(i);
         if (b.kind != KIND_STATIC) continue;
         const mat_rec_t m = mat_at(b.material);
-        if (m.flags & MAT_TEXTURED) draw_batch(&st, i, static_palettes + i * 16, blob + b.vert_off);
-        else draw_batch(&st, i, NULL, solid_vertices + (size_t)b.vert_off);
+        if (m.flags & MAT_TEXTURED) draw_batch(&st, i, static_palettes + place[i] * 16, blob + b.vert_off);
+        else draw_batch(&st, i, NULL, solid_vertices + place[i]);
     }
     t3d_matrix_pop(1);
     return rspq_block_end();
@@ -221,27 +311,39 @@ int main(void) {
     rdpq_init();
     t3d_init((T3DInitParams){});
     load_scene("rom:/course0.scn");
+    load_sky("rom:/sky0.sky");
     int path_size;
     path = asset_load("rom:/intro0.cam", &path_size);
-    assertf(path && !memcmp(path, "CAM1", 4), "intro0.cam: not a camera path");
+    assertf(path && !memcmp(path, "CAM3", 4), "intro0.cam: not a camera path");
     path_frames = be32(path + 4); path_first = be32(path + 8);
 
-    /* Static colours. */
-    static_palettes = malloc_uncached_aligned(16, nbatch * 32);
-    uint32_t vert_bytes = 0, nspec = 0;
+    /* Colours. Each batch gets a place in a compact buffer of its kind:
+     * static textured, a palette; static solid, recoloured vertices; the
+     * specular ones the same per frame, three frames in flight. */
+    enum { RING = 3 };
+    place = malloc(nbatch * sizeof *place);
+    uint32_t npal = 0, nsolid = 0, nspec_pal = 0, nspec_solid = 0, nspec = 0;
     for (uint32_t i = 0; i < nbatch; ++i) {
         const batch_rec_t b = batch_at(i);
+        const int textured = (mat_at(b.material).flags & MAT_TEXTURED) != 0;
         nspec += b.kind == KIND_SPECULAR;
-        if (b.vert_off + b.verts * 16u > vert_bytes) vert_bytes = b.vert_off + b.verts * 16u;
+        if (b.kind == KIND_STATIC) place[i] = textured ? npal++ : (nsolid += b.verts * 16u) - b.verts * 16u;
+        else place[i] = textured ? nspec_pal++ : (nspec_solid += b.verts * 16u) - b.verts * 16u;
     }
-    solid_vertices = malloc_uncached_aligned(16, vert_bytes);
+    static_palettes = malloc_uncached_aligned(16, npal * 32 + 1);
+    solid_vertices = malloc_uncached_aligned(16, nsolid + 1);
+    spec_palettes = malloc_uncached_aligned(16, RING * nspec_pal * 32 + 1);
+    spec_vertices = malloc_uncached_aligned(16, RING * nspec_solid + 1);
+    spec_pal_count = nspec_pal; spec_solid_bytes = nspec_solid;
     for (uint32_t i = 0; i < nbatch; ++i) {
         const batch_rec_t b = batch_at(i);
         if (b.kind != KIND_STATIC) continue;
         const mat_rec_t m = mat_at(b.material);
-        if (m.flags & MAT_TEXTURED) palette(&m, b.luma, static_palettes + i * 16);
-        else recolour(&b, solid_rgba(&m, b.luma), solid_vertices + b.vert_off);
+        if (m.flags & MAT_TEXTURED) palette(&m, b.luma, static_palettes + place[i] * 16);
+        else recolour(&b, solid_rgba(&m, b.luma), solid_vertices + place[i]);
     }
+    debugf("SCENE colour buffers: %lu+%lu palettes, %lu+%lu vertex bytes\n", (unsigned long)npal,
+           (unsigned long)nspec_pal * RING, (unsigned long)nsolid, (unsigned long)nspec_solid * RING);
     debugf("SCENE materials=%lu batches=%lu (%lu specular) path=%lu frames from %lu\n", (unsigned long)nmat,
            (unsigned long)nbatch, (unsigned long)nspec, (unsigned long)path_frames, (unsigned long)path_first);
 
@@ -250,7 +352,7 @@ int main(void) {
 #ifndef SCENE_NEAR
 #define SCENE_NEAR 1.0f
 #endif
-    arcade_projection(&proj, SCENE_NEAR, 800.0f);
+    arcade_projection(&proj, focus[1], SCENE_NEAR, 800.0f);
     /* tiny3d derives the frustum from projection x view whenever either is
      * set, so neither may still be all zeros: seed the projection first. */
     t3d_viewport_set_perspective(&viewport, T3D_DEG_TO_RAD(80.0f), 4.0f / 3.0f, 1.0f, 800.0f);
@@ -271,11 +373,9 @@ int main(void) {
         const uint16_t first = be16(cell_table + 4 * c), count = be16(cell_table + 4 * c + 2);
         if (count) cells[c] = record_cell(model_fp, first, count);
     }
-
-    /* Per-frame colours of the specular batches: three frames in flight. */
-    enum { RING = 3 };
-    uint16_t *spec_palettes = malloc_uncached_aligned(16, RING * nbatch * 32);
-    uint8_t *spec_vertices = malloc_uncached_aligned(16, RING * (size_t)vert_bytes);
+    heap_stats_t heap;
+    sys_get_heap_stats(&heap);
+    debugf("SCENE heap: %d KiB used of %d KiB\n", heap.used / 1024, heap.total / 1024);
 
     uint8_t ambient[4] = { 0xff, 0xff, 0xff, 0xff };
     const uint64_t start = get_ticks();
@@ -291,6 +391,9 @@ int main(void) {
         const uint8_t *pf = path_frame(index);
         for (int i = 0; i < 12; ++i) m[i] = bef(pf + 4 * i);
         arcade_view(&view, m);
+        /* The shot's focus: the cinematic zooms. */
+        arcade_projection(&proj, bef(pf + 84), SCENE_NEAR, 800.0f);
+        t3d_viewport_set_projection_matrix(&viewport, &proj);
         /* Eye position: -R^T t (column-major 3x4). */
         float eye[3];
         for (int c = 0; c < 3; ++c) eye[c] = -(m[c * 3 + 0] * m[9] + m[c * 3 + 1] * m[10] + m[c * 3 + 2] * m[11]);
@@ -299,8 +402,8 @@ int main(void) {
         rdpq_attach(display_get(), display_get_zbuf());
         t3d_frame_start();
         t3d_viewport_attach(&viewport);
-        t3d_screen_clear_color(RGBA32(48, 80, 200, 0xff));
         t3d_screen_clear_depth();
+        draw_sky(be16(pf + 80), be16(pf + 82));
         t3d_light_set_ambient(ambient);
         t3d_light_set_count(0);
         const uint32_t slot = frame % RING;
@@ -332,11 +435,11 @@ int main(void) {
                     const mat_rec_t mt = mat_at(b.material);
                     const unsigned luma = specular_luma(&b, m, eye);
                     if (mt.flags & MAT_TEXTURED) {
-                        uint16_t *pal = spec_palettes + (slot * nbatch + i) * 16;
+                        uint16_t *pal = spec_palettes + (slot * spec_pal_count + place[i]) * 16;
                         palette(&mt, luma, pal);
                         draw_batch(&st, i, pal, blob + b.vert_off);
                     } else {
-                        uint8_t *dst = spec_vertices + slot * (size_t)vert_bytes + b.vert_off;
+                        uint8_t *dst = spec_vertices + slot * spec_solid_bytes + place[i];
                         draw_batch(&st, i, NULL, recolour(&b, solid_rgba(&mt, luma), dst));
                     }
                 }

@@ -171,7 +171,7 @@ def camera_eyes(path, every=8):
     count = struct.unpack_from(">I", data, 4)[0]
     eyes = []
     for i in range(0, count, every):
-        m = struct.unpack_from(">12f", data, 12 + i * 80)
+        m = struct.unpack_from(">12f", data, 12 + i * 88)
         r = np.array([[m[0], m[3], m[6]], [m[1], m[4], m[7]], [m[2], m[5], m[8]]])
         eyes.append(-r.T @ np.array(m[9:12]))
     return np.array(eyes)

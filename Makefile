@@ -167,14 +167,38 @@ sloptona64-soundtest-demo.z64: N64_ROM_TITLE = "Daytona sound test"
 # with tiny3d. Needs build/romdata (docs/building.md); `make sceneview`.
 # ROM-derived: built locally, never distributed.
 SCENE_FS := $(BUILD_DIR)/scene/filesystem
-$(SCENE_FS)/course0.scn: tools/scene/convert_cells.py build/romdata/export/cells240/manifest.json $(SCENE_FS)/intro0.cam
+# Upstream's host tools (docs/building.md) export what the arcade draws.
+UPSTREAM := extern/daytona-arcade-recomp
+M2SEGMENT := $(CURDIR)/$(UPSTREAM)/build-clang/m2segment
+M2IMAGES := $(CURDIR)/$(UPSTREAM)/build/rom_cache/daytona93
+EXPORT := build/romdata/export
+$(EXPORT)/cells240/manifest.json:
+	@mkdir -p $(EXPORT)
+	$(M2SEGMENT) $(M2IMAGES) 240 --export-native-cells $(CURDIR)/$(EXPORT)/cells240 --race-scenery-lights
+$(EXPORT)/video300/palram.bin:
+	@mkdir -p $(EXPORT)
+	$(M2SEGMENT) $(M2IMAGES) 300 --dump-video $(CURDIR)/$(EXPORT)/video300
+$(EXPORT)/sky0/panorama.tga:
+	@mkdir -p $(EXPORT)
+	$(M2SEGMENT) $(M2IMAGES) 240 --export-native-sky $(CURDIR)/$(EXPORT)/sky0
+$(EXPORT)/attract3600.trace:
+	@mkdir -p $(EXPORT)
+	$(M2SEGMENT) $(M2IMAGES) 3600 --trace-race $(CURDIR)/$@ --trace-attract
+# The tile RAM of the Beginner cinematic's frames (180..1784, shown two later).
+$(EXPORT)/tiles-intro/tiles_01786.bin:
+	@mkdir -p $(dir $@)
+	$(M2SEGMENT) $(M2IMAGES) 1790 --dump-2d $(CURDIR)/$(dir $@) 180 1789 1
+$(SCENE_FS)/course0.scn: tools/scene/convert_cells.py $(EXPORT)/cells240/manifest.json $(EXPORT)/video300/palram.bin $(SCENE_FS)/intro0.cam
 	@mkdir -p $(SCENE_FS)
-	python3 -I tools/scene/convert_cells.py build/romdata/export/cells240 build/romdata/export/video300 $(SCENE_FS)/intro0.cam $@
-$(SCENE_FS)/intro0.cam: tools/scene/camera_path.py build/romdata/export/attract3600.trace
+	python3 -I tools/scene/convert_cells.py $(EXPORT)/cells240 $(EXPORT)/video300 $(SCENE_FS)/intro0.cam $@
+$(SCENE_FS)/intro0.cam: tools/scene/camera_path.py $(EXPORT)/attract3600.trace $(EXPORT)/tiles-intro/tiles_01786.bin
 	@mkdir -p $(SCENE_FS)
-	python3 -I tools/scene/camera_path.py build/romdata/export/attract3600.trace $@ --phase 3 --course 0
+	python3 -I tools/scene/camera_path.py $(EXPORT)/attract3600.trace $@ --phase 3 --course 0 --tiles $(EXPORT)/tiles-intro
+$(SCENE_FS)/sky0.sky: tools/scene/convert_sky.py $(EXPORT)/sky0/panorama.tga
+	@mkdir -p $(SCENE_FS)
+	python3 -I tools/scene/convert_sky.py $(EXPORT)/sky0 $@
 $(BUILD_DIR)/scene.dfs: N64_MKDFS_ROOT = $(SCENE_FS)
-$(BUILD_DIR)/scene.dfs: $(SCENE_FS)/course0.scn $(SCENE_FS)/intro0.cam
+$(BUILD_DIR)/scene.dfs: $(SCENE_FS)/course0.scn $(SCENE_FS)/intro0.cam $(SCENE_FS)/sky0.sky
 $(BUILD_DIR)/sloptona64-scene.elf: $(BUILD_DIR)/scene/main.o
 sloptona64-scene.z64: $(BUILD_DIR)/scene.dfs
 sloptona64-scene.z64: N64_ROM_TITLE = "Daytona scene"

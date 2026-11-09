@@ -31,8 +31,11 @@ In `extern/daytona-arcade-recomp` (its `extern/`, `roms/` and `build/` are
 git-ignored upstream):
 
 ```bash
-cd extern/daytona-arcade-recomp && git apply ../../patches/upstream/0001-daytona93-reva-sound.patch
+cd extern/daytona-arcade-recomp && git apply ../../patches/upstream/0001-daytona93-reva-sound.patch ../../patches/upstream/0002-trace-camera-focus.patch
 ```
+
+The second patch adds the camera's focus to `m2segment --trace-race` rows
+(the intro's shots zoom; the scene viewer follows them).
 
 ```bash
 mkdir -p extern roms && ln -sfn ../../softfloat extern/softfloat && ln -sfn ~/roms/merged/daytona93.zip roms/daytona93.zip
@@ -66,3 +69,18 @@ tools/render_audio/render_audio extern/daytona-arcade-recomp/build/rom_cache/day
 
 Then `tools/music_loops.py` for the four race pieces (see docs/audio.md),
 and audioconv64. These steps will become one make target.
+
+## Scene
+
+The renderer's data come from upstream's `m2segment`, built with clang and
+upstream's native port enabled (GCC rejects part of it):
+
+```bash
+cd extern/daytona-arcade-recomp && cmake -S . -B build-clang -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DM2_ROMSET=daytona93 -DCMAKE_BUILD_TYPE=Release -DM2_DREAMCAST_NATIVE=ON -DCMAKE_CXX_FLAGS=-DM2_DAYTONA93_REVA_SOUND -DM2_GEN_DIR=$PWD/build/gen && cmake --build build-clang --target m2segment
+```
+
+Then `make sceneview` runs it for what the scene needs (the course's cells
+and video tables, the sky panorama, the attract loop's trace and the intro's
+tile RAM, all under `build/romdata/export`) and converts the result into
+`build/scene/filesystem`. `make scenehold HOLD=N` holds the view of trace
+frame N (the arcade shows it at frame N + 2), for comparisons.

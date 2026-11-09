@@ -1,0 +1,16 @@
+diff --git a/platform/dreamcast-native/tools/trace_race.hpp b/platform/dreamcast-native/tools/trace_race.hpp
+index 2209089..ffac04c 100644
+--- a/platform/dreamcast-native/tools/trace_race.hpp
++++ b/platform/dreamcast-native/tools/trace_race.hpp
+@@ -277,6 +277,11 @@ struct RaceTrace {
+             for (unsigned i = 0; i < 16; ++i) std::fprintf(file, "%s%x", i ? "." : "", b.read_dword(0x501520+4*i));
+             std::fputs(" ecells=", file);
+             for (unsigned i = 0; i < 16; ++i) std::fprintf(file, "%s%x", i ? "." : "", entry_valid ? entry_cells[i] : 0u);
++            // sloptona64: the camera focus word 501734 (the shot's key focus), the
++            // reset record's focus (28b5714 word 7; 8b4c eases the drawn focus an
++            // eighth of the way toward it) and the first 3D window record 502000..
++            std::fprintf(file, " focus=%08x rfocus=%08x win=", b.read_dword(0x501734), b.read_dword(0x28b5714+0x1c));
++            for (unsigned i = 0; i < 8; ++i) std::fprintf(file, "%s%08x", i ? "." : "", b.read_dword(0x502000+4*i));
+             std::fputc('\n', file);
+             if (racing || attract_cars) {
+                 car(player, 0);
