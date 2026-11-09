@@ -183,7 +183,7 @@ sceneview: sloptona64-scene.z64
 # A build that holds one frame of the path, for comparisons: make scenehold HOLD=600
 $(BUILD_DIR)/scene-hold/main.o: scene/main.c
 	@mkdir -p $(dir $@)
-	$(CC) -c $(CFLAGS) -DSCENE_HOLD=$(HOLD) -o $@ $<
+	$(CC) -c $(CFLAGS) -DSCENE_HOLD=$(HOLD) $(HOLDFLAGS) -o $@ $<
 $(BUILD_DIR)/sloptona64-scene-hold.elf: $(BUILD_DIR)/scene-hold/main.o
 sloptona64-scene-hold.z64: $(BUILD_DIR)/scene.dfs
 sloptona64-scene-hold.z64: N64_ROM_TITLE = "Daytona scene"

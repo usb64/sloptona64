@@ -154,9 +154,13 @@ static void use_material(draw_state_t *st, uint32_t mi) {
     }
     if (textured && st->material != (int)mi) {
         surface_t s = surface_make_linear((void *)(blob + m.texels), FMT_CI4, m.w, m.h);
+        /* The arcade always repeats texture addresses (raster.cpp upstream
+         * masks u and v by the size); its wrap bits only stop the bilinear
+         * filter blending across the seam, which the RDP cannot do: here
+         * every texture repeats. */
         rdpq_texparms_t parms = {
-            .s = { .repeats = (m.flags & MAT_WRAP_S) ? REPEAT_INFINITE : 1, .mirror = (m.flags & MAT_MIRROR_S) != 0 },
-            .t = { .repeats = (m.flags & MAT_WRAP_T) ? REPEAT_INFINITE : 1, .mirror = (m.flags & MAT_MIRROR_T) != 0 },
+            .s = { .repeats = REPEAT_INFINITE, .mirror = (m.flags & MAT_MIRROR_S) != 0 },
+            .t = { .repeats = REPEAT_INFINITE, .mirror = (m.flags & MAT_MIRROR_T) != 0 },
         };
         rdpq_tex_upload(TILE0, &s, &parms);
         rdpq_mode_alphacompare((m.flags & MAT_CUTOUT) ? 1 : 0);
@@ -243,7 +247,10 @@ int main(void) {
 
     T3DViewport viewport = t3d_viewport_create();
     T3DMat4 proj, view;
-    arcade_projection(&proj, 1.0f, 800.0f);
+#ifndef SCENE_NEAR
+#define SCENE_NEAR 1.0f
+#endif
+    arcade_projection(&proj, SCENE_NEAR, 800.0f);
     /* tiny3d derives the frustum from projection x view whenever either is
      * set, so neither may still be all zeros: seed the projection first. */
     t3d_viewport_set_perspective(&viewport, T3D_DEG_TO_RAD(80.0f), 4.0f / 3.0f, 1.0f, 800.0f);
@@ -303,6 +310,9 @@ int main(void) {
             for (int bit = 0; bit < 32; ++bit) {
                 const int c = w * 32 + bit;
                 if (!(bits >> bit & 1) || !cells[c]) continue;
+#ifdef SCENE_ONLY_CELL
+                if (c != SCENE_ONLY_CELL) continue;
+#endif
                 ++visible;
                 rspq_block_run(cells[c]);
                 /* The cell's specular batches, lit for this view. */
@@ -316,6 +326,9 @@ int main(void) {
                 for (uint32_t i = first; i < first + count; ++i) {
                     const batch_rec_t b = batch_at(i);
                     if (b.kind != KIND_SPECULAR) continue;
+#ifdef SCENE_NO_SPEC
+                    continue;
+#endif
                     const mat_rec_t mt = mat_at(b.material);
                     const unsigned luma = specular_luma(&b, m, eye);
                     if (mt.flags & MAT_TEXTURED) {
