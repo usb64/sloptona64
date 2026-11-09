@@ -162,6 +162,22 @@ $(BUILD_DIR)/sloptona64-soundtest-demo.elf: $(BUILD_DIR)/soundtest-demo/main.o
 sloptona64-soundtest-demo.z64: $(BUILD_DIR)/soundtest.dfs
 sloptona64-soundtest-demo.z64: N64_ROM_TITLE = "Daytona sound test"
 
+# ---------------------------------------------------------------------------
+# Scene viewer (scene/main.c): the course scenery from your ROM set, drawn
+# with tiny3d. Needs build/romdata (docs/building.md); `make sceneview`.
+# ROM-derived: built locally, never distributed.
+SCENE_FS := $(BUILD_DIR)/scene/filesystem
+$(SCENE_FS)/course0.scn: tools/scene/convert_cells.py build/romdata/export/cells240/manifest.json
+	@mkdir -p $(SCENE_FS)
+	python3 -I tools/scene/convert_cells.py build/romdata/export/cells240 $@
+$(BUILD_DIR)/scene.dfs: N64_MKDFS_ROOT = $(SCENE_FS)
+$(BUILD_DIR)/scene.dfs: $(SCENE_FS)/course0.scn
+$(BUILD_DIR)/sloptona64-scene.elf: $(BUILD_DIR)/scene/main.o
+sloptona64-scene.z64: $(BUILD_DIR)/scene.dfs
+sloptona64-scene.z64: N64_ROM_TITLE = "Daytona scene"
+sceneview: sloptona64-scene.z64
+.PHONY: sceneview
+
 check: sloptona64-selftest.z64 sloptona64-audiotest.z64
 	tools/check_fpu_object.sh $(BUILD_DIR)/src/platform/fpu_ieee.o
 	tools/run-ares.sh sloptona64-selftest.z64 --timeout 300 --until "SELFTEST END"
