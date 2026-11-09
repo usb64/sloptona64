@@ -167,16 +167,30 @@ sloptona64-soundtest-demo.z64: N64_ROM_TITLE = "Daytona sound test"
 # with tiny3d. Needs build/romdata (docs/building.md); `make sceneview`.
 # ROM-derived: built locally, never distributed.
 SCENE_FS := $(BUILD_DIR)/scene/filesystem
-$(SCENE_FS)/course0.scn: tools/scene/convert_cells.py build/romdata/export/cells240/manifest.json
+$(SCENE_FS)/course0.scn: tools/scene/convert_cells.py build/romdata/export/cells240/manifest.json $(SCENE_FS)/intro0.cam
 	@mkdir -p $(SCENE_FS)
-	python3 -I tools/scene/convert_cells.py build/romdata/export/cells240 $@
+	python3 -I tools/scene/convert_cells.py build/romdata/export/cells240 build/romdata/export/video300 $(SCENE_FS)/intro0.cam $@
+$(SCENE_FS)/intro0.cam: tools/scene/camera_path.py build/romdata/export/attract3600.trace
+	@mkdir -p $(SCENE_FS)
+	python3 -I tools/scene/camera_path.py build/romdata/export/attract3600.trace $@ --phase 3 --course 0
 $(BUILD_DIR)/scene.dfs: N64_MKDFS_ROOT = $(SCENE_FS)
-$(BUILD_DIR)/scene.dfs: $(SCENE_FS)/course0.scn
+$(BUILD_DIR)/scene.dfs: $(SCENE_FS)/course0.scn $(SCENE_FS)/intro0.cam
 $(BUILD_DIR)/sloptona64-scene.elf: $(BUILD_DIR)/scene/main.o
 sloptona64-scene.z64: $(BUILD_DIR)/scene.dfs
 sloptona64-scene.z64: N64_ROM_TITLE = "Daytona scene"
 sceneview: sloptona64-scene.z64
 .PHONY: sceneview
+# A build that holds one frame of the path, for comparisons: make scenehold HOLD=600
+$(BUILD_DIR)/scene-hold/main.o: scene/main.c
+	@mkdir -p $(dir $@)
+	$(CC) -c $(CFLAGS) -DSCENE_HOLD=$(HOLD) -o $@ $<
+$(BUILD_DIR)/sloptona64-scene-hold.elf: $(BUILD_DIR)/scene-hold/main.o
+sloptona64-scene-hold.z64: $(BUILD_DIR)/scene.dfs
+sloptona64-scene-hold.z64: N64_ROM_TITLE = "Daytona scene"
+scenehold:
+	rm -f $(BUILD_DIR)/scene-hold/main.o
+	$(MAKE) sloptona64-scene-hold.z64
+.PHONY: scenehold
 
 check: sloptona64-selftest.z64 sloptona64-audiotest.z64
 	tools/check_fpu_object.sh $(BUILD_DIR)/src/platform/fpu_ieee.o
