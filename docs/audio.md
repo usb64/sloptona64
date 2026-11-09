@@ -1,129 +1,93 @@
 # Audio
 
-Goal: sound as close to the arcade as the N64 allows.
+Goal: sound as close to the arcade as the N64 allows, without costing the
+game its frame rate.
 
-The arcade's sound board (Sega Model 1 sound board, also in Model 2 Daytona)
+The arcade's sound board (the Model 1 sound board, also in Model 2 Daytona)
 runs a 68000 program that receives command bytes from the game and plays
 samples on two MultiPCM chips (28 voices each, 8- and 12-bit samples, an
-envelope generator and two LFOs per voice). Daytona's music uses no FM.
+envelope generator and two LFOs per voice). Daytona uses no FM.
 
-## Two paths
+## The approach: the arcade's own output, recorded
 
-**Music: rendered offline, from your ROM set.** Each music piece is rendered
-at build time through upstream's `SoundBoard`: the sound program
-*recompiled* from your ROM set (`tools/m2sndrecomp` upstream), driving MAME's
-MultiPCM emulation at the board's clock (10 MHz / 224 = 44,642.86 Hz). That
-is the arcade's own program on the reference chip emulation, so the stream
-is the arcade's output. The game plays it from the cartridge as one stereo
-stream (libdragon `wav64`; codec still to choose, see below). Which command
-starts which piece is upstream's `include/audio/music_map.h`, already proven
-against the sound program.
+Everything is rendered offline, at build time, from your ROM set, by
+`tools/render_audio`: upstream's `SoundBoard`, which runs the sound program
+**recompiled from your ROM** (the arcade's 68000 code) on **MAME's MultiPCM
+emulation** at the board's clock (10 MHz / 224 = 44,642.86 Hz). What it
+records is what the arcade board outputs. It needs no external download (the
+Dreamcast port takes its music from vgmrips' logs, about 8 cents flat).
 
-This needs no external music download (the Dreamcast port converts vgmrips'
-logs, whose clock leaves its music about 8 cents flat) and inherits none of
-its re-sequencing.
+- **Music**: every piece the game can start (`ae 10 xx`, upstream's
+  `include/audio/music_map.h`): 45 recordings, 32.4 minutes. The four race
+  pieces loop. They repeat musically but not sample for sample (the driver's
+  868 Hz tick does not divide the sample rate; the LFOs run free), so
+  `tools/music_loops.py` finds the loop in the spectrum (95.7 to 98.1%
+  spectral match) and blends the last 50 ms of the loop into what precedes
+  its start, so the repeat has no click:
 
-*Status: designed; the renderer is not written yet. It needs your ROM set to
-run (the sound program is recompiled from it), so it cannot be tested here.*
+  | Piece | Intro | Loop |
+  | --- | --- | --- |
+  | t03 The King of Speed | 42.3 s | 253.3 s |
+  | t04 Let's Go Away | 9.3 s | 201.8 s |
+  | t05 Sky High | 27.3 s | 445.4 s |
+  | t06 Pounding Pavement | 13.5 s | 427.2 s |
 
-Loops: a race piece is rendered as intro + two passes of its loop, and the
-stream loops on the second pass. The second pass begins with the release
-tails of the first, exactly as the arcade's repeat does, so the loop point
-is seamless; the cost is one extra loop length of cartridge space.
+  Everything up to the first repeat is the arcade's output exactly (+6 dB:
+  the MultiPCM peaks at -6 dBFS after the board's 0.5 mix gain).
 
-**Effects, engine, announcer: live, on the RSP.** These depend on gameplay
-(engine pitch follows rpm, the announcer's calls, crashes), so they are
-played live by a MultiPCM engine:
+- **Effects and announcer**: every command the game sends (upstream's
+  `recipes/sfx-banks.txt`): the countdown, crowd, slot machine and the race
+  cues (`ae 20/21 xx`), the percussion kit's 45 notes (`9e xx`) and the
+  announcer's phrases; 102 recordings, 191 s; 30 of them are mono. Five hold
+  a loop (kit notes 01, 02, 11, 23 and the crowd `ae2010`): they get a loop
+  pass like the music's (to do).
 
-- `src/audio/mpcm.c`: the chip's register interface and state, with MAME's
-  integer tables (pitch steps, envelope rates, pan/level, LFOs). Every
-  control block (64 chip samples, 1.4 ms; 8 during attacks) it advances each
-  voice's envelope exactly as MAME's per-sample update would (the linear
-  phases in closed form, the attack sample by sample), plus TL interpolation
-  and the LFOs, and hands the mixer where the block ends.
-- `src/audio/mpcm_mixer.c`: each sounding voice gets a libdragon mixer
-  channel. The RSP resamples the sample data (Catmull-Rom), streamed by DMA
-  from the cartridge (8-bit as is; 12-bit unpacked by the CPU), with an
-  exponential gain ramp (envelope x tremolo), linear left/right ramps
-  (level x pan) and a frequency ramp (vibrato). Pitch, pan and immediate
-  level changes apply at once, as on the chip.
-- The command bytes will come from upstream's `NativeSoundSequencer` (the
-  sound program's logic, native, checked note for note against the board),
-  turned into register writes. *Not connected yet.*
+- **Engine** (to do): the ten engine layers (six rpm layers, the nearest
+  opponent on each side, slip, skid) are looping samples whose pitch, level
+  and pan the driver takes from tables in the sound program, indexed by the
+  controller values the game sends every frame (upstream
+  `tools/prepare_sfx.cpp` reads the same tables). On the N64: ten looping
+  channels with frequency and left/right gain looked up from those tables
+  once per frame.
 
-## Measured accuracy (no game data)
+The game then plays recordings: one mixer channel each, no per-tick work.
 
-`tools/mpcm_check` compares the engine with MAME's sample-accurate MultiPCM
-(upstream's `src/runtime/multipcm.cpp`) on synthetic sample ROMs: 8- and
-12-bit, looped and one-shot, with varied envelopes and LFOs. Signal-to-error
-against MAME, with MAME's own interpolation (the engine's control-rate
-approximation alone):
+## Codec and cost
 
-| Scenario | SNR |
-| --- | --- |
-| sine 8-bit, attack-decay-release | 45.0 dB |
-| saw 12-bit, octave up, panned | 55.9 dB |
-| noise one-shot, low level | 47.3 dB |
-| vibrato and tremolo | 33.7 dB |
-| TL interpolation down and up | 56.2 dB |
-| engine-like pitch sweep, every block | 55.1 dB |
-| retrigger a playing slot with a new sample | 47.8 dB |
-| 16 voices on both chips, retriggers | 41.6 dB |
+Measured with `sloptona64-musictest.z64` in ares (one race piece, the mixer
+at 44,100 Hz, the music stored at the chips' 44,643 Hz and resampled by the
+RSP):
 
-With the RSP's Catmull-Rom resampler instead of MAME's linear one the
-numbers are lower where MAME's interpolation aliases (samples pitched up,
-broadband noise): that is the resampler's character, not level or timing.
-
-`sloptona64-audiotest.z64` runs the same scenarios on the console through
-the real mixer, twice (samples resident in RDRAM, then streamed from the
-cartridge), and compares loudness per 20 ms window with MAME's. Latest run
-in ares (44,095 Hz output):
-
-| Scenario | streamed: worst window vs MAME | resident |
+| Codec | Whole soundtrack | Time in the mixer |
 | --- | --- | --- |
-| sine 8-bit | 0.15 dB | 0.17 dB |
-| saw 12-bit, octave up | 0.08 dB | 0.32 dB |
-| noise one-shot | 0.88 dB | 0.88 dB |
-| vibrato and tremolo | 0.15 dB | 0.29 dB |
-| TL interpolation | 1.06 dB | **2.80 dB** |
-| pitch sweep | 0.26 dB | **4.29 dB** |
-| retrigger | 1.75 dB | 1.62 dB |
-| 16 voices | 1.75 dB | 2.13 dB |
+| VADPCM | 88 MB: does not fit | 7.9% |
+| ULC (VBR quality 70, about 115 kbps) | 27.9 MB | 11.5% |
+| Opus | 22 MB | 47.8% |
 
-Windows holding a key-on are judged separately (limit 3 dB): the console
-applies a write at its next control block, so an attack can land up to
-1.4 ms later than in the references. The retrigger and 16-voice rows are at
-or just over the 1.5 dB limit outside those windows, still to look into.
+Music: **ULC quality 70** (quality is a build setting; 85 doubles the size).
+Effects: VADPCM, the cheapest to decode (about 8.5 MB), mono where the
+recording is. Cartridge total for audio: about 36 MB of 64.
 
-**Open problems found by this test:**
+## Why not emulate the chips live
 
-- *Resident 12-bit samples with a loop* (TL interpolation, pitch sweep rows:
-  the same long looped 12-bit sample) deviate up to 4.3 dB where streaming
-  the same sample is within 1.1 dB. A bug in the resident path, not found yet.
-- *Cost.* Wall time inside `mixer_poll` per second of audio (CPU plus waiting
-  for the RSP), in ares: about 14% with one voice; with 16 voices 73%
-  resident and 87% streamed, of which the engine's control updates are 24%.
-  Far too much beside the game. To do: longer control blocks in the
-  envelope's linear phases, no ramp calls when nothing changed, 32 kHz
-  output, profiling the RSP mix itself, and measuring on hardware (ares'
-  RSP timing is approximate).
+`src/audio/mpcm.c` is a MultiPCM at control rate (MAME's tables and envelope
+arithmetic, the samples played by the RSP mixer). It matches MAME's
+sample-accurate emulation closely (34 to 56 dB signal-to-error on synthetic
+cases, `tools/mpcm_check`; per 20 ms window within 1.5 dB on the console,
+`sloptona64-audiotest.z64`). But the arcade's driver writes the chips' registers
+at 868 Hz, and following that live means a mixer round per register update:
+16 voices took 73 to 87% of real time in ares. Longer control blocks are
+cheaper but put writes up to a block late (2 to 9 dB level errors per window
+at 128 to 1024 samples). Recording the arcade's output is both more faithful
+and far cheaper, so the game does that; the engine stays as a measured
+alternative.
 
 ## Known differences
 
-- **Chip saturation.** MAME clamps each MultiPCM's sum to 16 bits before the
-  board mixes the two chips. The N64 mixer saturates only its final output,
-  so a moment loud enough to clip one MultiPCM in the arcade clips later (or
-  not at all) here.
-- **Interpolation.** Catmull-Rom on the RSP, where MAME's MultiPCM uses a
-  one-sample-late linear interpolation (aliasing at upward pitch).
-- **Voice stealing.** The music is a separate stream, so effects never take
-  voices from it (in the arcade they share the 56 voices).
-
-## Open choices
-
-- Output rate: 44,100 Hz now (closest to the chips' 44,643). 32,000 Hz cuts
-  the RSP's mixing cost by about a quarter; the measurements above suggest it
-  will be needed.
-- Music codec: VADPCM (decoded on the RSP, nearly free on the CPU, about
-  3.6:1) or Opus (several times smaller, costs CPU and RSP). To be decided
-  from the soundtrack's total length and the frame budget.
+- Effects are recorded one at a time, from the boot state. In the arcade they
+  share the 56 voices with the music and can steal voices from it (cutting a
+  music note); here the music is untouched.
+- The race pieces' repeat is a 50 ms crossfade, not the arcade's exact second
+  pass (which differs from the first only in phase).
+- The RSP resamples the recordings from 44,643 Hz to the output rate
+  (Catmull-Rom); the music is otherwise the arcade's output, ULC-coded.

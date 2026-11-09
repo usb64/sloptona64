@@ -8,9 +8,11 @@ Daytona USA (Sega Model 2, 1993) on the Nintendo 64, for real hardware.
   on the N64's CPU;
 - the floating-point layer that makes that code produce arcade-identical
   results on the VR4300;
-- the live sound-effects engine (a MultiPCM at control rate on libdragon's
-  RSP mixer), checked against MAME's MultiPCM on the host and on the
-  console ([docs/audio.md](docs/audio.md), with its open problems).
+- the audio pipeline: the arcade's music and effects rendered from your ROM
+  set through the recompiled sound program and MAME's MultiPCM, loops found
+  and seamed, coded for the cartridge (ULC for music: 32 minutes in 28 MB),
+  with decode costs measured on the console ([docs/audio.md](docs/audio.md));
+  building from a ROM set: [docs/building.md](docs/building.md).
 
 The renderer, the music renderer and the game loop are next (see
 [Roadmap](#roadmap)).
@@ -108,9 +110,8 @@ canonical) form of those structs; that is the next step for the self-test.
 2. The game loop on N64: upstream's per-tick sequence (`code/practice.c`)
    without the Dreamcast/enDjinn layer; controller input; checkpoint replay of
    upstream's scripted races, compared row for row on the console.
-3. Audio: fix the resident-sample deviation and cut the mixing cost
-   ([docs/audio.md](docs/audio.md)); connect upstream's native sound
-   sequencer to the engine; the offline music renderer (needs a ROM set).
+3. Audio: the engine layers' tables, loops for the five held effects, one
+   make target for the whole pipeline, the in-game player.
 4. Renderer: world, cars, sky, HUD, 2D screens on tiny3d.
 5. Performance and memory work for real hardware (Expansion Pak expected).
 

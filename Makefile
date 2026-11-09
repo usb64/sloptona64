@@ -122,6 +122,23 @@ $(BUILD_DIR)/sloptona64-audiotest.elf: $(AUDIOTEST_SRCS:%.c=$(BUILD_DIR)/%.o)
 sloptona64-audiotest.z64: $(BUILD_DIR)/audiotest.dfs
 sloptona64-audiotest.z64: N64_ROM_TITLE = "sloptona64 audiotest"
 
+# ---------------------------------------------------------------------------
+# Music codec cost test (musictest/main.c): needs your ROM set's rendered
+# music (docs/building.md, build/romdata), so it is not part of `all`.
+MUSICTEST_FS := $(BUILD_DIR)/musictest/filesystem
+MUSICTEST_TRACK ?= t04
+$(MUSICTEST_FS)/m_vadpcm.wav64 $(MUSICTEST_FS)/m_ulc.wav64 $(MUSICTEST_FS)/m_opus.wav64: build/romdata/music-final/$(MUSICTEST_TRACK).wav
+	@mkdir -p $(MUSICTEST_FS)/tmp
+	$(N64_AUDIOCONV) --wav-compress 1 -o $(MUSICTEST_FS)/tmp $< && mv $(MUSICTEST_FS)/tmp/$(MUSICTEST_TRACK).wav64 $(MUSICTEST_FS)/m_vadpcm.wav64
+	$(N64_AUDIOCONV) --wav-compress ulc,quality=70 -o $(MUSICTEST_FS)/tmp $< && mv $(MUSICTEST_FS)/tmp/$(MUSICTEST_TRACK).wav64 $(MUSICTEST_FS)/m_ulc.wav64
+	$(N64_AUDIOCONV) --wav-compress 3 -o $(MUSICTEST_FS)/tmp $< && mv $(MUSICTEST_FS)/tmp/$(MUSICTEST_TRACK).wav64 $(MUSICTEST_FS)/m_opus.wav64
+	rmdir $(MUSICTEST_FS)/tmp
+$(BUILD_DIR)/musictest.dfs: N64_MKDFS_ROOT = $(MUSICTEST_FS)
+$(BUILD_DIR)/musictest.dfs: $(MUSICTEST_FS)/m_vadpcm.wav64 $(MUSICTEST_FS)/m_ulc.wav64 $(MUSICTEST_FS)/m_opus.wav64
+$(BUILD_DIR)/sloptona64-musictest.elf: $(BUILD_DIR)/musictest/main.o
+sloptona64-musictest.z64: $(BUILD_DIR)/musictest.dfs
+sloptona64-musictest.z64: N64_ROM_TITLE = "sloptona64 musictest"
+
 check: sloptona64-selftest.z64 sloptona64-audiotest.z64
 	tools/check_fpu_object.sh $(BUILD_DIR)/src/platform/fpu_ieee.o
 	tools/run-ares.sh sloptona64-selftest.z64 --timeout 300 --until "SELFTEST END"

@@ -2,6 +2,11 @@
 #define SLOPTONA64_MPCM_H
 /* MultiPCM (Yamaha YMW-258-F / Sega 315-5560) at control rate.
  *
+ * Not used by the game: the arcade's sound driver writes the chips' registers
+ * at 868 Hz, and following it live costs the N64 too much (docs/audio.md).
+ * The game plays recordings rendered offline (tools/render_audio) instead.
+ * Kept, with its checks, as a measured alternative.
+ *
  * The Model 1/2 sound board has two of these 28-voice sample players. This is
  * the chip's register interface and state, with MAME's arithmetic (as
  * transplanted in upstream's src/runtime/multipcm.cpp: the same integer pitch,
@@ -26,8 +31,9 @@
 #define MPCM_CHIPS        2
 #define MPCM_SLOTS        28
 #define MPCM_VOICES       (MPCM_CHIPS * MPCM_SLOTS)
-#define MPCM_BLOCK        64          /* chip samples per control block */
-#define MPCM_BLOCK_ATTACK 8           /* while a voice is in its attack */
+#define MPCM_BLOCK        64          /* default chip samples per control block */
+#define MPCM_BLOCK_ATTACK 8           /* default while a voice is in its attack */
+#define MPCM_BLOCK_MAX    1024
 
 /* A sample as its 12-byte header in the sample ROM describes it. */
 typedef struct {
@@ -89,6 +95,7 @@ typedef struct {
     uint32_t rom_bytes[MPCM_CHIPS];
     mpcm_backend_t backend;
     float chip_gain;                     /* the board's mix gain per MultiPCM (0.5) */
+    unsigned block, block_attack;        /* control block lengths, chip samples */
     float rate;                          /* chip samples per second: clock / 224 */
     unsigned bank[MPCM_CHIPS];
     unsigned cur_slot[MPCM_CHIPS], address[MPCM_CHIPS];
@@ -108,12 +115,17 @@ void mpcm_init(mpcm_t *m, uint32_t clock, const uint8_t *const rom[MPCM_CHIPS],
 /* A register write, as MultiPcm::write: offset 0 data, 1 slot, 2 register. */
 void mpcm_write(mpcm_t *m, unsigned chip, unsigned offset, uint8_t data);
 void mpcm_set_bank(mpcm_t *m, unsigned chip, unsigned bank);
-/* Advance n chip samples (1..MPCM_BLOCK): one control block. Register writes
- * since the previous call take effect at its start. */
+/* Control block lengths in chip samples (default MPCM_BLOCK and
+ * MPCM_BLOCK_ATTACK; at most MPCM_BLOCK_MAX). Longer blocks cost the CPU and
+ * the mixer less (fewer, longer mixing rounds) and delay register writes by
+ * up to a block. */
+void mpcm_set_blocks(mpcm_t *m, unsigned steady, unsigned attack);
+/* Advance n chip samples (1..MPCM_BLOCK_MAX): one control block. Register
+ * writes since the previous call take effect at its start. */
 void mpcm_advance(mpcm_t *m, unsigned n);
-/* The block length to use next: MPCM_BLOCK_ATTACK while any voice is in its
+/* The block length to use next: the attack length while any voice is in its
  * attack (the envelope's fastest and most curved phase) or about to start,
- * else MPCM_BLOCK. */
+ * else the steady length. */
 unsigned mpcm_block_hint(const mpcm_t *m);
 /* Voices the backend is playing. */
 unsigned mpcm_sounding(const mpcm_t *m);

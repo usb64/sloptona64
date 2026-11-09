@@ -1,0 +1,20 @@
+diff --git a/src/runtime/rom_import.cpp b/src/runtime/rom_import.cpp
+index 793cc11..bfb8a9f 100644
+--- a/src/runtime/rom_import.cpp
++++ b/src/runtime/rom_import.cpp
+@@ -59,8 +59,15 @@ const Load kDaytona93[] = {
+     {"mpr-16517.27", 0x4705D3DD, Textures, 0x800000, 0x200000},
+     {"mpr-16516.26", 0xA260D45D, Textures, 0x800002, 0x200000},
+     // the sound board's 68000 program (ROM_LOAD16_WORD_SWAP)
++#ifdef M2_DAYTONA93_REVA_SOUND
++    // Older MAME daytona93 sets carry Revision A's sound program instead
++    // (sloptona64: patches/upstream/0001-daytona93-reva-sound.patch).
++    {"epr-16720.7", 0x8E73CFFD, SoundProgram, 0x000000, 0x020000},
++    {"epr-16721.8", 0x1BB3B7B7, SoundProgram, 0x020000, 0x020000},
++#else
+     {"epr-16489.7", 0xC20E543E, SoundProgram, 0x000000, 0x020000},
+     {"epr-16490.8", 0xC24EDAAB, SoundProgram, 0x020000, 0x020000},
++#endif
+     SHARED_LOADS,
+ };
+ 

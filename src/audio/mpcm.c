@@ -58,6 +58,8 @@ void mpcm_init(mpcm_t *m, uint32_t clock, const uint8_t *const rom[MPCM_CHIPS],
     for (unsigned c = 0; c < MPCM_CHIPS; ++c) { m->rom[c] = rom[c]; m->rom_bytes[c] = rom_bytes[c]; }
     m->backend = *backend;
     m->chip_gain = 0.5f;
+    m->block = MPCM_BLOCK;
+    m->block_attack = MPCM_BLOCK_ATTACK;
     m->rate = (float)clock / 224;
     for (int32_t level = 0; level < 0x80; ++level) {
         const float vol_db = (float)level * (-24.0f) / 64.0f;
@@ -334,7 +336,7 @@ static void slot_values(const mpcm_t *m, const mpcm_slot_t *s, double *freq, flo
 
 void mpcm_advance(mpcm_t *m, unsigned n) {
     const mpcm_backend_t *b = &m->backend;
-    if (n == 0 || n > MPCM_BLOCK) n = MPCM_BLOCK;
+    if (n == 0 || n > MPCM_BLOCK_MAX) n = MPCM_BLOCK_MAX;
     for (unsigned v = 0; v < MPCM_VOICES; ++v) {
         mpcm_slot_t *s = &m->slots[v];
         double freq; float gain, left, right;
@@ -372,9 +374,14 @@ void mpcm_advance(mpcm_t *m, unsigned n) {
 unsigned mpcm_block_hint(const mpcm_t *m) {
     for (unsigned v = 0; v < MPCM_VOICES; ++v) {
         const mpcm_slot_t *s = &m->slots[v];
-        if (s->restart || (s->playing && s->env.state == ATTACK)) return MPCM_BLOCK_ATTACK;
+        if (s->restart || (s->playing && s->env.state == ATTACK)) return m->block_attack;
     }
-    return MPCM_BLOCK;
+    return m->block;
+}
+
+void mpcm_set_blocks(mpcm_t *m, unsigned steady, unsigned attack) {
+    m->block = steady < 1 ? 1 : steady > MPCM_BLOCK_MAX ? MPCM_BLOCK_MAX : steady;
+    m->block_attack = attack < 1 ? 1 : attack > m->block ? m->block : attack;
 }
 
 unsigned mpcm_sounding(const mpcm_t *m) {
