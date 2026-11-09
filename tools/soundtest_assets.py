@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""Audio files and index for the sound test ROM (and, later, the game).
+
+    soundtest_assets.py ROMDATA OUT_FS
+
+ROMDATA: build/romdata, with music/ and effects/ from tools/render_audio
+(music.tsv, tNN.wav; effects.tsv, eCCCCCC.wav). OUT_FS: the ROM's filesystem
+directory. Writes:
+
+  music/tNN.wav64   every music piece: the race pieces through music_loops.py
+                    (loop found, seam crossfaded), the others as rendered;
+                    +6 dB (the MultiPCM output peaks at -6 dBFS after the
+                    board's 0.5 mix); ULC, VBR quality ULC_QUALITY (env, 70)
+  sfx/eCCCCCC.wav64 every effect the game sends (upstream recipes/sfx-banks.txt,
+                    without the engine layers): +6 dB, mono when left equals
+                    right; VADPCM
+  index.txt         one line per file: kind (M/S), path, loops (0/1), title
+
+Titles of the music are the sound program's own sound-test labels, as
+upstream's include/audio/music_map.h records them. Everything written is
+ROM-derived: keep it out of git. Needs numpy and audioconv64 (N64_INST).
+"""
+import csv
+import os
+import re
+import subprocess
+import sys
+import wave
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+UPSTREAM_DN = os.path.join(HERE, "..", "extern", "daytona-arcade-recomp", "platform", "dreamcast-native")
+AUDIOCONV = os.path.join(os.environ.get("N64_INST", "/opt/libdragon"), "bin", "audioconv64")
+ULC_QUALITY = os.environ.get("ULC_QUALITY", "70")
+GAIN = 2.0  # +6 dB
+
+
+def read_wav(path):
+    with wave.open(path) as w:
+        rate = w.getframerate()
+        data = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2").reshape(-1, 2).astype(np.float64)
+    return data, rate
+
+
+def write_wav(path, data, rate):
+    channels = 1 if data.ndim == 1 else data.shape[1]
+    with wave.open(path, "wb") as w:
+        w.setnchannels(channels)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(np.clip(np.round(data), -32768, 32767).astype("<i2").tobytes())
+
+
+def convert(src, out_dir, args):
+    subprocess.run([AUDIOCONV] + args + ["-o", out_dir, src], check=True, stdout=subprocess.DEVNULL)
+
+
+def music_titles():
+    titles = {}
+    text = open(os.path.join(UPSTREAM_DN, "include", "audio", "music_map.h")).read()
+    for line in text.splitlines():
+        entries = re.findall(r"\{0x([0-9a-f]{6}), (\d+), (\d)\}", line)
+        label = re.search(r"/\*\s*(.*?)\s*\*/", line)
+        for command, track, _ in entries:
+            # A lone entry's comment is its title; comments that start with a
+            # command range describe a group, not a piece.
+            if label and len(entries) == 1 and not label.group(1).startswith("ae1"):
+                titles[int(track)] = label.group(1)
+            elif 0xae1010 <= int(command, 16) <= 0xae102a:
+                titles[int(track)] = "Name entry piece %s" % command
+            else:
+                titles[int(track)] = "Unused piece %s" % command
+    return titles
+
+
+def used_effects():
+    """(command, category) of every effect the game sends, engine layers aside."""
+    out = []
+    for line in open(os.path.join(UPSTREAM_DN, "recipes", "sfx-banks.txt")):
+        line = line.split("#")[0].split()
+        if len(line) < 3:
+            continue
+        group = line[0]
+        for item in line[2:]:
+            if re.fullmatch(r"e\d-e\d", item):
+                continue  # the engine layers: played from tables, not recordings
+            a, _, b = item.partition("-")
+            first = int(a, 16)
+            last = int(b, 16) if b else first
+            for c in range(first, last + 1):
+                if c <= 0xffff:  # 9exx: a kit note at velocity 127
+                    out.append(("%04x7f" % c, "Kit note %02x" % (c & 0xff)))
+                else:
+                    out.append(("%06x" % c, ("Announcer %06x" if group == "voices" else "Race cue %06x") % c))
+    return out
+
+
+def main():
+    if len(sys.argv) != 3:
+        sys.exit(__doc__)
+    romdata, out = sys.argv[1:]
+    music_in = os.path.join(romdata, "music")
+    work = os.path.join(romdata, "soundtest-work")
+    for d in (os.path.join(out, "music"), os.path.join(out, "sfx"), work):
+        os.makedirs(d, exist_ok=True)
+    index = []
+
+    titles = music_titles()
+    rows = list(csv.DictReader(open(os.path.join(music_in, "music.tsv")), delimiter="\t"))
+    rows.sort(key=lambda r: int(r["track"]))
+    for r in rows:
+        track = int(r["track"])
+        name = "t%02d" % track
+        src = os.path.join(music_in, name + ".wav")
+        final = os.path.join(work, name + ".wav")
+        loop_args = []
+        if r["loops"] == "1":
+            result = subprocess.run([sys.executable, "-I", os.path.join(HERE, "music_loops.py"), src, final],
+                                    check=True, capture_output=True, text=True).stdout
+            offset = re.search(r"loop_offset=(\d+|none)", result).group(1)
+            if offset != "none":
+                loop_args = ["--wav-loop-offset", offset]
+        else:
+            data, rate = read_wav(src)
+            write_wav(final, data * GAIN, rate)
+        convert(final, os.path.join(out, "music"), ["--wav-compress", "ulc,quality=" + ULC_QUALITY] + loop_args)
+        index.append(("M", "music/%s.wav64" % name, 1 if loop_args else 0, titles.get(track, name)))
+        print("music", name, titles.get(track, ""), "loop" if loop_args else "")
+
+    for command, title in used_effects():
+        src = os.path.join(romdata, "effects", "e%s.wav" % command)
+        if not os.path.exists(src):
+            print("effect %s: not rendered (silent)" % command)
+            continue
+        data, rate = read_wav(src)
+        data = data * GAIN
+        if np.max(np.abs(data[:, 0] - data[:, 1])) <= 1.0:
+            data = data[:, 0]
+        final = os.path.join(work, "e%s.wav" % command)
+        write_wav(final, data, rate)
+        convert(final, os.path.join(out, "sfx"), ["--wav-compress", "1"])
+        index.append(("S", "sfx/e%s.wav64" % command, 0, title))
+
+    with open(os.path.join(out, "index.txt"), "w") as f:
+        for kind, path, loops, title in index:
+            f.write("%s\t%s\t%d\t%s\n" % (kind, path, loops, title))
+    print("%d files" % len(index))
+
+
+if __name__ == "__main__":
+    main()

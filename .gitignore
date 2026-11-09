@@ -8,3 +8,4 @@ roms/
 assets/
 *.zip
 *.7z
+__pycache__/

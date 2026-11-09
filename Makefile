@@ -139,6 +139,29 @@ $(BUILD_DIR)/sloptona64-musictest.elf: $(BUILD_DIR)/musictest/main.o
 sloptona64-musictest.z64: $(BUILD_DIR)/musictest.dfs
 sloptona64-musictest.z64: N64_ROM_TITLE = "sloptona64 musictest"
 
+# ---------------------------------------------------------------------------
+# Sound test ROM (soundtest/main.c): every music piece and every sound the
+# game plays, at the player's control. Needs your ROM set's renders in
+# build/romdata (docs/building.md); `make soundtest`. Not part of `all`, and
+# the ROM must not be distributed: it holds ROM-derived audio.
+SOUNDTEST_FS := $(BUILD_DIR)/soundtest/filesystem
+$(SOUNDTEST_FS)/index.txt: tools/soundtest_assets.py tools/music_loops.py build/romdata/music/music.tsv build/romdata/effects/effects.tsv
+	python3 -I tools/soundtest_assets.py build/romdata $(SOUNDTEST_FS)
+$(BUILD_DIR)/soundtest.dfs: N64_MKDFS_ROOT = $(SOUNDTEST_FS)
+$(BUILD_DIR)/soundtest.dfs: $(SOUNDTEST_FS)/index.txt
+$(BUILD_DIR)/sloptona64-soundtest.elf: $(BUILD_DIR)/soundtest/main.o
+sloptona64-soundtest.z64: $(BUILD_DIR)/soundtest.dfs
+sloptona64-soundtest.z64: N64_ROM_TITLE = "Daytona sound test"
+soundtest: sloptona64-soundtest.z64
+.PHONY: soundtest
+# The same with scripted button presses, for emulator runs without input.
+$(BUILD_DIR)/soundtest-demo/main.o: soundtest/main.c
+	@mkdir -p $(dir $@)
+	$(CC) -c $(CFLAGS) -DSOUNDTEST_DEMO -o $@ $<
+$(BUILD_DIR)/sloptona64-soundtest-demo.elf: $(BUILD_DIR)/soundtest-demo/main.o
+sloptona64-soundtest-demo.z64: $(BUILD_DIR)/soundtest.dfs
+sloptona64-soundtest-demo.z64: N64_ROM_TITLE = "Daytona sound test"
+
 check: sloptona64-selftest.z64 sloptona64-audiotest.z64
 	tools/check_fpu_object.sh $(BUILD_DIR)/src/platform/fpu_ieee.o
 	tools/run-ares.sh sloptona64-selftest.z64 --timeout 300 --until "SELFTEST END"
