@@ -26,4 +26,6 @@ int race_tick(const race_input_t *in);
 void race_frame(render_frame_t *f, const uint16_t *catalog, unsigned catalog_count, render_object_t *objects,
                 unsigned room);
 void race_status(race_status_t *s);
+/* The model address of each catalogue entry (for the player's parts, named by address). */
+void race_set_catalog(const uint32_t *addresses, unsigned count);
 #endif

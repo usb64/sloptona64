@@ -21,6 +21,7 @@
 #include "settings.h"
 #include "steer_curve.h"
 #include "race_sound.h"
+#include "player_wheels.h"   /* generated: tools/native/player_wheels.py */
 
 static nm_race_scene_t race;
 static nm_intro_scene_t presentation;   /* only view, cells, detail, reflection: as practice.c */
@@ -34,6 +35,8 @@ static uint8_t steer_table[256];
 static nm_controls_t last;
 static uint32_t view_held;
 static unsigned transmission;
+static const uint32_t *catalog_addresses;  /* the catalogue's model addresses (race_set_catalog) */
+static unsigned catalog_address_count;
 static nm_race_cameras_t cameras = { nm_race_keyed_tracks,
 #ifdef NM_RACE_VIEW_DATA
     nm_race_pit_view_tracks,
@@ -122,6 +125,37 @@ int race_tick(const race_input_t *in) {
     return 1;
 }
 
+/* The catalogue entry of a model address (the race-car export's instances). */
+static unsigned catalog_entry(uint32_t address) {
+    for (unsigned i = 0; i < catalog_address_count; ++i) if (catalog_addresses[i] == address) return i;
+    return UINT32_MAX;
+}
+
+/* The player's car as render/scene/practice.c draws it (nm_practice_render_player_car): its own part list
+ * (player_parts.h) for the view's show bits. Not yet: the damaged bodies and hoods (car-damage.dnb), the glass's
+ * own RAM model (the opponents' is drawn) and the pit crew's wheels off. */
+static unsigned player_parts(const float view[12], const uint16_t *catalog, unsigned catalog_count,
+                             render_object_t *out, unsigned n, unsigned room) {
+    const nm_player_t *car = &race.cars[0].car;
+    const unsigned show = nm_player_show((uint32_t)race.camera_frame.mode, race.camera_frame.eye);
+    const unsigned mask = nm_player_part_mask(show);
+    float matrices[NM_PLAYER_PARTS][12];
+    if (!nm_player_parts_shown(math, car, view, player_wheel_offsets, show, matrices)) return n;
+    for (unsigned part = 0; part < NM_PLAYER_PARTS; ++part) {
+        if (!(mask & (1u << part))) continue;
+        uint32_t model = nm_player_part_model(part, transmission);
+        if (part == NM_PLAYER_PART_BODY && (show & NM_PLAYER_SHOW_HOOD)) model = nm_player_hood_models[0];
+        unsigned entry = catalog_entry(model);
+        if (part == NM_PLAYER_PART_GLASS) entry = nm_intro_window_models[0];
+        if (entry < catalog_count && catalog[entry] != 0xffff && n < room) {
+            out[n].mesh = catalog[entry];
+            memcpy(out[n].matrix, matrices[part], 48);
+            ++n;
+        }
+    }
+    return n;
+}
+
 /* What render/scene/practice.c draws of the cars (nm_practice_render_parts, the
  * race's case): in the detail pass's order, each car at its level of detail:
  * body (and a crash attachment), window and wheels, shadow. `catalog` maps
@@ -135,9 +169,8 @@ static unsigned car_parts(const float view[12], float focus, const uint16_t *cat
             out[n].mesh = catalog[m_]; memcpy(out[n].matrix, (mtx), 48); ++n; } } while (0)
     for (unsigned ordinal = 0; ordinal < race.count; ++ordinal) {
         const unsigned i = presentation.detail_order[ordinal];
-        /* The player's car is not in the detail pass: practice.c draws it on its own (with its damage bodies
-         * and the in-car view's hood; not here yet). Meanwhile, the race body at the highest level. */
-        const unsigned level = i == 0 ? 4u : presentation.detail_level[i];
+        const unsigned level = presentation.detail_level[i];
+        if (i == 0) { n = player_parts(view, catalog, catalog_count, out, n, room); continue; }
         if (!level || i >= sizeof nm_intro_body_models / sizeof nm_intro_body_models[0]) continue;
         const nm_player_t *car = &race.cars[i].car;
         float body[12], M[12];
@@ -189,4 +222,9 @@ void race_status(race_status_t *s) {
     s->laps = road.total_laps;
     s->speed_index = car->speed_index;
     s->remaining = race.award.remaining;
+}
+
+void race_set_catalog(const uint32_t *addresses, unsigned count) {
+    catalog_addresses = addresses;
+    catalog_address_count = count;
 }

@@ -284,7 +284,12 @@ $(GAME_FS)/course0.scn: $(SCENE_FS)/course0.scn $(SCENE_FS)/sky0.sky
 	cp $(SCENE_FS)/course0.scn $(SCENE_FS)/sky0.sky $(GAME_FS)/
 $(BUILD_DIR)/game.dfs: N64_MKDFS_ROOT = $(GAME_FS)
 $(BUILD_DIR)/game.dfs: $(GAME_FS)/cars.act $(GAME_FS)/drive.dnd $(GAME_FS)/course0.scn
-GAME_CFLAGS := -Isrc/render -Isrc/platform $(NATIVE_CFLAGS)
+GAME_GEN := $(BUILD_DIR)/game/gen
+$(GAME_GEN)/player_wheels.h: tools/native/player_wheels.py
+	@mkdir -p $(dir $@)
+	python3 -I tools/native/player_wheels.py $(M2IMAGES)/program.bin $@
+$(BUILD_DIR)/game/race.o: $(GAME_GEN)/player_wheels.h
+GAME_CFLAGS := -Isrc/render -Isrc/platform -I$(GAME_GEN) $(NATIVE_CFLAGS)
 $(BUILD_DIR)/game/%.o: CFLAGS += $(GAME_CFLAGS)
 $(BUILD_DIR)/sloptona64.elf: $(BUILD_DIR)/game/main.o $(BUILD_DIR)/game/race.o $(RENDER_OBJS) \
     $(RACE_OBJS) $(BUILD_DIR)/src/platform/fpu_ieee.o $(BUILD_DIR)/libsoftfloat.a

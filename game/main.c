@@ -26,9 +26,11 @@ static unsigned catalog_count;
 static void load_catalog(const char *name) {
     int size;
     uint8_t *data = asset_load(name, &size);
-    assertf(data && !memcmp(data, "CAT1", 4), "%s: not a model catalogue", name);
+    assertf(data && !memcmp(data, "CAT2", 4), "%s: not a model catalogue", name);
     catalog_count = (uint32_t)data[4] << 24 | data[5] << 16 | data[6] << 8 | data[7];
-    catalog = (uint16_t *)(data + 8);   /* big-endian halfwords, as the CPU reads them */
+    /* Big-endian words and halfwords, as the CPU reads them. */
+    race_set_catalog((const uint32_t *)(data + 8), catalog_count);
+    catalog = (uint16_t *)(data + 8 + 4 * catalog_count);
 }
 
 static race_input_t read_pad(int *start_latch) {

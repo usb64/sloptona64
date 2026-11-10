@@ -39,8 +39,9 @@ batch starts on a pair), positions in 1/2^shift units.
 
 The second form converts a model catalogue (m2segment --export-native-race-
 cars: the 40 cars' bodies, wheels, windows and shadows in the order upstream's
-tables number them) and writes OUT.cat: "CAT1", the instance count, each
-instance's mesh number (halfwords; 0xffff for an instance without faces).
+tables number them) and writes OUT.cat: "CAT2", the instance count, each
+instance's model address (words), then its mesh number (halfwords; 0xffff
+for an instance without faces).
 
 OUT.afr (read a frame at a time), big-endian: "AFR2", frames, first frame,
 the most objects, vertices and batches of any frame, an offset per frame, the
@@ -358,8 +359,10 @@ def main():
 
     if not args.trace:
         # The catalogue's index: each instance's mesh number (0xffff: no faces).
+        addresses = [int(p[1]) for p in cc.rows(os.path.join(args.objects, "instances.txt"))]
         with open(args.index_output, "wb") as out:
-            out.write(struct.pack(">4sI", b"CAT1", len(catalog)))
+            out.write(struct.pack(">4sI", b"CAT2", len(catalog)))
+            out.write(struct.pack(">%dI" % len(catalog), *addresses))
             out.write(struct.pack(">%dH" % len(catalog), *(mesh_number.get(m, 0xFFFF) for m in catalog)))
         print("catalogue: %d instances, %d meshes, %d materials, %d batches, %d faces (skipped %d checker), %d KiB"
               % (len(catalog), len(meshes), len(materials), len(batches), len(face_records), skipped,
