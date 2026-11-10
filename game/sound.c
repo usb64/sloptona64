@@ -52,7 +52,15 @@ void sound_init(void) {
     debugf("SOUND %u effects\n", effect_count);
 }
 
+static int music_off;
+
+void sound_music_enable(int on) {
+    music_off = !on;
+    if (music_off && music) { mixer_ch_stop(MUSIC_CH); wav64_close(music); music = NULL; }
+}
+
 static void play_music(unsigned track, int loops) {
+    if (music_off) return;
 #ifdef SOUND_NO_MUSIC
     (void)track; (void)loops; return;
 #endif

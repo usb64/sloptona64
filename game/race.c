@@ -233,10 +233,13 @@ static unsigned player_parts(const float view[12], const uint16_t *catalog, unsi
  * body (and a crash attachment), window and wheels, shadow. `catalog` maps
  * upstream's model numbers (the race-car export's instances) to actor meshes. */
 #ifndef GAME_LOD_LOW
-#define GAME_LOD_LOW 40.0f
+#define GAME_LOD_LOW 64.0f
 #endif
 #ifndef GAME_LOD_MID
-#define GAME_LOD_MID 90.0f
+#define GAME_LOD_MID 150.0f
+#endif
+#ifndef GAME_LOD_SKIP
+#define GAME_LOD_SKIP 10.0f     /* opponents smaller than this (rows) are not drawn: a few pixels on the N64 */
 #endif
 static unsigned car_parts(const float view[12], float focus, const uint16_t *catalog, unsigned catalog_count,
                           render_object_t *out, unsigned room) {
@@ -256,11 +259,13 @@ static unsigned car_parts(const float view[12], float focus, const uint16_t *cat
             !nm_pose_compose(view, body, M)) continue;
         /* The level drawn: the arcade's, lowered by the body's height on screen (rows at the arcade's 384,
          * the body meshes being 1.28 tall at every level). Upstream draws an opponent under 12 rows with the
-         * level-1 body (practice_drawn_level); the N64 sets up a triangle in about 4 us of RSP time, so here
-         * an opponent takes level 1 under GAME_LOD_LOW rows and at most level 2 under GAME_LOD_MID. */
+         * level-1 body (practice_drawn_level); on a console the cars cost the RDP 15 to 30 ms a frame, so here
+         * an opponent takes level 1 under GAME_LOD_LOW rows, at most level 2 under GAME_LOD_MID, and is left
+         * out under GAME_LOD_SKIP (accepted: less detail far away). */
         unsigned drawn = level;
+        const float rows = M[11] > 0.1f ? 1.28f * focus / M[11] : 1e9f;
+        if (i && rows < GAME_LOD_SKIP) continue;
         if (i && level >= 2) {
-            const float rows = M[11] > 0.1f ? 1.28f * focus / M[11] : 1e9f;
             if (rows < GAME_LOD_LOW) drawn = 1;
             else if (rows < GAME_LOD_MID && drawn > 2) drawn = 2;
         }

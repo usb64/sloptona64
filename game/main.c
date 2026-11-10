@@ -52,7 +52,8 @@ static int no_hud, toggle_at, report_dirty = 1;
 static render_options_t options;
 static const float FAR_STEPS[] = { 0, 400, 250, 1600, 3200 }, NEAR_STEPS[] = { 0, 2, 4, 8 };
 static unsigned far_step, near_step;
-enum { TOGGLES = 8 };
+enum { TOGGLES = 11 };
+static int no_music;
 
 static void toggle_change(int toggle, int delta) {
     switch (toggle) {
@@ -64,13 +65,17 @@ static void toggle_change(int toggle, int delta) {
     case 5: options.point_filter ^= 1; break;
     case 6: far_step = (far_step + 5 + delta) % 5; options.far = FAR_STEPS[far_step]; break;
     case 7: near_step = (near_step + 4 + delta) % 4; options.near = NEAR_STEPS[near_step]; break;
+    case 8: options.no_textures ^= 1; break;
+    case 9: options.half_screen ^= 1; break;
+    case 10: no_music ^= 1; sound_music_enable(!no_music); break;
     }
     render_set_options(&options);
     report_dirty = 1;
 }
 
 static void toggle_text(int toggle, char *out, size_t n) {
-    static const char *const names[] = { "scenery", "cars", "sky", "HUD", "z-buffer", "filter", "far", "near" };
+    static const char *const names[] = { "scenery", "cars", "sky", "HUD", "z-buffer", "filter", "far", "near",
+                                         "textures", "half screen", "music" };
     const char *value;
     char number[16];
     switch (toggle) {
@@ -81,7 +86,10 @@ static void toggle_text(int toggle, char *out, size_t n) {
     case 4: value = options.no_zbuf ? "OFF" : "on"; break;
     case 5: value = options.point_filter ? "POINT" : "bilinear"; break;
     case 6: snprintf(number, sizeof number, "%s%.0f", far_step ? "" : "default ", far_step ? FAR_STEPS[far_step] : 800.0f); value = number; break;
-    default: snprintf(number, sizeof number, "%s%.0f", near_step ? "" : "default ", near_step ? NEAR_STEPS[near_step] : 1.0f); value = number; break;
+    case 7: snprintf(number, sizeof number, "%s%.0f", near_step ? "" : "default ", near_step ? NEAR_STEPS[near_step] : 1.0f); value = number; break;
+    case 8: value = options.no_textures ? "OFF" : "on"; break;
+    case 9: value = options.half_screen ? "ON (left half)" : "off"; break;
+    default: value = no_music ? "OFF" : "on"; break;
     }
     snprintf(out, n, "< %s: %s >  (D-pad)", names[toggle], value);
 }

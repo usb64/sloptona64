@@ -47,7 +47,9 @@ shows the report, again hides it. It is updated every two seconds:
 While the report is up, the **D-pad** changes one setting at a time:
 left and right pick it, up and down change it. Each leaves out or simplifies
 one cost: scenery, cars, sky, HUD, z-buffer, filter (bilinear or point),
-far (draw distance), near (near plane). A photo of the report with a setting
+far (draw distance), near (near plane), textures (flat shading: what texture
+loads cost), half screen (only the left 160 columns drawn: what pixel fill
+costs), music (what decoding it costs). A photo of the report with a setting
 changed shows what that cost is.
 
 ## What to report

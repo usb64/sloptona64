@@ -37,6 +37,8 @@ void render_end(void);
 typedef struct {
     uint8_t no_scenery, no_objects, no_sky, no_zbuf, point_filter;
     uint8_t pass_timing;        /* time the RDP's passes (render_pass_times); costs a sync per pass */
+    uint8_t no_textures;        /* scenery and cars flat-shaded: what texture loads cost */
+    uint8_t half_screen;        /* draw only the left 160 columns: what pixel fill costs */
     float far;                  /* projection far plane and scenery draw distance (0: the default, 800) */
     float near;                 /* near plane (0: the default) */
 } render_options_t;

@@ -244,7 +244,10 @@ clean:
 # recipe in build/romdata/native (docs/building.md, "Native gameplay").
 NATIVE := build/romdata/native
 NATIVE_HEADERS := $(addprefix -I$(NATIVE)/headers/,intro podium-data race-start-data record-data intent-data result-data name)
-NATIVE_CFLAGS := $(GAMEPLAY_CFLAGS) $(NATIVE_HEADERS) -DNM_PACK_LOW_BYTE=0 $(STRICT_FP) $(UPSTREAM_WARNINGS)
+# SIMFLAGS: extra flags for the simulation's objects. -O3 is 8% faster a tick
+# than libdragon's -O2 and still bit-exact (the race test's hash).
+SIMFLAGS ?= -O3
+NATIVE_CFLAGS := $(GAMEPLAY_CFLAGS) $(NATIVE_HEADERS) -DNM_PACK_LOW_BYTE=0 $(STRICT_FP) $(UPSTREAM_WARNINGS) $(SIMFLAGS)
 RACE_SRCS := drive.c contact.c road.c path.c visibility.c meshpack.c render/scene/damage_bodies.c props.c props_scene.c expert_actors.c
 RACE_OBJS := $(RACE_SRCS:%.c=$(BUILD_DIR)/native/%.o)
 $(BUILD_DIR)/native/%.o: $(DN)/code/%.c

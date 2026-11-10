@@ -6,6 +6,9 @@
 void sound_init(void);
 /* One command as the game sends it to the sound board. */
 void sound_command(uint32_t command);
+/* Music off (stopped; later music commands ignored) or on again (from the next music command): for
+ * measuring what decoding it costs (the report's toggles). */
+void sound_music_enable(int on);
 /* Keep the mixer fed; call at least once a frame. */
 void sound_update(void);
 #endif

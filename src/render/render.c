@@ -354,6 +354,7 @@ static void use_material(draw_state_t *st, const mat_rec_t *mp, int modulate, co
 #ifdef RENDER_NO_TEX
     m.flags &= ~MAT_TEXTURED;
 #endif
+    if (opt.no_textures) m.flags &= ~MAT_TEXTURED;
 #ifdef RENDER_ONE_TEXTURE
     if (m.flags & MAT_TEXTURED) { static const uint8_t *one; if (!one) one = m.texels; m.texels = one; m.w = m.h = 32; }
 #endif
@@ -1173,6 +1174,7 @@ void render_begin(const render_frame_t *f) {
     rdpq_mode_dithering(DITHER_SQUARE_NONE);   /* dithered alpha would stipple alpha compare */
     rdpq_mode_end();
     t3d_viewport_attach(&viewport);
+    if (opt.half_screen) rdpq_set_scissor(0, 0, 160, 240);
     /* Pass timing: the slot's last frame is finished (render_begin waited for it below, a frame ago). */
     const uint32_t pslot = frame_count % PASS_SLOTS;
     if (pass_seen[pslot] == (1u << PASS_MARKS) - 1) {
@@ -1313,7 +1315,8 @@ void render_counts(render_counts_t *c) { *c = counts; }
 void render_set_options(const render_options_t *o) {
     /* The z-buffer and the filter are in the recorded blocks: those go, to be
      * recorded again as they are next drawn. */
-    const int rerecord = o->no_zbuf != opt.no_zbuf || o->point_filter != opt.point_filter;
+    const int rerecord = o->no_zbuf != opt.no_zbuf || o->point_filter != opt.point_filter ||
+                         o->no_textures != opt.no_textures;
     opt = *o;
     opt_near = o->near > 0 ? o->near : RENDER_NEAR;
     opt_far = o->far > 0 ? o->far : 800.0f;
