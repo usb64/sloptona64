@@ -73,10 +73,19 @@ int main(void) {
         render_frame_t f = { .focus = bef(pf + 84), .centre_y = 270.0f,
                              .sky_heading5 = be16(pf + 80), .sky_scroll = be16(pf + 82),
                              .objects = objects, .object_count = read_objects(index) };
+#ifdef SCENE_NO_OBJECTS
+        f.object_count = 0;
+#endif
+#ifdef SCENE_NO_CELLS
+        static const uint32_t no_cells[8];
+#endif
         uint32_t cells[8];
         for (int i = 0; i < 12; ++i) f.view[i] = bef(pf + 4 * i);
         for (int w = 0; w < 8; ++w) cells[w] = be32(pf + 48 + 4 * w);
         f.cells = cells;
+#ifdef SCENE_NO_CELLS
+        f.cells = no_cells;
+#endif
 #ifdef SCENE_PROFILE
         const uint64_t t0 = get_ticks();
 #endif
@@ -84,6 +93,17 @@ int main(void) {
 #ifdef SCENE_PROFILE
         const uint64_t t1 = get_ticks();
         rspq_wait();
+#ifdef RENDER_STATS
+        extern unsigned render_stat_batches, render_stat_tris, render_stat_uploads;
+        extern uint64_t render_stat_time[4];
+        if (frame % 30 == 0) debugf("STATS actors: matrix+light %lu us, colours+palettes %lu us, submission %lu us\n",
+            (unsigned long)TIMER_MICROS(render_stat_time[0]), (unsigned long)TIMER_MICROS(render_stat_time[1]),
+            (unsigned long)TIMER_MICROS(render_stat_time[2]));
+        render_stat_time[0] = render_stat_time[1] = render_stat_time[2] = 0;
+        if (frame % 30 == 0) debugf("STATS batches %u, triangles %u, texture uploads %u\n", render_stat_batches,
+                                    render_stat_tris, render_stat_uploads);
+        render_stat_batches = render_stat_tris = render_stat_uploads = 0;
+#endif
         if (frame % 30 == 0)
             debugf("PROFILE submit %lu us, then RSP/RDP %lu us\n", (unsigned long)TIMER_MICROS(t1 - t0),
                    (unsigned long)TIMER_MICROS(get_ticks() - t1));

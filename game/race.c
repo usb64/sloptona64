@@ -97,7 +97,16 @@ int race_start(const char *root, unsigned course, unsigned gearbox) {
     return 1;
 }
 
+#ifdef GAME_PROFILE
+uint64_t race_prof[4];
+#define RACE_MARK(i) do { const uint64_t n_ = get_ticks(); race_prof[i] += n_ - prof_t; prof_t = n_; } while (0)
+#else
+#define RACE_MARK(i) do { } while (0)
+#endif
 int race_tick(const race_input_t *in) {
+#ifdef GAME_PROFILE
+    uint64_t prof_t = get_ticks();
+#endif
     /* The pad as practice.c reads the Dreamcast's: the stick through the
      * steering table into the arcade's ADC decoder, the pedals over their
      * ranges (here digital: full or released). */
@@ -124,6 +133,7 @@ int race_tick(const race_input_t *in) {
     const int result = nm_race_scene_step(&race, math, &nm_intro_speeds, &contact, &road, paths, &input, 0, 0, 0,
         (race.counter_base + race.ticks) & 3u, &marks, road.profile_count, nm_intro_crash_sequences[0].rows,
         nm_intro_crash_sequences[0].count);
+    RACE_MARK(0);
     if (result == 2) return 2;          /* the finish: the podium and results come next (not yet here) */
     if (result != 1) { debugf("RACE step rejected at tick %lu\n", (unsigned long)race.ticks); return 0; }
     /* The tick's sound commands, in code/practice.c's order. */
@@ -169,9 +179,11 @@ int race_tick(const race_input_t *in) {
     if (!nm_race_scene_pit_crew(&race, cues, &cue_count)) return 0;
     for (unsigned i = 0; i < cue_count; ++i) if (race.shared.flags & NM_RACE_SOUND_GATE) sound(cues[i]);
     sound(nm_race_scene_slot(&race, in->start));
+    RACE_MARK(1);
     view_held = in->views;
     const char *why = nm_race_camera_pass(&race, &presentation, math, &scenery, &cameras, view_held);
     if (why) { debugf("RACE camera pass: %s\n", why); return 0; }
+    RACE_MARK(2);
     return 1;
 }
 
@@ -210,6 +222,12 @@ static unsigned player_parts(const float view[12], const uint16_t *catalog, unsi
  * race's case): in the detail pass's order, each car at its level of detail:
  * body (and a crash attachment), window and wheels, shadow. `catalog` maps
  * upstream's model numbers (the race-car export's instances) to actor meshes. */
+#ifndef GAME_LOD_LOW
+#define GAME_LOD_LOW 40.0f
+#endif
+#ifndef GAME_LOD_MID
+#define GAME_LOD_MID 90.0f
+#endif
 static unsigned car_parts(const float view[12], float focus, const uint16_t *catalog, unsigned catalog_count,
                           render_object_t *out, unsigned room) {
     unsigned n = 0, crash_shadows = 0;
@@ -226,9 +244,16 @@ static unsigned car_parts(const float view[12], float focus, const uint16_t *cat
         float body[12], M[12];
         if (!(i == 0 ? nm_player_part_pose(math, car, 0, body) : nm_intro_body_pose(math, car, body)) ||
             !nm_pose_compose(view, body, M)) continue;
-        /* An opponent less than 12 rows tall: the level-1 body (practice_drawn_level). */
+        /* The level drawn: the arcade's, lowered by the body's height on screen (rows at the arcade's 384,
+         * the body meshes being 1.28 tall at every level). Upstream draws an opponent under 12 rows with the
+         * level-1 body (practice_drawn_level); the N64 sets up a triangle in about 4 us of RSP time, so here
+         * an opponent takes level 1 under GAME_LOD_LOW rows and at most level 2 under GAME_LOD_MID. */
         unsigned drawn = level;
-        if (i && level >= 2 && M[11] * 12.0f > (480.0f / 384.0f) * 1.28f * focus) drawn = 1;
+        if (i && level >= 2) {
+            const float rows = M[11] > 0.1f ? 1.28f * focus / M[11] : 1e9f;
+            if (rows < GAME_LOD_LOW) drawn = 1;
+            else if (rows < GAME_LOD_MID && drawn > 2) drawn = 2;
+        }
         EMIT(nm_intro_body_models[i][6 - drawn], M);
         if (drawn <= 2 && car->boundary.damage.overlay_model) EMIT(nm_intro_crash_models[drawn - 1], M);
         const int phase = nm_intro_wheel_phase(drawn, (uint16_t)car->wheel_phase[0]);

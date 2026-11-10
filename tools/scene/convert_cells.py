@@ -32,8 +32,20 @@ Textures: CI4, the arcade's own 4-bit texels; above --max-texels (TMEM holds
 Cutouts (header word 0 bits 13-14 both set): nibble 15 transparent. Faces
 whose texture coordinates exceed tiny3d's s10.5 range are clipped into slabs.
 
-Output, big-endian (read by scene/main.c): header, camera, materials,
-batches, a 256-entry cell table. Every output is ROM-derived: build/ only.
+Static faces of one material in one chunk form one batch: a solid face's
+colour is in its vertices, exactly; a textured batch has the palette of its
+brightest face's light, and each face's vertices carry its light over that
+one, multiplied in by the RDP (exact for that face, close for the others,
+mostly turned the same way): the N64 pays about 45 us of RSP time per batch.
+
+Each cell's faces are split into a 2 x 2 grid of chunks (by face centre over
+the cell's extent in x and z), each with the bounding box of its faces: the
+arcade draws whole cells, the N64 leaves out the chunks outside the view.
+
+Output, big-endian (read by src/render/render.c): header ("SCN6", counts of
+materials, batches and chunks, 1/scale), camera, materials, batches, a
+256-entry cell table (first chunk, chunks), the chunks (first batch,
+batches, box min and max). Every output is ROM-derived: build/ only.
 """
 import argparse
 import glob
@@ -44,6 +56,7 @@ import numpy as np
 
 RACE_LIGHT = np.array([-0.45, -0.89, -0.45])
 MAX_BATCH_VERTICES = 64
+CHUNKS = 2   # chunks per cell along x and z
 GAMMA = [int(max((i - 64) * 255 / 191, 0)) for i in range(256)]
 
 
@@ -224,6 +237,20 @@ def main():
         materials.append(m)
         return material_index[key]
 
+    # Chunks: each cell's faces in a CHUNKS x CHUNKS grid over its extent in x
+    # and z (by face centre), each chunk with its bounding box, so the renderer
+    # can leave out what is outside the view.
+    cell_box = {}
+    for fc in faces:
+        v = np.array([p[:3] for p in fc["v"]])
+        lo, hi = cell_box.get(fc["cell"], (v.min(axis=0), v.max(axis=0)))
+        cell_box[fc["cell"]] = (np.minimum(lo, v.min(axis=0)), np.maximum(hi, v.max(axis=0)))
+    for fc in faces:
+        lo, hi = cell_box[fc["cell"]]
+        centre = np.mean([p[:3] for p in fc["v"]], axis=0)
+        ix, iz = (int(min(CHUNKS - 1, max(0, (centre[a] - lo[a]) * CHUNKS / max(hi[a] - lo[a], 1e-6)))) for a in (0, 2))
+        fc["unit"] = fc["cell"] * CHUNKS * CHUNKS + iz * CHUNKS + ix
+
     batches = {}
     skipped = 0
     for fc in faces:
@@ -238,9 +265,10 @@ def main():
         base = (abs(dotl) if dotl * side >= 0 else 0.0) * fc["diffuse"] + fc["ambient"]
         if specular:
             n = tuple(round(float(x), 2) for x in fc["n"])
-            key = (fc["cell"], 1, mi, n, fc["diffuse"], fc["ambient"], fc["spec_control"], fc["spec_scale"])
+            key = (fc["unit"], 1, mi, n, fc["diffuse"], fc["ambient"], fc["spec_control"], fc["spec_scale"])
         else:
-            key = (fc["cell"], 0, mi, int(max(0, min(255, base))))
+            fc["luma"] = int(max(0, min(255, base)))
+            key = (fc["unit"], 0, mi)
         batches.setdefault(key, []).append(fc)
 
     allv = np.array([v[:3] for fc in faces for v in fc["v"]])
@@ -254,8 +282,10 @@ def main():
         flist = batches[key]
         cell, kind, mi = key[0], key[1], key[2]
         m = materials[mi]
+        top = 1
         if kind == 0:
-            light = (key[3], 0.0, 0.0, 0.0, 0, 0, 0, 0, 0.0, 0.0, 0.0)
+            top = max(1, max(fc["luma"] for fc in flist))
+            light = (top, 0.0, 0.0, 0.0, 0, 0, 0, 0, 0.0, 0.0, 0.0)
         else:
             n = np.mean([fc["n"] for fc in flist], axis=0)
             n = n / (np.linalg.norm(n) or 1.0)
@@ -279,9 +309,19 @@ def main():
                 us = [u / m["sx"] for u in us]; vs = [v / m["sy"] for v in vs]
                 du = np.floor(min(us) / w) * w; dv = np.floor(min(vs) / hh) * hh
                 us = [u - du for u in us]; vs = [v - dv for v in vs]
+            # A static face's colour in its vertices: a solid face's own, exactly;
+            # a textured face's light over the batch's brightest (the palette's).
+            rgba = 0xFFFFFFFF
+            if kind == 0 and m["textured"]:
+                g = int(round(fc["luma"] * 255 / top))
+                rgba = g << 24 | g << 16 | g << 8 | 0xFF
+            elif kind == 0:
+                l = fc["luma"] >> 2
+                r = m["ramps"]
+                rgba = r[l] << 24 | r[64 + l] << 16 | r[128 + l] << 8 | 0xFF
             for (x, y, z, _, _), u, v in zip(fc["v"], us, vs):
                 chunk_v.append((int(round(x * scale)), int(round(y * scale)), int(round(z * scale)),
-                                int(round(u * 32)), int(round(v * 32))))
+                                int(round(u * 32)), int(round(v * 32)), rgba))
             for k in range(1, n - 1):
                 chunk_t.append((base_index, base_index + k, base_index + k + 1))
         flush()
@@ -319,7 +359,7 @@ def main():
         if len(verts) % 2:
             verts = verts + [verts[-1]]
         for a, b in zip(verts[0::2], verts[1::2]):
-            blob += struct.pack(">hhhHhhhHII", a[0], a[1], a[2], 0, b[0], b[1], b[2], 0, 0xFFFFFFFF, 0xFFFFFFFF)
+            blob += struct.pack(">hhhHhhhHII", a[0], a[1], a[2], 0, b[0], b[1], b[2], 0, a[5], b[5])
             blob += struct.pack(">hhhh", a[3], a[4], b[3], b[4])
         tri_off = len(blob)
         for tri in tris:
@@ -327,14 +367,26 @@ def main():
         luma, nx, ny, nz, diffuse, ambient, control, sscale, cx, cy, cz = light
         batch_records.append(struct.pack(">BBHHHII3fBBBB3f", kind, luma, mi, len(verts), len(tris), vert_off, tri_off,
                                          nx, ny, nz, diffuse, ambient, control, sscale, cx, cy, cz))
+    # Chunks in unit order; per chunk its batches and the box of their faces.
+    units = sorted({b[0] for b in out_batches})
+    unit_box = {}
+    for key, flist in batches.items():
+        v = np.array([p[:3] for fc in flist for p in fc["v"]])
+        lo, hi = unit_box.get(key[0], (v.min(axis=0), v.max(axis=0)))
+        unit_box[key[0]] = (np.minimum(lo, v.min(axis=0)), np.maximum(hi, v.max(axis=0)))
+    chunk_table = bytearray()
     cell_table = bytearray()
     for cell in range(256):
-        idx = [i for i, b in enumerate(out_batches) if b[0] == cell]
-        cell_table += struct.pack(">HH", idx[0] if idx else 0, len(idx))
-        assert idx == list(range(idx[0], idx[0] + len(idx))) if idx else True
-    header = struct.pack(">4sIIIf", b"SCN4", len(materials), len(out_batches), 0, 1.0 / scale)
+        mine = [u for u in units if u // (CHUNKS * CHUNKS) == cell]
+        cell_table += struct.pack(">HH", units.index(mine[0]) if mine else 0, len(mine))
+    for u in units:
+        idx = [i for i, b in enumerate(out_batches) if b[0] == u]
+        assert idx == list(range(idx[0], idx[0] + len(idx)))
+        lo, hi = unit_box[u]
+        chunk_table += struct.pack(">HH6f", idx[0], len(idx), *lo, *hi)
+    header = struct.pack(">4sIIIf", b"SCN6", len(materials), len(out_batches), len(units), 1.0 / scale)
     camera = struct.pack(">12f2f2f", *matrix, *focus, *center)
-    table = header + camera + b"".join(mat_records) + b"".join(batch_records) + bytes(cell_table)
+    table = header + camera + b"".join(mat_records) + b"".join(batch_records) + bytes(cell_table) + bytes(chunk_table)
     pad = (-len(table)) % 16
     with open(args.output, "wb") as out:
         out.write(table + bytes(pad) + blob)

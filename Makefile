@@ -209,6 +209,7 @@ $(BUILD_DIR)/scene.dfs: N64_MKDFS_ROOT = $(SCENE_FS)
 $(BUILD_DIR)/scene.dfs: $(SCENE_FS)/course0.scn $(SCENE_FS)/intro0.cam $(SCENE_FS)/sky0.sky $(SCENE_FS)/intro0.act
 # The renderer (src/render/render.c), shared by the viewer and the game.
 RENDER_OBJS := $(BUILD_DIR)/src/render/render.o
+$(BUILD_DIR)/src/render/render.o: CFLAGS += $(RENDERFLAGS)
 $(BUILD_DIR)/scene/main.o: CFLAGS += -Isrc/render
 $(BUILD_DIR)/sloptona64-scene.elf: $(BUILD_DIR)/scene/main.o $(RENDER_OBJS)
 sloptona64-scene.z64: $(BUILD_DIR)/scene.dfs
@@ -296,7 +297,7 @@ $(GAME_GEN)/player_wheels.h: tools/native/player_wheels.py
 	python3 -I tools/native/player_wheels.py $(M2IMAGES)/program.bin $@
 $(BUILD_DIR)/game/race.o: $(GAME_GEN)/player_wheels.h
 GAME_CFLAGS := -Isrc/render -Isrc/platform -I$(GAME_GEN) $(NATIVE_CFLAGS)
-$(BUILD_DIR)/game/%.o: CFLAGS += $(GAME_CFLAGS)
+$(BUILD_DIR)/game/%.o: CFLAGS += $(GAME_CFLAGS) $(GAMEFLAGS)
 $(BUILD_DIR)/sloptona64.elf: $(BUILD_DIR)/game/main.o $(BUILD_DIR)/game/race.o $(BUILD_DIR)/game/sound.o $(RENDER_OBJS) \
     $(RACE_OBJS) $(BUILD_DIR)/src/platform/fpu_ieee.o $(BUILD_DIR)/libsoftfloat.a
 sloptona64.z64: $(BUILD_DIR)/game.dfs
@@ -306,7 +307,7 @@ game: sloptona64.z64
 # The same driving itself (throttle held), for emulator runs without input.
 $(BUILD_DIR)/game-demo/main.o: game/main.c
 	@mkdir -p $(dir $@)
-	$(CC) -c $(CFLAGS) $(GAME_CFLAGS) -DGAME_DEMO -o $@ $<
+	$(CC) -c $(CFLAGS) $(GAME_CFLAGS) -DGAME_DEMO $(DEMOFLAGS) -o $@ $<
 $(BUILD_DIR)/sloptona64-demo.elf: $(BUILD_DIR)/game-demo/main.o $(BUILD_DIR)/game/race.o $(BUILD_DIR)/game/sound.o $(RENDER_OBJS) \
     $(RACE_OBJS) $(BUILD_DIR)/src/platform/fpu_ieee.o $(BUILD_DIR)/libsoftfloat.a
 sloptona64-demo.z64: $(BUILD_DIR)/game.dfs
