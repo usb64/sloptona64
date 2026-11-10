@@ -35,8 +35,9 @@ triangle offset, first face, faces), face records (16 bytes: the normal in
 scale, first vertex, vertices); padding to 16; blob. Vertices are tiny3d's packed pairs (each
 batch starts on a pair), positions in 1/2^shift units.
 
-OUT.afr (read a frame at a time), big-endian: "AFR1", frames, first frame,
-the most objects, vertices and batches of any frame, then an offset per frame; at each offset a count and per object the mesh
+OUT.afr (read a frame at a time), big-endian: "AFR2", frames, first frame,
+the most objects, vertices and batches of any frame, an offset per frame, the
+most draws of each mesh in one frame (halfwords, padded to 8 bytes); at each offset a count and per object the mesh
 (halfword), a zero halfword and the 12 floats of the object-to-view matrix
 (column-major 3x4 as the camera path's).
 
@@ -330,12 +331,21 @@ def main():
     # The frames.
     mesh_verts = [struct.unpack_from(">HHHHIHH", rec)[5] for rec in meshes]
     mesh_batches_n = [struct.unpack_from(">HHHHIHH", rec)[1] for rec in meshes]
+    frames = [[(mesh_number[a], m) for a, m in objs if a in mesh_number] for objs in per_frame]
+    instances = [0] * len(meshes)   # the most draws of each mesh in a frame
+    for objs in frames:
+        seen = {}
+        for k, _ in objs:
+            seen[k] = seen.get(k, 0) + 1
+        for k, n in seen.items():
+            instances[k] = max(instances[k], n)
+    table = struct.pack(">%dH" % len(meshes), *instances)
+    table += bytes((-len(table)) % 8)
     body = bytearray()
     offsets = []
-    base = 24 + 4 * count
+    base = 24 + 4 * count + len(table)
     max_objects = max_verts = max_batches = 0
-    for objs in per_frame:
-        objs = [(mesh_number[a], m) for a, m in objs if a in mesh_number]
+    for objs in frames:
         max_objects = max(max_objects, len(objs))
         max_verts = max(max_verts, sum(mesh_verts[k] for k, _ in objs))
         max_batches = max(max_batches, sum(mesh_batches_n[k] for k, _ in objs))
@@ -346,9 +356,12 @@ def main():
         while len(body) % 8:
             body.append(0)
     with open(args.frames_output, "wb") as out:
-        out.write(struct.pack(">4sIIIII", b"AFR1", count, first, max_objects, max_verts, max_batches))
+        out.write(struct.pack(">4sIIIII", b"AFR2", count, first, max_objects, max_verts, max_batches))
         out.write(struct.pack(">%dI" % count, *offsets))
+        out.write(table)
         out.write(body)
+    print("vertex buffers for every instance: %d KiB a frame"
+          % (sum(n * v * 16 for n, v in zip(instances, mesh_verts)) // 1024))
     per = [len(o) for o in per_frame]
     print("left out, as the cells have them: %s" % " ".join("%x" % a for a in duplicates))
     print("actors: %d meshes, %d materials, %d batches, %d faces (skipped %d checker), %d KiB; "
