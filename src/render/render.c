@@ -409,7 +409,7 @@ static struct {
     const uint8_t *data, *mats, *meshes, *batches;
     uint32_t nmat, nmesh, nbatch, nface;
     aface_t *faces;
-    uint8_t ***buffers;         /* per mesh, per draw in a frame: ACT_VERT_RING vertex copies */
+    struct instance **buffers;  /* per mesh, per draw in a frame (instance_get) */
     uint16_t *instances, *drawn;
     rspq_syncpoint_t done[ACT_VERT_RING];
     uint32_t max_objects, max_batches;
@@ -465,26 +465,80 @@ static void load_actors(const char *mesh_name) {
     act.max_batches = 0;
     for (uint32_t m = 0; m < act.nmesh; ++m) if (amesh_at(m).nbatch > act.max_batches) act.max_batches = amesh_at(m).nbatch;
     act.max_batches *= RENDER_MAX_OBJECTS;
-    act.pals = memalign(16, ACT_RING * act.max_batches * 32 + 16);
+    act.pals = NULL;   /* palettes live with each instance (instance_get) */
     act.matrices = malloc_uncached_aligned(16, ACT_RING * act.max_objects * sizeof(T3DMat4FP) + 16);
     act.lumas = malloc(most_faces + 1);
 }
 
-/* The vertex buffer of the `draw`th draw of mesh mi in a frame, in ring
- * half `ring`: made (from the mesh's vertices) the first time a frame
- * draws the mesh that often. */
-static uint8_t *instance_buffer(unsigned mi, unsigned draw, unsigned ring) {
+/* The `draw`th draw of a mesh in a frame: its own vertex copies and palettes,
+ * one set per ring half, and for each half a command block recorded once that
+ * draws the mesh from them. A frame then only writes the colours and runs the
+ * block (recording the commands every frame cost the CPU about 40 us a batch). */
+struct instance {
+    uint8_t *verts[ACT_VERT_RING];
+    uint16_t *pals[ACT_VERT_RING];
+    rspq_block_t *block[ACT_VERT_RING];
+};
+
+static rspq_block_t *record_instance(unsigned mi, const uint8_t *verts, const uint16_t *pals, unsigned npal) {
+    const amesh_t mesh = amesh_at(mi);
+    rspq_block_begin();
+    rdpq_mode_begin();
+    rdpq_mode_filter(FILTER_BILINEAR);
+    rdpq_mode_zbuf(true, true);
+    rdpq_mode_zmode(ZMODE_STANDARD);
+    rdpq_mode_end();
+    draw_state_t st = DRAW_STATE_INIT;
+    int in_decal = 0;
+    const uint16_t *pal = pals;
+    for (unsigned bi = 0; bi < mesh.nbatch; ++bi) {
+        const abatch_t b = abatch_at(mesh.first_batch + bi);
+        const mat_rec_t mt = mat_read(act.mats, act.data, b.material & 0x7fff);
+        /* Decals (faces on other faces: liveries) after the rest of the mesh,
+         * where the depth equals what is there. */
+        const int decal = (b.material & 0x8000) != 0;
+        if (decal != in_decal) {
+            rdpq_mode_begin();
+            rdpq_mode_zbuf(true, !decal);
+            rdpq_mode_zmode(decal ? ZMODE_DECAL : ZMODE_STANDARD);
+            rdpq_mode_end();
+            in_decal = decal;
+        }
+        use_material(&st, &mt, 1, pal, pals + npal * 16);
+        if (mt.flags & MAT_TEXTURED) pal += 16;
+        t3d_vert_load((const T3DVertPacked *)(verts + b.first_vert * 16), 0, b.nverts);
+        const uint8_t *tri = act.data + b.tri_off;
+        for (unsigned t = 0; t < b.ntris; ++t, tri += 3) t3d_tri_draw(tri[0], tri[1], tri[2]);
+        t3d_tri_sync();
+    }
+    if (in_decal) {
+        rdpq_mode_begin();
+        rdpq_mode_zbuf(true, true);
+        rdpq_mode_zmode(ZMODE_STANDARD);
+        rdpq_mode_end();
+    }
+    return rspq_block_end();
+}
+
+static struct instance *instance_get(unsigned mi, unsigned draw) {
     if (draw >= act.instances[mi]) {
         const amesh_t mesh = amesh_at(mi);
         const size_t one = (size_t)mesh.nverts * 16;
-        act.buffers[mi] = realloc(act.buffers[mi], (draw + 1) * sizeof **act.buffers);
-        uint8_t *b = memalign(16, one * ACT_VERT_RING);
-        for (unsigned k = 0; k < ACT_VERT_RING; ++k) memcpy(b + k * one, act.data + mesh.vert_off, one);
-        data_cache_hit_writeback(b, one * ACT_VERT_RING);
-        act.buffers[mi][draw] = b;
+        unsigned npal = 0;
+        for (unsigned bi = 0; bi < mesh.nbatch; ++bi)
+            npal += (mat_read(act.mats, act.data, abatch_at(mesh.first_batch + bi).material & 0x7fff).flags & MAT_TEXTURED) != 0;
+        act.buffers[mi] = realloc(act.buffers[mi], (draw + 1) * sizeof *act.buffers[mi]);
+        struct instance *in = &act.buffers[mi][draw];
+        for (unsigned k = 0; k < ACT_VERT_RING; ++k) {
+            in->verts[k] = memalign(16, one);
+            memcpy(in->verts[k], act.data + mesh.vert_off, one);
+            data_cache_hit_writeback(in->verts[k], one);
+            in->pals[k] = memalign(16, npal * 32 + 16);
+            in->block[k] = record_instance(mi, in->verts[k], in->pals[k], npal);
+        }
         act.instances[mi] = draw + 1;
     }
-    return act.buffers[mi][draw] + (size_t)ring * amesh_at(mi).nverts * 16;
+    return &act.buffers[mi][draw];
 }
 
 /* The light of a face (lighting.h upstream). Lo: the race light, To: the
@@ -527,13 +581,6 @@ static void draw_objects(const render_object_t *objects, unsigned count, const f
     float Lv[3];
     for (int a = 0; a < 3; ++a) Lv[a] = m[a] * RACE_LIGHT[0] + m[3 + a] * RACE_LIGHT[1] + m[6 + a] * RACE_LIGHT[2];
 
-    rdpq_mode_begin();
-    rdpq_mode_filter(FILTER_BILINEAR);
-    rdpq_mode_zbuf(true, true);
-    rdpq_mode_end();
-    draw_state_t st = DRAW_STATE_INIT;
-    int in_decal = 0;
-    uint16_t *pals = act.pals + (size_t)slot * act.max_batches * 16;
     T3DMat4FP *mats = act.matrices + slot * act.max_objects;
     for (unsigned k = 0; k < count; ++k) {
         const unsigned mi = objects[k].mesh;
@@ -568,8 +615,9 @@ static void draw_objects(const render_object_t *objects, unsigned count, const f
 
         /* Colours: solid faces exactly; textured batches get the palette of
          * their brightest face and each face a shade relative to it. */
-        uint8_t *verts = instance_buffer(mi, act.drawn[mi]++, ring);
-        uint16_t *pal_first = pals;
+        struct instance *in = instance_get(mi, act.drawn[mi]++);
+        uint8_t *verts = in->verts[ring];
+        uint16_t *pals = in->pals[ring], *pal_first = pals;
         for (unsigned bi = 0; bi < mesh.nbatch; ++bi) {
             const abatch_t b = abatch_at(mesh.first_batch + bi);
             const mat_rec_t mt = mat_read(act.mats, act.data, b.material & 0x7fff);
@@ -594,41 +642,12 @@ static void draw_objects(const render_object_t *objects, unsigned count, const f
         STAT_MARK(1);
 
         t3d_matrix_push(&mats[k]);
-        uint16_t *pal = pal_first;
-        for (unsigned bi = 0; bi < mesh.nbatch; ++bi) {
-            const abatch_t b = abatch_at(mesh.first_batch + bi);
-            const mat_rec_t mt = mat_read(act.mats, act.data, b.material & 0x7fff);
-            /* Decals (faces on other faces: liveries) after the rest of
-             * the mesh, where the depth equals what is there. */
-            const int decal = (b.material & 0x8000) != 0;
-            if (decal != in_decal) {
-                rdpq_mode_begin();
-                rdpq_mode_zbuf(true, !decal);
-                rdpq_mode_zmode(decal ? ZMODE_DECAL : ZMODE_STANDARD);
-                rdpq_mode_end();
-                in_decal = decal;
-            }
-            const int textured = (mt.flags & MAT_TEXTURED) != 0;
-            use_material(&st, &mt, 1, pal, pals);
-            if (textured) pal += 16;
-            t3d_vert_load((const T3DVertPacked *)(verts + b.first_vert * 16), 0, b.nverts);
-            const uint8_t *tri = act.data + b.tri_off;
-#ifdef RENDER_STATS
-            ++render_stat_batches; render_stat_tris += b.ntris;
-#endif
-#ifndef RENDER_NO_TRIS
-            for (unsigned t = 0; t < b.ntris; ++t, tri += 3) t3d_tri_draw(tri[0], tri[1], tri[2]);
-#endif
-            t3d_tri_sync();
-        }
+        rspq_block_run(in->block[ring]);
         t3d_matrix_pop(1);
+#ifdef RENDER_STATS
+        render_stat_batches += mesh.nbatch;
+#endif
         STAT_MARK(2);
-    }
-    if (in_decal) {
-        rdpq_mode_begin();
-        rdpq_mode_zbuf(true, true);
-        rdpq_mode_zmode(ZMODE_STANDARD);
-        rdpq_mode_end();
     }
 }
 
@@ -753,7 +772,14 @@ void render_begin(const render_frame_t *f) {
     float eye[3];
     for (int c = 0; c < 3; ++c) eye[c] = -(m[c * 3 + 0] * m[9] + m[c * 3 + 1] * m[10] + m[c * 3 + 2] * m[11]);
 
-    rdpq_attach(display_get(), display_get_zbuf());
+#ifdef RENDER_STATS
+    const uint64_t w0 = get_ticks();
+#endif
+    surface_t *fb = display_get();
+#ifdef RENDER_STATS
+    render_stat_time[3] += get_ticks() - w0;
+#endif
+    rdpq_attach(fb, display_get_zbuf());
     t3d_frame_start();
     t3d_viewport_attach(&viewport);
     t3d_screen_clear_depth();
@@ -792,16 +818,24 @@ void render_begin(const render_frame_t *f) {
         }
     }
     if (frame_blocks[slot]) {
+#ifdef RENDER_STATS
+        const uint64_t w1 = get_ticks();
         rspq_syncpoint_wait(frame_done[slot]);
+        render_stat_time[3] += get_ticks() - w1;
+#else
+        rspq_syncpoint_wait(frame_done[slot]);
+#endif
         rspq_block_free(frame_blocks[slot]);
         frame_blocks[slot] = NULL;
     }
+    /* The objects: per object a matrix and its recorded block, run directly
+     * (blocks called from a block being recorded cost rdpq a new buffer each). */
+    draw_objects(f->objects, f->object_count, m, frame_count);
     rspq_block_begin();
     for (unsigned v = 0; v < nvisible; ++v) {
         const uint8_t *ch = chunk_table + 28 * visible_chunks[v];
         draw_specular(be16(ch), be16(ch + 2), m, eye, slot);
     }
-    draw_objects(f->objects, f->object_count, m, frame_count);
     if (f->overlay) f->overlay(f->overlay_arg);
     frame_blocks[slot] = rspq_block_end();
     rspq_block_run(frame_blocks[slot]);

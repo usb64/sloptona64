@@ -313,7 +313,7 @@ game: sloptona64.z64
 $(BUILD_DIR)/game-demo/main.o: game/main.c
 	@mkdir -p $(dir $@)
 	$(CC) -c $(CFLAGS) $(GAME_CFLAGS) -DGAME_DEMO $(DEMOFLAGS) -o $@ $<
-$(BUILD_DIR)/sloptona64-demo.elf: $(BUILD_DIR)/game-demo/main.o $(GAME_OBJS) $(RENDER_OBJS) \
+$(BUILD_DIR)/sloptona64-demo.elf: $(BUILD_DIR)/game-demo/main.o $(GAME_OBJS) $(BUILD_DIR)/game/sampler.o $(RENDER_OBJS) \
     $(RACE_OBJS) $(BUILD_DIR)/src/platform/fpu_ieee.o $(BUILD_DIR)/libsoftfloat.a
 sloptona64-demo.z64: $(BUILD_DIR)/game.dfs
 sloptona64-demo.z64: N64_ROM_TITLE = "Daytona USA 64"

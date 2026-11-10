@@ -19,6 +19,9 @@
 #include "race.h"
 #include "sound.h"
 #include "hud_game.h"
+#ifdef GAME_SAMPLE
+#include "sampler.h"
+#endif
 
 #define TICK_HZ 57.5242
 
@@ -84,9 +87,12 @@ int main(void) {
     }
 
     static render_object_t objects[RENDER_MAX_OBJECTS];
+#ifdef GAME_SAMPLE
+    sampler_start();
+#endif
     const uint64_t start = get_ticks();
     uint64_t ticks_done = 0, window_start = start;
-    unsigned frames = 0, window_frames = 0;
+    unsigned frames __attribute__((unused)) = 0, window_frames = 0;
     float fps = 0;
     int start_latch = 0, finished = 0;
     for (;; ++frames) {
@@ -111,7 +117,13 @@ int main(void) {
             ++ticked;
 #endif
             input.start = (uint8_t)start_latch; start_latch = 0;
+#ifdef GAME_SAMPLE
+            sampler_active = 1;
+#endif
             const int r = race_tick(&input);
+#ifdef GAME_SAMPLE
+            sampler_active = 0;
+#endif
             if (r == 2) { finished = 1; debugf("GAME finish handoff at tick %llu\n", (unsigned long long)ticks_done); }
             else if (!r) { finished = 1; debugf("GAME simulation stopped at tick %llu\n", (unsigned long long)ticks_done); }
         }
@@ -141,16 +153,7 @@ int main(void) {
         rspq_wait();
         const uint64_t p4 = get_ticks();
         extern uint64_t race_prof[4];
-#ifdef RENDER_STATS
-        extern unsigned render_stat_batches, render_stat_tris, render_stat_uploads;
-        extern uint64_t render_stat_time[4];
-        if (frames % 20 == 0)
-            debugf("STATS batches %u tris %u uploads %u; actors light %lu colour %lu submit %lu us\n", render_stat_batches,
-                   render_stat_tris, render_stat_uploads, (unsigned long)TIMER_MICROS(render_stat_time[0]),
-                   (unsigned long)TIMER_MICROS(render_stat_time[1]), (unsigned long)TIMER_MICROS(render_stat_time[2]));
-        render_stat_batches = render_stat_tris = render_stat_uploads = 0;
-        render_stat_time[0] = render_stat_time[1] = render_stat_time[2] = 0;
-#endif
+
         if (frames % 20 == 0) {
             debugf("PROFILE race step %lu us, events..pit %lu us, camera pass %lu us (sums since last)\n",
                    (unsigned long)TIMER_MICROS(race_prof[0]), (unsigned long)TIMER_MICROS(race_prof[1]),
@@ -170,8 +173,22 @@ int main(void) {
         render_end();
 
         ++window_frames;
+#ifdef GAME_SAMPLE
+        if (ticks_done >= GAME_SAMPLE) { static int dumped; if (!dumped++) { sampler_dump(); debugf("SAMPLER END\n"); } }
+#endif
         if (TIMER_MICROS(get_ticks() - window_start) >= 2000000) {
             fps = window_frames / (TIMER_MICROS(get_ticks() - window_start) / 1e6f);
+#ifdef RENDER_STATS
+            {
+                extern uint64_t render_stat_time[4];
+                debugf("STATS per frame: actors light %lu, colour %lu, submit %lu, waits (display, RSP) %lu us\n",
+                       (unsigned long)(TIMER_MICROS(render_stat_time[0]) / window_frames),
+                       (unsigned long)(TIMER_MICROS(render_stat_time[1]) / window_frames),
+                       (unsigned long)(TIMER_MICROS(render_stat_time[2]) / window_frames),
+                       (unsigned long)(TIMER_MICROS(render_stat_time[3]) / window_frames));
+                render_stat_time[0] = render_stat_time[1] = render_stat_time[2] = render_stat_time[3] = 0;
+            }
+#endif
             heap_stats_t heap;
             sys_get_heap_stats(&heap);
             debugf("GAME heap %d KiB used of %d\n", heap.used / 1024, heap.total / 1024);
