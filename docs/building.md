@@ -134,8 +134,9 @@ cd extern/daytona-arcade-recomp/platform/dreamcast-native && R=../../build/rom_c
 
 (`make build/romdata/export/cells2/manifest.json build/romdata/export/cells1/manifest.json`
 first). `make game` exports and converts their scenery, palettes, skies and
-attract camera paths itself. Expert does not fit in memory yet: the boot menu
-offers Beginner and Advanced.
+attract camera paths itself. The renderer keeps only the cells in view and
+those seen lately in memory, reading the rest from the ROM as they come into
+view (src/render/render.c, `cell_load`).
 
 ### Watch mode
 

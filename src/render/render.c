@@ -71,19 +71,36 @@ static batch_rec_t batch_at(uint32_t i) {
                           { bef(p + 32), bef(p + 36), bef(p + 40) } };
 }
 
+/* The scene file stays open: its vertex section, in cell order after the
+ * materials' data, is read a cell at a time (cell_load). */
+static FILE *scene_file;
+static uint32_t scene_blob_at;          /* the blob's offset in the file */
+
 static void load_scene(const char *name) {
-    int size;
-    file = asset_load(name, &size);
-    assertf(file && !memcmp(file, "SCN7", 4), "%s: not a scene file", name);
-    nmat = be32(file + 4); nbatch = be32(file + 8); nchunk = be32(file + 12); inv_scale = bef(file + 16);
+    scene_file = fopen(name, "rb");
+    assertf(scene_file, "%s missing", name);
+    uint8_t h[20];
+    fread(h, 1, 20, scene_file);
+    assertf(!memcmp(h, "SCN7", 4), "%s: not a scene file", name);
+    nmat = be32(h + 4); nbatch = be32(h + 8); nchunk = be32(h + 12);
+    uint32_t table = 84 + nmat * 16 + nbatch * 44 + 256 * 4 + nchunk * 28;
+    table += (16 - table % 16) % 16;
+    /* Everything before the first batch's vertices stays in memory. */
+    uint8_t v[4] = { 0 };
+    if (nbatch) { fseek(scene_file, 84 + nmat * 16 + 8, SEEK_SET); fread(v, 1, 4, scene_file); }
+    const uint32_t size = table + be32(v);
+    file = memalign(16, size);
+    assertf(file, "%s: out of memory", name);
+    fseek(scene_file, 0, SEEK_SET);
+    fread(file, 1, size, scene_file);
+    scene_blob_at = table;
+    inv_scale = bef(file + 16);
     const uint8_t *cam = file + 20;
     focus[0] = bef(cam + 48); focus[1] = bef(cam + 52); center[0] = bef(cam + 56); center[1] = bef(cam + 60);
     mat_table = file + 84;
     batch_table = mat_table + nmat * 16;
     cell_table = batch_table + nbatch * 44;
     chunk_table = cell_table + 256 * 4;
-    uint32_t table = 84 + nmat * 16 + nbatch * 44 + 256 * 4 + nchunk * 28;
-    table += (16 - table % 16) % 16;
     blob = file + table;
     assertf(((uintptr_t)blob & 7) == 0, "scene data misaligned");
     data_cache_hit_writeback(file, size);
@@ -444,9 +461,8 @@ static void draw_batch(draw_state_t *st, uint32_t i, const uint16_t *pal, const 
     block_cap();
 }
 
-/* Copy of a batch's vertices with every vertex in colour `rgba`. */
-static void *recolour(const batch_rec_t *b, uint32_t rgba, uint8_t *dst) {
-    const uint8_t *src = blob + b->vert_off;
+/* Copy of a batch's vertices `src` with every vertex in colour `rgba`. */
+static void *recolour(const batch_rec_t *b, const uint8_t *src, uint32_t rgba, uint8_t *dst) {
     memcpy(dst, src, (size_t)b->verts * 16);
     for (uint32_t pair = 0; pair < b->verts / 2u; ++pair) {
         uint8_t *v = dst + pair * 32;
@@ -456,7 +472,8 @@ static void *recolour(const batch_rec_t *b, uint32_t rgba, uint8_t *dst) {
     return dst;
 }
 
-static rspq_block_t *record_cell(T3DMat4FP *model, uint32_t first, uint32_t count) {
+/* A chunk's static batches; `verts`: its cell's vertices, from blob offset `lo`. */
+static rspq_block_t *record_cell(T3DMat4FP *model, uint32_t first, uint32_t count, const uint8_t *verts, uint32_t lo) {
     rspq_block_begin();
     t3d_matrix_push(model);
     rdpq_mode_begin();
@@ -471,8 +488,8 @@ static rspq_block_t *record_cell(T3DMat4FP *model, uint32_t first, uint32_t coun
         /* Static batches carry their faces' colours in their vertices (convert_cells.py): solid ones
          * exactly, textured ones as each face's light over the palette's. */
         if (m.flags & MAT_TEXTURED)
-            draw_batch(&st, i, static_palettes + place[i] * 16, static_palettes_end, blob + b.vert_off, 1);
-        else draw_batch(&st, i, NULL, NULL, blob + b.vert_off, 0);
+            draw_batch(&st, i, static_palettes + place[i] * 16, static_palettes_end, verts + (b.vert_off - lo), 1);
+        else draw_batch(&st, i, NULL, NULL, verts + (b.vert_off - lo), 0);
     }
     t3d_matrix_pop(1);
     return rspq_block_end();
@@ -830,13 +847,84 @@ void render_init(const char *actors) {
     model_fp = malloc_uncached(sizeof(T3DMat4FP));
 }
 
+/* ---- Cells: the scenery streamed from the ROM ----------------------------- */
+/* A cell's vertices are read and its chunks' blocks recorded when it is first
+ * drawn; cells not drawn lately go when the loaded ones pass CELL_BUDGET
+ * (their vertices and blocks, as measured on the heap). A cell enters the
+ * view a few at a time, so loading one costs a frame a few milliseconds. */
+enum { CELL_BUDGET = 1024 * 1024 };
+static struct cell_cache { uint8_t *verts; uint32_t lo, bytes, last_frame; } cell_cache[256];
+static uint32_t cell_bytes;
+
+static void cell_free(unsigned c) {
+    struct cell_cache *cc = &cell_cache[c];
+    const unsigned first = be16(cell_table + 4 * c), count = be16(cell_table + 4 * c + 2);
+    for (unsigned k = first; k < first + count; ++k) {
+        if (chunks[k]) rspq_block_free(chunks[k]);
+        chunks[k] = NULL;
+    }
+    free(cc->verts);
+    cc->verts = NULL;
+    cell_bytes -= cc->bytes;
+}
+
+/* The least recently drawn cells out until `need` more bytes fit, of those
+ * the RSP is done with (drawn RING + 1 frames ago or before: render_begin has
+ * waited for that frame since). */
+static void cells_evict(uint32_t frame, uint32_t need) {
+    while (cell_bytes + need > CELL_BUDGET) {
+        int oldest = -1;
+        for (unsigned c = 0; c < 256; ++c)
+            if (cell_cache[c].verts && frame - cell_cache[c].last_frame > RING + 1 &&
+                (oldest < 0 || cell_cache[c].last_frame < cell_cache[oldest].last_frame))
+                oldest = (int)c;
+        if (oldest < 0) return;
+        cell_free((unsigned)oldest);
+    }
+}
+
+/* Cell c ready to draw in frame `frame`: 0 if it has no chunks or no memory. */
+static int cell_load(unsigned c, uint32_t frame) {
+    struct cell_cache *cc = &cell_cache[c];
+    const unsigned first = be16(cell_table + 4 * c), count = be16(cell_table + 4 * c + 2);
+    if (!count) return 0;
+    cc->last_frame = frame;
+    if (cc->verts) return 1;
+    const uint8_t *last_chunk = chunk_table + 28 * (first + count - 1);
+    const batch_rec_t b0 = batch_at(be16(chunk_table + 28 * first));
+    const batch_rec_t b1 = batch_at(be16(last_chunk) + be16(last_chunk + 2) - 1);
+    const uint32_t lo = b0.vert_off, bytes = b1.vert_off + b1.verts * 16u - lo;
+    cells_evict(frame, bytes + bytes / 2);
+    heap_stats_t h0, h1;
+    sys_get_heap_stats(&h0);
+    uint8_t *verts = memalign(16, bytes);
+    if (!verts) {
+        cells_evict(frame, CELL_BUDGET);    /* all that can go */
+        verts = memalign(16, bytes);
+        if (!verts) return 0;
+    }
+    fseek(scene_file, scene_blob_at + lo, SEEK_SET);
+    fread(verts, 1, bytes, scene_file);
+    data_cache_hit_writeback(verts, bytes);
+    for (unsigned k = first; k < first + count; ++k) {
+        const uint8_t *ch = chunk_table + 28 * k;
+        chunks[k] = record_cell(model_fp, be16(ch), be16(ch + 2), verts, lo);
+    }
+    sys_get_heap_stats(&h1);
+    cc->verts = verts; cc->lo = lo;
+    cc->bytes = h1.used > h0.used ? (uint32_t)(h1.used - h0.used) : bytes;
+    cell_bytes += cc->bytes;
+    return 1;
+}
+
 /* The course's scenery and sky out of memory, once the RSP is done with them. */
 static void unload_course(void) {
     if (!file) return;
     rspq_wait();
     for (unsigned s = 0; s < RING; ++s) if (frame_blocks[s]) { rspq_block_free(frame_blocks[s]); frame_blocks[s] = NULL; }
-    for (uint32_t k = 0; k < nchunk; ++k) rspq_block_free(chunks[k]);
+    for (unsigned c = 0; c < 256; ++c) if (cell_cache[c].verts) cell_free(c);
     free(chunks); chunks = NULL;
+    fclose(scene_file); scene_file = NULL;
     for (uint32_t i = 0; i < nmat; ++i) if (tex_blocks[i]) rspq_block_free(tex_blocks[i]);
     free(tex_blocks); tex_blocks = NULL;
     free(place); free_uncached(static_palettes); free_uncached(solid_vertices);
@@ -895,13 +983,7 @@ void render_course(const char *scene, const char *sky_name) {
     { heap_stats_t h; sys_get_heap_stats(&h); debugf("RENDER before blocks: heap %d KiB (scene file, buffers)\n", h.used / 1024);
       count_mode = count_tlut = count_tex = count_tile = 0; }
 #endif
-    for (uint32_t k = 0; k < nchunk; ++k) {
-        const uint8_t *ch = chunk_table + 28 * k;
-        chunks[k] = record_cell(model_fp, be16(ch), be16(ch + 2));
-#ifdef RENDER_MEMORY
-        if (k % 40 == 0) { heap_stats_t h; sys_get_heap_stats(&h); debugf("RENDER chunk %lu (%u batches): heap %d KiB\n", (unsigned long)k, be16(ch + 2), h.used / 1024); }
-#endif
-    }
+    /* The cells' blocks: when each is first drawn (cell_load). */
 #ifdef RENDER_MEMORY
     debugf("RENDER blocks: %u mode changes, %u palette loads, %u texture loads, %u tile changes\n", count_mode,
            count_tlut, count_tex, count_tile);
@@ -914,7 +996,8 @@ void render_course(const char *scene, const char *sky_name) {
 
 /* A chunk's specular batches, lit for this view (first every colour, then
  * the draws: palettes go in banks). */
-static void draw_specular(uint32_t first, uint32_t count, const float m[12], const float eye[3], uint32_t slot) {
+static void draw_specular(uint32_t first, uint32_t count, const struct cell_cache *cc, const float m[12],
+                          const float eye[3], uint32_t slot) {
     uint16_t *pal_first = NULL, *pal_end = NULL;
     int any = 0;
     for (uint32_t i = first; i < first + count; ++i) {
@@ -939,7 +1022,7 @@ static void draw_specular(uint32_t first, uint32_t count, const float m[12], con
             pal_end = pal + 16;
         } else {
             uint8_t *dst = spec_vertices + slot * SPEC_VERTEX_BYTES + place[i];
-            recolour(&b, solid_rgba(&mt, luma), dst);
+            recolour(&b, cc->verts + (b.vert_off - cc->lo), solid_rgba(&mt, luma), dst);
             data_cache_hit_writeback(dst, b.verts * 16u);
         }
     }
@@ -955,7 +1038,8 @@ static void draw_specular(uint32_t first, uint32_t count, const float m[12], con
         const batch_rec_t b = batch_at(i);
         if (b.kind != KIND_SPECULAR || place[i] == SPEC_SKIPPED) continue;
         if (mat_at(b.material).flags & MAT_TEXTURED)
-            draw_batch(&st, i, spec_palettes + (slot * SPEC_PALETTES + place[i]) * 16, pal_end, blob + b.vert_off, 0);
+            draw_batch(&st, i, spec_palettes + (slot * SPEC_PALETTES + place[i]) * 16, pal_end,
+                       cc->verts + (b.vert_off - cc->lo), 0);
         else draw_batch(&st, i, NULL, NULL, spec_vertices + slot * SPEC_VERTEX_BYTES + place[i], 0);
     }
     t3d_matrix_pop(1);
@@ -997,19 +1081,21 @@ void render_begin(const render_frame_t *f) {
      * recording never waits for the RSP, so the CPU goes on (to the next
      * gameplay ticks) while the RSP draws. */
     static uint16_t visible_chunks[1024];
+    static uint8_t visible_cells[1024];
     unsigned nvisible = 0;
     for (int w = 0; w < 8 && f->cells; ++w) {
         const uint32_t bits = f->cells[w];
         for (int bit = 0; bit < 32; ++bit) {
             const int c = w * 32 + bit;
             if (!(bits >> bit & 1)) continue;
+            if (!cell_load((unsigned)c, frame_count)) continue;
             const unsigned first_chunk = be16(cell_table + 4 * c), chunk_count = be16(cell_table + 4 * c + 2);
-            if (chunk_count) ++cells_drawn;
+            ++cells_drawn;
             for (unsigned k = first_chunk; k < first_chunk + chunk_count; ++k) {
                 const uint8_t *ch = chunk_table + 28 * k;
                 if (!chunk_visible(ch, m, f->focus, f->centre_y)) continue;
                 rspq_block_run(chunks[k]);
-                if (nvisible < 1024) visible_chunks[nvisible++] = (uint16_t)k;
+                if (nvisible < 1024) { visible_cells[nvisible] = (uint8_t)c; visible_chunks[nvisible++] = (uint16_t)k; }
 #ifdef RENDER_STATS
                 for (unsigned i = be16(ch); i < be16(ch) + be16(ch + 2); ++i) {
                     const batch_rec_t b = batch_at(i);
@@ -1036,7 +1122,7 @@ void render_begin(const render_frame_t *f) {
     rspq_block_begin();
     for (unsigned v = 0; v < nvisible; ++v) {
         const uint8_t *ch = chunk_table + 28 * visible_chunks[v];
-        draw_specular(be16(ch), be16(ch + 2), m, eye, slot);
+        draw_specular(be16(ch), be16(ch + 2), &cell_cache[visible_cells[v]], m, eye, slot);
     }
     if (f->overlay) f->overlay(f->overlay_arg);
     frame_blocks[slot] = rspq_block_end();

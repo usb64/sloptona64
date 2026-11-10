@@ -89,7 +89,7 @@ static void menu(int *course, int *watch) {
         { "BEGINNER  - drive", 0, 0, 1 },
         { "BEGINNER  - watch the arcade's run", 0, 1, 1 },
         { "ADVANCED  - drive", 2, 0, 1 },
-        { "EXPERT    - not ready yet (memory)", 1, 0, 0 },
+        { "EXPERT    - drive", 1, 0, 1 },
     };
     const unsigned n = sizeof items / sizeof items[0];
     int at = 0;
