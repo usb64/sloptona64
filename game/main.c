@@ -301,6 +301,10 @@ int main(void) {
         if (ticks_done >= GAME_FREEZE) {
             static int said;
             if (!said++) debugf("GAME FROZEN at tick %d\n", GAME_FREEZE);
+#ifdef RENDER_RDPLOG
+            static int frozen_frames;
+            if (++frozen_frames == 8) { extern void render_log_next_frame(void); render_log_next_frame(); }
+#endif
         }
 #endif
 #ifdef GAME_PROFILE

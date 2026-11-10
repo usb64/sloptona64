@@ -28,7 +28,10 @@ typedef struct {
 } batch_rec_t;
 
 enum { MAT_TEXTURED = 1, MAT_CUTOUT = 2, MAT_WRAP_S = 4, MAT_WRAP_T = 8, MAT_MIRROR_S = 16, MAT_MIRROR_T = 32 };
-enum { KIND_STATIC = 0, KIND_SPECULAR = 1 };
+/* Batch kinds (convert_cells.py): static, specular (lit per frame), and
+ * static decals (faces on other faces: drawn after their chunk's other
+ * batches, in decal depth mode). */
+enum { KIND_STATIC = 0, KIND_SPECULAR = 1, KIND_DECAL = 2 };
 #ifdef RENDER_STATS
 unsigned render_stat_batches, render_stat_tris, render_stat_uploads;
 uint64_t render_stat_time[4], render_stat_spec, render_stat_overlay;   /* actors: matrix+light, colours+palettes, submission */
@@ -363,7 +366,6 @@ static void use_material(draw_state_t *st, const mat_rec_t *mp, int modulate, co
         rdpq_mode_begin();
         rdpq_mode_combiner(mode == 2 ? RDPQ_COMBINER_TEX_SHADE : mode == 1 ? RDPQ_COMBINER_TEX : RDPQ_COMBINER_SHADE);
         rdpq_mode_tlut(textured ? TLUT_RGBA16 : TLUT_NONE);
-        if (!textured) rdpq_mode_alphacompare(0);
         rdpq_mode_end();
         t3d_state_set_drawflags((opt.no_zbuf ? 0 : T3D_FLAG_DEPTH) | (mode == 2 ? T3D_FLAG_TEXTURED | T3D_FLAG_SHADED
                                                   : mode == 1 ? T3D_FLAG_TEXTURED : T3D_FLAG_SHADED));
@@ -406,7 +408,6 @@ static void use_material(draw_state_t *st, const mat_rec_t *mp, int modulate, co
         {
             surface_t s = surface_make_linear((void *)m.texels, FMT_CI4, m.w, m.h);
             rdpq_tex_upload(TILE0, &s, &parms);
-            rdpq_mode_alphacompare((m.flags & MAT_CUTOUT) ? 1 : 0);
             st->palette = parms.palette;
         }
 #ifdef RENDER_STATS
@@ -424,20 +425,20 @@ static void use_material(draw_state_t *st, const mat_rec_t *mp, int modulate, co
         ++count_tile;
 #endif
         set_render_tile(&m, parms.palette);
+        rdpq_set_tile_size(TILE0, 0, 0, m.w, m.h);
     }
     st->palette = parms.palette;
 }
 
 /* A scenery material's texture load, recorded once: its texels into TMEM 0
- * (through TILE1: use_material sets TILE0, the one drawn with) and its alpha
- * compare. */
+ * (through TILE1: use_material sets TILE0, the one drawn with). No mode
+ * change: alpha compare stays on (render_begin). */
 static rspq_block_t *texture_block(const mat_rec_t *m) {
     rspq_block_begin();
     surface_t s = surface_make_linear((void *)m->texels, FMT_CI4, m->w, m->h);
     rdpq_tex_upload(TILE1, &s, &(rdpq_texparms_t){
         .s = { .repeats = REPEAT_INFINITE, .mirror = (m->flags & MAT_MIRROR_S) != 0 },
         .t = { .repeats = REPEAT_INFINITE, .mirror = (m->flags & MAT_MIRROR_T) != 0 } });
-    rdpq_mode_alphacompare((m->flags & MAT_CUTOUT) ? 1 : 0);
     return rspq_block_end();
 }
 
@@ -488,17 +489,33 @@ static rspq_block_t *record_cell(T3DMat4FP *model, uint32_t first, uint32_t coun
     rdpq_mode_begin();
     rdpq_mode_filter(opt.point_filter ? FILTER_POINT : FILTER_BILINEAR);
     rdpq_mode_zbuf(!opt.no_zbuf, !opt.no_zbuf);
+    rdpq_mode_alphacompare(1);
     rdpq_mode_end();
     draw_state_t st = DRAW_STATE_INIT;
+    int in_decal = 0;
     for (uint32_t i = first; i < first + count; ++i) {
         const batch_rec_t b = batch_at(i);
-        if (b.kind != KIND_STATIC) continue;
+        if (b.kind == KIND_SPECULAR) continue;
+        /* A chunk's decals come after its other batches (convert_cells.py sorts by kind). */
+        if (b.kind == KIND_DECAL && !in_decal) {
+            rdpq_mode_begin();
+            rdpq_mode_zbuf(!opt.no_zbuf, false);
+            rdpq_mode_zmode(ZMODE_DECAL);
+            rdpq_mode_end();
+            in_decal = 1;
+        }
         const mat_rec_t m = mat_at(b.material);
         /* Static batches carry their faces' colours in their vertices (convert_cells.py): solid ones
          * exactly, textured ones as each face's light over the palette's. */
         if (m.flags & MAT_TEXTURED)
             draw_batch(&st, i, static_palettes + place[i] * 16, static_palettes_end, verts + (b.vert_off - lo), 1);
         else draw_batch(&st, i, NULL, NULL, verts + (b.vert_off - lo), 0);
+    }
+    if (in_decal) {
+        rdpq_mode_begin();
+        rdpq_mode_zbuf(!opt.no_zbuf, !opt.no_zbuf);
+        rdpq_mode_zmode(ZMODE_STANDARD);
+        rdpq_mode_end();
     }
     t3d_matrix_pop(1);
     return rspq_block_end();
@@ -657,6 +674,7 @@ static rspq_block_t *record_instance(unsigned mi, const uint8_t *verts, const ui
     rdpq_mode_filter(opt.point_filter ? FILTER_POINT : FILTER_BILINEAR);
     rdpq_mode_zbuf(!opt.no_zbuf, !opt.no_zbuf);
     rdpq_mode_zmode(ZMODE_STANDARD);
+    rdpq_mode_alphacompare(1);
     rdpq_mode_end();
     draw_state_t st = DRAW_STATE_INIT;
     int in_decal = 0;
@@ -766,7 +784,16 @@ static inline void colour_face(uint8_t *verts, const aface_t *f, uint32_t rgba) 
 
 /* Draw the objects of a frame, seen with the view m (the frame's camera,
  * column-major 3x4). `frame` counts the frames drawn. */
-static void draw_objects(const render_object_t *objects, unsigned count, const float m[12], uint32_t frame) {
+/* Objects are drawn this much nearer the eye than they are (scaled about the
+ * eye: the same pixels, a smaller depth). The Model 2 sorts polygons by depth
+ * instead of testing a depth buffer, so a car's wheels and sills dipping into
+ * the road on a bank or a kerb still show there; here they would go under it. */
+#ifndef RENDER_OBJECT_DEPTH
+#define RENDER_OBJECT_DEPTH 0.97f
+#endif
+
+static void draw_objects(const render_object_t *objects, unsigned count, const float m[12], const float eye[3],
+                         uint32_t frame) {
     if (!count) return;
 #ifdef RENDER_STATS
     uint64_t stat_t = get_ticks();
@@ -799,6 +826,10 @@ static void draw_objects(const render_object_t *objects, unsigned count, const f
                 w.m[c][r] = c < 3 ? sum * inv : sum;
             }
             w.m[c][3] = c < 3 ? 0.0f : 1.0f;
+        }
+        for (int r = 0; r < 3; ++r) {
+            for (int c = 0; c < 3; ++c) w.m[c][r] *= RENDER_OBJECT_DEPTH;
+            w.m[3][r] = eye[r] + RENDER_OBJECT_DEPTH * (w.m[3][r] - eye[r]);
         }
         t3d_mat4_to_fixed(&mats[k], (T3DMat4 *)&w);
 
@@ -1002,7 +1033,12 @@ void render_course(const char *scene, const char *sky_name) {
     for (uint32_t i = 0; i < nbatch; ++i) {
         const batch_rec_t b = batch_at(i);
         const int textured = (mat_at(b.material).flags & MAT_TEXTURED) != 0;
-        place[i] = b.kind == KIND_STATIC && textured ? npal++ : 0;
+        /* A batch split from the one before (same material, same light: convert_cells.py splits by vertex
+         * count) shares its palette: no new palette for the RDP to select. */
+        if (b.kind != KIND_SPECULAR && textured && i > 0 && batch_at(i - 1).material == b.material &&
+            batch_at(i - 1).luma == b.luma && batch_at(i - 1).kind == b.kind)
+            place[i] = place[i - 1];
+        else place[i] = b.kind != KIND_SPECULAR && textured ? npal++ : 0;
     }
     static_palettes = malloc_uncached_aligned(16, npal * 32 + 1);
     static_palettes_end = static_palettes + npal * 16;
@@ -1011,7 +1047,7 @@ void render_course(const char *scene, const char *sky_name) {
     spec_vertices = memalign(16, RING * SPEC_VERTEX_BYTES);
     for (uint32_t i = 0; i < nbatch; ++i) {
         const batch_rec_t b = batch_at(i);
-        if (b.kind != KIND_STATIC) continue;
+        if (b.kind == KIND_SPECULAR) continue;
         const mat_rec_t m = mat_at(b.material);
         if (m.flags & MAT_TEXTURED) palette(&m, b.luma, static_palettes + place[i] * 16);
     }
@@ -1097,7 +1133,17 @@ static void draw_specular(uint32_t first, uint32_t count, const struct cell_cach
     t3d_matrix_pop(1);
 }
 
+#ifdef RENDER_RDPLOG
+/* Analysis builds: the next frame's RDP commands disassembled to the log
+ * (tools/scene/rdp_cost.py reads it). */
+static int log_state;   /* 1: log the next frame, 2: logging */
+void render_log_next_frame(void) { if (!log_state) log_state = 1; }
+#endif
+
 void render_begin(const render_frame_t *f) {
+#ifdef RENDER_RDPLOG
+    if (log_state == 1) { rspq_wait(); rdpq_debug_start(); debugf("RDPLOG BEGIN\n"); rdpq_debug_log(true); log_state = 2; }
+#endif
     const float *m = f->view;
     T3DMat4 proj, view;
     center[1] = f->centre_y;
@@ -1115,6 +1161,17 @@ void render_begin(const render_frame_t *f) {
     counts.wait_ticks += get_ticks() - w0;
     rdpq_attach(fb, display_get_zbuf());
     t3d_frame_start();
+    /* tiny3d starts frames with the RDP's antialiasing, which reads the frame
+     * buffer back at every pixel for coverage the VI here never uses
+     * (FILTERS_RESAMPLE): off. Alpha compare is on throughout: palettes are
+     * opaque but for cutouts' index 15, shade alpha is opaque, so it only
+     * cuts cutouts (with alpha dithering off: it would compare against a
+     * dither pattern), and no texture change has to change the mode. */
+    rdpq_mode_begin();
+    rdpq_mode_antialias(AA_NONE);
+    rdpq_mode_alphacompare(1);
+    rdpq_mode_dithering(DITHER_SQUARE_NONE);   /* dithered alpha would stipple alpha compare */
+    rdpq_mode_end();
     t3d_viewport_attach(&viewport);
     /* Pass timing: the slot's last frame is finished (render_begin waited for it below, a frame ago). */
     const uint32_t pslot = frame_count % PASS_SLOTS;
@@ -1125,12 +1182,18 @@ void render_begin(const render_frame_t *f) {
     pass_seen[pslot] = 0;
     struct frame_info *fi = &frame_info[pslot];
     fi->surface = fb; fi->slot = pslot; fi->timed = opt.pass_timing;
-#define PASS_MARK(i) do { if (fi->timed) rdpq_sync_full(pass_reached, (void *)(uintptr_t)((pslot << 8) | (i))); } while (0)
+#ifdef RENDER_RDPLOG
+#define PASS_LOG(i) do { if (log_state == 2) rdpq_debug_log_msg("PASS " #i); } while (0)
+#else
+#define PASS_LOG(i) do { } while (0)
+#endif
+#define PASS_MARK(i) do { PASS_LOG(i); if (fi->timed) rdpq_sync_full(pass_reached, (void *)(uintptr_t)((pslot << 8) | (i))); } while (0)
     PASS_MARK(0);
     if (!opt.no_zbuf) t3d_screen_clear_depth();
     if (opt.no_sky) {
         rdpq_set_mode_fill(RGBA32(0, 0, 0, 255));
         rdpq_fill_rectangle(0, 0, 320, 240);
+        rdpq_set_mode_standard();   /* triangles drawn in FILL mode crash the RDP */
     } else draw_sky(f->sky_heading5, f->sky_scroll);
     PASS_MARK(1);
     static uint8_t ambient[4] = { 0xff, 0xff, 0xff, 0xff };
@@ -1183,7 +1246,7 @@ void render_begin(const render_frame_t *f) {
     /* The objects: per object a matrix and its recorded block, run directly
      * (blocks called from a block being recorded cost rdpq a new buffer each). */
     if (!opt.no_objects) {
-        draw_objects(f->objects, f->object_count, m, frame_count);
+        draw_objects(f->objects, f->object_count, m, eye, frame_count);
         counts.objects = f->object_count;
     }
     PASS_MARK(3);
@@ -1238,6 +1301,9 @@ void render_end(void) {
     }
     rdpq_detach_cb(frame_drawn, &frame_info[frame_count % PASS_SLOTS]);
     ++frame_count;
+#ifdef RENDER_RDPLOG
+    if (log_state == 2) { rspq_wait(); rdpq_debug_log(false); rdpq_debug_stop(); debugf("RDPLOG END\n"); log_state = 3; }
+#endif
 }
 
 unsigned render_cells_drawn(void) { return cells_drawn; }

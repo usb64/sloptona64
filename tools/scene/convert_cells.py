@@ -61,7 +61,7 @@ import numpy as np
 
 RACE_LIGHT = np.array([-0.45, -0.89, -0.45])
 MAX_BATCH_VERTICES = 64
-CHUNKS = 2   # chunks per cell along x and z
+CHUNKS = 1   # chunks per cell along x and z (1: per-batch RDP cost outweighs finer culling)
 GAMMA = [int(max((i - 64) * 255 / 191, 0)) for i in range(256)]
 
 
@@ -92,7 +92,7 @@ def load_faces(cells):
             if p[0] == "mode":
                 mode = int(p[1])
             elif p[0] == "face":
-                cur = {"cell": cell_of[mesh], "mode": mode, "h": tuple(map(int, p[3:7])),
+                cur = {"cell": cell_of[mesh], "mesh": mesh, "mode": mode, "h": tuple(map(int, p[3:7])),
                        "n": np.array(list(map(float, p[7:10]))), "diffuse": int(p[10]), "ambient": int(p[11]),
                        "spec_control": int(p[12]), "spec_scale": int(p[13]), "v": []}
                 faces.append(cur)
@@ -180,6 +180,63 @@ class Tables:
     def nibble_lumas(self, h):
         lb = (h[1] & 0xff) << 7
         return bytes(self.lumaram[(lb + n * 8) * 4] for n in range(16))
+
+
+def scenery_decals(faces):
+    """Which faces lie on part of an earlier face of the same mesh, in its
+    plane (painted lines, the start line's checks, signs' panels): the arcade
+    sorts polygons, the N64 tests depth, so these flicker against the face
+    under them unless drawn after it in the RDP's decal depth mode
+    (convert_actors.py does the same for the cars' liveries). Only faces in
+    the same plane are compared, bucketed by rounded normal and distance."""
+    import sys
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from convert_actors import area2, clip_convex  # here: convert_actors imports this module
+    planes, buckets = [], {}
+    for idx, fc in enumerate(faces):
+        v = np.array([p[:3] for p in fc["v"]])
+        n = np.zeros(3)
+        for i in range(1, len(v) - 1):
+            n += np.cross(v[i] - v[0], v[i + 1] - v[0])
+        length = np.linalg.norm(n)
+        if length < 1e-9:
+            planes.append(None)
+            continue
+        n = n / length
+        if n[np.argmax(np.abs(n))] < 0:
+            n = -n                       # one orientation per plane
+        d = float(n @ v[0])
+        planes.append((n, d, v))
+        key = (fc["mesh"],) + tuple(int(round(x * 50)) for x in n) + (int(round(d * 20)),)
+        buckets.setdefault(key, []).append(idx)
+    out = [False] * len(faces)
+    for members in buckets.values():
+        for jj, j in enumerate(members):
+            nj, dj, vj = planes[j]
+            e1 = vj[1] - vj[0]
+            e1 = e1 / (np.linalg.norm(e1) or 1)
+            e2 = np.cross(nj, e1)
+            pj = [(float(p @ e1), float(p @ e2)) for p in vj]
+            if area2(pj) < 0:
+                pj = pj[::-1]
+            for i in members[:jj]:
+                if out[i]:
+                    continue             # a decal on a decal: both after the base
+                ni, di, vi = planes[i]
+                if abs(float(ni @ nj)) < 0.995 or abs(di - dj) > 0.05:
+                    continue
+                pi = [(float(p @ e1), float(p @ e2)) for p in vi]
+                if area2(pi) < 0:
+                    pi = pi[::-1]
+                # A decal lies (almost) wholly on its base: terrain faces that
+                # merely touch or overlap a little are not decals, and drawn in
+                # decal mode they would vanish wherever nothing is under them.
+                own = abs(area2(pj))
+                inter = clip_convex(pj, pi)
+                if own > 1e-6 and len(inter) >= 3 and area2(inter) > 0.9 * own and own < abs(area2(pi)):
+                    out[j] = True
+                    break
+    return out
 
 
 def camera_eyes(path, every=8):
@@ -277,6 +334,9 @@ def main():
         ix, iz = (int(min(CHUNKS - 1, max(0, (centre[a] - lo[a]) * CHUNKS / max(hi[a] - lo[a], 1e-6)))) for a in (0, 2))
         fc["unit"] = fc["cell"] * CHUNKS * CHUNKS + iz * CHUNKS + ix
 
+    for fc, is_decal in zip(faces, scenery_decals(faces)):
+        fc["decal"] = is_decal
+
     batches = {}
     skipped = 0
     for fc in faces:
@@ -297,7 +357,7 @@ def main():
             key = (fc["unit"], 1, mi, n, fc["diffuse"], fc["ambient"], fc["spec_control"], fc["spec_scale"])
         else:
             fc["luma"] = int(max(0, min(255, base)))
-            key = (fc["unit"], 0, mi)
+            key = (fc["unit"], 2 if fc["decal"] else 0, mi)
         batches.setdefault(key, []).append(fc)
 
     allv = np.array([v[:3] for fc in faces for v in fc["v"]])
@@ -307,12 +367,19 @@ def main():
         scale *= 2
 
     out_batches = []
-    for key in sorted(batches, key=lambda k: (k[0], k[1], k[2], str(k[3:]))):
+    # Within a chunk: by kind, then solid materials before textured ones and
+    # textured ones by texture, so that drawing a chunk changes the RDP's mode
+    # once and loads each texture once (each change drains its pipeline).
+    def batch_order(k):
+        m = materials[k[2]]
+        texture = texture_files[m["h"]][0] if m["textured"] else ""
+        return (k[0], k[1], m["textured"], texture, k[2], str(k[3:]))
+    for key in sorted(batches, key=batch_order):
         flist = batches[key]
         cell, kind, mi = key[0], key[1], key[2]
         m = materials[mi]
         top = 1
-        if kind == 0:
+        if kind != 1:
             top = max(1, max(fc["luma"] for fc in flist))
             light = (top, 0.0, 0.0, 0.0, 0, 0, 0, 0, 0.0, 0.0, 0.0)
         else:
@@ -345,10 +412,10 @@ def main():
             # A static face's colour in its vertices: a solid face's own, exactly;
             # a textured face's light over the batch's brightest (the palette's).
             rgba = 0xFFFFFFFF
-            if kind == 0 and m["textured"]:
+            if kind != 1 and m["textured"]:
                 g = int(round(fc["luma"] * 255 / top))
                 rgba = g << 24 | g << 16 | g << 8 | 0xFF
-            elif kind == 0:
+            elif kind != 1:
                 l = fc["luma"] >> 2
                 r = m["ramps"]
                 rgba = r[l] << 24 | r[64 + l] << 16 | r[128 + l] << 8 | 0xFF
