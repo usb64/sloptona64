@@ -28,4 +28,6 @@ void race_frame(render_frame_t *f, const uint16_t *catalog, unsigned catalog_cou
 void race_status(race_status_t *s);
 /* The model address of each catalogue entry (for the player's parts, named by address). */
 void race_set_catalog(const uint32_t *addresses, unsigned count);
+/* The sound board commands of the ticks since the last call (the arcade's 24-bit commands). */
+unsigned race_sound_commands(uint32_t *out, unsigned room);
 #endif

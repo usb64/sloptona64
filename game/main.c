@@ -17,6 +17,7 @@
 #include "fpu_ieee.h"
 #include "render.h"
 #include "race.h"
+#include "sound.h"
 
 #define TICK_HZ 57.5242
 
@@ -70,6 +71,7 @@ int main(void) {
     render_init("rom:/course0.scn", "rom:/sky0.sky", "rom:/cars.act");
     rdpq_text_register_font(1, rdpq_font_load_builtin(FONT_BUILTIN_DEBUG_MONO));
     load_catalog("rom:/cars.cat");
+    sound_init();
     if (!race_start("rom:", 0, 0)) {
         debugf("GAME race start failed\n");
         for (;;) {}
@@ -93,6 +95,11 @@ int main(void) {
             else if (!r) { finished = 1; debugf("GAME simulation stopped at tick %llu\n", (unsigned long long)ticks_done); }
         }
         if (ticks_done < due) ticks_done = due;   /* behind by more than 4: drop the rest */
+        {
+            uint32_t commands[48];
+            for (unsigned i = 0, n = race_sound_commands(commands, 48); i < n; ++i) sound_command(commands[i]);
+            sound_update();
+        }
 
         render_frame_t f;
         race_frame(&f, catalog, catalog_count, objects, RENDER_MAX_OBJECTS);
@@ -100,6 +107,7 @@ int main(void) {
         race_status_t s;
         race_status(&s);
         hud(&s, fps);
+        sound_update();
         render_end();
 
         ++window_frames;

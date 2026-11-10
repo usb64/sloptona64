@@ -21,6 +21,7 @@
 #include "settings.h"
 #include "steer_curve.h"
 #include "race_sound.h"
+#include "audio/music_select.h"
 #include "player_wheels.h"   /* generated: tools/native/player_wheels.py */
 
 static nm_race_scene_t race;
@@ -35,6 +36,17 @@ static uint8_t steer_table[256];
 static nm_controls_t last;
 static uint32_t view_held;
 static unsigned transmission;
+/* The sound side of the race, from power-on as the reference keeps it (tests/trace_race_native.c). */
+static nm_race_sound_t race_sound = NM_RACE_SOUND_BOOT;
+static uint8_t front_smoke;
+static nm_race_sound_beep_t beep;
+static nm_race_sound_cooldowns_t cooldowns;
+static uint8_t ambient[2];
+static uint32_t commands[48];
+static unsigned command_count;
+static void sound(uint32_t command) {
+    if (command && command_count < sizeof commands / sizeof commands[0]) commands[command_count++] = command;
+}
 static const uint32_t *catalog_addresses;  /* the catalogue's model addresses (race_set_catalog) */
 static unsigned catalog_address_count;
 static nm_race_cameras_t cameras = { nm_race_keyed_tracks,
@@ -79,6 +91,9 @@ int race_start(const char *root, unsigned course, unsigned gearbox) {
     const char *why = nm_race_camera_pass(&race, &presentation, math, &scenery, &cameras, view_held);
     if (why) { debugf("RACE initial camera pass: %s\n", why); return 0; }
     memset(&last, 0, sizeof last);
+    command_count = 0;
+    ambient[0] = ambient[1] = 0;
+    sound(nm_music_race[course & 3]);   /* the course's race music, as the game starts it */
     return 1;
 }
 
@@ -97,16 +112,48 @@ int race_tick(const race_input_t *in) {
     input.active.dynamics.curve = (uint8_t)transmission;
     input.active.gear_selector = (uint8_t)(transmission ? in->gear : 0);
     input.active.variant = (uint8_t)((race.counter_base + race.ticks) & 1u);
+    const uint32_t clock_before = race.shared.clock;
+    const uint8_t crashes_before = race.cars[0].car.boundary.damage.crash_count;
+    int16_t remaining_before[44]; int8_t inhibit_before[44];
+    for (unsigned i = 1; i < race.count && i < 44; ++i) {
+        remaining_before[i] = race.cars[i].car.boundary.damage.remaining; inhibit_before[i] = race.cars[i].car.input_inhibit;
+    }
+    const uint32_t countdown = race.phase >= 20 && race.phase <= 24 ?
+        nm_race_sound_countdown(race.phase, UINT32_C(1) << race.phase, race.start_stage,
+            (int)road.profile_count - 1 - race.cars[0].car.phase[0], road.profile_count - 1) : 0;
     const int result = nm_race_scene_step(&race, math, &nm_intro_speeds, &contact, &road, paths, &input, 0, 0, 0,
         (race.counter_base + race.ticks) & 3u, &marks, road.profile_count, nm_intro_crash_sequences[0].rows,
         nm_intro_crash_sequences[0].count);
     if (result == 2) return 2;          /* the finish: the podium and results come next (not yet here) */
     if (result != 1) { debugf("RACE step rejected at tick %lu\n", (unsigned long)race.ticks); return 0; }
+    /* The tick's sound commands, in code/practice.c's order. */
+    sound(countdown);
+    if (race.active_phase == 22 && race.phase == 22 && race.shared.clock != clock_before)
+        sound(nm_race_sound_beep(&beep, race.shared.flags, race.award.remaining));
+    { uint32_t cues[3]; for (unsigned i = 0, n = nm_race_sound_award(&race.award, race.shared.flags, cues); i < n; ++i) sound(cues[i]); }
+    sound(nm_race_sound_spin(race.shared.flags, race.cars[0].car.early_sound_request));
+    { uint32_t crash[8]; for (unsigned i = 0, n = nm_race_sound_crash(race.shared.flags, crashes_before, &race.cars[0].car, crash); i < n; ++i) sound(crash[i]); }
+    for (unsigned i = 1; i < race.count && i < 44; ++i) {
+        const nm_player_t *other = &race.cars[i].car;
+        if (other->boundary.damage.remaining > remaining_before[i])
+            sound(nm_race_sound_opponent_cue(&cooldowns.crash, nm_race_sound_opponent_crash, race.shared.flags, other, &race.cars[0].car));
+        if (!inhibit_before[i] && other->input_inhibit)
+            sound(nm_race_sound_opponent_cue(&cooldowns.spin, nm_race_sound_opponent_spin, race.shared.flags, other, &race.cars[0].car));
+    }
+    nm_race_sound_cooldowns_tick(&cooldowns);
+    if (race.active_phase == 23) {
+        for (unsigned i = 0; i < race.finish.audio_count; ++i) sound(race.finish.audio_commands[i]);
+        sound(nm_music_finish[race.course & 3]); sound(NM_RACE_SOUND_RPM_OFF); sound(NM_RACE_SOUND_SLIP_OFF);
+    }
     nm_race_intent_output_t events;
     if (!nm_race_scene_events(&race, nm_race_intent_rows, 57, nm_race_intent_alternate[race.course],
             nm_race_intent_special[NM_RACE_INTENT_UNIT], nm_race_announcement_rows + nm_race_announcement_offsets[race.course],
             nm_race_announcement_counts[race.course], nm_race_announcement_ranks, input.award.penalty, &events)) return 0;
+    for (unsigned i = 0; i < events.count; ++i) if (race.shared.flags & NM_RACE_SOUND_GATE) sound(events.command[i]);
+    { uint32_t out[2]; for (unsigned i = 0, n = nm_race_sound_ambient(ambient, race.shared.flags, race.ticks - 1u, &race.cars[0].car, out); i < n; ++i) sound(out[i]); }
     nm_player_effect_timers(&race.cars[0].car);
+    sound(nm_race_sound_front_smoke(&front_smoke, race.cars[0].car.force.trigger_count[0]));
+    sound(nm_race_sound_skid(race.shared.flags, race.cars[0].car.force.trigger_count[1], race.cars[0].car.force.grip[1]));
     { const int16_t lane = nm_race_sound_wall_lane(&race.cars[0].car); if (lane) race.cars[0].car.boundary.damage.signal = lane; }
     (void)nm_player_contact_clear(&race.cars[0].car);
     const nm_player_t *car = &race.cars[0].car;
@@ -116,9 +163,12 @@ int race_tick(const race_input_t *in) {
     nm_reflection_update_t update;
     if (!nm_reflection_step(&reflection, &presentation.reflection_phase, &update)) return 0;
     if (!nm_race_scene_wrong_way(&race, &contact)) return 0;
+    sound(nm_race_sound_rpm(&race_sound, race.shared.flags, race.cars[0].car.filtered_rpm));
+    sound(nm_race_sound_slip(&race_sound, race.shared.flags, race.cars[0].car.force.tire_angle[1]));
     uint32_t cues[NM_PIT_CREW]; unsigned cue_count;
     if (!nm_race_scene_pit_crew(&race, cues, &cue_count)) return 0;
-    (void)nm_race_scene_slot(&race, in->start);
+    for (unsigned i = 0; i < cue_count; ++i) if (race.shared.flags & NM_RACE_SOUND_GATE) sound(cues[i]);
+    sound(nm_race_scene_slot(&race, in->start));
     view_held = in->views;
     const char *why = nm_race_camera_pass(&race, &presentation, math, &scenery, &cameras, view_held);
     if (why) { debugf("RACE camera pass: %s\n", why); return 0; }
@@ -227,4 +277,11 @@ void race_status(race_status_t *s) {
 void race_set_catalog(const uint32_t *addresses, unsigned count) {
     catalog_addresses = addresses;
     catalog_address_count = count;
+}
+
+unsigned race_sound_commands(uint32_t *out, unsigned room) {
+    const unsigned n = command_count < room ? command_count : room;
+    memcpy(out, commands, n * sizeof *out);
+    command_count = 0;
+    return n;
 }
