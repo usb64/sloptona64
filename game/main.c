@@ -96,7 +96,11 @@ static race_input_t read_pad(int *start_latch) {
     r.stick = (int8_t)(x > 127 ? 127 : x < -127 ? -127 : x);
     r.accel = in.btn.a ? 255 : 0;
     r.brake = (in.btn.b || in.btn.z) ? 255 : 0;
-    if (pressed.start && in.btn.z) { report_on = !report_on; report_dirty = 1; }
+    if (pressed.start && in.btn.z) {
+        report_on = !report_on; report_dirty = 1;
+        options.pass_timing = (uint8_t)report_on;
+        render_set_options(&options);
+    }
     else if (pressed.start) *start_latch = 1;
     if (report_on) {
         if (pressed.d_left) { toggle_at = (toggle_at + TOGGLES - 1) % TOGGLES; report_dirty = 1; }
@@ -120,6 +124,7 @@ typedef struct {
     float sim_ms, draw_ms, wait_ms;             /* CPU: simulation, render submission, waiting for the RCP */
     float sound_ms, report_ms, flip_ms;         /* CPU: sound, this report, showing the frame */
     float rdp_clock_ms, rdp_busy_ms, rdp_pipe_ms, rdp_tmem_ms;
+    float pass_ms[RENDER_PASSES];               /* the RDP per pass (render_pass_times) */
     unsigned chunks, static_tris, objects, cells_drawn, cell_loads;
     uint32_t heap_free;                         /* sys_get_heap_stats walks the heap: once per report */
 } report_t;
@@ -137,7 +142,7 @@ static void rdp_counters(uint32_t out[4]) {
  * top and bottom). Printing it costs the CPU some 18 ms, so it is printed
  * into its own surface when its numbers change (report_print, before the
  * frame) and only copied onto each frame (overlay). */
-enum { REPORT_X = 16, REPORT_Y = 120, REPORT_W = 288, REPORT_H = 108 };
+enum { REPORT_X = 16, REPORT_Y = 110, REPORT_W = 288, REPORT_H = 118 };
 static surface_t report_surface;
 
 static void report_print(const report_t *r) {
@@ -154,6 +159,8 @@ static void report_print(const report_t *r) {
     LINE("CPU: sound %.1f, report %.1f, flip %.1f ms", r->sound_ms, r->report_ms, r->flip_ms);
     LINE("RDP: busy %.1f pipe %.1f tmem %.1f / %.1f ms", r->rdp_busy_ms, r->rdp_pipe_ms, r->rdp_tmem_ms,
          r->rdp_clock_ms);
+    LINE("RDP passes: sky %.1f, scenery %.1f, cars %.1f,", r->pass_ms[0], r->pass_ms[1], r->pass_ms[2]);
+    LINE("  HUD/specular %.1f, end %.1f ms", r->pass_ms[3], r->pass_ms[4]);
     LINE("tris %u in %u chunks, %u objects", r->static_tris, r->chunks, r->objects);
     LINE("ticks dropped %.1f/s, FPU emulated %lu", r->dropped_per_s, (unsigned long)fpu.emulated);
     LINE("heap free %lu KiB, cells %u kept %lu KiB, %u loads", (unsigned long)(r->heap_free / 1024), resident,
@@ -247,6 +254,8 @@ int main(void) {
         snprintf(scene, sizeof scene, "rom:/course%d.scn", course);
         snprintf(sky, sizeof sky, "rom:/sky%d.sky", course);
         render_course(scene, sky);
+        options.pass_timing = (uint8_t)report_on;
+        render_set_options(&options);
     }
     load_catalog("rom:/cars.cat");
     sound_init();
@@ -406,6 +415,7 @@ int main(void) {
             report.worst_ms = TIMER_MICROS(worst_frame) / 1000.0f;
             report.dropped_per_s = dropped / window_s;
             report.cell_loads = render_cell_loads();
+            render_pass_times(report.pass_ms);
             const float per_frame_ms = 1000.0f / window_frames;
             report.sim_ms = TIMER_MICROS(sum_sim) / 1000.0f / window_frames;
             report.draw_ms = TIMER_MICROS(sum_draw) / 1000.0f / window_frames;

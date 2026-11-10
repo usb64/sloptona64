@@ -36,6 +36,7 @@ void render_end(void);
  * each leaves out or simplifies one cost. */
 typedef struct {
     uint8_t no_scenery, no_objects, no_sky, no_zbuf, point_filter;
+    uint8_t pass_timing;        /* time the RDP's passes (render_pass_times); costs a sync per pass */
     float far;                  /* projection far plane and scenery draw distance (0: the default, 800) */
     float near;                 /* near plane (0: the default) */
 } render_options_t;
@@ -45,6 +46,13 @@ void render_set_options(const render_options_t *options);
  * free frame buffer, for the RSP to finish a frame in flight). */
 typedef struct { unsigned chunks, static_tris, objects; uint64_t wait_ticks; } render_counts_t;
 void render_counts(render_counts_t *counts);
+
+/* With pass_timing: the RDP's average time per frame, in ms, since the last
+ * call, in each pass: sky (with the clears), scenery, cars, the frame block
+ * (specular scenery, HUD), the rest (the report, the frame's end). Returns
+ * the frames averaged (0: none yet). */
+enum { RENDER_PASSES = 5 };
+unsigned render_pass_times(float ms[RENDER_PASSES]);
 
 /* Cells drawn by the last render_begin. */
 unsigned render_cells_drawn(void);

@@ -523,6 +523,38 @@ typedef struct {
     uint16_t first_vert, pad;
 } aface_t;
 
+/* Frames the RDP has finished drawing (counted by render_end's detach
+ * callback, in the RDP's order). A syncpoint only says the RSP got there: the
+ * RDP, which reads textures, palettes and blocks' command buffers from RDRAM
+ * itself, can be a frame or more behind on a console (not in ares, whose RDP
+ * takes no time). Every buffer the RDP reads waits for this before it is
+ * written again or freed. */
+static volatile uint32_t rdp_frames_done;
+
+/* Pass timing: when the RDP reaches the end of each pass (rdpq_sync_full's
+ * callback), per frame in flight. Mark 0 is the frame's start. */
+enum { PASS_MARKS = 6, PASS_SLOTS = 4 };
+static volatile uint64_t pass_t[PASS_SLOTS][PASS_MARKS];
+static volatile uint32_t pass_seen[PASS_SLOTS];
+static uint64_t pass_sum[PASS_MARKS - 1];
+static unsigned pass_frames;
+
+/* Per frame in flight (by pass slot): what render_end's callback needs. */
+static struct frame_info { surface_t *surface; uint32_t slot, timed; } frame_info[PASS_SLOTS];
+
+static void pass_reached(void *arg) {
+    const uint32_t v = (uint32_t)(uintptr_t)arg, slot = v >> 8, mark = v & 255;
+    pass_t[slot][mark] = get_ticks();
+    pass_seen[slot] |= 1u << mark;
+}
+
+static void wait_rdp_frame(uint32_t frame) {
+    if ((int32_t)(rdp_frames_done - (frame + 1)) >= 0) return;
+    rspq_flush();   /* the frame's last commands may still be in the CPU's queue buffer */
+    while ((int32_t)(rdp_frames_done - (frame + 1)) < 0) {}
+}
+static int rdp_done_with(uint32_t frame) { return (int32_t)(rdp_frames_done - (frame + 1)) >= 0; }
+
 enum { ACT_VERT_RING = 2, ACT_RING = 3 };
 static struct {
     uint8_t *file;
@@ -534,7 +566,6 @@ static struct {
     struct instance **buffers;  /* per mesh, per draw in a frame (instance_get) */
     uint16_t *instances, *drawn;
     uint32_t *last_drawn;       /* per mesh: the frame it was last drawn in */
-    rspq_syncpoint_t done[ACT_VERT_RING];
     uint32_t max_objects, max_batches;
     uint16_t *pals;             /* ACT_RING x max_batches palettes */
     T3DMat4FP *matrices;        /* ACT_RING x max_objects */
@@ -691,7 +722,8 @@ static struct instance *instance_get(unsigned mi, unsigned draw) {
 enum { ACT_IDLE_FRAMES = 60 };
 static void instances_evict(uint32_t frame, int all) {
     for (uint32_t mi = 0; mi < act.nmesh; ++mi) {
-        if (!act.instances[mi] || (!all && frame - act.last_drawn[mi] < ACT_IDLE_FRAMES)) continue;
+        if (!act.instances[mi] || (!all && (frame - act.last_drawn[mi] < ACT_IDLE_FRAMES ||
+                                            !rdp_done_with(act.last_drawn[mi])))) continue;
         for (unsigned d = 0; d < act.instances[mi]; ++d) {
             struct instance *in = &act.buffers[mi][d];
             for (unsigned k = 0; k < ACT_VERT_RING; ++k) {
@@ -742,7 +774,7 @@ static void draw_objects(const render_object_t *objects, unsigned count, const f
     if (count > act.max_objects) count = act.max_objects;
     /* The vertex buffers of two frames ago must be free. */
     const unsigned ring = frame % ACT_VERT_RING, slot = frame % ACT_RING;
-    if (act.done[ring]) rspq_syncpoint_wait(act.done[ring]);
+    if (frame >= ACT_VERT_RING) wait_rdp_frame(frame - ACT_VERT_RING);
     memset(act.drawn, 0, act.nmesh * 2);
     if (frame % 16 == 0) instances_evict(frame, 0);
 
@@ -826,7 +858,6 @@ static T3DViewport viewport;
 static T3DMat4FP *model_fp;
 static rspq_block_t **chunks;
 static rspq_block_t *frame_blocks[RING];
-static rspq_syncpoint_t frame_done[RING];
 static uint32_t frame_count;
 static unsigned cells_drawn;
 
@@ -878,13 +909,12 @@ static void cell_free(unsigned c) {
 }
 
 /* The least recently drawn cells out until `need` more bytes fit, of those
- * the RSP is done with (drawn RING + 1 frames ago or before: render_begin has
- * waited for that frame since). */
+ * the RDP has finished with (rdp_frames_done). */
 static void cells_evict(uint32_t frame, uint32_t need) {
     while (cell_bytes + need > CELL_BUDGET) {
         int oldest = -1;
         for (unsigned c = 0; c < 256; ++c)
-            if (cell_cache[c].verts && frame - cell_cache[c].last_frame > RING + 1 &&
+            if (cell_cache[c].verts && cell_cache[c].last_frame != frame && rdp_done_with(cell_cache[c].last_frame) &&
                 (oldest < 0 || cell_cache[c].last_frame < cell_cache[oldest].last_frame))
                 oldest = (int)c;
         if (oldest < 0) return;
@@ -1086,11 +1116,23 @@ void render_begin(const render_frame_t *f) {
     rdpq_attach(fb, display_get_zbuf());
     t3d_frame_start();
     t3d_viewport_attach(&viewport);
+    /* Pass timing: the slot's last frame is finished (render_begin waited for it below, a frame ago). */
+    const uint32_t pslot = frame_count % PASS_SLOTS;
+    if (pass_seen[pslot] == (1u << PASS_MARKS) - 1) {
+        for (int i = 0; i < PASS_MARKS - 1; ++i) pass_sum[i] += pass_t[pslot][i + 1] - pass_t[pslot][i];
+        ++pass_frames;
+    }
+    pass_seen[pslot] = 0;
+    struct frame_info *fi = &frame_info[pslot];
+    fi->surface = fb; fi->slot = pslot; fi->timed = opt.pass_timing;
+#define PASS_MARK(i) do { if (fi->timed) rdpq_sync_full(pass_reached, (void *)(uintptr_t)((pslot << 8) | (i))); } while (0)
+    PASS_MARK(0);
     if (!opt.no_zbuf) t3d_screen_clear_depth();
     if (opt.no_sky) {
         rdpq_set_mode_fill(RGBA32(0, 0, 0, 255));
         rdpq_fill_rectangle(0, 0, 320, 240);
     } else draw_sky(f->sky_heading5, f->sky_scroll);
+    PASS_MARK(1);
     static uint8_t ambient[4] = { 0xff, 0xff, 0xff, 0xff };
     t3d_light_set_ambient(ambient);
     t3d_light_set_count(0);
@@ -1130,9 +1172,10 @@ void render_begin(const render_frame_t *f) {
             }
         }
     }
+    PASS_MARK(2);
     if (frame_blocks[slot]) {
         const uint64_t w1 = get_ticks();
-        rspq_syncpoint_wait(frame_done[slot]);
+        wait_rdp_frame(frame_count - RING);
         counts.wait_ticks += get_ticks() - w1;
         rspq_block_free(frame_blocks[slot]);
         frame_blocks[slot] = NULL;
@@ -1143,6 +1186,7 @@ void render_begin(const render_frame_t *f) {
         draw_objects(f->objects, f->object_count, m, frame_count);
         counts.objects = f->object_count;
     }
+    PASS_MARK(3);
     rspq_block_begin();
 #ifdef RENDER_STATS
     const uint64_t s0 = get_ticks();
@@ -1161,8 +1205,26 @@ void render_begin(const render_frame_t *f) {
 #endif
     frame_blocks[slot] = rspq_block_end();
     rspq_block_run(frame_blocks[slot]);
-    frame_done[slot] = rspq_syncpoint_new();
-    act.done[frame_count % ACT_VERT_RING] = frame_done[slot];
+    PASS_MARK(4);
+#undef PASS_MARK
+}
+
+/* RDP interrupt: the frame is drawn. Show it, count it, time its end. */
+static void frame_drawn(void *arg) {
+    struct frame_info *fi = arg;
+    display_show(fi->surface);
+    if (fi->timed) pass_reached((void *)(uintptr_t)((fi->slot << 8) | (PASS_MARKS - 1)));
+    ++rdp_frames_done;
+}
+
+unsigned render_pass_times(float ms[RENDER_PASSES]) {
+    const unsigned n = pass_frames;
+    for (int i = 0; i < RENDER_PASSES; ++i) {
+        ms[i] = n ? TIMER_MICROS(pass_sum[i]) / 1000.0f / n : 0.0f;
+        pass_sum[i] = 0;
+    }
+    pass_frames = 0;
+    return n;
 }
 
 void render_end(void) {
@@ -1174,7 +1236,7 @@ void render_end(void) {
                SPEC_PALETTES, (unsigned long)spec_vertex_peak, SPEC_VERTEX_BYTES);
 #endif
     }
-    rdpq_detach_show();
+    rdpq_detach_cb(frame_drawn, &frame_info[frame_count % PASS_SLOTS]);
     ++frame_count;
 }
 

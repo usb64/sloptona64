@@ -39,6 +39,7 @@ shows the report, again hides it. It is updated every two seconds:
 | CPU: sim, draw, waiting | per frame: the race simulation, preparing the frame's drawing, waiting for the RCP (a free frame buffer, a frame still being drawn) |
 | CPU: sound, report, flip | per frame: music and effects (decoding waits for the RSP too), printing the report, showing the frame |
 | RDP: busy, pipe, tmem / clock | the RDP's own counters per frame: busy with commands, its pixel pipeline busy, texture memory busy, out of the time measured. In ares these read 0: only a console has them |
+| RDP passes | the RDP's time per frame in each pass: the sky (and the depth clear), the scenery, the cars, the frame's own block (the HUD), the end (the report) |
 | tris, chunks, objects | scenery triangles and chunks drawn, cars and parts drawn |
 | ticks dropped | game ticks skipped because frames took too long (the race slows down then) |
 | heap free, cells | memory left; scenery cells in memory, their size, cells read so far |
