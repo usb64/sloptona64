@@ -1,0 +1,32 @@
+#ifndef SLOPTONA64_RENDER_H
+#define SLOPTONA64_RENDER_H
+/* The renderer: a course's scenery cells, the sky and the frame's objects,
+ * as the arcade's camera sees them (src/render/render.c). */
+#include <stdint.h>
+
+#define RENDER_MAX_OBJECTS 64
+
+/* An object to draw: an actor mesh (tools/scene/convert_actors.py) and its
+ * object-to-view matrix, column-major 3x4 (view[a] = sum_c m[c*3+a] p[c] + m[9+a]). */
+typedef struct { uint16_t mesh; float matrix[12]; } render_object_t;
+
+typedef struct {
+    float view[12];             /* world to view, column-major 3x4 */
+    float focus;                /* the projection's focus, in the arcade's 496x384 pixels */
+    float centre_y;             /* the window's centre row as the arcade has it (270 in the race) */
+    const uint32_t *cells;      /* the draw bitmap of the 256 scenery cells (8 words, cell = word*32+bit) */
+    uint16_t sky_heading5;      /* the sky's horizontal scroll: heading >> 5 (0..2047) */
+    uint16_t sky_scroll;        /* the sky's vertical scroll (0..1023) */
+    const render_object_t *objects;
+    unsigned object_count;
+} render_frame_t;
+
+/* Load the scenery (.scn), sky (.sky) and actor meshes (.act) and set the
+ * display up (320x240, 16-bit, three buffers). Needs the Expansion Pak. */
+void render_init(const char *scene, const char *sky, const char *actors);
+/* Draw a frame's 3D part; the caller may draw 2D after it, then render_end. */
+void render_begin(const render_frame_t *frame);
+void render_end(void);
+/* Cells drawn by the last render_begin. */
+unsigned render_cells_drawn(void);
+#endif

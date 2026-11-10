@@ -207,7 +207,10 @@ $(SCENE_FS)/sky0.sky: tools/scene/convert_sky.py $(EXPORT)/sky0/panorama.tga
 	python3 -I tools/scene/convert_sky.py $(EXPORT)/sky0 $@
 $(BUILD_DIR)/scene.dfs: N64_MKDFS_ROOT = $(SCENE_FS)
 $(BUILD_DIR)/scene.dfs: $(SCENE_FS)/course0.scn $(SCENE_FS)/intro0.cam $(SCENE_FS)/sky0.sky $(SCENE_FS)/intro0.act
-$(BUILD_DIR)/sloptona64-scene.elf: $(BUILD_DIR)/scene/main.o
+# The renderer (src/render/render.c), shared by the viewer and the game.
+RENDER_OBJS := $(BUILD_DIR)/src/render/render.o
+$(BUILD_DIR)/scene/main.o: CFLAGS += -Isrc/render
+$(BUILD_DIR)/sloptona64-scene.elf: $(BUILD_DIR)/scene/main.o $(RENDER_OBJS)
 sloptona64-scene.z64: $(BUILD_DIR)/scene.dfs
 sloptona64-scene.z64: N64_ROM_TITLE = "Daytona scene"
 sceneview: sloptona64-scene.z64
@@ -215,8 +218,8 @@ sceneview: sloptona64-scene.z64
 # A build that holds one frame of the path, for comparisons: make scenehold HOLD=600
 $(BUILD_DIR)/scene-hold/main.o: scene/main.c
 	@mkdir -p $(dir $@)
-	$(CC) -c $(CFLAGS) -DSCENE_HOLD=$(HOLD) $(HOLDFLAGS) -o $@ $<
-$(BUILD_DIR)/sloptona64-scene-hold.elf: $(BUILD_DIR)/scene-hold/main.o
+	$(CC) -c $(CFLAGS) -Isrc/render -DSCENE_HOLD=$(HOLD) $(HOLDFLAGS) -o $@ $<
+$(BUILD_DIR)/sloptona64-scene-hold.elf: $(BUILD_DIR)/scene-hold/main.o $(RENDER_OBJS)
 sloptona64-scene-hold.z64: $(BUILD_DIR)/scene.dfs
 sloptona64-scene-hold.z64: N64_ROM_TITLE = "Daytona scene"
 scenehold:
