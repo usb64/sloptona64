@@ -112,9 +112,16 @@ int race_tick(const race_input_t *in) {
     /* The pad as practice.c reads the Dreamcast's: the stick through the
      * steering table into the arcade's ADC decoder, the pedals over their
      * ranges (here digital: full or released). */
-    const nm_controls_t controls = nm_controls_decode(nm_steer_table_adc(steer_table, in->stick),
-        (uint8_t)(56 + (unsigned)in->accel * 128 / 255), (uint8_t)(56 + (unsigned)in->brake * 96 / 255),
-        last.accel, last.brake);
+    nm_controls_t controls;
+    if (in->scripted) {
+        /* A race script (tests/trace_race_native.c --script-header): the decoded controls the arcade's run had. */
+        controls = (nm_controls_t){ .steer = in->decoded_steer, .accel = in->accel, .brake = in->brake,
+                                    .accel_high_edge = (uint8_t)(in->edges & 1), .brake_high_edge = (uint8_t)(in->edges >> 1 & 1) };
+    } else {
+        controls = nm_controls_decode(nm_steer_table_adc(steer_table, in->stick),
+            (uint8_t)(56 + (unsigned)in->accel * 128 / 255), (uint8_t)(56 + (unsigned)in->brake * 96 / 255),
+            last.accel, last.brake);
+    }
     last = controls;
     nm_player_tick_input_t input = { .active = { .dynamics = { .motion_scale = 1 } }, .phase = 22 };
     input.active.controls = controls;

@@ -24,9 +24,11 @@ typedef struct {
     void *overlay_arg;
 } render_frame_t;
 
-/* Load the scenery (.scn), sky (.sky) and actor meshes (.act) and set the
- * display up (320x240, 16-bit, three buffers). Needs the Expansion Pak. */
-void render_init(const char *scene, const char *sky, const char *actors);
+/* Set the display up (320x240, 16-bit, three buffers) and load the actor
+ * meshes (.act). Needs the Expansion Pak. */
+void render_init(const char *actors);
+/* Load a course's scenery (.scn) and sky (.sky), in place of the last one's. */
+void render_course(const char *scene, const char *sky);
 /* Draw a frame's 3D part; the caller may draw 2D after it, then render_end. */
 void render_begin(const render_frame_t *frame);
 void render_end(void);

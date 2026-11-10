@@ -10,6 +10,9 @@ typedef struct {
     uint8_t start;          /* START pressed this tick (recover; the slot machine) */
     uint8_t gear;           /* manual: the selector position */
     uint32_t views;         /* the view buttons held (race_view.h layout) */
+    /* Scripted: controls already decoded (steer, pedals, edges as upstream's race scripts hold them). */
+    uint8_t scripted, edges;
+    int8_t decoded_steer;
 } race_input_t;
 
 typedef struct {

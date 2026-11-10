@@ -44,7 +44,8 @@ int main(void) {
     debug_init_isviewer();
     debug_init_usblog();
     dfs_init(DFS_DEFAULT_LOCATION);
-    render_init("rom:/course0.scn", "rom:/sky0.sky", "rom:/intro0.act");
+    render_init("rom:/intro0.act");
+    render_course("rom:/course0.scn", "rom:/sky0.sky");
 
     int size;
     path = asset_load("rom:/intro0.cam", &size);

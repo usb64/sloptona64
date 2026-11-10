@@ -283,6 +283,37 @@ $(GAME_FS)/drive.dnd: tools/native/convert_packs.py tools/native/pack_types.c $(
 $(GAME_FS)/course0.scn: $(SCENE_FS)/course0.scn $(SCENE_FS)/sky0.sky
 	@mkdir -p $(GAME_FS)
 	cp $(SCENE_FS)/course0.scn $(SCENE_FS)/sky0.sky $(GAME_FS)/
+# Advanced (2) and Expert (1): their cells, palettes and skies from the frame
+# each course's race starts on, the attract run's camera paths for the light
+# sides (as course0.scn uses the Beginner cinematic's).
+COURSE_FRAME_2 := 3422
+COURSE_FRAME_1 := 6602
+COURSE_INPUTS := $(UPSTREAM)/platform/dreamcast-native/recipes/inputs
+COURSE_INPUTS_2 := inputs-advanced-timeout.txt
+COURSE_INPUTS_1 := inputs-expert-timeout.txt
+$(EXPORT)/cells1/manifest.json $(EXPORT)/cells2/manifest.json: $(EXPORT)/cells%/manifest.json:
+	@mkdir -p $(EXPORT)
+	$(M2SEGMENT) $(M2IMAGES) $(COURSE_FRAME_$*) --export-native-cells $(CURDIR)/$(EXPORT)/cells$* --race-scenery-lights
+$(EXPORT)/video1/palram.bin $(EXPORT)/video2/palram.bin: $(EXPORT)/video%/palram.bin:
+	@mkdir -p $(EXPORT)
+	$(M2SEGMENT) $(M2IMAGES) 4000 --inputs $(CURDIR)/$(COURSE_INPUTS)/$(COURSE_INPUTS_$*) --dump-video $(CURDIR)/$(EXPORT)/video$*
+$(EXPORT)/sky1/panorama.tga $(EXPORT)/sky2/panorama.tga: $(EXPORT)/sky%/panorama.tga:
+	@mkdir -p $(EXPORT)
+	$(M2SEGMENT) $(M2IMAGES) $(COURSE_FRAME_$*) --export-native-sky $(CURDIR)/$(EXPORT)/sky$*
+$(EXPORT)/attract7200.trace:
+	@mkdir -p $(EXPORT)
+	$(M2SEGMENT) $(M2IMAGES) 7200 --trace-race $(CURDIR)/$@ --trace-attract
+GAME_CAM := $(BUILD_DIR)/game/cam
+$(GAME_CAM)/intro1.cam $(GAME_CAM)/intro2.cam: $(GAME_CAM)/intro%.cam: tools/scene/camera_path.py $(EXPORT)/attract7200.trace
+	@mkdir -p $(GAME_CAM)
+	python3 -I tools/scene/camera_path.py $(EXPORT)/attract7200.trace $@ --phase 3 --course $*
+$(GAME_FS)/course1.scn $(GAME_FS)/course2.scn: $(GAME_FS)/course%.scn: tools/scene/convert_cells.py $(EXPORT)/cells%/manifest.json $(EXPORT)/video%/palram.bin $(GAME_CAM)/intro%.cam
+	@mkdir -p $(GAME_FS)
+	python3 -I tools/scene/convert_cells.py $(EXPORT)/cells$* $(EXPORT)/video$* $(GAME_CAM)/intro$*.cam $@
+$(GAME_FS)/sky1.sky $(GAME_FS)/sky2.sky: $(GAME_FS)/sky%.sky: tools/scene/convert_sky.py $(EXPORT)/sky%/panorama.tga
+	@mkdir -p $(GAME_FS)
+	python3 -I tools/scene/convert_sky.py $(EXPORT)/sky$* $@
+$(BUILD_DIR)/game.dfs: $(GAME_FS)/course1.scn $(GAME_FS)/course2.scn $(GAME_FS)/sky1.sky $(GAME_FS)/sky2.sky
 $(BUILD_DIR)/game.dfs: N64_MKDFS_ROOT = $(GAME_FS)
 # The recordings of the sound test (`make soundtest`), linked in.
 $(GAME_FS)/index.txt: $(SOUNDTEST_FS)/index.txt
@@ -300,7 +331,7 @@ $(GAME_GEN)/player_wheels.h: tools/native/player_wheels.py
 	@mkdir -p $(dir $@)
 	python3 -I tools/native/player_wheels.py $(M2IMAGES)/program.bin $@
 $(BUILD_DIR)/game/race.o: $(GAME_GEN)/player_wheels.h
-GAME_CFLAGS := -Isrc/render -Isrc/platform -I$(GAME_GEN) -I$(NATIVE)/hud $(NATIVE_CFLAGS)
+GAME_CFLAGS := -Isrc/render -Isrc/platform -I$(GAME_GEN) -I$(NATIVE)/hud -I$(NATIVE)/headers/script-fast $(NATIVE_CFLAGS)
 $(BUILD_DIR)/game/%.o: CFLAGS += $(GAME_CFLAGS) $(GAMEFLAGS)
 GAME_OBJS := $(BUILD_DIR)/game/race.o $(BUILD_DIR)/game/sound.o $(BUILD_DIR)/game/hud.o
 $(BUILD_DIR)/sloptona64.elf: $(BUILD_DIR)/game/main.o $(GAME_OBJS) $(RENDER_OBJS) \

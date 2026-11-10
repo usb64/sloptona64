@@ -6,8 +6,8 @@
 SKY_DIR: `m2segment ROM 240 --export-native-sky DIR` (upstream): panorama.tga,
 2048 wide, the sky layer's authored rows from layer row 48; sky.txt, the
 uniform fills above and below them. The panorama has few colours (tile art:
-36 on course 0), so CI8 holds it exactly. The rows below the horizon repeat
-every 256 pixels: those are kept once.
+36 on course 0), so CI8 holds it exactly. The rows of its lower band repeat
+across it (course 0's grass every 256 pixels): those are kept once.
 
 Output, big-endian: "SKY1", width, sky rows, ground width, ground rows, fill
 colours (sky, ground; RGBA5551), colour count, padding to 32 bytes; a 256-entry
@@ -40,11 +40,20 @@ def main():
             argb = int(parts[1], 16)
             fills[parts[0]] = rgba5551(argb >> 16 & 255, argb >> 8 & 255, argb & 255)
 
-    # The horizon: the first row whose pixels are all ground (blue below green).
-    horizon = next(y for y in range(height) if (pano[y, :, 2] <= pano[y, :, 1]).all())
+    # The lower band repeats across the panorama (grass, a sea of clouds, the
+    # ocean): from the first tile row on which every row below repeats with a
+    # period of at most 1024 pixels, it is kept once.
+    def period_of(rows):
+        return next((p for p in (64, 128, 256, 512, 1024) if (rows[:, : width - p] == rows[:, p:]).all()), None)
+    horizon, period = height, None
+    for y in range(0, height, 8):
+        p = period_of(pano[y:])
+        if p:
+            horizon, period = y, p
+            break
+    if period is None:   # nothing repeats: all rows are sky rows, a token ground row
+        horizon, period = height - 8, 256
     sky, ground = pano[:horizon], pano[horizon:]
-    period = next(p for p in (64, 128, 256, 512, 1024, width)
-                  if p == width or (ground[:, : width - p] == ground[:, p:]).all())
     ground = ground[:, :period]
 
     colours = np.unique(pano.reshape(-1, 3), axis=0)

@@ -42,10 +42,12 @@ Each cell's faces are split into a 2 x 2 grid of chunks (by face centre over
 the cell's extent in x and z), each with the bounding box of its faces: the
 arcade draws whole cells, the N64 leaves out the chunks outside the view.
 
-Output, big-endian (read by src/render/render.c): header ("SCN6", counts of
+Output, big-endian (read by src/render/render.c): header ("SCN7", counts of
 materials, batches and chunks, 1/scale), camera, materials, batches, a
 256-entry cell table (first chunk, chunks), the chunks (first batch,
-batches, box min and max). Every output is ROM-derived: build/ only.
+batches, box min and max). A batch record's triangle field counts its quads:
+its vertices are four per quad (tiny3d's unindexed quads, one command per
+vertex load). Every output is ROM-derived: build/ only.
 """
 import argparse
 import glob
@@ -264,7 +266,7 @@ def main():
         side = seen_side(fc, eyes)
         base = (abs(dotl) if dotl * side >= 0 else 0.0) * fc["diffuse"] + fc["ambient"]
         if specular:
-            n = tuple(round(float(x), 2) for x in fc["n"])
+            n = tuple(round(float(x), 1) for x in fc["n"])
             key = (fc["unit"], 1, mi, n, fc["diffuse"], fc["ambient"], fc["spec_control"], fc["spec_scale"])
         else:
             fc["luma"] = int(max(0, min(255, base)))
@@ -292,17 +294,21 @@ def main():
             c = np.mean([v[:3] for fc in flist for v in fc["v"]], axis=0)
             light = (0, float(n[0]), float(n[1]), float(n[2]), key[4], key[5], key[6], key[7],
                      float(c[0]), float(c[1]), float(c[2]))
-        chunk_v, chunk_t = [], []
+        chunk_v = []
 
         def flush():
-            if chunk_t:
-                out_batches.append((cell, kind, mi, light, list(chunk_v), list(chunk_t)))
-            chunk_v.clear(); chunk_t.clear()
+            if chunk_v:
+                out_batches.append((cell, kind, mi, light, list(chunk_v), len(chunk_v) // 4))
+            chunk_v.clear()
         for fc in flist:
             n = len(fc["v"])
-            if len(chunk_v) + n > MAX_BATCH_VERTICES:
+            # Quads of four consecutive vertices, drawn by tiny3d in one command
+            # per vertex load (t3d_quad_draw_unindexed: triangles 0,1,2 and
+            # 3,2,1): a quad face as v0 v1 v3 v2, a triangle as v0 v1 v2 v2, a
+            # larger (clipped) polygon as a fan of such triangles.
+            order = [[0, 1, 3, 2]] if n == 4 else [[0, k, k + 1, k + 1] for k in range(1, n - 1)]
+            if len(chunk_v) + 4 * len(order) > MAX_BATCH_VERTICES:
                 flush()
-            base_index = len(chunk_v)
             us = [v[3] / 8.0 for v in fc["v"]]; vs = [v[4] / 8.0 for v in fc["v"]]
             if m["textured"]:
                 w, hh = m["small"].shape[1], m["small"].shape[0]
@@ -319,11 +325,11 @@ def main():
                 l = fc["luma"] >> 2
                 r = m["ramps"]
                 rgba = r[l] << 24 | r[64 + l] << 16 | r[128 + l] << 8 | 0xFF
-            for (x, y, z, _, _), u, v in zip(fc["v"], us, vs):
-                chunk_v.append((int(round(x * scale)), int(round(y * scale)), int(round(z * scale)),
-                                int(round(u * 32)), int(round(v * 32)), rgba))
-            for k in range(1, n - 1):
-                chunk_t.append((base_index, base_index + k, base_index + k + 1))
+            points = [(int(round(x * scale)), int(round(y * scale)), int(round(z * scale)),
+                       int(round(u * 32)), int(round(v * 32)), rgba)
+                      for (x, y, z, _, _), u, v in zip(fc["v"], us, vs)]
+            for quad in order:
+                chunk_v.extend(points[i] for i in quad)
         flush()
 
     blob = bytearray()
@@ -353,7 +359,7 @@ def main():
                 | (16 if h0 & 0x100 else 0) | (32 if h0 & 0x200 else 0)
         mat_records.append(struct.pack(">HHHHII", w, hh, flags, 0, ramp_off, texel_off))
     batch_records = []
-    for cell, kind, mi, light, verts, tris in out_batches:
+    for cell, kind, mi, light, verts, quads in out_batches:
         align(16)
         vert_off = len(blob)
         if len(verts) % 2:
@@ -361,11 +367,9 @@ def main():
         for a, b in zip(verts[0::2], verts[1::2]):
             blob += struct.pack(">hhhHhhhHII", a[0], a[1], a[2], 0, b[0], b[1], b[2], 0, a[5], b[5])
             blob += struct.pack(">hhhh", a[3], a[4], b[3], b[4])
-        tri_off = len(blob)
-        for tri in tris:
-            blob += bytes(tri)
+        tri_off = 0
         luma, nx, ny, nz, diffuse, ambient, control, sscale, cx, cy, cz = light
-        batch_records.append(struct.pack(">BBHHHII3fBBBB3f", kind, luma, mi, len(verts), len(tris), vert_off, tri_off,
+        batch_records.append(struct.pack(">BBHHHII3fBBBB3f", kind, luma, mi, len(verts), quads, vert_off, tri_off,
                                          nx, ny, nz, diffuse, ambient, control, sscale, cx, cy, cz))
     # Chunks in unit order; per chunk its batches and the box of their faces.
     units = sorted({b[0] for b in out_batches})
@@ -384,7 +388,7 @@ def main():
         assert idx == list(range(idx[0], idx[0] + len(idx)))
         lo, hi = unit_box[u]
         chunk_table += struct.pack(">HH6f", idx[0], len(idx), *lo, *hi)
-    header = struct.pack(">4sIIIf", b"SCN6", len(materials), len(out_batches), len(units), 1.0 / scale)
+    header = struct.pack(">4sIIIf", b"SCN7", len(materials), len(out_batches), len(units), 1.0 / scale)
     camera = struct.pack(">12f2f2f", *matrix, *focus, *center)
     table = header + camera + b"".join(mat_records) + b"".join(batch_records) + bytes(cell_table) + bytes(chunk_table)
     pad = (-len(table)) % 16
@@ -393,7 +397,7 @@ def main():
     spec = [b for b in out_batches if b[1] == 1]
     print("faces %d (skipped %d), materials %d, batches %d (%d specular), vertices %d, triangles %d, scale %d, %d KiB"
           % (len(faces), skipped, len(materials), len(out_batches), len(spec), sum(len(b[4]) for b in out_batches),
-             sum(len(b[5]) for b in out_batches), scale, (len(table) + pad + len(blob)) // 1024))
+             2 * sum(b[5] for b in out_batches), scale, (len(table) + pad + len(blob)) // 1024))
 
 
 if __name__ == "__main__":

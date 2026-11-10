@@ -25,15 +25,17 @@ brightest face and every face a shade (its light over that one), multiplied
 in: exact for that face, close for the others (a batch is one material of one
 mesh, mostly faces turned the same way).
 
-OUT.act (loaded whole), big-endian: "ACT1", counts of materials, meshes,
-batches, faces; material records (as convert_cells.py), mesh records
+OUT.act, big-endian: "ACT2", counts of materials, meshes, batches, faces,
+the offset of the vertex section; material records (as convert_cells.py), mesh records
 (first batch, batches, first face, faces, vertex offset, vertices, scale
 shift), batch records (material, top bit set for decals: faces on an earlier
 face, drawn after the rest in decal depth mode; first vertex, vertices, triangles,
 triangle offset, first face, faces), face records (16 bytes: the normal in
 1/127, the centre in the mesh's units, diffuse, ambient, specular control and
-scale, first vertex, vertices); padding to 16; blob. Vertices are tiny3d's packed pairs (each
-batch starts on a pair), positions in 1/2^shift units.
+scale, first vertex, vertices); padding to 16; blob; the vertex section
+(read from the ROM a mesh at a time when first drawn: each draw has its own
+copies). Vertices are tiny3d's packed pairs (each batch starts on a pair),
+positions in 1/2^shift units, the mesh's vertex offset into the section.
 
     convert_actors.py --catalog EXPORT_DIR VIDEO_DIR OUT.act OUT.cat
 
@@ -242,6 +244,7 @@ def main():
         return material_index[key]
 
     blob = bytearray()
+    vertex_blob = bytearray()   # last in the file: the N64 reads it from the ROM as it needs it
 
     def align(n=8):
         while len(blob) % n:
@@ -312,11 +315,10 @@ def main():
             flush()
         if len(verts) % 2:
             verts.append(verts[-1])
-        align(16)
-        vert_off = len(blob)
+        vert_off = len(vertex_blob)
         for a, b in zip(verts[0::2], verts[1::2]):
-            blob += struct.pack(">hhhHhhhHII", a[0], a[1], a[2], 0, b[0], b[1], b[2], 0, 0xFFFFFFFF, 0xFFFFFFFF)
-            blob += struct.pack(">hhhh", a[3], a[4], b[3], b[4])
+            vertex_blob += struct.pack(">hhhHhhhHII", a[0], a[1], a[2], 0, b[0], b[1], b[2], 0, 0xFFFFFFFF, 0xFFFFFFFF)
+            vertex_blob += struct.pack(">hhhh", a[3], a[4], b[3], b[4])
         first_batch = len(batches)
         for is_decal, mi, start, nverts, tris, face_first, nfaces in mesh_batches:
             tri_off = len(blob)
@@ -351,11 +353,15 @@ def main():
                 | (16 if h0 & 0x100 else 0) | (32 if h0 & 0x200 else 0)
         mat_records.append(struct.pack(">HHHHII", w, hh, flags, 0, ramp_off, texel_off))
 
-    header = struct.pack(">4sIIII", b"ACT1", len(materials), len(meshes), len(batches), len(face_records))
+    header_size = 24
+    table_size = header_size + 16 * (len(materials) + len(meshes) + len(batches) + len(face_records))
+    pad = (-table_size) % 16
+    align(16)
+    vertex_base = table_size + pad + len(blob)
+    header = struct.pack(">4sIIIII", b"ACT2", len(materials), len(meshes), len(batches), len(face_records), vertex_base)
     table = header + b"".join(mat_records) + b"".join(meshes) + b"".join(batches) + b"".join(face_records)
-    pad = (-len(table)) % 16
     with open(args.output, "wb") as out:
-        out.write(table + bytes(pad) + blob)
+        out.write(table + bytes(pad) + blob + vertex_blob)
 
     if not args.trace:
         # The catalogue's index: each instance's mesh number (0xffff: no faces).

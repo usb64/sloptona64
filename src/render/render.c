@@ -66,7 +66,7 @@ static batch_rec_t batch_at(uint32_t i) {
 static void load_scene(const char *name) {
     int size;
     file = asset_load(name, &size);
-    assertf(file && !memcmp(file, "SCN6", 4), "%s: not a scene file", name);
+    assertf(file && !memcmp(file, "SCN7", 4), "%s: not a scene file", name);
     nmat = be32(file + 4); nbatch = be32(file + 8); nchunk = be32(file + 12); inv_scale = bef(file + 16);
     const uint8_t *cam = file + 20;
     focus[0] = bef(cam + 48); focus[1] = bef(cam + 52); center[0] = bef(cam + 56); center[1] = bef(cam + 60);
@@ -345,9 +345,9 @@ static void draw_batch(draw_state_t *st, uint32_t i, const uint16_t *pal, const 
     const mat_rec_t m = mat_at(b.material);
     use_material(st, &m, modulate, pal, pal_end);
     t3d_vert_load((const T3DVertPacked *)verts, 0, b.verts);
-    const uint8_t *tri = blob + b.tri_off;
+    /* Four vertices a quad (convert_cells.py): one command for the batch. */
 #ifndef RENDER_NO_TRIS
-    for (uint32_t k = 0; k < b.tris; ++k, tri += 3) t3d_tri_draw(tri[0], tri[1], tri[2]);
+    t3d_quad_draw_unindexed(0, b.tris);
 #endif
     t3d_tri_sync();
 }
@@ -408,6 +408,8 @@ static struct {
     uint8_t *file;
     const uint8_t *data, *mats, *meshes, *batches;
     uint32_t nmat, nmesh, nbatch, nface;
+    FILE *vertex_file;
+    uint32_t vertex_base;
     aface_t *faces;
     struct instance **buffers;  /* per mesh, per draw in a frame (instance_get) */
     uint16_t *instances, *drawn;
@@ -428,18 +430,32 @@ static abatch_t abatch_at(uint32_t i) {
 }
 
 static void load_actors(const char *mesh_name) {
-    int size;
-    act.file = asset_load(mesh_name, &size);
-    assertf(act.file && !memcmp(act.file, "ACT1", 4), "%s: not an actor file", mesh_name);
-    act.nmat = be32(act.file + 4); act.nmesh = be32(act.file + 8);
-    act.nbatch = be32(act.file + 12); act.nface = be32(act.file + 16);
-    act.mats = act.file + 20;
+    /* All but the vertex section, which stays in the ROM (instance_get). */
+    act.vertex_file = fopen(mesh_name, "rb");
+    assertf(act.vertex_file, "%s missing", mesh_name);
+    uint8_t h[24];
+    fread(h, 1, 24, act.vertex_file);
+    assertf(!memcmp(h, "ACT2", 4), "%s: not an actor file", mesh_name);
+    act.nmat = be32(h + 4); act.nmesh = be32(h + 8); act.nbatch = be32(h + 12); act.nface = be32(h + 16);
+    act.vertex_base = be32(h + 20);
+    /* The tables (materials, meshes, batches) and the blob stay in memory; the
+     * faces only until they are converted to floats below. */
+    const uint32_t tables = 24 + (act.nmat + act.nmesh + act.nbatch) * 16;
+    const uint32_t faces_end = tables + act.nface * 16;
+    const uint32_t blob_at = faces_end + (16 - faces_end % 16) % 16;
+    act.file = memalign(16, tables);
+    fseek(act.vertex_file, 0, SEEK_SET);
+    fread(act.file, 1, tables, act.vertex_file);
+    uint8_t *faces = malloc(act.nface * 16);
+    fread(faces, 1, act.nface * 16, act.vertex_file);
+    uint8_t *blob_data = memalign(16, act.vertex_base - blob_at);
+    fseek(act.vertex_file, blob_at, SEEK_SET);
+    fread(blob_data, 1, act.vertex_base - blob_at, act.vertex_file);
+    act.mats = act.file + 24;
     act.meshes = act.mats + act.nmat * 16;
     act.batches = act.meshes + act.nmesh * 16;
-    const uint8_t *faces = act.batches + act.nbatch * 16;
-    uint32_t table = 20 + (act.nmat + act.nmesh + act.nbatch + act.nface) * 16;
-    act.data = act.file + table + (16 - table % 16) % 16;
-    data_cache_hit_writeback(act.file, size);
+    act.data = blob_data;
+    data_cache_hit_writeback(blob_data, act.vertex_base - blob_at);
 
     /* Faces as floats, with n . centre: the light needs no conversions. */
     act.faces = malloc(act.nface * sizeof *act.faces);
@@ -458,6 +474,7 @@ static void load_actors(const char *mesh_name) {
             a->first_vert = be16(f + 13); a->nverts = f[15];
         }
     }
+    free(faces);
     act.buffers = calloc(act.nmesh, sizeof *act.buffers);
     act.instances = calloc(act.nmesh, 2);
     act.drawn = calloc(act.nmesh, 2);
@@ -531,7 +548,11 @@ static struct instance *instance_get(unsigned mi, unsigned draw) {
         struct instance *in = &act.buffers[mi][draw];
         for (unsigned k = 0; k < ACT_VERT_RING; ++k) {
             in->verts[k] = memalign(16, one);
-            memcpy(in->verts[k], act.data + mesh.vert_off, one);
+            if (k) memcpy(in->verts[k], in->verts[0], one);
+            else {
+                fseek(act.vertex_file, act.vertex_base + mesh.vert_off, SEEK_SET);
+                fread(in->verts[0], 1, one, act.vertex_file);
+            }
             data_cache_hit_writeback(in->verts[k], one);
             in->pals[k] = memalign(16, npal * 32 + 16);
             in->block[k] = record_instance(mi, in->verts[k], in->pals[k], npal);
@@ -662,19 +683,44 @@ static uint32_t frame_count;
 static unsigned cells_drawn;
 
 
-void render_init(const char *scene, const char *sky, const char *actors) {
+void render_init(const char *actors) {
     /* The arcade's scenery, cars and sky together need more than 4 MiB. */
     assertf(is_memory_expanded(), "This ROM needs the Expansion Pak (8 MiB of RAM).");
     display_init(RESOLUTION_320x240, DEPTH_16_BPP, 3, GAMMA_NONE, FILTERS_RESAMPLE);
     rdpq_init();
     t3d_init((T3DInitParams){});
-    load_scene(scene);
-    load_sky(sky);
     load_actors(actors);
+    viewport = t3d_viewport_create();
+    /* tiny3d derives the frustum from projection x view whenever either is
+     * set, so neither may be all zeros: seed both. */
+    t3d_viewport_set_perspective(&viewport, T3D_DEG_TO_RAD(80.0f), 4.0f / 3.0f, RENDER_NEAR, 800.0f);
+    T3DMat4 identity;
+    t3d_mat4_identity(&identity);
+    t3d_viewport_set_view_matrix(&viewport, &identity);
+    model_fp = malloc_uncached(sizeof(T3DMat4FP));
+}
+
+/* The course's scenery and sky out of memory, once the RSP is done with them. */
+static void unload_course(void) {
+    if (!file) return;
+    rspq_wait();
+    for (unsigned s = 0; s < RING; ++s) if (frame_blocks[s]) { rspq_block_free(frame_blocks[s]); frame_blocks[s] = NULL; }
+    for (uint32_t k = 0; k < nchunk; ++k) rspq_block_free(chunks[k]);
+    free(chunks); chunks = NULL;
+    free(place); free_uncached(static_palettes); free_uncached(solid_vertices);
+    free(spec_palettes); free(spec_vertices);
+    free(file); file = NULL;
+    free(sky.file); sky.file = NULL;
+}
+
+void render_course(const char *scene, const char *sky_name) {
+    unload_course();
+    load_scene(scene);
+    load_sky(sky_name);
 
     /* Colours. Each batch gets a place in a compact buffer of its kind:
-     * static textured, a palette; static solid, recoloured vertices; the
-     * specular ones the same per frame, three frames in flight. */
+     * static textured, a palette; the specular ones, per frame, three frames
+     * in flight. Static solid batches carry their colours in their vertices. */
     place = malloc(nbatch * sizeof *place);
     uint32_t npal = 0, nsolid = 0, nspec_pal = 0, nspec_solid = 0;
     for (uint32_t i = 0; i < nbatch; ++i) {
@@ -695,19 +741,9 @@ void render_init(const char *scene, const char *sky, const char *actors) {
         const mat_rec_t m = mat_at(b.material);
         if (m.flags & MAT_TEXTURED) palette(&m, b.luma, static_palettes + place[i] * 16);
     }
-
-    viewport = t3d_viewport_create();
-    /* tiny3d derives the frustum from projection x view whenever either is
-     * set, so neither may be all zeros: seed both. */
-    t3d_viewport_set_perspective(&viewport, T3D_DEG_TO_RAD(80.0f), 4.0f / 3.0f, RENDER_NEAR, 800.0f);
-    T3DMat4 identity;
-    t3d_mat4_identity(&identity);
-    t3d_viewport_set_view_matrix(&viewport, &identity);
-
     fm_mat4_t model;
     fm_mat4_identity(&model);
     fm_mat4_scale(&model, &(fm_vec3_t){{ inv_scale, inv_scale, inv_scale }});
-    model_fp = malloc_uncached(sizeof(T3DMat4FP));
     t3d_mat4_to_fixed(model_fp, &model);
     chunks = calloc(nchunk, sizeof *chunks);
     for (uint32_t k = 0; k < nchunk; ++k) {
@@ -716,8 +752,8 @@ void render_init(const char *scene, const char *sky, const char *actors) {
     }
     heap_stats_t heap;
     sys_get_heap_stats(&heap);
-    debugf("RENDER materials=%lu batches=%lu meshes=%lu; heap %d KiB used of %d KiB\n", (unsigned long)nmat,
-           (unsigned long)nbatch, (unsigned long)act.nmesh, heap.used / 1024, heap.total / 1024);
+    debugf("RENDER course %s: materials=%lu batches=%lu chunks=%lu; heap %d KiB used of %d KiB\n", scene,
+           (unsigned long)nmat, (unsigned long)nbatch, (unsigned long)nchunk, heap.used / 1024, heap.total / 1024);
 }
 
 /* A chunk's specular batches, lit for this view (first every colour, then

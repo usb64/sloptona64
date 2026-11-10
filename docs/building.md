@@ -122,3 +122,33 @@ step `hud` runs it, from four HUD traces of scripted races (`m2segment ...
 Advanced and Expert time-outs and the Expert finish; the recipe's `trace_hud*`
 steps), written to `build/romdata/native/hud`. Its sheets and palette match
 upstream's `recipes/expected.sha256`.
+
+### Advanced and Expert
+
+Their packs are made the same way, with the course number (2: Advanced, 1:
+Expert) and their own cells for the visibility pack:
+
+```bash
+cd extern/daytona-arcade-recomp/platform/dreamcast-native && R=../../build/rom_cache/daytona93 P=../../../../build/romdata/native/packs && for c in 2 1; do python3 tools/prepare_contact.py $R $c $P/course$c.dnc && python3 tools/prepare_road.py $R $c $P/course$c.dnr && for r in 0 1 2 3 4 5 6 7; do python3 tools/prepare_path.py $R $c $r $P/course$c-route$r.dnp; done && python3 tools/prepare_visibility.py $R $c ../../../../build/romdata/export/cells$c $P/course$c.dnv; done
+```
+
+(`make build/romdata/export/cells2/manifest.json build/romdata/export/cells1/manifest.json`
+first). `make game` exports and converts their scenery, palettes, skies and
+attract camera paths itself. Expert does not fit in memory yet: the boot menu
+offers Beginner and Advanced.
+
+### Watch mode
+
+The boot menu's "watch the arcade's run" replays the decoded controls of a
+scripted arcade race (Beginner, `inputs-finish-fast.txt`) through the
+simulation, which then drives exactly as the arcade did. The script header
+comes from upstream's `tests/trace_race_native.c` built for the host, fed the
+arcade's trace of that race:
+
+```bash
+cd extern/daytona-arcade-recomp && X=../../build/romdata/export && ./build-clang/m2segment build/rom_cache/daytona93 17500 --inputs platform/dreamcast-native/recipes/inputs/inputs-finish-fast.txt --trace-race $X/race.trace --trace-sound $X/race.sound
+```
+
+```bash
+cd extern/daytona-arcade-recomp/platform/dreamcast-native && N=../../../../build/romdata/native && H=$N/headers && gcc -std=gnu11 -O2 -fno-fast-math -ffp-contract=off -Iinclude -Icode -I$H/intro -I$H/podium-data -I$H/race-start-data -I$H/record-data -I$H/intent-data -I$H/result-data -I$H/name -o /tmp/trace_race_native tests/trace_race_native.c code/drive.c code/contact.c code/road.c code/path.c code/visibility.c code/meshpack.c code/render/scene/damage_bodies.c code/props.c code/props_scene.c code/expert_actors.c -lm && mkdir -p $H/script-fast && /tmp/trace_race_native $N/packs ../../../../build/romdata/export/race.trace /dev/null 5 14000 production --script-header $H/script-fast/race_script_data.h
+```
