@@ -266,3 +266,37 @@ sloptona64-racetest.z64: $(BUILD_DIR)/racetest.dfs
 sloptona64-racetest.z64: N64_ROM_TITLE = "Daytona race test"
 racetest: sloptona64-racetest.z64
 .PHONY: racetest
+
+# ---------------------------------------------------------------------------
+# The game (game/): upstream's native game on the renderer. Needs the scene
+# data (`make sceneview`) and the native packs (docs/building.md).
+GAME_FS := $(BUILD_DIR)/game/filesystem
+$(EXPORT)/racecars/instances.txt:
+	@mkdir -p $(EXPORT)
+	$(M2SEGMENT) $(M2IMAGES) 528 --export-native-race-cars $(CURDIR)/$(EXPORT)/racecars
+$(GAME_FS)/cars.act: tools/scene/convert_actors.py tools/scene/convert_cells.py $(EXPORT)/racecars/instances.txt $(EXPORT)/video300/palram.bin
+	@mkdir -p $(GAME_FS)
+	python3 -I tools/scene/convert_actors.py --catalog $(EXPORT)/racecars $(EXPORT)/video300 $@ $(GAME_FS)/cars.cat
+$(GAME_FS)/drive.dnd: tools/native/convert_packs.py tools/native/pack_types.c $(wildcard $(NATIVE)/packs/*)
+	python3 tools/native/convert_packs.py $(NATIVE)/packs $(GAME_FS)
+$(GAME_FS)/course0.scn: $(SCENE_FS)/course0.scn $(SCENE_FS)/sky0.sky
+	@mkdir -p $(GAME_FS)
+	cp $(SCENE_FS)/course0.scn $(SCENE_FS)/sky0.sky $(GAME_FS)/
+$(BUILD_DIR)/game.dfs: N64_MKDFS_ROOT = $(GAME_FS)
+$(BUILD_DIR)/game.dfs: $(GAME_FS)/cars.act $(GAME_FS)/drive.dnd $(GAME_FS)/course0.scn
+GAME_CFLAGS := -Isrc/render -Isrc/platform $(NATIVE_CFLAGS)
+$(BUILD_DIR)/game/%.o: CFLAGS += $(GAME_CFLAGS)
+$(BUILD_DIR)/sloptona64.elf: $(BUILD_DIR)/game/main.o $(BUILD_DIR)/game/race.o $(RENDER_OBJS) \
+    $(RACE_OBJS) $(BUILD_DIR)/src/platform/fpu_ieee.o $(BUILD_DIR)/libsoftfloat.a
+sloptona64.z64: $(BUILD_DIR)/game.dfs
+sloptona64.z64: N64_ROM_TITLE = "Daytona USA 64"
+game: sloptona64.z64
+.PHONY: game
+# The same driving itself (throttle held), for emulator runs without input.
+$(BUILD_DIR)/game-demo/main.o: game/main.c
+	@mkdir -p $(dir $@)
+	$(CC) -c $(CFLAGS) $(GAME_CFLAGS) -DGAME_DEMO -o $@ $<
+$(BUILD_DIR)/sloptona64-demo.elf: $(BUILD_DIR)/game-demo/main.o $(BUILD_DIR)/game/race.o $(RENDER_OBJS) \
+    $(RACE_OBJS) $(BUILD_DIR)/src/platform/fpu_ieee.o $(BUILD_DIR)/libsoftfloat.a
+sloptona64-demo.z64: $(BUILD_DIR)/game.dfs
+sloptona64-demo.z64: N64_ROM_TITLE = "Daytona USA 64"

@@ -1,0 +1,29 @@
+#ifndef SLOPTONA64_RACE_H
+#define SLOPTONA64_RACE_H
+/* The race (game/race.c): upstream's native simulation ticked with the pad. */
+#include <stdint.h>
+#include "render.h"
+
+typedef struct {
+    int8_t stick;           /* steering, -127..127 */
+    uint8_t accel, brake;   /* pedals, 0..255 */
+    uint8_t start;          /* START pressed this tick (recover; the slot machine) */
+    uint8_t gear;           /* manual: the selector position */
+    uint32_t views;         /* the view buttons held (race_view.h layout) */
+} race_input_t;
+
+typedef struct {
+    uint32_t ticks, remaining;
+    int32_t speed_index;
+    unsigned phase, rank, lap, laps;
+} race_status_t;
+
+/* Load course `course`'s packs from `root` and start a race (0: automatic). */
+int race_start(const char *root, unsigned course, unsigned transmission);
+/* One gameplay tick: 1, 2 at the finish handoff, 0 if the simulation refused. */
+int race_tick(const race_input_t *in);
+/* The frame to draw after the last tick; the cars' parts go into objects. */
+void race_frame(render_frame_t *f, const uint16_t *catalog, unsigned catalog_count, render_object_t *objects,
+                unsigned room);
+void race_status(race_status_t *s);
+#endif

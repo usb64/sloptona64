@@ -35,6 +35,13 @@ triangle offset, first face, faces), face records (16 bytes: the normal in
 scale, first vertex, vertices); padding to 16; blob. Vertices are tiny3d's packed pairs (each
 batch starts on a pair), positions in 1/2^shift units.
 
+    convert_actors.py --catalog EXPORT_DIR VIDEO_DIR OUT.act OUT.cat
+
+The second form converts a model catalogue (m2segment --export-native-race-
+cars: the 40 cars' bodies, wheels, windows and shadows in the order upstream's
+tables number them) and writes OUT.cat: "CAT1", the instance count, each
+instance's mesh number (halfwords; 0xffff for an instance without faces).
+
 OUT.afr (read a frame at a time), big-endian: "AFR2", frames, first frame,
 the most objects, vertices and batches of any frame, an offset per frame, the
 most draws of each mesh in one frame (halfwords, padded to 8 bytes); at each offset a count and per object the mesh
@@ -134,19 +141,11 @@ def decals(faces):
     return out
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    for name in ("objects", "trace", "cells", "video", "camera_path", "output", "frames_output"):
-        ap.add_argument(name)
-    ap.add_argument("--max-texels", type=int, default=4096)
-    args = ap.parse_args()
-    tables = cc.Tables(args.video)
-
+def traced_objects(args):
+    """Per path frame its objects (mesh, object-to-view matrix), the meshes
+    used, the addresses left out as cell duplicates, the frame count and the
+    first frame."""
     cell_addresses = {int(p[1]) for p in cc.rows(os.path.join(args.cells, "instances.txt"))}
-    texture_files = {}
-    for p in cc.rows(os.path.join(args.objects, "materials", "materials.txt")):
-        texture_files.setdefault(tuple(map(int, p[4:8])), (p[0], int(p[2]), int(p[3])))
-
     cam = open(args.camera_path, "rb").read()
     assert cam[:4] == b"CAM3", "camera path: not CAM3"
     count, first = struct.unpack_from(">II", cam, 4)
@@ -195,6 +194,35 @@ def main():
         used.setdefault(mesh, len(used))
         per_frame[index].append((mesh, matrix))
     duplicates = sorted(a for a, d in checked.items() if d)
+    return per_frame, used, duplicates, count, first
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    if len(sys.argv) > 1 and sys.argv[1] == "--catalog":
+        # A model catalogue: every instance of an export, in order.
+        for name in ("objects", "video", "output", "index_output"):
+            ap.add_argument(name)
+        ap.add_argument("--max-texels", type=int, default=4096)
+        args = ap.parse_args(sys.argv[2:])
+        args.trace = None
+    else:
+        for name in ("objects", "trace", "cells", "video", "camera_path", "output", "frames_output"):
+            ap.add_argument(name)
+        ap.add_argument("--max-texels", type=int, default=4096)
+        args = ap.parse_args()
+    tables = cc.Tables(args.video)
+    texture_files = {}
+    for p in cc.rows(os.path.join(args.objects, "materials", "materials.txt")):
+        texture_files.setdefault(tuple(map(int, p[4:8])), (p[0], int(p[2]), int(p[3])))
+    if args.trace:
+        per_frame, used, duplicates, count, first = traced_objects(args)
+    else:
+        catalog = [int(p[0]) for p in cc.rows(os.path.join(args.objects, "instances.txt"))]
+        used = {}
+        for mesh in catalog:
+            used.setdefault(mesh, len(used))
+        per_frame, duplicates = [], []
 
     materials, material_index = [], {}
 
@@ -328,6 +356,15 @@ def main():
     with open(args.output, "wb") as out:
         out.write(table + bytes(pad) + blob)
 
+    if not args.trace:
+        # The catalogue's index: each instance's mesh number (0xffff: no faces).
+        with open(args.index_output, "wb") as out:
+            out.write(struct.pack(">4sI", b"CAT1", len(catalog)))
+            out.write(struct.pack(">%dH" % len(catalog), *(mesh_number.get(m, 0xFFFF) for m in catalog)))
+        print("catalogue: %d instances, %d meshes, %d materials, %d batches, %d faces (skipped %d checker), %d KiB"
+              % (len(catalog), len(meshes), len(materials), len(batches), len(face_records), skipped,
+                 (len(table) + pad + len(blob)) // 1024))
+        return
     # The frames.
     mesh_verts = [struct.unpack_from(">HHHHIHH", rec)[5] for rec in meshes]
     mesh_batches_n = [struct.unpack_from(">HHHHIHH", rec)[1] for rec in meshes]

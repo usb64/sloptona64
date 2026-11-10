@@ -1,0 +1,192 @@
+/* The race: upstream's native simulation (platform/dreamcast-native), ticked
+ * as code/practice.c ticks it (and tests/trace_race_native.c, whose
+ * production mode the race test ROM checks bit for bit), with the pad's
+ * controls; and what a frame of it shows, for the renderer.
+ *
+ * Not yet here: the sound commands of a tick, the HUD, the podium and the
+ * results after the finish, the pit crew's and the props' draws. */
+#include <libdragon.h>
+#include <string.h>
+#include "race.h"
+#include "race_scene.h"
+#include "race_intent_data.h"
+#include "race_start_data.h"
+#include "race_record_data.h"
+#include "intro_scene.h"
+#include "visibility.h"
+#include "pose.h"
+#include "player_parts.h"
+#include "race_camera.h"
+#include "course_assets.h"
+#include "settings.h"
+#include "steer_curve.h"
+#include "race_sound.h"
+
+static nm_race_scene_t race;
+static nm_intro_scene_t presentation;   /* only view, cells, detail, reflection: as practice.c */
+static nm_drive_params_t *math;
+static nm_contact_pack_t contact;
+static nm_road_pack_t road;
+static nm_path_pack_t paths[8];
+static nm_scenery_pack_t scenery;
+static nm_road_marks_t marks;
+static uint8_t steer_table[256];
+static nm_controls_t last;
+static uint32_t view_held;
+static unsigned transmission;
+static nm_race_cameras_t cameras = { nm_race_keyed_tracks,
+#ifdef NM_RACE_VIEW_DATA
+    nm_race_pit_view_tracks,
+#else
+    NULL,
+#endif
+    nm_race_crash_keys, nm_race_crash_times, NM_RACE_CRASH_KEYS };
+
+static int16_t reflection_heading(const nm_player_t *car) {
+    int16_t angles[3], heading;
+    if (car->camera_mode == 2 && nm_race_view_angles(car, angles, &heading)) return heading;
+    return nm_follow_heading(car);
+}
+
+int race_start(const char *root, unsigned course, unsigned gearbox) {
+    char path[256];
+#define ASSET(kind, route) (nm_course_asset(path, sizeof path, root, course, kind, route) ? path : "")
+    if (!math && !(math = nm_drive_load(ASSET(NM_COURSE_DRIVE, 0)))) { debugf("RACE no drive pack\n"); return 0; }
+    if (!nm_contact_load(&contact, ASSET(NM_COURSE_CONTACT, 0)) || !nm_road_load(&road, ASSET(NM_COURSE_ROAD, 0)) ||
+        !nm_scenery_load(&scenery, ASSET(NM_COURSE_VISIBILITY, 0))) { debugf("RACE course packs\n"); return 0; }
+    for (unsigned i = 0; i < 8; ++i)
+        if (!nm_path_load(paths + i, ASSET(NM_COURSE_ROUTE, i))) { debugf("RACE route %u\n", i); return 0; }
+#undef ASSET
+    const nm_race_course_start_t *tables = nm_race_course_starts + course;
+    if (!tables->tracks) { debugf("RACE no start tables for course %u\n", course); return 0; }
+    cameras.tracks = tables->tracks; cameras.tunnel = tables->tunnel;
+#ifdef NM_RACE_VIEW_DATA
+    cameras.pit_views = tables->pit_views;
+#endif
+    transmission = gearbox;
+    marks.count = road.profile_count - 1;
+    marks.values = calloc(road.profile_count, 1);
+    nm_steer_table_build(steer_table, NM_STEER_CURVE, NM_STEER_DEADZONE);
+    if (!nm_race_scene_start_carried(&race, math, &contact, &road, paths, NM_DIFFICULTY_NORMAL, transmission, &marks,
+                                     road.profile_count, tables->pit, NULL)) { debugf("RACE start rejected\n"); return 0; }
+#ifdef NM_RACE_VIEW_DATA
+    race.view_presets = nm_race_view_presets;
+#endif
+    for (unsigned i = 0; i < race.count; ++i) { presentation.detail_order[i] = (uint8_t)i; presentation.detail_depth[i] = INT16_MAX; }
+    const char *why = nm_race_camera_pass(&race, &presentation, math, &scenery, &cameras, view_held);
+    if (why) { debugf("RACE initial camera pass: %s\n", why); return 0; }
+    memset(&last, 0, sizeof last);
+    return 1;
+}
+
+int race_tick(const race_input_t *in) {
+    /* The pad as practice.c reads the Dreamcast's: the stick through the
+     * steering table into the arcade's ADC decoder, the pedals over their
+     * ranges (here digital: full or released). */
+    const nm_controls_t controls = nm_controls_decode(nm_steer_table_adc(steer_table, in->stick),
+        (uint8_t)(56 + (unsigned)in->accel * 128 / 255), (uint8_t)(56 + (unsigned)in->brake * 96 / 255),
+        last.accel, last.brake);
+    last = controls;
+    nm_player_tick_input_t input = { .active = { .dynamics = { .motion_scale = 1 } }, .phase = 22 };
+    input.active.controls = controls;
+    input.award.difficulty = NM_DIFFICULTY_NORMAL;
+    input.active.force_recovery = in->start;
+    input.active.dynamics.curve = (uint8_t)transmission;
+    input.active.gear_selector = (uint8_t)(transmission ? in->gear : 0);
+    input.active.variant = (uint8_t)((race.counter_base + race.ticks) & 1u);
+    const int result = nm_race_scene_step(&race, math, &nm_intro_speeds, &contact, &road, paths, &input, 0, 0, 0,
+        (race.counter_base + race.ticks) & 3u, &marks, road.profile_count, nm_intro_crash_sequences[0].rows,
+        nm_intro_crash_sequences[0].count);
+    if (result == 2) return 2;          /* the finish: the podium and results come next (not yet here) */
+    if (result != 1) { debugf("RACE step rejected at tick %lu\n", (unsigned long)race.ticks); return 0; }
+    nm_race_intent_output_t events;
+    if (!nm_race_scene_events(&race, nm_race_intent_rows, 57, nm_race_intent_alternate[race.course],
+            nm_race_intent_special[NM_RACE_INTENT_UNIT], nm_race_announcement_rows + nm_race_announcement_offsets[race.course],
+            nm_race_announcement_counts[race.course], nm_race_announcement_ranks, input.award.penalty, &events)) return 0;
+    nm_player_effect_timers(&race.cars[0].car);
+    { const int16_t lane = nm_race_sound_wall_lane(&race.cars[0].car); if (lane) race.cars[0].car.boundary.damage.signal = lane; }
+    (void)nm_player_contact_clear(&race.cars[0].car);
+    const nm_player_t *car = &race.cars[0].car;
+    const nm_reflection_input_t reflection = { .frame = race.ticks - 1, .speed_index = (uint32_t)car->speed_index,
+        .flags = car->path_flags, .previous_flags = car->previous_path_flags, .heading = reflection_heading(car),
+        .course = race.course, .next_mode = race.phase, .active_mode = race.active_phase };
+    nm_reflection_update_t update;
+    if (!nm_reflection_step(&reflection, &presentation.reflection_phase, &update)) return 0;
+    if (!nm_race_scene_wrong_way(&race, &contact)) return 0;
+    uint32_t cues[NM_PIT_CREW]; unsigned cue_count;
+    if (!nm_race_scene_pit_crew(&race, cues, &cue_count)) return 0;
+    (void)nm_race_scene_slot(&race, in->start);
+    view_held = in->views;
+    const char *why = nm_race_camera_pass(&race, &presentation, math, &scenery, &cameras, view_held);
+    if (why) { debugf("RACE camera pass: %s\n", why); return 0; }
+    return 1;
+}
+
+/* What render/scene/practice.c draws of the cars (nm_practice_render_parts, the
+ * race's case): in the detail pass's order, each car at its level of detail:
+ * body (and a crash attachment), window and wheels, shadow. `catalog` maps
+ * upstream's model numbers (the race-car export's instances) to actor meshes. */
+static unsigned car_parts(const float view[12], float focus, const uint16_t *catalog, unsigned catalog_count,
+                          render_object_t *out, unsigned room) {
+    unsigned n = 0, crash_shadows = 0;
+#define EMIT(model, mtx) do { \
+        const unsigned m_ = (model); \
+        if (n < room && m_ < catalog_count && catalog[m_] != 0xffff) { \
+            out[n].mesh = catalog[m_]; memcpy(out[n].matrix, (mtx), 48); ++n; } } while (0)
+    for (unsigned ordinal = 0; ordinal < race.count; ++ordinal) {
+        const unsigned i = presentation.detail_order[ordinal];
+        /* The player's car is not in the detail pass: practice.c draws it on its own (with its damage bodies
+         * and the in-car view's hood; not here yet). Meanwhile, the race body at the highest level. */
+        const unsigned level = i == 0 ? 4u : presentation.detail_level[i];
+        if (!level || i >= sizeof nm_intro_body_models / sizeof nm_intro_body_models[0]) continue;
+        const nm_player_t *car = &race.cars[i].car;
+        float body[12], M[12];
+        if (!(i == 0 ? nm_player_part_pose(math, car, 0, body) : nm_intro_body_pose(math, car, body)) ||
+            !nm_pose_compose(view, body, M)) continue;
+        /* An opponent less than 12 rows tall: the level-1 body (practice_drawn_level). */
+        unsigned drawn = level;
+        if (i && level >= 2 && M[11] * 12.0f > (480.0f / 384.0f) * 1.28f * focus) drawn = 1;
+        EMIT(nm_intro_body_models[i][6 - drawn], M);
+        if (drawn <= 2 && car->boundary.damage.overlay_model) EMIT(nm_intro_crash_models[drawn - 1], M);
+        const int phase = nm_intro_wheel_phase(drawn, (uint16_t)car->wheel_phase[0]);
+        if (phase >= 0) {
+            EMIT(nm_intro_window_models[4 - drawn], M);
+            EMIT(nm_intro_wheel_phase_models[phase], M);
+        }
+        if (nm_intro_shadow_select(level, car->boundary.damage.overlay_model, &crash_shadows)) {
+            float part[12], S[12];
+            if ((i == 0 ? nm_player_part_pose(math, car, 1, part) : nm_intro_shadow_pose(math, car, part)) &&
+                nm_pose_compose(view, part, S)) EMIT(nm_intro_shadow_model, S);
+        }
+    }
+#undef EMIT
+    return n;
+}
+
+void race_frame(render_frame_t *f, const uint16_t *catalog, unsigned catalog_count, render_object_t *objects,
+                unsigned room) {
+    memcpy(f->view, presentation.view, sizeof f->view);
+    const nm_race_view_frame_t *frame = &race.camera_frame;
+    const int keyed = race.cars[0].car.camera_mode == 1;
+    f->focus = keyed ? presentation.camera.focus : frame->valid ? frame->focus : 210.0f;
+    if (!(f->focus > 0)) f->focus = 210.0f;
+    int32_t offset = 0;
+    f->centre_y = frame->valid && nm_drive_round_i32(frame->centre, &offset) && offset >= -200 && offset <= 200
+        ? 320.0f + offset : 270.0f;
+    f->cells = race.shared.visible_cells;
+    f->sky_heading5 = (uint16_t)presentation.heading >> 5;
+    f->sky_scroll = presentation.sky_scroll & 1023;
+    f->objects = objects;
+    f->object_count = car_parts(presentation.view, f->focus, catalog, catalog_count, objects, room);
+}
+
+void race_status(race_status_t *s) {
+    const nm_player_t *car = &race.cars[0].car;
+    s->ticks = race.ticks;
+    s->phase = race.phase;
+    s->rank = race.cars[0].rank;
+    s->lap = car->lap.lap;
+    s->laps = road.total_laps;
+    s->speed_index = car->speed_index;
+    s->remaining = race.award.remaining;
+}
