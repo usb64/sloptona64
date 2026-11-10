@@ -24,8 +24,11 @@ camera to the face), else ambient. Model 2 normals often point away from the
 side seen (the road's point down), so the side matters: for a static face it
 is the side the cameras of CAMERA_PATH (tools/scene/camera_path.py) see it
 from, nearer cameras counting more. Faces with a specular term (mode bit 0,
-nonzero control) are lit per frame on the N64, side included, from their
-group's normal and centre.
+nonzero control), which depends on the view, get that term averaged over the
+camera path's views and are drawn as static scenery (baked_specular): lighting
+them every frame cost the N64 more time than the race. --live-specular keeps
+them lit per frame on the N64, side included, from their group's normal and
+centre.
 
 Textures: CI4, the arcade's own 4-bit texels; above --max-texels (TMEM holds
 4096 CI4 texels with a palette) reduced by halving the longer side, sampling.
@@ -180,16 +183,35 @@ class Tables:
 
 
 def camera_eyes(path, every=8):
-    """Eye positions of a camera path: eye = -R^T t of each world-to-view
-    matrix (column-major 3x4)."""
+    """Eye positions of a camera path, eye = -R^T t of each world-to-view
+    matrix (column-major 3x4), and each view's depth axis in the world."""
     data = open(path, "rb").read()
     count = struct.unpack_from(">I", data, 4)[0]
-    eyes = []
+    eyes, axes = [], []
     for i in range(0, count, every):
         m = struct.unpack_from(">12f", data, 12 + i * 88)
         r = np.array([[m[0], m[3], m[6]], [m[1], m[4], m[7]], [m[2], m[5], m[8]]])
         eyes.append(-r.T @ np.array(m[9:12]))
-    return np.array(eyes)
+        axes.append(r[2])
+    return np.array(eyes), np.array(axes)
+
+
+def baked_specular(fc, dotl, eyes, axes):
+    """A face's specular term (lighting.h upstream: 2 (n.L)(n.Z) - L.Z, raised
+    to the power its control gives, times its scale) averaged over the views
+    of the camera path, nearer ones counting more: the N64 then draws the face
+    as static scenery instead of lighting it every frame."""
+    centre = np.mean([v[:3] for v in fc["v"]], axis=0)
+    w = 1.0 / (np.sum((centre - eyes) ** 2, axis=1) + 1.0)
+    s = np.maximum(0.0, 2.0 * dotl * (axes @ fc["n"]) - axes @ RACE_LIGHT)
+    c = fc["spec_control"]
+    if c >> 1:
+        s = s * s
+    if c >> 2:
+        s = s * s
+    if (c + 1) >> 3:
+        s = s * s
+    return float(np.sum(s * w) / np.sum(w)) * fc["spec_scale"]
 
 
 def seen_side(fc, eyes):
@@ -208,6 +230,8 @@ def main():
     ap.add_argument("camera_path")
     ap.add_argument("output")
     ap.add_argument("--max-texels", type=int, default=4096)
+    ap.add_argument("--live-specular", action="store_true",
+                    help="keep specular faces in batches lit per frame (default: baked, see baked_specular)")
     args = ap.parse_args()
     cells = args.cells
     tables = Tables(args.video)
@@ -221,7 +245,7 @@ def main():
         texture_files.setdefault(tuple(map(int, p[4:8])), (p[0], int(p[2]), int(p[3])))
 
     faces = [piece for fc in load_faces(cells) for piece in split_long(fc)]
-    eyes = camera_eyes(args.camera_path)
+    eyes, axes = camera_eyes(args.camera_path)
 
     materials, material_index = [], {}
 
@@ -265,6 +289,9 @@ def main():
         specular = (fc["mode"] & 1) and fc["spec_control"] and fc["spec_scale"]
         side = seen_side(fc, eyes)
         base = (abs(dotl) if dotl * side >= 0 else 0.0) * fc["diffuse"] + fc["ambient"]
+        if specular and not args.live_specular:
+            base += baked_specular(fc, dotl, eyes, axes)
+            specular = False
         if specular:
             n = tuple(round(float(x), 1) for x in fc["n"])
             key = (fc["unit"], 1, mi, n, fc["diffuse"], fc["ambient"], fc["spec_control"], fc["spec_scale"])

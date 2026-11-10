@@ -31,21 +31,30 @@ trace of every car) and how many FPU operations were completed in software.
 ## 3. sloptona64.z64, the game
 
 Pick a course in the boot menu and drive. **Z+START** (hold Z, press START)
-shows the report, again hides it:
+shows the report, again hides it. It is updated every two seconds:
 
-| line | meaning | in ares |
-|---|---|---|
-| frame, worst | average and longest frame time over 2 s | 33–70 ms, worst under 100 |
-| ticks dropped | game ticks skipped because a frame took too long (the race slows down then) | 0–4 a second |
-| heap free | memory left | above 1 MB |
-| cells drawn, kept | scenery cells in view; cells in memory and their size | kept up to about 1 MB |
-| cell loads | cells read from the cartridge so far | grows as you drive |
-| FPU emulations | operations the FPU trap layer completed | grows slowly |
+| line | meaning |
+|---|---|
+| frame, worst | average and longest frame time |
+| CPU: sim, draw, waiting | per frame: the race simulation, preparing the frame's drawing, waiting for the RCP (a free frame buffer, a frame still being drawn) |
+| CPU: sound, report, flip | per frame: music and effects (decoding waits for the RSP too), printing the report, showing the frame |
+| RDP: busy, pipe, tmem / clock | the RDP's own counters per frame: busy with commands, its pixel pipeline busy, texture memory busy, out of the time measured. In ares these read 0: only a console has them |
+| tris, chunks, objects | scenery triangles and chunks drawn, cars and parts drawn |
+| ticks dropped | game ticks skipped because frames took too long (the race slows down then) |
+| heap free, cells | memory left; scenery cells in memory, their size, cells read so far |
+
+While the report is up, the **D-pad** changes one setting at a time:
+left and right pick it, up and down change it. Each leaves out or simplifies
+one cost: scenery, cars, sky, HUD, z-buffer, filter (bilinear or point),
+far (draw distance), near (near plane). A photo of the report with a setting
+changed shows what that cost is.
 
 ## What to report
 
 A phone photo of each test's final screen, and for the game:
 - the report on each course at the start line and mid-lap;
+- the report with scenery OFF, with cars OFF and with z-buffer OFF (one each,
+  same place on the course, Beginner is enough);
 - anything that looks wrong (missing or flickering scenery, wrong colours, cars
   in the wrong place), stutter when new scenery comes into view, crashes (a
   photo of the crash screen);

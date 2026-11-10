@@ -31,7 +31,7 @@ enum { MAT_TEXTURED = 1, MAT_CUTOUT = 2, MAT_WRAP_S = 4, MAT_WRAP_T = 8, MAT_MIR
 enum { KIND_STATIC = 0, KIND_SPECULAR = 1 };
 #ifdef RENDER_STATS
 unsigned render_stat_batches, render_stat_tris, render_stat_uploads;
-uint64_t render_stat_time[4];   /* actors: matrix+light, colours+palettes, submission */
+uint64_t render_stat_time[4], render_stat_spec, render_stat_overlay;   /* actors: matrix+light, colours+palettes, submission */
 #define STAT_MARK(i) do { const uint64_t n_ = get_ticks(); render_stat_time[i] += n_ - stat_t; stat_t = n_; } while (0)
 #else
 #define STAT_MARK(i) do { } while (0)
@@ -41,6 +41,13 @@ uint64_t render_stat_time[4];   /* actors: matrix+light, colours+palettes, submi
 #define RENDER_NEAR 1.0f
 #endif
 static const float RACE_LIGHT[3] = { -0.45f, -0.89f, -0.45f };
+
+/* render_set_options; the counters of render_counts. */
+static render_options_t opt;
+static float opt_near = RENDER_NEAR, opt_far = 800.0f;
+static render_counts_t counts;
+static uint16_t *chunk_tris;            /* per chunk: its static batches' triangles */
+static uint8_t *chunk_specular;         /* per chunk: whether it has specular batches */
 
 static uint8_t *file;
 static const uint8_t *blob;
@@ -110,6 +117,7 @@ static void load_scene(const char *name) {
  * the near plane or beyond one side of the view (the arcade's projection,
  * x = 248 + f x / z over 496 columns and y over 384 rows, with a margin). */
 static int chunk_visible(const uint8_t *chunk, const float m[12], float f, float centre_y) {
+    float nearest = 1e30f;
     float lo[3], hi[3];
     for (int a = 0; a < 3; ++a) { lo[a] = bef(chunk + 4 + 4 * a); hi[a] = bef(chunk + 16 + 4 * a); }
     const float kx = 264.0f / f, ky_up = (384.0f - centre_y + 128.0f + 16.0f) / f,
@@ -119,13 +127,14 @@ static int chunk_visible(const uint8_t *chunk, const float m[12], float f, float
         const float p[3] = { c & 1 ? hi[0] : lo[0], c & 2 ? hi[1] : lo[1], c & 4 ? hi[2] : lo[2] };
         float v[3];
         for (int a = 0; a < 3; ++a) v[a] = m[a] * p[0] + m[3 + a] * p[1] + m[6 + a] * p[2] + m[9 + a];
-        behind += v[2] < RENDER_NEAR;
+        behind += v[2] < opt_near;
+        if (v[2] < nearest) nearest = v[2];
         left += v[0] < -kx * v[2];
         right += v[0] > kx * v[2];
         above += v[1] > ky_up * v[2];
         below += v[1] < -ky_down * v[2];
     }
-    return behind < 8 && left < 8 && right < 8 && above < 8 && below < 8;
+    return behind < 8 && left < 8 && right < 8 && above < 8 && below < 8 && nearest < opt_far;
 }
 
 /* ---- Colours: the arcade's rasterizer arithmetic ------------------------- */
@@ -253,7 +262,7 @@ static void draw_sky(uint16_t heading5, uint16_t scroll) {
     rdpq_mode_push();
     rdpq_set_mode_standard();
     rdpq_mode_tlut(TLUT_RGBA16);
-    rdpq_mode_filter(FILTER_BILINEAR);
+    rdpq_mode_filter(opt.point_filter ? FILTER_POINT : FILTER_BILINEAR);
     rdpq_tex_upload_tlut(sky.tlut, 0, 256);
     const int u0 = (int)((2048u - (heading5 & 2047u)) & 2047u);
     int y = 0, v = scroll & 1023;
@@ -276,7 +285,7 @@ static void draw_sky(uint16_t heading5, uint16_t scroll) {
             rdpq_fill_rectangle(0, (int)y0, 320, (int)(y1 + 0.999f));
             rdpq_set_mode_standard();
             rdpq_mode_tlut(TLUT_RGBA16);
-            rdpq_mode_filter(FILTER_BILINEAR);
+            rdpq_mode_filter(opt.point_filter ? FILTER_POINT : FILTER_BILINEAR);
         }
         y += h; v = (v + h) & 1023;
     }
@@ -356,7 +365,7 @@ static void use_material(draw_state_t *st, const mat_rec_t *mp, int modulate, co
         rdpq_mode_tlut(textured ? TLUT_RGBA16 : TLUT_NONE);
         if (!textured) rdpq_mode_alphacompare(0);
         rdpq_mode_end();
-        t3d_state_set_drawflags(T3D_FLAG_DEPTH | (mode == 2 ? T3D_FLAG_TEXTURED | T3D_FLAG_SHADED
+        t3d_state_set_drawflags((opt.no_zbuf ? 0 : T3D_FLAG_DEPTH) | (mode == 2 ? T3D_FLAG_TEXTURED | T3D_FLAG_SHADED
                                                   : mode == 1 ? T3D_FLAG_TEXTURED : T3D_FLAG_SHADED));
         st->mode = mode;
         st->material = NULL;
@@ -477,8 +486,8 @@ static rspq_block_t *record_cell(T3DMat4FP *model, uint32_t first, uint32_t coun
     rspq_block_begin();
     t3d_matrix_push(model);
     rdpq_mode_begin();
-    rdpq_mode_filter(FILTER_BILINEAR);
-    rdpq_mode_zbuf(true, true);
+    rdpq_mode_filter(opt.point_filter ? FILTER_POINT : FILTER_BILINEAR);
+    rdpq_mode_zbuf(!opt.no_zbuf, !opt.no_zbuf);
     rdpq_mode_end();
     draw_state_t st = DRAW_STATE_INIT;
     for (uint32_t i = first; i < first + count; ++i) {
@@ -614,8 +623,8 @@ static rspq_block_t *record_instance(unsigned mi, const uint8_t *verts, const ui
     const amesh_t mesh = amesh_at(mi);
     rspq_block_begin();
     rdpq_mode_begin();
-    rdpq_mode_filter(FILTER_BILINEAR);
-    rdpq_mode_zbuf(true, true);
+    rdpq_mode_filter(opt.point_filter ? FILTER_POINT : FILTER_BILINEAR);
+    rdpq_mode_zbuf(!opt.no_zbuf, !opt.no_zbuf);
     rdpq_mode_zmode(ZMODE_STANDARD);
     rdpq_mode_end();
     draw_state_t st = DRAW_STATE_INIT;
@@ -629,7 +638,7 @@ static rspq_block_t *record_instance(unsigned mi, const uint8_t *verts, const ui
         const int decal = (b.material & 0x8000) != 0;
         if (decal != in_decal) {
             rdpq_mode_begin();
-            rdpq_mode_zbuf(true, !decal);
+            rdpq_mode_zbuf(!opt.no_zbuf, !opt.no_zbuf && !decal);
             rdpq_mode_zmode(decal ? ZMODE_DECAL : ZMODE_STANDARD);
             rdpq_mode_end();
             in_decal = decal;
@@ -644,7 +653,7 @@ static rspq_block_t *record_instance(unsigned mi, const uint8_t *verts, const ui
     }
     if (in_decal) {
         rdpq_mode_begin();
-        rdpq_mode_zbuf(true, true);
+        rdpq_mode_zbuf(!opt.no_zbuf, !opt.no_zbuf);
         rdpq_mode_zmode(ZMODE_STANDARD);
         rdpq_mode_end();
     }
@@ -680,9 +689,9 @@ static struct instance *instance_get(unsigned mi, unsigned draw) {
  * through many: each car's levels of detail, the wrecks), long after the RSP
  * last read them. */
 enum { ACT_IDLE_FRAMES = 60 };
-static void instances_evict(uint32_t frame) {
+static void instances_evict(uint32_t frame, int all) {
     for (uint32_t mi = 0; mi < act.nmesh; ++mi) {
-        if (!act.instances[mi] || frame - act.last_drawn[mi] < ACT_IDLE_FRAMES) continue;
+        if (!act.instances[mi] || (!all && frame - act.last_drawn[mi] < ACT_IDLE_FRAMES)) continue;
         for (unsigned d = 0; d < act.instances[mi]; ++d) {
             struct instance *in = &act.buffers[mi][d];
             for (unsigned k = 0; k < ACT_VERT_RING; ++k) {
@@ -735,7 +744,7 @@ static void draw_objects(const render_object_t *objects, unsigned count, const f
     const unsigned ring = frame % ACT_VERT_RING, slot = frame % ACT_RING;
     if (act.done[ring]) rspq_syncpoint_wait(act.done[ring]);
     memset(act.drawn, 0, act.nmesh * 2);
-    if (frame % 16 == 0) instances_evict(frame);
+    if (frame % 16 == 0) instances_evict(frame, 0);
 
     float Lv[3];
     for (int a = 0; a < 3; ++a) Lv[a] = m[a] * RACE_LIGHT[0] + m[3 + a] * RACE_LIGHT[1] + m[6 + a] * RACE_LIGHT[2];
@@ -909,6 +918,14 @@ static int cell_load(unsigned c, uint32_t frame) {
     for (unsigned k = first; k < first + count; ++k) {
         const uint8_t *ch = chunk_table + 28 * k;
         chunks[k] = record_cell(model_fp, be16(ch), be16(ch + 2), verts, lo);
+        unsigned tris = 0;
+        chunk_specular[k] = 0;
+        for (unsigned i = be16(ch); i < be16(ch) + be16(ch + 2); ++i) {
+            const batch_rec_t b = batch_at(i);
+            tris += b.tris * 2u;   /* quads (convert_cells.py) */
+            chunk_specular[k] |= b.kind == KIND_SPECULAR;
+        }
+        chunk_tris[k] = (uint16_t)(tris > 65535 ? 65535 : tris);
     }
     sys_get_heap_stats(&h1);
     cc->verts = verts; cc->lo = lo;
@@ -925,6 +942,8 @@ static void unload_course(void) {
     for (unsigned s = 0; s < RING; ++s) if (frame_blocks[s]) { rspq_block_free(frame_blocks[s]); frame_blocks[s] = NULL; }
     for (unsigned c = 0; c < 256; ++c) if (cell_cache[c].verts) cell_free(c);
     free(chunks); chunks = NULL;
+    free(chunk_tris); chunk_tris = NULL;
+    free(chunk_specular); chunk_specular = NULL;
     fclose(scene_file); scene_file = NULL;
     for (uint32_t i = 0; i < nmat; ++i) if (tex_blocks[i]) rspq_block_free(tex_blocks[i]);
     free(tex_blocks); tex_blocks = NULL;
@@ -980,6 +999,8 @@ void render_course(const char *scene, const char *sky_name) {
     }
     tex_blocks = texs;
     chunks = calloc(nchunk, sizeof *chunks);
+    chunk_tris = calloc(nchunk, sizeof *chunk_tris);
+    chunk_specular = calloc(nchunk, 1);
 #ifdef RENDER_MEMORY
     { heap_stats_t h; sys_get_heap_stats(&h); debugf("RENDER before blocks: heap %d KiB (scene file, buffers)\n", h.used / 1024);
       count_mode = count_tlut = count_tex = count_tile = 0; }
@@ -1031,8 +1052,8 @@ static void draw_specular(uint32_t first, uint32_t count, const struct cell_cach
     if (pal_first) data_cache_hit_writeback(pal_first, (pal_end - pal_first) * 2);
     t3d_matrix_push(model_fp);
     rdpq_mode_begin();
-    rdpq_mode_filter(FILTER_BILINEAR);
-    rdpq_mode_zbuf(true, true);
+    rdpq_mode_filter(opt.point_filter ? FILTER_POINT : FILTER_BILINEAR);
+    rdpq_mode_zbuf(!opt.no_zbuf, !opt.no_zbuf);
     rdpq_mode_end();
     draw_state_t st = DRAW_STATE_INIT;
     for (uint32_t i = first; i < first + count; ++i) {
@@ -1051,25 +1072,25 @@ void render_begin(const render_frame_t *f) {
     T3DMat4 proj, view;
     center[1] = f->centre_y;
     arcade_view(&view, m);
-    arcade_projection(&proj, f->focus, RENDER_NEAR, 800.0f);
+    arcade_projection(&proj, f->focus, opt_near, opt_far);
     t3d_viewport_set_view_matrix(&viewport, &view);
     t3d_viewport_set_projection_matrix(&viewport, &proj);
     /* Eye position: -R^T t (column-major 3x4). */
     float eye[3];
     for (int c = 0; c < 3; ++c) eye[c] = -(m[c * 3 + 0] * m[9] + m[c * 3 + 1] * m[10] + m[c * 3 + 2] * m[11]);
 
-#ifdef RENDER_STATS
+    counts = (render_counts_t){ 0 };
     const uint64_t w0 = get_ticks();
-#endif
     surface_t *fb = display_get();
-#ifdef RENDER_STATS
-    render_stat_time[3] += get_ticks() - w0;
-#endif
+    counts.wait_ticks += get_ticks() - w0;
     rdpq_attach(fb, display_get_zbuf());
     t3d_frame_start();
     t3d_viewport_attach(&viewport);
-    t3d_screen_clear_depth();
-    draw_sky(f->sky_heading5, f->sky_scroll);
+    if (!opt.no_zbuf) t3d_screen_clear_depth();
+    if (opt.no_sky) {
+        rdpq_set_mode_fill(RGBA32(0, 0, 0, 255));
+        rdpq_fill_rectangle(0, 0, 320, 240);
+    } else draw_sky(f->sky_heading5, f->sky_scroll);
     static uint8_t ambient[4] = { 0xff, 0xff, 0xff, 0xff };
     t3d_light_set_ambient(ambient);
     t3d_light_set_count(0);
@@ -1084,7 +1105,7 @@ void render_begin(const render_frame_t *f) {
     static uint16_t visible_chunks[1024];
     static uint8_t visible_cells[1024];
     unsigned nvisible = 0;
-    for (int w = 0; w < 8 && f->cells; ++w) {
+    for (int w = 0; w < 8 && f->cells && !opt.no_scenery; ++w) {
         const uint32_t bits = f->cells[w];
         for (int bit = 0; bit < 32; ++bit) {
             const int c = w * 32 + bit;
@@ -1096,7 +1117,10 @@ void render_begin(const render_frame_t *f) {
                 const uint8_t *ch = chunk_table + 28 * k;
                 if (!chunk_visible(ch, m, f->focus, f->centre_y)) continue;
                 rspq_block_run(chunks[k]);
-                if (nvisible < 1024) { visible_cells[nvisible] = (uint8_t)c; visible_chunks[nvisible++] = (uint16_t)k; }
+                ++counts.chunks; counts.static_tris += chunk_tris[k];
+                if (chunk_specular[k] && nvisible < 1024) {
+                    visible_cells[nvisible] = (uint8_t)c; visible_chunks[nvisible++] = (uint16_t)k;
+                }
 #ifdef RENDER_STATS
                 for (unsigned i = be16(ch); i < be16(ch) + be16(ch + 2); ++i) {
                     const batch_rec_t b = batch_at(i);
@@ -1107,25 +1131,34 @@ void render_begin(const render_frame_t *f) {
         }
     }
     if (frame_blocks[slot]) {
-#ifdef RENDER_STATS
         const uint64_t w1 = get_ticks();
         rspq_syncpoint_wait(frame_done[slot]);
-        render_stat_time[3] += get_ticks() - w1;
-#else
-        rspq_syncpoint_wait(frame_done[slot]);
-#endif
+        counts.wait_ticks += get_ticks() - w1;
         rspq_block_free(frame_blocks[slot]);
         frame_blocks[slot] = NULL;
     }
     /* The objects: per object a matrix and its recorded block, run directly
      * (blocks called from a block being recorded cost rdpq a new buffer each). */
-    draw_objects(f->objects, f->object_count, m, frame_count);
+    if (!opt.no_objects) {
+        draw_objects(f->objects, f->object_count, m, frame_count);
+        counts.objects = f->object_count;
+    }
     rspq_block_begin();
+#ifdef RENDER_STATS
+    const uint64_t s0 = get_ticks();
+#endif
     for (unsigned v = 0; v < nvisible; ++v) {
         const uint8_t *ch = chunk_table + 28 * visible_chunks[v];
         draw_specular(be16(ch), be16(ch + 2), &cell_cache[visible_cells[v]], m, eye, slot);
     }
+#ifdef RENDER_STATS
+    const uint64_t s1 = get_ticks();
+    render_stat_spec += s1 - s0;
+#endif
     if (f->overlay) f->overlay(f->overlay_arg);
+#ifdef RENDER_STATS
+    render_stat_overlay += get_ticks() - s1;
+#endif
     frame_blocks[slot] = rspq_block_end();
     rspq_block_run(frame_blocks[slot]);
     frame_done[slot] = rspq_syncpoint_new();
@@ -1147,6 +1180,20 @@ void render_end(void) {
 
 unsigned render_cells_drawn(void) { return cells_drawn; }
 unsigned render_cell_loads(void) { return cell_loads; }
+void render_counts(render_counts_t *c) { *c = counts; }
+
+void render_set_options(const render_options_t *o) {
+    /* The z-buffer and the filter are in the recorded blocks: those go, to be
+     * recorded again as they are next drawn. */
+    const int rerecord = o->no_zbuf != opt.no_zbuf || o->point_filter != opt.point_filter;
+    opt = *o;
+    opt_near = o->near > 0 ? o->near : RENDER_NEAR;
+    opt_far = o->far > 0 ? o->far : 800.0f;
+    if (!rerecord) return;
+    rspq_wait();
+    for (unsigned c = 0; c < 256; ++c) if (cell_cache[c].verts) cell_free(c);
+    instances_evict(0, 1);
+}
 unsigned render_cells_resident(uint32_t *bytes) {
     unsigned n = 0;
     for (unsigned c = 0; c < 256; ++c) n += cell_cache[c].verts != NULL;

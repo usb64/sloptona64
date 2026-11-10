@@ -53,6 +53,9 @@ void sound_init(void) {
 }
 
 static void play_music(unsigned track, int loops) {
+#ifdef SOUND_NO_MUSIC
+    (void)track; (void)loops; return;
+#endif
     if (music) { mixer_ch_stop(MUSIC_CH); wav64_close(music); music = NULL; }
     char path[40];
     snprintf(path, sizeof path, "rom:/music/t%02u.wav64", track);

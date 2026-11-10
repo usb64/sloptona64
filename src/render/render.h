@@ -32,6 +32,20 @@ void render_course(const char *scene, const char *sky);
 /* Draw a frame's 3D part; the caller may draw 2D after it, then render_end. */
 void render_begin(const render_frame_t *frame);
 void render_end(void);
+/* Options for measuring on a console (the game's report, docs/hardware.md):
+ * each leaves out or simplifies one cost. */
+typedef struct {
+    uint8_t no_scenery, no_objects, no_sky, no_zbuf, point_filter;
+    float far;                  /* projection far plane and scenery draw distance (0: the default, 800) */
+    float near;                 /* near plane (0: the default) */
+} render_options_t;
+void render_set_options(const render_options_t *options);
+
+/* What the last render_begin drew, and the CPU time it spent waiting (for a
+ * free frame buffer, for the RSP to finish a frame in flight). */
+typedef struct { unsigned chunks, static_tris, objects; uint64_t wait_ticks; } render_counts_t;
+void render_counts(render_counts_t *counts);
+
 /* Cells drawn by the last render_begin. */
 unsigned render_cells_drawn(void);
 /* Scenery cells read from the ROM so far, and those in memory now with their bytes. */
