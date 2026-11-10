@@ -39,6 +39,13 @@ static void load_catalog(const char *name) {
     catalog = (uint16_t *)(data + 8 + 4 * catalog_count);
 }
 
+/* Z+START: the report (overlay) on or off, for checks on a console. */
+#ifdef GAME_REPORT
+static int report_on = 1;
+#else
+static int report_on;
+#endif
+
 static race_input_t read_pad(int *start_latch) {
     joypad_poll();
     const joypad_inputs_t in = joypad_get_inputs(JOYPAD_PORT_1);
@@ -49,7 +56,8 @@ static race_input_t read_pad(int *start_latch) {
     r.stick = (int8_t)(x > 127 ? 127 : x < -127 ? -127 : x);
     r.accel = in.btn.a ? 255 : 0;
     r.brake = (in.btn.b || in.btn.z) ? 255 : 0;
-    if (pressed.start) *start_latch = 1;
+    if (pressed.start && in.btn.z) report_on = !report_on;
+    else if (pressed.start) *start_latch = 1;
     /* VR1..VR4: race_view.h's held-button bits 1..4. */
     r.views = (in.btn.c_left ? 2u : 0) | (in.btn.c_up ? 4u : 0) | (in.btn.c_right ? 8u : 0) | (in.btn.c_down ? 16u : 0);
 #ifdef GAME_DEMO
@@ -60,10 +68,41 @@ static race_input_t read_pad(int *start_latch) {
 
 static void hud_overlay(void *arg) { (void)arg; hud_draw(); }
 
-static void overlay(float fps) {
-    char line[32];
-    snprintf(line, sizeof line, "%.0f fps", fps);
+/* The frame's numbers, measured over the last two seconds (main). */
+typedef struct {
+    float fps, frame_ms, worst_ms, dropped_per_s;
+    unsigned cells_drawn, cell_loads, objects;
+} report_t;
+
+static void overlay(const report_t *r) {
+    char line[64];
+    snprintf(line, sizeof line, "%.0f fps", r->fps);
     rdpq_text_print(NULL, 1, 260, 232, line);
+    if (!report_on) return;
+    /* Z+START: what a check on a console reports (docs/hardware.md). */
+    heap_stats_t heap;
+    sys_get_heap_stats(&heap);
+    uint32_t cell_bytes;
+    const unsigned resident = render_cells_resident(&cell_bytes);
+    const fpu_ieee_stats_t fpu = fpu_ieee_stats();
+    rdpq_set_mode_standard();
+    rdpq_set_mode_fill(RGBA32(0, 0, 0, 0));
+    rdpq_fill_rectangle(8, 150, 212, 228);
+    rdpq_set_mode_standard();
+    int y = 160;
+    snprintf(line, sizeof line, "frame %.1f ms, worst %.1f", r->frame_ms, r->worst_ms);
+    rdpq_text_print(NULL, 1, 12, y, line); y += 11;
+    snprintf(line, sizeof line, "ticks dropped %.1f/s", r->dropped_per_s);
+    rdpq_text_print(NULL, 1, 12, y, line); y += 11;
+    snprintf(line, sizeof line, "heap free %d KiB", (heap.total - heap.used) / 1024);
+    rdpq_text_print(NULL, 1, 12, y, line); y += 11;
+    snprintf(line, sizeof line, "cells %u drawn, %u kept (%lu KiB)", r->cells_drawn, resident,
+             (unsigned long)(cell_bytes / 1024));
+    rdpq_text_print(NULL, 1, 12, y, line); y += 11;
+    snprintf(line, sizeof line, "cell loads %u, objects %u", r->cell_loads, r->objects);
+    rdpq_text_print(NULL, 1, 12, y, line); y += 11;
+    snprintf(line, sizeof line, "FPU emulations %lu", (unsigned long)fpu.emulated);
+    rdpq_text_print(NULL, 1, 12, y, line);
 }
 
 /* A full-screen text page. */
@@ -163,7 +202,8 @@ int main(void) {
     const uint64_t start = get_ticks();
     uint64_t ticks_done = 0, window_start = start;
     unsigned frames __attribute__((unused)) = 0, window_frames = 0;
-    float fps = 0;
+    report_t report = { 0 };
+    uint64_t frame_start = get_ticks(), worst_frame = 0, dropped = 0;
     int start_latch = 0, finished = 0;
     uint32_t simulated = 0;   /* ticks simulated (ticks_done also counts those dropped behind real time) */
     for (;; ++frames) {
@@ -206,7 +246,7 @@ int main(void) {
             if (r == 2) { finished = 1; debugf("GAME finish handoff at tick %llu\n", (unsigned long long)ticks_done); }
             else if (!r) { finished = 1; debugf("GAME simulation stopped at tick %llu\n", (unsigned long long)ticks_done); }
         }
-        if (ticks_done < due) ticks_done = due;   /* behind by more than 4: drop the rest */
+        if (ticks_done < due) { dropped += due - ticks_done; ticks_done = due; }   /* behind by more than 4: drop the rest */
         {
             uint32_t commands[48];
             for (unsigned i = 0, n = race_sound_commands(commands, 48); i < n; ++i) sound_command(commands[i]);
@@ -247,16 +287,30 @@ int main(void) {
 #endif
         race_status_t s;
         race_status(&s);
-        overlay(fps);
+        report.cells_drawn = render_cells_drawn();
+        report.objects = f.object_count;
+        overlay(&report);
         sound_update();
         render_end();
 
         ++window_frames;
+        {
+            const uint64_t now = get_ticks();
+            if (now - frame_start > worst_frame) worst_frame = now - frame_start;
+            frame_start = now;
+        }
 #ifdef GAME_SAMPLE
         if (ticks_done >= GAME_SAMPLE) { static int dumped; if (!dumped++) { sampler_dump(); debugf("SAMPLER END\n"); } }
 #endif
         if (TIMER_MICROS(get_ticks() - window_start) >= 2000000) {
-            fps = window_frames / (TIMER_MICROS(get_ticks() - window_start) / 1e6f);
+            const float window_s = TIMER_MICROS(get_ticks() - window_start) / 1e6f;
+            const float fps = window_frames / window_s;
+            report.fps = fps;
+            report.frame_ms = window_s * 1000.0f / window_frames;
+            report.worst_ms = TIMER_MICROS(worst_frame) / 1000.0f;
+            report.dropped_per_s = dropped / window_s;
+            report.cell_loads = render_cell_loads();
+            worst_frame = 0; dropped = 0;
 #ifdef RENDER_STATS
             {
                 extern uint64_t render_stat_time[4];

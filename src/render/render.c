@@ -854,7 +854,7 @@ void render_init(const char *actors) {
  * view a few at a time, so loading one costs a frame a few milliseconds. */
 enum { CELL_BUDGET = 1024 * 1024 };
 static struct cell_cache { uint8_t *verts; uint32_t lo, bytes, last_frame; } cell_cache[256];
-static uint32_t cell_bytes;
+static uint32_t cell_bytes, cell_loads;
 
 static void cell_free(unsigned c) {
     struct cell_cache *cc = &cell_cache[c];
@@ -914,6 +914,7 @@ static int cell_load(unsigned c, uint32_t frame) {
     cc->verts = verts; cc->lo = lo;
     cc->bytes = h1.used > h0.used ? (uint32_t)(h1.used - h0.used) : bytes;
     cell_bytes += cc->bytes;
+    ++cell_loads;
     return 1;
 }
 
@@ -1145,3 +1146,10 @@ void render_end(void) {
 }
 
 unsigned render_cells_drawn(void) { return cells_drawn; }
+unsigned render_cell_loads(void) { return cell_loads; }
+unsigned render_cells_resident(uint32_t *bytes) {
+    unsigned n = 0;
+    for (unsigned c = 0; c < 256; ++c) n += cell_cache[c].verts != NULL;
+    if (bytes) *bytes = cell_bytes;
+    return n;
+}

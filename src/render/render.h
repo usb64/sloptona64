@@ -34,4 +34,7 @@ void render_begin(const render_frame_t *frame);
 void render_end(void);
 /* Cells drawn by the last render_begin. */
 unsigned render_cells_drawn(void);
+/* Scenery cells read from the ROM so far, and those in memory now with their bytes. */
+unsigned render_cell_loads(void);
+unsigned render_cells_resident(uint32_t *bytes);
 #endif
