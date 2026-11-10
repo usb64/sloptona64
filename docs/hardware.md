@@ -10,7 +10,8 @@ game also needs the Expansion Pak.
 Checks the FPU trap layer (`src/platform/fpu_ieee.c`): the VR4300 raises an
 exception on some IEEE cases (denormals, some conversions), which this layer
 completes in software so the race comes out as the arcade's. Takes a few
-seconds; the last line reads `SELFTEST END pass=N fail=M`. Expected: `fail=0`.
+seconds (the contact checks about ten); the last line reads
+`SELFTEST END pass=N fail=M`. Expected: `pass=12 fail=0`.
 
 ## 2. sloptona64-racetest.z64
 

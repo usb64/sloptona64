@@ -31,7 +31,7 @@ In `extern/daytona-arcade-recomp` (its `extern/`, `roms/` and `build/` are
 git-ignored upstream):
 
 ```bash
-cd extern/daytona-arcade-recomp && git apply ../../patches/upstream/0001-daytona93-reva-sound.patch ../../patches/upstream/0002-trace-camera-focus.patch
+cd extern/daytona-arcade-recomp && git apply ../../patches/upstream/*.patch
 ```
 
 The second patch adds the camera's focus to `m2segment --trace-race` rows

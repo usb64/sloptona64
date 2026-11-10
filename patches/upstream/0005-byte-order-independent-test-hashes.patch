@@ -1,0 +1,122 @@
+diff --git a/platform/dreamcast-native/tests/contact_check.h b/platform/dreamcast-native/tests/contact_check.h
+index 14caaa7..5f6c1fb 100644
+--- a/platform/dreamcast-native/tests/contact_check.h
++++ b/platform/dreamcast-native/tests/contact_check.h
+@@ -10,6 +10,20 @@
+ 
+ /* Shared host/SH4 boundary gate. Source-routine parity is separately checked
+  * by tools/check_contact.hpp; this does not connect a race dispatcher. */
++/* sloptona64: the hashes below were taken on a little-endian host over the
++ * bytes of structs. nm_le_index(k, words, halves) is where byte k of that
++ * little-endian image is in this CPU's: for a struct of `words` 32-bit
++ * scalars, then `halves` 16-bit ones, then single bytes. */
++static inline unsigned nm_le_index(unsigned k, unsigned words, unsigned halves) {
++    const uint32_t one = 1;
++    if (*(const unsigned char *)&one || k >= 4*words + 2*halves) return k;
++    return k < 4*words ? (k & ~3u) | (3u - (k & 3u)) : (k & ~1u) | (1u - (k & 1u));
++}
++_Static_assert(sizeof(nm_race_timers_t) >= 14 && sizeof(nm_traffic_pass_t) == 6 &&
++               offsetof(nm_traffic_near_body_t,hold) == 24 && sizeof(nm_traffic_order_body_t) == 10 &&
++               offsetof(nm_collision_rank_t,contact_side) == 42 && offsetof(nm_collision_shape_t,side) == 70 &&
++               sizeof(nm_collision_contact_t) == 44 && offsetof(nm_wheels_state_t,road_heading) == 140 &&
++               sizeof(nm_contact_result_t) == 16, "layouts the test hashes assume");
+ static inline int nm_race_intents_test(void) {
+     nm_race_intent_row_t rows[31]={0};
+     rows[1]=(nm_race_intent_row_t){{111,222},-1,0,0};
+@@ -195,7 +209,7 @@ static inline uint32_t nm_race_timers_test_hash(void) {
+     for (unsigned i = 0; i < NM_RACE_TIMERS_CASES; ++i) {
+         nm_race_timers_t s; nm_race_timers_test_input(i,&s);
+         if (!nm_race_timers_step(&s)) return 0;
+-        for (unsigned j = 0; j < 14; ++j) hash = (hash^((const uint8_t *)&s)[j])*16777619u;
++        for (unsigned j = 0; j < 14; ++j) hash = (hash^((const uint8_t *)&s)[nm_le_index(j,3,1)])*16777619u;
+     }
+     return hash;
+ }
+@@ -223,7 +237,7 @@ static inline uint32_t nm_traffic_pass_test_hash(const nm_drive_params_t *p) {
+         nm_traffic_pass_body_t body[3]; nm_traffic_pass_t s;
+         nm_traffic_pass_test_input(i,body,&s);
+         if (!nm_traffic_pass(p,body,3,0,&s)) return 0;
+-        for (unsigned j = 0; j < 6; ++j) hash = (hash^((const uint8_t *)&s)[j])*16777619u;
++        for (unsigned j = 0; j < 6; ++j) hash = (hash^((const uint8_t *)&s)[nm_le_index(j,0,3)])*16777619u;
+     }
+     return hash;
+ }
+@@ -264,7 +278,7 @@ static inline uint32_t nm_traffic_near_test_hash(const nm_drive_params_t *p) {
+         const uint32_t ahead[2] = {body[a].progress,body[b].progress};
+         if (!nm_traffic_near(p,body,count,reset,player,subject,ahead,&updates) || updates) return 0;
+         for (unsigned j = 0; j < count; ++j) for (unsigned k = 0; k <= offsetof(nm_traffic_near_body_t,hold); ++k)
+-            hash = (hash^((const uint8_t *)&body[j])[k])*16777619u;
++            hash = (hash^((const uint8_t *)&body[j])[nm_le_index(k,5,2)])*16777619u;
+     }
+     return hash;
+ }
+@@ -308,7 +322,8 @@ static inline uint32_t nm_traffic_order_test_hash(void) {
+         unsigned count, sort_count, ring_count; uint32_t flags; int8_t lap;
+         nm_traffic_order_test_input(i,body,ranks,track,&count,&sort_count,&ring_count,&flags,&lap);
+         if (!nm_traffic_order(body,count,ranks,track,sort_count,ring_count,flags,&lap)) return 0;
+-        for (unsigned j = 0; j < sizeof(body); ++j) hash = (hash^((const uint8_t *)body)[j])*16777619u;
++        for (unsigned j = 0; j < sizeof(body); ++j)
++            hash = (hash^((const uint8_t *)body)[j - j % sizeof(*body) + nm_le_index(j % sizeof(*body),0,4)])*16777619u;
+         for (unsigned j = 0; j < 44; ++j) { hash = (hash^ranks[j])*16777619u; hash = (hash^track[j])*16777619u; }
+         hash = (hash^(uint8_t)lap)*16777619u;
+     }
+@@ -349,7 +364,7 @@ static inline uint32_t nm_collision_prepare_test_hash(void) {
+         nm_collision_prepare_test_input(i,body,&count,&reset,&primary,&wrap);
+         if (!nm_collision_prepare(body,count,reset,primary,wrap,order)) return 0;
+         for (unsigned j = 0; j < count; ++j) for (unsigned k = 0; k < offsetof(nm_collision_rank_t,contact_side)+1; ++k)
+-            hash = (hash^((const unsigned char *)&body[j])[k])*16777619u;
++            hash = (hash^((const unsigned char *)&body[j])[nm_le_index(k,8,5)])*16777619u;
+         for (unsigned j = 0; j < 14; ++j) hash = (hash^order[j])*16777619u;
+     }
+     return hash;
+@@ -388,8 +403,9 @@ static inline uint32_t nm_collision_detect_test_hash(const nm_drive_params_t *p)
+             !nm_collision_detect(p,&body[0],&body[i%8 != 0],(i&8)!=0,&contact,&signal)) return 0;
+         for (unsigned b = 0; b < 2; ++b)
+             for (unsigned k = 0; k < offsetof(nm_collision_shape_t,side)+1; ++k)
+-                hash = (hash^((const unsigned char *)&body[b])[k])*16777619u;
+-        for (unsigned k = 0; k < sizeof(contact); ++k) hash = (hash^((const unsigned char *)&contact)[k])*16777619u;
++                hash = (hash^((const unsigned char *)&body[b])[nm_le_index(k,16,3)])*16777619u;
++        for (unsigned k = 0; k < sizeof(contact); ++k)
++            hash = (hash^((const unsigned char *)&contact)[nm_le_index(k,11,0)])*16777619u;
+         hash = (hash^signal)*16777619u;
+     }
+     return hash;
+@@ -493,7 +509,7 @@ static inline void nm_wheels_test_input(const nm_contact_pack_t *p, unsigned i,
+ static inline uint32_t nm_wheels_hash_state(uint32_t hash, const nm_wheels_state_t *s) {
+     const unsigned char *bytes = (const unsigned char *)s;
+     for (unsigned i = 0; i < offsetof(nm_wheels_state_t,road_heading)+sizeof(s->road_heading); ++i)
+-        hash = (hash^bytes[i])*16777619u;
++        hash = (hash^bytes[nm_le_index(i,31,9)])*16777619u;
+     return hash;
+ }
+ static inline uint32_t nm_wheels_test_hash(const nm_contact_pack_t *p, const nm_drive_params_t *math) {
+@@ -555,7 +571,7 @@ static inline uint32_t nm_contact_test_hash(const nm_contact_pack_t *p, const nm
+         nm_contact_result_t result = {input[2],0x1234,0x5678,0xabcdef};
+         if (!nm_contact_query(p,math,input[0],input[1],&result)) return 0;
+         const unsigned char *bytes = (const unsigned char *)&result;
+-        for (unsigned b = 0; b < sizeof(result); ++b) hash = (hash^bytes[b])*16777619u;
++        for (unsigned b = 0; b < sizeof(result); ++b) hash = (hash^bytes[nm_le_index(b,4,0)])*16777619u;
+     }
+     return hash;
+ }
+diff --git a/platform/dreamcast-native/tests/road_check.h b/platform/dreamcast-native/tests/road_check.h
+index 1154989..3a6ec83 100644
+--- a/platform/dreamcast-native/tests/road_check.h
++++ b/platform/dreamcast-native/tests/road_check.h
+@@ -134,7 +134,15 @@ static inline uint32_t nm_road_test_hash(void) {
+         if (!nm_road_pose_step(&p, &s, &pose)) return 0;
+         uint8_t bytes[sizeof(s)+sizeof(pose)];
+         memcpy(bytes, &s, sizeof(s)); memcpy(bytes+sizeof(s), &pose, sizeof(pose));
+-        for (unsigned n = 0; n < sizeof(bytes); ++n) hash = (hash ^ bytes[n]) * 16777619u;
++        /* sloptona64: hashed as the host's little-endian image (four 16-bit
++         * words, then six 32-bit ones), whatever this CPU's byte order. */
++        const uint32_t one = 1;
++        _Static_assert(sizeof(nm_road_lateral_t) == 8 && sizeof(nm_road_pose_t) == 24, "road test layout");
++        for (unsigned n = 0; n < sizeof(bytes); ++n) {
++            const unsigned at = *(const uint8_t *)&one ? n : n < 8 ? (n & ~1u) | (1u - (n & 1u))
++                                                               : (n & ~3u) | (3u - (n & 3u));
++            hash = (hash ^ bytes[at]) * 16777619u;
++        }
+     }
+     return hash;
+ }
