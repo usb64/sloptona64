@@ -19,6 +19,9 @@ typedef struct {
     uint16_t sky_scroll;        /* the sky's vertical scroll (0..1023) */
     const render_object_t *objects;
     unsigned object_count;
+    /* 2D drawn over the 3D inside the frame's command block (the HUD), or NULL. */
+    void (*overlay)(void *arg);
+    void *overlay_arg;
 } render_frame_t;
 
 /* Load the scenery (.scn), sky (.sky) and actor meshes (.act) and set the

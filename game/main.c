@@ -18,6 +18,7 @@
 #include "render.h"
 #include "race.h"
 #include "sound.h"
+#include "hud_game.h"
 
 #define TICK_HZ 57.5242
 
@@ -53,13 +54,12 @@ static race_input_t read_pad(int *start_latch) {
     return r;
 }
 
-static void hud(const race_status_t *s, float fps) {
-    char line[96];
-    snprintf(line, sizeof line, "LAP %u  POS %u  TIME %lu", s->lap, s->rank + 1,
-             (unsigned long)(s->remaining / 58));
-    rdpq_text_print(NULL, 1, 16, 20, line);
+static void hud_overlay(void *arg) { (void)arg; hud_draw(); }
+
+static void overlay(float fps) {
+    char line[32];
     snprintf(line, sizeof line, "%.0f fps", fps);
-    rdpq_text_print(NULL, 1, 260, 228, line);
+    rdpq_text_print(NULL, 1, 260, 232, line);
 }
 
 int main(void) {
@@ -72,6 +72,7 @@ int main(void) {
     rdpq_text_register_font(1, rdpq_font_load_builtin(FONT_BUILTIN_DEBUG_MONO));
     load_catalog("rom:/cars.cat");
     sound_init();
+    if (!hud_load("rom:/")) debugf("GAME no HUD art\n");
     if (!race_start("rom:", 0, 0)) {
         debugf("GAME race start failed\n");
         for (;;) {}
@@ -91,7 +92,16 @@ int main(void) {
     for (;; ++frames) {
         race_input_t input = read_pad(&start_latch);
         /* The ticks due by now, at most 4 a frame. */
-        const uint64_t due = (uint64_t)(TIMER_MICROS(get_ticks() - start) * TICK_HZ / 1e6);
+        uint64_t due = (uint64_t)(TIMER_MICROS(get_ticks() - start) * TICK_HZ / 1e6);
+#ifdef GAME_FREEZE
+        /* Comparisons: exactly GAME_FREEZE ticks simulated (up to 4 a frame, whatever the time), then the
+         * frame keeps being drawn. */
+        due = ticks_done + 4 > GAME_FREEZE ? GAME_FREEZE : ticks_done + 4;
+        if (ticks_done >= GAME_FREEZE) {
+            static int said;
+            if (!said++) debugf("GAME FROZEN at tick %d\n", GAME_FREEZE);
+        }
+#endif
 #ifdef GAME_PROFILE
         const uint64_t p0 = get_ticks();
         unsigned ticked = 0;
@@ -117,6 +127,11 @@ int main(void) {
 #endif
         render_frame_t f;
         race_frame(&f, catalog, catalog_count, objects, RENDER_MAX_OBJECTS);
+        f.overlay = hud_overlay;
+#ifdef GAME_NO_HUD
+        f.overlay = NULL;
+#endif
+        f.overlay_arg = NULL;
 #ifdef GAME_PROFILE
         const uint64_t p2 = get_ticks();
 #endif
@@ -150,7 +165,7 @@ int main(void) {
 #endif
         race_status_t s;
         race_status(&s);
-        hud(&s, fps);
+        overlay(fps);
         sound_update();
         render_end();
 

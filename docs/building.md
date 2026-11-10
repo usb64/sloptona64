@@ -113,3 +113,12 @@ loaders read them (`NM_PACK_LOW_BYTE=0`).
 ticks) and prints the FNV-1a hash of the trace it writes. The same hash of
 the host's trace of that run must be equal; it is (51,192,146 bytes,
 8619a63dc931b76e).
+
+### The HUD
+
+The race HUD's art comes from upstream's `tools/prepare_hud.py`, as the recipe
+step `hud` runs it, from four HUD traces of scripted races (`m2segment ...
+--inputs recipes/inputs/inputs-finish-fast.txt --trace-hud DIR 250`, and the
+Advanced and Expert time-outs and the Expert finish; the recipe's `trace_hud*`
+steps), written to `build/romdata/native/hud`. Its sheets and palette match
+upstream's `recipes/expected.sha256`.

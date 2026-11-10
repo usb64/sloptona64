@@ -290,15 +290,20 @@ $(GAME_FS)/index.txt: $(SOUNDTEST_FS)/index.txt
 	rm -rf $(GAME_FS)/music $(GAME_FS)/sfx
 	cp -al $(SOUNDTEST_FS)/music $(SOUNDTEST_FS)/sfx $(GAME_FS)/
 	cp $(SOUNDTEST_FS)/index.txt $@
-$(BUILD_DIR)/game.dfs: $(GAME_FS)/cars.act $(GAME_FS)/drive.dnd $(GAME_FS)/course0.scn $(GAME_FS)/index.txt
+# The HUD art (upstream's tools/prepare_hud.py: docs/building.md).
+$(GAME_FS)/hud/hud.dp: $(NATIVE)/hud/hud/hud.dp
+	@mkdir -p $(GAME_FS)/hud
+	cp $(NATIVE)/hud/hud/* $(GAME_FS)/hud/
+$(BUILD_DIR)/game.dfs: $(GAME_FS)/cars.act $(GAME_FS)/drive.dnd $(GAME_FS)/course0.scn $(GAME_FS)/index.txt $(GAME_FS)/hud/hud.dp
 GAME_GEN := $(BUILD_DIR)/game/gen
 $(GAME_GEN)/player_wheels.h: tools/native/player_wheels.py
 	@mkdir -p $(dir $@)
 	python3 -I tools/native/player_wheels.py $(M2IMAGES)/program.bin $@
 $(BUILD_DIR)/game/race.o: $(GAME_GEN)/player_wheels.h
-GAME_CFLAGS := -Isrc/render -Isrc/platform -I$(GAME_GEN) $(NATIVE_CFLAGS)
+GAME_CFLAGS := -Isrc/render -Isrc/platform -I$(GAME_GEN) -I$(NATIVE)/hud $(NATIVE_CFLAGS)
 $(BUILD_DIR)/game/%.o: CFLAGS += $(GAME_CFLAGS) $(GAMEFLAGS)
-$(BUILD_DIR)/sloptona64.elf: $(BUILD_DIR)/game/main.o $(BUILD_DIR)/game/race.o $(BUILD_DIR)/game/sound.o $(RENDER_OBJS) \
+GAME_OBJS := $(BUILD_DIR)/game/race.o $(BUILD_DIR)/game/sound.o $(BUILD_DIR)/game/hud.o
+$(BUILD_DIR)/sloptona64.elf: $(BUILD_DIR)/game/main.o $(GAME_OBJS) $(RENDER_OBJS) \
     $(RACE_OBJS) $(BUILD_DIR)/src/platform/fpu_ieee.o $(BUILD_DIR)/libsoftfloat.a
 sloptona64.z64: $(BUILD_DIR)/game.dfs
 sloptona64.z64: N64_ROM_TITLE = "Daytona USA 64"
@@ -308,7 +313,7 @@ game: sloptona64.z64
 $(BUILD_DIR)/game-demo/main.o: game/main.c
 	@mkdir -p $(dir $@)
 	$(CC) -c $(CFLAGS) $(GAME_CFLAGS) -DGAME_DEMO $(DEMOFLAGS) -o $@ $<
-$(BUILD_DIR)/sloptona64-demo.elf: $(BUILD_DIR)/game-demo/main.o $(BUILD_DIR)/game/race.o $(BUILD_DIR)/game/sound.o $(RENDER_OBJS) \
+$(BUILD_DIR)/sloptona64-demo.elf: $(BUILD_DIR)/game-demo/main.o $(GAME_OBJS) $(RENDER_OBJS) \
     $(RACE_OBJS) $(BUILD_DIR)/src/platform/fpu_ieee.o $(BUILD_DIR)/libsoftfloat.a
 sloptona64-demo.z64: $(BUILD_DIR)/game.dfs
 sloptona64-demo.z64: N64_ROM_TITLE = "Daytona USA 64"

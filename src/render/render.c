@@ -802,6 +802,7 @@ void render_begin(const render_frame_t *f) {
         draw_specular(be16(ch), be16(ch + 2), m, eye, slot);
     }
     draw_objects(f->objects, f->object_count, m, frame_count);
+    if (f->overlay) f->overlay(f->overlay_arg);
     frame_blocks[slot] = rspq_block_end();
     rspq_block_run(frame_blocks[slot]);
     frame_done[slot] = rspq_syncpoint_new();

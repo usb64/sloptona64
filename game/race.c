@@ -22,6 +22,7 @@
 #include "steer_curve.h"
 #include "race_sound.h"
 #include "audio/music_select.h"
+#include "hud_game.h"
 #include "player_wheels.h"   /* generated: tools/native/player_wheels.py */
 
 static nm_race_scene_t race;
@@ -94,6 +95,7 @@ int race_start(const char *root, unsigned course, unsigned gearbox) {
     command_count = 0;
     ambient[0] = ambient[1] = 0;
     sound(nm_music_race[course & 3]);   /* the course's race music, as the game starts it */
+    hud_race_start(&race, math, course, transmission);
     return 1;
 }
 
@@ -183,6 +185,7 @@ int race_tick(const race_input_t *in) {
     view_held = in->views;
     const char *why = nm_race_camera_pass(&race, &presentation, math, &scenery, &cameras, view_held);
     if (why) { debugf("RACE camera pass: %s\n", why); return 0; }
+    hud_race_tick(&race, view_held);
     RACE_MARK(2);
     return 1;
 }
