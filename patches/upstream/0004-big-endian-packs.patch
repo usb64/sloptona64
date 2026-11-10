@@ -1,0 +1,81 @@
+diff --git a/platform/dreamcast-native/code/contact.c b/platform/dreamcast-native/code/contact.c
+index d248879..25e0881 100644
+--- a/platform/dreamcast-native/code/contact.c
++++ b/platform/dreamcast-native/code/contact.c
+@@ -18,7 +18,7 @@ void nm_contact_unload(nm_contact_pack_t *p) {
+ 
+ int nm_contact_load(nm_contact_pack_t *p, const char *path) {
+     const uint32_t endian = 1;
+-    if (!p || p->storage || !path || *(const uint8_t *)&endian != 1) return 0;
++    if (!p || p->storage || !path || *(const uint8_t *)&endian != NM_PACK_LOW_BYTE) return 0;
+     FILE *f = fopen(path,"rb");
+     if (!f) return 0;
+     nm_contact_pack_t next = {0};
+diff --git a/platform/dreamcast-native/code/drive.c b/platform/dreamcast-native/code/drive.c
+index f970c75..c1cea16 100644
+--- a/platform/dreamcast-native/code/drive.c
++++ b/platform/dreamcast-native/code/drive.c
+@@ -64,7 +64,7 @@ int nm_drive_params_valid(const nm_drive_params_t *p) {
+ 
+ nm_drive_params_t *nm_drive_load(const char *path) {
+     const uint32_t endian = 1;
+-    if (!path || *(const uint8_t *)&endian != 1) return NULL;
++    if (!path || *(const uint8_t *)&endian != NM_PACK_LOW_BYTE) return NULL;
+     FILE *file = fopen(path,"rb");
+     if (!file) return NULL;
+     uint32_t header[4];
+diff --git a/platform/dreamcast-native/code/path.c b/platform/dreamcast-native/code/path.c
+index d584dbf..d6b3835 100644
+--- a/platform/dreamcast-native/code/path.c
++++ b/platform/dreamcast-native/code/path.c
+@@ -9,7 +9,7 @@ void nm_path_unload(nm_path_pack_t *p) {
+ }
+ int nm_path_load(nm_path_pack_t *p, const char *path) {
+     const uint32_t endian = 1;
+-    if (!p || p->rows || !path || *(const uint8_t *)&endian != 1) return 0;
++    if (!p || p->rows || !path || *(const uint8_t *)&endian != NM_PACK_LOW_BYTE) return 0;
+     FILE *f = fopen(path,"rb");
+     if (!f) return 0;
+     nm_path_pack_t next = {0};
+diff --git a/platform/dreamcast-native/code/road.c b/platform/dreamcast-native/code/road.c
+index 773e078..ff778e2 100644
+--- a/platform/dreamcast-native/code/road.c
++++ b/platform/dreamcast-native/code/road.c
+@@ -12,7 +12,7 @@ void nm_road_unload(nm_road_pack_t *p) {
+ }
+ int nm_road_load(nm_road_pack_t *p, const char *path) {
+     const uint32_t endian = 1;
+-    if (!p || p->storage || !path || *(const uint8_t *)&endian != 1) return 0;
++    if (!p || p->storage || !path || *(const uint8_t *)&endian != NM_PACK_LOW_BYTE) return 0;
+     FILE *f = fopen(path,"rb");
+     if (!f) return 0;
+     nm_road_pack_t next = {0}; uint32_t h[8];
+diff --git a/platform/dreamcast-native/code/visibility.c b/platform/dreamcast-native/code/visibility.c
+index b9828a9..65c1e50 100644
+--- a/platform/dreamcast-native/code/visibility.c
++++ b/platform/dreamcast-native/code/visibility.c
+@@ -10,7 +10,7 @@ void nm_scenery_unload(nm_scenery_pack_t *p) {
+ }
+ int nm_scenery_load(nm_scenery_pack_t *p, const char *path) {
+     const uint32_t endian=1;
+-    if (!p || p->storage || !path || *(const uint8_t *)&endian!=1) return 0;
++    if (!p || p->storage || !path || *(const uint8_t *)&endian != NM_PACK_LOW_BYTE) return 0;
+     FILE *file=fopen(path,"rb");
+     if (!file) return 0;
+     uint32_t h[8]; nm_scenery_pack_t next={0};
+diff --git a/platform/dreamcast-native/include/nm_mem.h b/platform/dreamcast-native/include/nm_mem.h
+index 82f9d09..725158c 100644
+--- a/platform/dreamcast-native/include/nm_mem.h
++++ b/platform/dreamcast-native/include/nm_mem.h
+@@ -1,5 +1,11 @@
+ #ifndef NM_MEM_H
+ #define NM_MEM_H
++/* sloptona64: the first byte of the word 1 in the packs' byte order. The
++ * gameplay packs are little-endian (1); the N64 build reads packs converted to
++ * big-endian (tools/native/convert_packs.py) and defines it as 0. */
++#ifndef NM_PACK_LOW_BYTE
++#define NM_PACK_LOW_BYTE 1
++#endif
+ /* Block copies, fills and moves through SH4ZAM's memory routines on the console (sh4zam/shz_mem.h), the C library
+  * on the host. Only bytes move: the same bytes land in the same places, so no result of the gameplay or of the
+  * renderer can change (the host builds, whose traces and streams are the references, keep memcpy/memset).

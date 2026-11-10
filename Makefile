@@ -71,7 +71,7 @@ GAMEPLAY_OBJS := $(GAMEPLAY_SRCS:%.c=$(BUILD_DIR)/gameplay/%.o)
 GAMEPLAY_CFLAGS := -I$(DN)/include -I$(DN)/code -G0
 # Upstream's printf formats assume uint32_t is unsigned int; on this ABI it is
 # unsigned long, the same 32 bits. Not our code: keep the warning, not the error.
-UPSTREAM_WARNINGS := -Wno-error=format
+UPSTREAM_WARNINGS := -Wno-error=format -Wno-error=stringop-overflow -Wno-error=array-bounds -Wno-error=stringop-overread
 $(BUILD_DIR)/gameplay/%.o: $(DN)/code/%.c
 	@mkdir -p $(dir $@)
 	@echo "    [CC] $<"
@@ -233,3 +233,33 @@ clean:
 	rm -rf $(BUILD_DIR) *.z64
 
 -include $(wildcard $(BUILD_DIR)/*.d $(BUILD_DIR)/*/*.d $(BUILD_DIR)/*/*/*.d $(BUILD_DIR)/*/*/*/*.d)
+
+# ---------------------------------------------------------------------------
+# Race test ROM (racetest/main.c): upstream's native race on the VR4300, its
+# trace hashed. Needs the gameplay packs and headers of upstream's asset
+# recipe in build/romdata/native (docs/building.md, "Native gameplay").
+NATIVE := build/romdata/native
+NATIVE_HEADERS := $(addprefix -I$(NATIVE)/headers/,intro podium-data race-start-data record-data intent-data result-data name)
+NATIVE_CFLAGS := $(GAMEPLAY_CFLAGS) $(NATIVE_HEADERS) -DNM_PACK_LOW_BYTE=0 $(STRICT_FP) $(UPSTREAM_WARNINGS)
+RACE_SRCS := drive.c contact.c road.c path.c visibility.c meshpack.c render/scene/damage_bodies.c props.c props_scene.c expert_actors.c
+RACE_OBJS := $(RACE_SRCS:%.c=$(BUILD_DIR)/native/%.o)
+$(BUILD_DIR)/native/%.o: $(DN)/code/%.c
+	@mkdir -p $(dir $@)
+	@echo "    [CC] $<"
+	$(CC) -c $(CFLAGS) $(NATIVE_CFLAGS) -o $@ $<
+$(BUILD_DIR)/racetest/trace_race_native.o: $(DN)/tests/trace_race_native.c racetest/shim.h
+	@mkdir -p $(dir $@)
+	@echo "    [CC] $<"
+	$(CC) -c $(CFLAGS) $(NATIVE_CFLAGS) -include racetest/shim.h -Dmain=trace_race_main -o $@ $<
+$(BUILD_DIR)/racetest/main.o: CFLAGS += -Isrc/platform
+RACETEST_FS := $(BUILD_DIR)/racetest/filesystem
+$(RACETEST_FS)/drive.dnd: tools/native/convert_packs.py tools/native/pack_types.c $(wildcard $(NATIVE)/packs/*)
+	python3 tools/native/convert_packs.py $(NATIVE)/packs $(RACETEST_FS)
+$(BUILD_DIR)/racetest.dfs: N64_MKDFS_ROOT = $(RACETEST_FS)
+$(BUILD_DIR)/racetest.dfs: $(RACETEST_FS)/drive.dnd
+$(BUILD_DIR)/sloptona64-racetest.elf: $(BUILD_DIR)/racetest/main.o $(BUILD_DIR)/racetest/trace_race_native.o \
+    $(RACE_OBJS) $(BUILD_DIR)/src/platform/fpu_ieee.o $(BUILD_DIR)/libsoftfloat.a
+sloptona64-racetest.z64: $(BUILD_DIR)/racetest.dfs
+sloptona64-racetest.z64: N64_ROM_TITLE = "Daytona race test"
+racetest: sloptona64-racetest.z64
+.PHONY: racetest

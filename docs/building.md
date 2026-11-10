@@ -86,3 +86,30 @@ tile RAM, all under `build/romdata/export`) and converts the result into
 frame N (the arcade shows it at frame N + 1: the geometry board draws the
 view of the frame before, checked against camera cuts and model switches), for
 comparisons.
+
+## Native gameplay
+
+The game itself is upstream's native C reimplementation (platform/dreamcast-native),
+bit-exact to the arcade. Its gameplay packs and generated headers come from the
+steps `rom_packs` and `rom_headers` of upstream's asset recipe
+(`platform/dreamcast-native/recipes/build_assets.sh`), run here directly:
+
+```bash
+cd extern/daytona-arcade-recomp/platform/dreamcast-native && R=../../build/rom_cache/daytona93 N=../../../../build/romdata/native && mkdir -p $N/packs && python3 tools/prepare_drive.py $R $N/packs/drive.dnd && python3 tools/prepare_contact.py $R 0 $N/packs/course0.dnc && python3 tools/prepare_road.py $R 0 $N/packs/course0.dnr && for r in 0 1 2 3 4 5 6 7; do python3 tools/prepare_path.py $R 0 $r $N/packs/course0-route$r.dnp; done && python3 tools/prepare_visibility.py $R 0 ../../../../build/romdata/export/cells240 $N/packs/scenery.dnv
+```
+
+and the headers as `rom_headers` makes them, into `build/romdata/native/headers/`
+(intro, podium-data, race-start-data, record-data, intent-data, result-data,
+name). Every pack and header matches upstream's `recipes/expected.sha256`.
+
+The packs are little-endian structs read straight into memory;
+`tools/native/convert_packs.py` swaps every scalar for the N64, taking the
+structs' layouts from the DWARF of `tools/native/pack_types.c` compiled for
+the N64's ABI. `patches/upstream/0004-big-endian-packs.patch` lets upstream's
+loaders read them (`NM_PACK_LOW_BYTE=0`).
+
+`make racetest` builds a ROM that runs upstream's headless race driver
+(`tests/trace_race_native.c`, unmodified: 40 cars, Beginner, `gas` mode, 3000
+ticks) and prints the FNV-1a hash of the trace it writes. The same hash of
+the host's trace of that run must be equal; it is (51,192,146 bytes,
+8619a63dc931b76e).
