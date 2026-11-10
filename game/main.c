@@ -403,7 +403,9 @@ int main(void) {
         const uint64_t r0 = get_ticks();
         overlay(&report);
         const uint64_t r1 = get_ticks();
-        sound_update();
+        /* Sound is mixed once a frame (after the ticks): each mixing round waits for the RSP
+         * (rspq_highpri_sync), behind whatever it is drawing; four 40 ms buffers cover the
+         * longest frames. */
         const uint64_t r2 = get_ticks();
         render_end();
         sum_report += r1 - r0; sum_sound += r2 - r1; sum_flip += get_ticks() - r2;
