@@ -64,8 +64,23 @@ static int16_t reflection_heading(const nm_player_t *car) {
     return nm_follow_heading(car);
 }
 
+static int started;
+
+void race_stop(void) {
+    if (!started) return;
+    nm_contact_unload(&contact);
+    nm_road_unload(&road);
+    nm_scenery_unload(&scenery);
+    for (unsigned i = 0; i < 8; ++i) nm_path_unload(paths + i);
+    free(marks.values);
+    marks.values = NULL;
+    memset(&race, 0, sizeof race);
+    started = 0;
+}
+
 int race_start(const char *root, unsigned course, unsigned gearbox) {
     char path[256];
+    race_stop();
 #define ASSET(kind, route) (nm_course_asset(path, sizeof path, root, course, kind, route) ? path : "")
     if (!math && !(math = nm_drive_load(ASSET(NM_COURSE_DRIVE, 0)))) { debugf("RACE no drive pack\n"); return 0; }
     if (!nm_contact_load(&contact, ASSET(NM_COURSE_CONTACT, 0)) || !nm_road_load(&road, ASSET(NM_COURSE_ROAD, 0)) ||
@@ -96,6 +111,7 @@ int race_start(const char *root, unsigned course, unsigned gearbox) {
     ambient[0] = ambient[1] = 0;
     sound(nm_music_race[course & 3]);   /* the course's race music, as the game starts it */
     hud_race_start(&race, math, course, transmission);
+    started = 1;
     return 1;
 }
 

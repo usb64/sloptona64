@@ -317,6 +317,17 @@ $(GAME_FS)/sky1.sky $(GAME_FS)/sky2.sky: $(GAME_FS)/sky%.sky: tools/scene/conver
 	@mkdir -p $(GAME_FS)
 	python3 -I tools/scene/convert_sky.py $(EXPORT)/sky$* $@
 $(BUILD_DIR)/game.dfs: $(GAME_FS)/course1.scn $(GAME_FS)/course2.scn $(GAME_FS)/sky1.sky $(GAME_FS)/sky2.sky
+# The attract: the Beginner cinematic (the scene viewer's data) and the title screen.
+$(GAME_FS)/intro0.act: $(SCENE_FS)/intro0.act $(SCENE_FS)/intro0.cam
+	@mkdir -p $(GAME_FS)
+	cp $(SCENE_FS)/intro0.act $(SCENE_FS)/intro0.afr $(SCENE_FS)/intro0.cam $(GAME_FS)/
+$(EXPORT)/title/layers.txt:
+	@mkdir -p $(EXPORT)
+	$(M2SEGMENT) $(M2IMAGES) 3120 --export-native-2d $(CURDIR)/$(EXPORT)/title
+$(GAME_FS)/title.t2d: tools/scene/convert_title.py $(EXPORT)/title/layers.txt
+	@mkdir -p $(GAME_FS)
+	python3 -I tools/scene/convert_title.py $(EXPORT)/title $(M2IMAGES)/program.bin $@
+$(BUILD_DIR)/game.dfs: $(GAME_FS)/intro0.act $(GAME_FS)/title.t2d
 $(BUILD_DIR)/game.dfs: N64_MKDFS_ROOT = $(GAME_FS)
 # The recordings of the sound test (`make soundtest`), linked in.
 $(GAME_FS)/index.txt: $(SOUNDTEST_FS)/index.txt
@@ -336,7 +347,8 @@ $(GAME_GEN)/player_wheels.h: tools/native/player_wheels.py
 $(BUILD_DIR)/game/race.o: $(GAME_GEN)/player_wheels.h
 GAME_CFLAGS := -Isrc/render -Isrc/platform -I$(GAME_GEN) -I$(NATIVE)/hud -I$(NATIVE)/headers/script-fast $(NATIVE_CFLAGS)
 $(BUILD_DIR)/game/%.o: CFLAGS += $(GAME_CFLAGS) $(GAMEFLAGS)
-GAME_OBJS := $(BUILD_DIR)/game/race.o $(BUILD_DIR)/game/sound.o $(BUILD_DIR)/game/hud.o
+GAME_OBJS := $(BUILD_DIR)/game/race.o $(BUILD_DIR)/game/sound.o $(BUILD_DIR)/game/hud.o \
+    $(BUILD_DIR)/game/cinematic.o $(BUILD_DIR)/game/title_screen.o
 $(BUILD_DIR)/sloptona64.elf: $(BUILD_DIR)/game/main.o $(GAME_OBJS) $(RENDER_OBJS) \
     $(RACE_OBJS) $(BUILD_DIR)/src/platform/fpu_ieee.o $(BUILD_DIR)/libsoftfloat.a
 sloptona64.z64: $(BUILD_DIR)/game.dfs

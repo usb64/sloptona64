@@ -47,6 +47,8 @@ while [ $SECONDS -lt $deadline ] && kill -0 "$ares_pid" 2>/dev/null; do
   sleep 0.25
 done
 [ -z "$until" ] && found=0
+# ARES_SHOT_DELAY: seconds to wait after TEXT before the screenshot (default none).
+[ -n "$shot" ] && [ -n "${ARES_SHOT_DELAY:-}" ] && sleep "$ARES_SHOT_DELAY"
 [ -n "$shot" ] && DISPLAY="$display" import -window root "$shot" 2>/dev/null
 kill -9 "$ares_pid" 2>/dev/null; wait "$ares_pid" 2>/dev/null
 [ -n "$xvfb_pid" ] && kill "$xvfb_pid" 2>/dev/null

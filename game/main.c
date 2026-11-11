@@ -18,6 +18,9 @@
 #include "render.h"
 #include "race.h"
 #include "sound.h"
+#include "cinematic.h"
+#include "title_screen.h"
+#include "audio/music_select.h"
 #include "hud_game.h"
 #include "race_script_data.h"   /* generated: docs/building.md */
 #ifdef GAME_SAMPLE
@@ -203,10 +206,6 @@ static void page(const char *const *lines, unsigned count, int selected) {
     rdpq_detach_show();
 }
 
-static void message(const char *text) {
-    const char *lines[] = { text };
-    for (;;) page(lines, 1, -1);
-}
 
 /* The boot menu: course, and whether to drive or to watch the arcade's own run. */
 static void menu(int *course, int *watch) {
@@ -226,7 +225,7 @@ static void menu(int *course, int *watch) {
         if (p.d_up || dir > 0) at = (at + n - 1) % n;
         if ((p.a || p.start) && items[at].ready) { *course = items[at].course; *watch = items[at].watch; break; }
         const char *lines[16];
-        lines[0] = "DAYTONA USA 64  (sloptona64)";
+        lines[0] = "SELECT COURSE  (the arcade's screen: soon)";
         lines[1] = "";
         for (unsigned i = 0; i < n; ++i) lines[2 + i] = items[i].label;
         lines[2 + n] = "";
@@ -238,25 +237,13 @@ static void menu(int *course, int *watch) {
     page(loading, 1, -1);
 }
 
-int main(void) {
-    debug_init_isviewer();
-    debug_init_usblog();
-    dfs_init(DFS_DEFAULT_LOCATION);
-    fpu_ieee_init();
-    joypad_init();
-    render_init("rom:/cars.act");
-    rdpq_text_register_font(1, rdpq_font_load_builtin(FONT_BUILTIN_DEBUG_MONO));
-#ifdef GAME_COURSE
-    const int course = GAME_COURSE;
-#ifdef GAME_SCRIPT
-    const int watch = 1;
-#else
-    const int watch = 0;
-#endif
-#else
-    int course, watch;
-    menu(&course, &watch);
-#endif
+static render_object_t objects[RENDER_MAX_OBJECTS];
+
+/* One race on `course` (watch: the arcade's own run, replayed), from its start to a few seconds after
+ * its finish handoff (the finish, or the time running out). */
+#define RACE_TAIL_US 6000000
+static void run_race(int course, int watch) {
+    render_actors("rom:/cars.act");
     {
         char scene[32], sky[32];
         snprintf(scene, sizeof scene, "rom:/course%d.scn", course);
@@ -265,17 +252,9 @@ int main(void) {
         options.pass_timing = (uint8_t)report_on;
         render_set_options(&options);
     }
-    load_catalog("rom:/cars.cat");
-    sound_init();
-    if (!hud_load("rom:/")) debugf("GAME no HUD art\n");
-    {
-        heap_stats_t heap;
-        sys_get_heap_stats(&heap);
-        debugf("GAME sound and HUD: heap %d KiB used of %d\n", heap.used / 1024, heap.total / 1024);
-    }
     if (!race_start("rom:", course, 0)) {
         debugf("GAME race start failed\n");
-        message("The race could not start (see the debug log).");
+        return;
     }
     {
         heap_stats_t heap;
@@ -283,7 +262,6 @@ int main(void) {
         debugf("GAME race started; heap %d KiB used of %d\n", heap.used / 1024, heap.total / 1024);
     }
 
-    static render_object_t objects[RENDER_MAX_OBJECTS];
 #ifdef GAME_SAMPLE
     sampler_start();
 #endif
@@ -296,8 +274,15 @@ int main(void) {
     uint32_t rdp_now[4];
     rdp_counters(rdp_now);
     int start_latch = 0, finished = 0;
+    uint64_t finished_at = 0;
     uint32_t simulated = 0;   /* ticks simulated (ticks_done also counts those dropped behind real time) */
     for (;; ++frames) {
+#ifndef GAME_COURSE
+        if (finished && TIMER_MICROS(get_ticks() - finished_at) > RACE_TAIL_US) break;
+#endif
+#ifdef GAME_FLOW_TEST
+        if (simulated >= 1500) break;   /* the flow test: a short race, then the attract again */
+#endif
         race_input_t input = read_pad(&start_latch);
         const uint64_t c0 = get_ticks();
         /* The ticks due by now, at most 4 a frame. */
@@ -341,6 +326,7 @@ int main(void) {
 #endif
             if (r == 2) { finished = 1; debugf("GAME finish handoff at tick %llu\n", (unsigned long long)ticks_done); }
             else if (!r) { finished = 1; debugf("GAME simulation stopped at tick %llu\n", (unsigned long long)ticks_done); }
+            if (finished) finished_at = get_ticks();
         }
         if (ticks_done < due) { dropped += due - ticks_done; ticks_done = due; }   /* behind by more than 4: drop the rest */
         sum_sim += get_ticks() - c0;
@@ -472,4 +458,97 @@ int main(void) {
             window_frames = 0; window_start = get_ticks();
         }
     }
+    race_stop();
+}
+
+/* ---- The arcade's flow ------------------------------------------------------ */
+/* Attract (a course cinematic) and title in turn, as the cabinet without a credit; START (the coin and
+ * the start button at once, as there are no coins here) goes to the course choice and the race. */
+static int start_pressed(void) {
+    joypad_poll();
+    const joypad_buttons_t pressed = joypad_get_buttons_pressed(JOYPAD_PORT_1);
+    return pressed.start || pressed.a;
+}
+
+/* The Beginner course's cinematic, in real time (the arcade's 57.5 Hz frames): 1 when START ends it. */
+static int run_attract(void) {
+    render_actors("rom:/intro0.act");
+    render_course("rom:/course0.scn", "rom:/sky0.sky");
+    if (!cinematic_open("rom:/intro0.cam", "rom:/intro0.afr")) return 0;
+    debugf("GAME attract: %lu frames\n", (unsigned long)cinematic_frames());
+    sound_command(NM_MUSIC_ADVERTISE);
+    const uint64_t start = get_ticks();
+    int started = 0;
+    for (;;) {
+        if (start_pressed()) { started = 1; break; }
+        const uint32_t index = (uint32_t)(TIMER_MICROS(get_ticks() - start) * TICK_HZ / 1e6);
+        if (index >= cinematic_frames()) break;
+        render_frame_t f;
+        cinematic_frame(index, &f, objects);
+        render_begin(&f);
+        render_end();
+        sound_update();
+    }
+    cinematic_close();
+    return started;
+}
+
+#ifdef GAME_FLOW_TEST
+/* The flow test (no pad in an emulator run): START on the title after two seconds. */
+static int flow_test_title_start(uint64_t tick) { return tick > 115; }
+#else
+static int flow_test_title_start(uint64_t tick) { (void)tick; return 0; }
+#endif
+
+/* The title, its 386 ticks (upstream's TITLE_TICKS): 1 when START ends it. */
+static int run_title(void) {
+    if (!title_load("rom:/title.t2d")) return 0;
+    debugf("GAME title\n");
+    const uint64_t start = get_ticks();
+    int started = 0;
+    for (;;) {
+        if (start_pressed()) { started = 1; break; }
+        const uint64_t tick = (uint64_t)(TIMER_MICROS(get_ticks() - start) * TICK_HZ / 1e6);
+        if (flow_test_title_start(tick)) { started = 1; break; }
+        if (tick >= 386) break;
+        render_begin_2d();
+        title_draw(tick);
+        render_end();
+        sound_update();
+    }
+    title_unload();
+    return started;
+}
+
+int main(void) {
+    debug_init_isviewer();
+    debug_init_usblog();
+    dfs_init(DFS_DEFAULT_LOCATION);
+    fpu_ieee_init();
+    joypad_init();
+    render_init(NULL);
+    rdpq_text_register_font(1, rdpq_font_load_builtin(FONT_BUILTIN_DEBUG_MONO));
+    load_catalog("rom:/cars.cat");
+    sound_init();
+    if (!hud_load("rom:/")) debugf("GAME no HUD art\n");
+#ifdef GAME_COURSE
+#ifdef GAME_SCRIPT
+    for (;;) run_race(GAME_COURSE, 1);
+#else
+    for (;;) run_race(GAME_COURSE, 0);
+#endif
+#else
+    for (;;) {
+        if (run_attract() || run_title()) {
+            int course = 0, watch = 1;
+#ifndef GAME_FLOW_TEST
+            menu(&course, &watch);
+#endif
+            run_race(course, watch);
+            heap_stats_t heap;
+            sys_get_heap_stats(&heap);
+            debugf("GAME back to the attract; heap %d KiB used of %d\n", heap.used / 1024, heap.total / 1024);
+        }
+    }
+#endif
 }

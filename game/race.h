@@ -21,8 +21,10 @@ typedef struct {
     unsigned phase, rank, lap, laps;
 } race_status_t;
 
-/* Load course `course`'s packs from `root` and start a race (0: automatic). */
+/* Load course `course`'s packs from `root` and start a race (0: automatic), stopping any race before. */
 int race_start(const char *root, unsigned course, unsigned transmission);
+/* The race's course packs out of memory (the drive pack stays: every course shares it). */
+void race_stop(void);
 /* One gameplay tick: 1, 2 at the finish handoff, 0 if the simulation refused. */
 int race_tick(const race_input_t *in);
 /* The frame to draw after the last tick; the cars' parts go into objects. */

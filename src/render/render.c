@@ -994,6 +994,35 @@ static uint32_t frame_count;
 static unsigned cells_drawn;
 
 
+/* The actor meshes out of memory, once the RSP and RDP are done with them. */
+static void unload_actors(void) {
+    if (!act.file) return;
+    rspq_wait();
+    instances_evict(0, 1);
+    fclose(act.vertex_file);
+    free(act.file); free((void *)act.data); free(act.faces);
+    free(act.buffers); free(act.instances); free(act.drawn); free(act.last_drawn);
+    free_uncached(act.matrices); free(act.lumas);
+    memset(&act, 0, sizeof act);
+}
+
+void render_actors(const char *actors) {
+    unload_actors();
+    if (actors) load_actors(actors);
+}
+
+void render_begin_2d(void) {
+    counts = (render_counts_t){ 0 };
+    const uint64_t w0 = get_ticks();
+    surface_t *fb = display_get();
+    counts.wait_ticks += get_ticks() - w0;
+    rdpq_attach(fb, NULL);
+    const uint32_t pslot = frame_count % PASS_SLOTS;
+    pass_seen[pslot] = 0;
+    struct frame_info *fi = &frame_info[pslot];
+    fi->surface = fb; fi->slot = pslot; fi->timed = 0;
+}
+
 void render_init(const char *actors) {
     /* The arcade's scenery, cars and sky together need more than 4 MiB. */
     assertf(is_memory_expanded(), "This ROM needs the Expansion Pak (8 MiB of RAM).");
@@ -1004,7 +1033,7 @@ void render_init(const char *actors) {
     { heap_stats_t h; sys_get_heap_stats(&h); debugf("RENDER display, rdpq, t3d: heap %d KiB\n", h.used / 1024); }
 #endif
     block_cap_check();
-    load_actors(actors);
+    if (actors) load_actors(actors);
 #ifdef RENDER_MEMORY
     { heap_stats_t h; sys_get_heap_stats(&h); debugf("RENDER actors: heap %d KiB (faces %lu, blob %lu)\n", h.used / 1024,
         (unsigned long)act.nface, (unsigned long)act.vertex_base); }
