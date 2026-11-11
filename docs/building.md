@@ -191,8 +191,15 @@ initials: the name entry (upstream's `name_scene.c` and `include/name_entry.h`;
 its 3D letter ring as flat-shaded models, lit as upstream lights them; the
 art and models from `--export-native-name-models`, converted by
 `tools/scene/convert_name.py`, the layout header by upstream's
-`prepare_models.py`). The records are kept in RAM for now (lost at power-off).
-Then the attract. `DEMOFLAGS="-DGAME_SELECT_ONLY -DGAME_FLOW_TEST -DGAME_RESULTS_TEST=1"`
+`prepare_models.py`). The records are saved on the cartridge's 16 kbit EEPROM
+(`game/save.c`; the ROM header asks for it, flash carts provide it). Then the
+attract.
+
+The transmission screen's two turning cars are the arcade's own: every object
+it draws there is traced (`m2segment --trace-objects`, frames 1700..1730 of
+`race_to_end.txt`), with the video tables of that moment for their colours, and
+`tools/scene/convert_select_cars.py` keeps each part's pose in its car's frame;
+the game turns the cars with the select's spin. `DEMOFLAGS="-DGAME_SELECT_ONLY -DGAME_FLOW_TEST -DGAME_RESULTS_TEST=1"`
 fakes a finish (rank from 0: 1 is 2nd, the podium; 39 is 40th) at tick 300,
 with a record (the name entry follows); `-DGAME_RESULTS_HOLD` stops the
 results with GAME OVER at rest.

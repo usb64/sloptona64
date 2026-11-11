@@ -242,7 +242,7 @@ static unsigned player_parts(const float view[12], const uint16_t *catalog, unsi
         unsigned entry = catalog_entry(model);
         if (part == NM_PLAYER_PART_GLASS) entry = nm_intro_window_models[0];
         if (entry < catalog_count && catalog[entry] != 0xffff && n < room) {
-            out[n].mesh = catalog[entry];
+            out[n].mesh = catalog[entry]; out[n].light = 0;
             memcpy(out[n].matrix, matrices[part], 48);
             ++n;
         }
@@ -261,7 +261,10 @@ static unsigned player_parts(const float view[12], const uint16_t *catalog, unsi
 #define GAME_LOD_MID 150.0f
 #endif
 #ifndef GAME_LOD_SKIP
-#define GAME_LOD_SKIP 10.0f     /* opponents smaller than this (rows) are not drawn: a few pixels on the N64 */
+#define GAME_LOD_SKIP 2.5f      /* opponents smaller than this (rows) are not drawn: under 2 pixels on the N64 */
+#endif
+#ifndef GAME_LOD_TINY
+#define GAME_LOD_TINY 24.0f     /* opponents smaller than this: the level-1 body alone (no windows, wheels, shadow) */
 #endif
 static unsigned car_parts(const float view[12], float focus, const uint16_t *catalog, unsigned catalog_count,
                           render_object_t *out, unsigned room) {
@@ -269,7 +272,7 @@ static unsigned car_parts(const float view[12], float focus, const uint16_t *cat
 #define EMIT(model, mtx) do { \
         const unsigned m_ = (model); \
         if (n < room && m_ < catalog_count && catalog[m_] != 0xffff) { \
-            out[n].mesh = catalog[m_]; memcpy(out[n].matrix, (mtx), 48); ++n; } } while (0)
+            out[n].mesh = catalog[m_]; out[n].light = 0; memcpy(out[n].matrix, (mtx), 48); ++n; } } while (0)
     for (unsigned ordinal = 0; ordinal < race.count; ++ordinal) {
         const unsigned i = presentation.detail_order[ordinal];
         const unsigned level = presentation.detail_level[i];
@@ -282,11 +285,13 @@ static unsigned car_parts(const float view[12], float focus, const uint16_t *cat
         /* The level drawn: the arcade's, lowered by the body's height on screen (rows at the arcade's 384,
          * the body meshes being 1.28 tall at every level). Upstream draws an opponent under 12 rows with the
          * level-1 body (practice_drawn_level); on a console the cars cost the RDP 15 to 30 ms a frame, so here
-         * an opponent takes level 1 under GAME_LOD_LOW rows, at most level 2 under GAME_LOD_MID, and is left
-         * out under GAME_LOD_SKIP (accepted: less detail far away). */
+         * an opponent takes level 1 under GAME_LOD_LOW rows, at most level 2 under GAME_LOD_MID, is its
+         * level-1 body alone under GAME_LOD_TINY (a few pixels: the low-poly stand-in) and is left out under
+         * GAME_LOD_SKIP (under 2 pixels, so the pop is barely seen). */
         unsigned drawn = level;
         const float rows = M[11] > 0.1f ? 1.28f * focus / M[11] : 1e9f;
         if (i && rows < GAME_LOD_SKIP) continue;
+        if (i && rows < GAME_LOD_TINY) { EMIT(nm_intro_body_models[i][5], M); continue; }
         if (i && level >= 2) {
             if (rows < GAME_LOD_LOW) drawn = 1;
             else if (rows < GAME_LOD_MID && drawn > 2) drawn = 2;

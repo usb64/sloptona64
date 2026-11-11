@@ -53,7 +53,7 @@ static unsigned read_objects(uint32_t index, render_object_t *objects) {
     fread(objects_raw + 4, 52, count, objects_file);
     for (unsigned k = 0; k < count; ++k) {
         const uint8_t *e = objects_raw + 4 + k * 52;
-        objects[k].mesh = be16(e);
+        objects[k].mesh = be16(e); objects[k].light = 0;
         for (int i = 0; i < 12; ++i) objects[k].matrix[i] = bef(e + 4 + 4 * i);
     }
     return count;

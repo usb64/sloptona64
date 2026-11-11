@@ -8,4 +8,6 @@
 int select_run(unsigned *course, unsigned *transmission);
 /* Nonzero: the choices made without a pad (the flow test: Advanced, manual). */
 extern int select_autopilot;
+/* 0..65535: the transmission screen's cars drawn at this spin (comparisons with the arcade's pictures). */
+extern int select_spin_override;
 #endif

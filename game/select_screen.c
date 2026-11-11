@@ -7,14 +7,17 @@
  *   6-13  transmission select: layer 2, the chosen course's small map, the ring (states 8-11), the two panels,
  *         layer 0, the CAR SELECT arrow, the timer (state 9);
  *   14-16 GENTLEMEN START YOUR ENGINES, the course photo from state 16.
- * As upstream's, the arcade's wipes and fades (states 4-7, 12-13) are cut, the screens hold for the same ticks;
- * the transmission screen's two turning cars (3D in the arcade) are not drawn yet.
+ * The arcade's wipes and palette fades between the screens (states 5-7, 12-13) are drawn as fades to black,
+ * with the same ticks. The transmission screen's two turning cars are the arcade's models where it draws them
+ * (traced: tools/scene/convert_select_cars.py), turned by the select's spin, drawn by the renderer between the
+ * screen's back and front art.
  *
  * Pad (upstream's select_mode.c proposal): left and right (stick or D-pad) move the choice, A or START
  * confirms. The select is fed the wheel position of the choice: 0, 64, 127 for the courses' slots (the
  * arcade's ranges <= 0, 1..108, > 108), 0 and 127 for automatic and manual (<= 30, > 30). */
 #include <libdragon.h>
 #include <math.h>
+#include <string.h>
 #include "select_screen.h"
 #include "screen2d.h"
 #include "render.h"
@@ -24,6 +27,11 @@
 
 #define TICK_HZ 57.5242
 #define K (320.0f / 496.0f)
+/* The transmission screen's centre row as the renderer takes it (render_frame_t.centre_y: 384 + 128 - the
+ * screen row of the view's axis), from the arcade's picture. */
+#ifndef SELECT_CARS_CENTRE
+#define SELECT_CARS_CENTRE 310.0f
+#endif
 
 enum {
     ROLE_COURSE_BG = 1, ROLE_COURSE_FG, ROLE_TRANS_BG, ROLE_TRANS_FG, ROLE_GENT_TEXT, ROLE_GENT_PHOTO,
@@ -32,49 +40,167 @@ enum {
 };
 
 int select_autopilot;
+int select_spin_override = -1;
 
 static int n64(float arcade) { return (int)lrintf(arcade * K); }
 
-static void draw(const screen2d_t *art, const nm_select_t *s, uint32_t counter) {
-    const unsigned st = s->state, blink = (counter & 7u) > 4u, odd = counter & 1u;
-    const int16_t *anchor = art->data;
-    int digits = 0;
-    render_begin_2d();
+/* ---- the transmission screen's cars (tools/scene/convert_select_cars.py) ---- */
+
+static struct {
+    uint8_t *file;
+    unsigned count;
+    float focus, lights[2][3], angle0, per_unit, spin0, pos[2][3];
+    const uint8_t *parts;
+} cars;
+
+static float bef(const uint8_t *p) {
+    const uint32_t u = (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
+    float f; memcpy(&f, &u, 4); return f;
+}
+
+static int cars_load(void) {
+    int size;
+    cars.file = asset_load("rom:/selcars.scr", &size);
+    if (!cars.file || memcmp(cars.file, "SCR1", 4)) { free(cars.file); cars.file = NULL; return 0; }
+    const uint8_t *p = cars.file + 8;
+    cars.count = (unsigned)(cars.file[4] << 8 | cars.file[5]);
+    cars.focus = bef(p); p += 4;
+    for (int c = 0; c < 2; ++c) for (int a = 0; a < 3; ++a, p += 4) cars.lights[c][a] = bef(p);
+    cars.angle0 = bef(p); cars.per_unit = bef(p + 4); cars.spin0 = bef(p + 8); p += 12;
+    for (int c = 0; c < 2; ++c) for (int a = 0; a < 3; ++a, p += 4) cars.pos[c][a] = bef(p);
+    cars.parts = p;
+    if ((unsigned)size < (unsigned)(p - cars.file) + cars.count * 52u) { free(cars.file); cars.file = NULL; return 0; }
+    render_actors("rom:/selcars.act");
+    return 1;
+}
+
+static void cars_free(void) { free(cars.file); cars.file = NULL; }
+
+/* The parts at spin `spin`: each car's frame turned about its vertical axis, times the part's pose in it. */
+static unsigned cars_objects(uint16_t spin, render_object_t *out) {
+    float d = (float)(int16_t)(uint16_t)(spin - (uint16_t)cars.spin0);
+    const float a = cars.angle0 + cars.per_unit * d, c = cosf(a), sn = sinf(a);
+    unsigned n = 0;
+    for (unsigned i = 0; i < cars.count && n < RENDER_MAX_OBJECTS; ++i) {
+        const uint8_t *p = cars.parts + 52 * i;
+        const unsigned car = p[2] & 1;
+        float L[12];
+        for (int k = 0; k < 12; ++k) L[k] = bef(p + 4 + 4 * k);
+        /* C = [Ry(a) | pos]: col0 (c, 0, -s), col1 (0, 1, 0), col2 (s, 0, c). */
+        const float C[12] = { c, 0, -sn, 0, 1, 0, sn, 0, c, cars.pos[car][0], cars.pos[car][1], cars.pos[car][2] };
+        render_object_t *o = &out[n++];
+        o->mesh = (uint16_t)(p[0] << 8 | p[1]);
+        o->light = (uint8_t)(1 + car);
+        for (int col = 0; col < 4; ++col)
+            for (int r = 0; r < 3; ++r) {
+                float v = col == 3 ? C[9 + r] : 0.0f;
+                for (int k = 0; k < 3; ++k) v += C[3 * k + r] * L[3 * col + k];
+                o->matrix[3 * col + r] = v;
+            }
+    }
+    return n;
+}
+
+/* ---- drawing ---- */
+
+typedef struct { const screen2d_t *art; const nm_select_t *s; uint32_t counter; } view_t;
+
+/* The screen darkened by `a` (0..1): the arcade's fades between the screens, as a fade to black. */
+static void darken(float a) {
+    if (a <= 0.0f) return;
+    if (a > 1.0f) a = 1.0f;
+    rdpq_set_mode_standard();
+    rdpq_mode_combiner(RDPQ_COMBINER_FLAT);
+    rdpq_mode_blender(RDPQ_BLENDER_MULTIPLY);
+    rdpq_set_prim_color(RGBA32(0, 0, 0, (uint8_t)(a * 255.0f)));
+    rdpq_fill_rectangle(0, 0, 320, 240);
+}
+
+static void timer_digits(const view_t *v) {
+    /* The timer, +56 >> 6, right-aligned at the arcade's (432, 24) and (456, 24); the tens blank under 10. */
+    const unsigned value = v->s->timer >> 6;
+    const unsigned glyph[2] = { value >= 10u ? (value / 10u) % 10u : 10u, value % 10u };
+    const int y = (int)lrintf(24 * K - (384 * K - 240) / 2);
+    rdpq_set_mode_copy(true);
+    for (unsigned place = 0; place < 2; ++place)
+        screen2d_draw(v->art, ROLE_DIGIT + glyph[place], n64(432.0f + 24.0f * place), y);
+}
+
+static void course_screen(const view_t *v) {
+    const nm_select_t *s = v->s;
+    const unsigned st = s->state, blink = (v->counter & 7u) > 4u, odd = v->counter & 1u;
+    const int16_t *anchor = v->art->data;
     rdpq_set_mode_copy(false);
-    if (st <= 5) {
-        screen2d_draw(art, ROLE_COURSE_BG, 0, 0);
-        rdpq_set_mode_copy(true);
-        for (unsigned slot = 0; slot < 3; ++slot) screen2d_draw(art, ROLE_MAP + 2 * slot + (slot == s->slot), 0, 0);
-        if (st <= 2 || (st == 3 && odd))
-            screen2d_draw(art, ROLE_COURSE_RING, n64(s->frame[0] - anchor[0]), n64(s->frame[1] - anchor[1]));
-        for (unsigned slot = 0; slot < 3; ++slot)
-            screen2d_draw(art, ROLE_COURSE_PANEL + 2 * slot + (slot == s->slot && blink && st <= 3), 0, 0);
-        screen2d_draw(art, ROLE_COURSE_FG, 0, 0);
-        digits = st <= 4;
-    } else if (st <= 13) {
-        screen2d_draw(art, ROLE_TRANS_BG, 0, 0);
-        rdpq_set_mode_copy(true);
-        const unsigned cursor = st >= 8 ? s->slot : 0;
-        screen2d_draw(art, ROLE_SMALL_MAP + (s->chosen < 3 ? s->chosen : 0u), 0, 0);
-        if ((st >= 8 && st <= 10) || (st == 11 && odd))
-            screen2d_draw(art, ROLE_TRANS_RING, n64(s->frame[0] - anchor[2]), n64(s->frame[1] - anchor[3]));
-        for (unsigned slot = 0; slot < 2; ++slot)
-            screen2d_draw(art, ROLE_TRANS_PANEL + 2 * slot + (st >= 8 && slot == cursor && blink && st <= 11), 0, 0);
-        screen2d_draw(art, ROLE_TRANS_FG, 0, 0);
-        screen2d_draw(art, ROLE_ARROW + (cursor & 1u), 0, 0);
-        digits = st == 9;
-    } else {
+    screen2d_draw(v->art, ROLE_COURSE_BG, 0, 0);
+    rdpq_set_mode_copy(true);
+    for (unsigned slot = 0; slot < 3; ++slot) screen2d_draw(v->art, ROLE_MAP + 2 * slot + (slot == s->slot), 0, 0);
+    if (st <= 2 || (st == 3 && odd))
+        screen2d_draw(v->art, ROLE_COURSE_RING, n64(s->frame[0] - anchor[0]), n64(s->frame[1] - anchor[1]));
+    for (unsigned slot = 0; slot < 3; ++slot)
+        screen2d_draw(v->art, ROLE_COURSE_PANEL + 2 * slot + (slot == s->slot && blink && st <= 3), 0, 0);
+    screen2d_draw(v->art, ROLE_COURSE_FG, 0, 0);
+    if (st <= 4) timer_digits(v);
+    if (st == 5) darken(s->fade / 500.0f);   /* state 5: +54 from 0 to 500, 25 a tick */
+}
+
+/* The transmission screen under its cars: layer 2, the small map, the ring, the panels. */
+static void trans_back(void *arg) {
+    const view_t *v = arg;
+    const nm_select_t *s = v->s;
+    const unsigned st = s->state, blink = (v->counter & 7u) > 4u, odd = v->counter & 1u;
+    const int16_t *anchor = v->art->data;
+    const unsigned cursor = st >= 8 ? s->slot : 0;
+    rdpq_set_mode_copy(false);
+    screen2d_draw(v->art, ROLE_TRANS_BG, 0, 0);
+    rdpq_set_mode_copy(true);
+    screen2d_draw(v->art, ROLE_SMALL_MAP + (s->chosen < 3 ? s->chosen : 0u), 0, 0);
+    if ((st >= 8 && st <= 10) || (st == 11 && odd))
+        screen2d_draw(v->art, ROLE_TRANS_RING, n64(s->frame[0] - anchor[2]), n64(s->frame[1] - anchor[3]));
+    for (unsigned slot = 0; slot < 2; ++slot)
+        screen2d_draw(v->art, ROLE_TRANS_PANEL + 2 * slot + (st >= 8 && slot == cursor && blink && st <= 11), 0, 0);
+}
+
+/* Over them: layer 0, the CAR SELECT arrow, the timer, the fades (in: states 6-7, out: 12-13). */
+static void trans_front(void *arg) {
+    const view_t *v = arg;
+    const nm_select_t *s = v->s;
+    const unsigned st = s->state, cursor = st >= 8 ? s->slot : 0;
+    rdpq_set_mode_copy(true);
+    screen2d_draw(v->art, ROLE_TRANS_FG, 0, 0);
+    screen2d_draw(v->art, ROLE_ARROW + (cursor & 1u), 0, 0);
+    if (st == 9) timer_digits(v);
+    if (st == 6) darken(1.0f);
+    else if (st == 7) darken(s->fade / 10.0f);       /* +54 from 10 down, a tick each */
+    else if (st == 12) darken(0.0f);
+    else if (st == 13) darken(s->fade / 500.0f);
+}
+
+static void draw(const screen2d_t *art, const nm_select_t *s, uint32_t counter) {
+    view_t v = { art, s, counter };
+    const unsigned st = s->state;
+    if (st >= 6 && st <= 13 && cars.file) {
+        static render_object_t objects[RENDER_MAX_OBJECTS];
+        render_frame_t f = { 0 };
+        f.view[0] = f.view[4] = f.view[8] = 1.0f;   /* the cars' matrices are object-to-view already */
+        f.focus = cars.focus;
+        f.centre_y = SELECT_CARS_CENTRE;
+        f.objects = objects;
+        f.object_count = cars_objects(select_spin_override >= 0 ? (uint16_t)select_spin_override : s->spin, objects);
+        memcpy(f.lights, cars.lights, sizeof f.lights);
+        f.background = trans_back; f.background_arg = &v;
+        f.overlay = trans_front; f.overlay_arg = &v;
+        render_begin(&f);
+        render_end();
+        return;
+    }
+    render_begin_2d();
+    if (st <= 5) course_screen(&v);
+    else if (st <= 13) { trans_back(&v); trans_front(&v); }
+    else {
+        rdpq_set_mode_copy(false);
         screen2d_draw(art, ROLE_GENT_TEXT, 0, 0);
         rdpq_set_mode_copy(true);
         if (st == 16) screen2d_draw(art, ROLE_GENT_PHOTO, 0, 0);
-    }
-    if (digits) {
-        /* The timer, +56 >> 6, right-aligned at the arcade's (432, 24) and (456, 24); the tens blank under 10. */
-        const unsigned value = s->timer >> 6;
-        const unsigned glyph[2] = { value >= 10u ? (value / 10u) % 10u : 10u, value % 10u };
-        const int y = (int)lrintf(24 * K - (384 * K - 240) / 2);
-        for (unsigned place = 0; place < 2; ++place)
-            screen2d_draw(art, ROLE_DIGIT + glyph[place], n64(432.0f + 24.0f * place), y);
     }
     render_end();
 }
@@ -83,6 +209,7 @@ int select_run(unsigned *course, unsigned *transmission) {
     screen2d_t art;
     if (!screen2d_load(&art, "rom:/select.t2d")) return 0;
     if (art.data_count < 4) { screen2d_free(&art); return 0; }
+    if (!cars_load()) debugf("GAME select: no cars for the transmission screen\n");
     nm_select_t s;
     nm_select_enter(&s);
     sound_command(NM_MUSIC_GAME_START);   /* 2850: phase 12, the credit */
@@ -121,7 +248,7 @@ int select_run(unsigned *course, unsigned *transmission) {
             ++counter;
             if (!nm_select_tick(&s, &in, counter, &out)) {
                 debugf("GAME select rejected tick %lu\n", (unsigned long)counter);
-                screen2d_free(&art);
+                screen2d_free(&art); cars_free();
                 return 0;
             }
             for (unsigned i = 0; i < out.sounds; ++i) sound_command(out.sound[i]);
@@ -130,7 +257,7 @@ int select_run(unsigned *course, unsigned *transmission) {
                 *transmission = s.transmission;
                 debugf("GAME select: course %u, %s, after %lu ticks\n", s.course,
                        s.transmission ? "manual" : "automatic", (unsigned long)counter);
-                screen2d_free(&art);
+                screen2d_free(&art); cars_free();
                 return 1;
             }
         }

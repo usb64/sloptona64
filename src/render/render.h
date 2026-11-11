@@ -8,7 +8,11 @@
 
 /* An object to draw: an actor mesh (tools/scene/convert_actors.py) and its
  * object-to-view matrix, column-major 3x4 (view[a] = sum_c m[c*3+a] p[c] + m[9+a]). */
-typedef struct { uint16_t mesh; float matrix[12]; } render_object_t;
+typedef struct {
+    uint16_t mesh;
+    uint8_t light;              /* 0: the race's light; 1..2: the frame's lights[light - 1] */
+    float matrix[12];
+} render_object_t;
 
 typedef struct {
     float view[12];             /* world to view, column-major 3x4 */
@@ -19,6 +23,10 @@ typedef struct {
     uint16_t sky_scroll;        /* the sky's vertical scroll (0..1023) */
     const render_object_t *objects;
     unsigned object_count;
+    float lights[2][3];         /* view-space lights for objects that name one (the transmission screen's cars) */
+    /* 2D drawn in place of the sky, under the 3D (the transmission screen's art), or NULL. */
+    void (*background)(void *arg);
+    void *background_arg;
     /* 2D drawn over the 3D inside the frame's command block (the HUD), or NULL. */
     void (*overlay)(void *arg);
     void *overlay_arg;

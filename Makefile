@@ -382,8 +382,23 @@ $(GAME_FS)/name.t2d: tools/scene/convert_name.py tools/scene/convert_results.py 
     $(POST)/name-models/instances.txt
 	@mkdir -p $(GAME_FS)
 	python3 -I tools/scene/convert_name.py $(M2IMAGES) $(POST) $@ $(GAME_FS)/name.nms
+# The transmission screen's two turning cars: every object the arcade draws there (frames 1700..1730 of a
+# run through the select), for tools/scene/convert_select_cars.py.
+$(EXPORT)/selcars/objects.trace:
+	@mkdir -p $(EXPORT); rm -rf $(EXPORT)/selcars; mkdir -p $(EXPORT)/selcars
+	$(M2SEGMENT) $(M2IMAGES) 1735 --inputs $(CURDIR)/$(UPSTREAM)/scripts/inputs/race_to_end.txt \
+	    --trace-objects $(CURDIR)/$@ 1700 1730 --trace-objects-models $(CURDIR)/$(EXPORT)/selcars/models > /dev/null
+# Their colours: the video tables as the transmission screen has them (the attract's differ).
+$(EXPORT)/selcars/video/palram.bin: $(EXPORT)/selcars/objects.trace
+	$(M2SEGMENT) $(M2IMAGES) 1701 --inputs $(CURDIR)/$(UPSTREAM)/scripts/inputs/race_to_end.txt \
+	    --dump-video $(CURDIR)/$(EXPORT)/selcars/video > /dev/null
+$(GAME_FS)/selcars.act: tools/scene/convert_select_cars.py tools/scene/convert_actors.py $(EXPORT)/selcars/objects.trace \
+    $(EXPORT)/selcars/video/palram.bin
+	@mkdir -p $(GAME_FS)
+	python3 -I tools/scene/convert_select_cars.py $(EXPORT)/selcars/objects.trace $(EXPORT)/selcars/models \
+	    $(EXPORT)/selcars/video $(EXPORT)/selcars/catalog $@ $(GAME_FS)/selcars.scr
 $(BUILD_DIR)/game.dfs: $(GAME_FS)/intro0.act $(GAME_FS)/title.t2d $(GAME_FS)/select.t2d $(GAME_FS)/results.t2d \
-    $(GAME_FS)/name.t2d
+    $(GAME_FS)/name.t2d $(GAME_FS)/selcars.act
 $(BUILD_DIR)/game.dfs: N64_MKDFS_ROOT = $(GAME_FS)
 # The recordings of the sound test (`make soundtest`), linked in.
 $(GAME_FS)/index.txt: $(SOUNDTEST_FS)/index.txt
@@ -407,11 +422,12 @@ $(BUILD_DIR)/game/%.o: CFLAGS += $(GAME_CFLAGS) $(GAMEFLAGS)
 GAME_OBJS := $(BUILD_DIR)/game/race.o $(BUILD_DIR)/game/sound.o $(BUILD_DIR)/game/hud.o \
     $(BUILD_DIR)/game/cinematic.o $(BUILD_DIR)/game/title_screen.o \
     $(BUILD_DIR)/game/screen2d.o $(BUILD_DIR)/game/select_screen.o $(BUILD_DIR)/game/results_screen.o \
-    $(BUILD_DIR)/game/name_screen.o $(BUILD_DIR)/native/gameplay/name_scene.o
+    $(BUILD_DIR)/game/name_screen.o $(BUILD_DIR)/native/gameplay/name_scene.o $(BUILD_DIR)/game/save.o
 $(BUILD_DIR)/sloptona64.elf: $(BUILD_DIR)/game/main.o $(GAME_OBJS) $(RENDER_OBJS) \
     $(RACE_OBJS) $(BUILD_DIR)/src/platform/fpu_ieee.o $(BUILD_DIR)/libsoftfloat.a
 sloptona64.z64: $(BUILD_DIR)/game.dfs
 sloptona64.z64: N64_ROM_TITLE = "Daytona USA 64"
+sloptona64.z64: N64_ROM_SAVETYPE = eeprom16k
 game: sloptona64.z64
 .PHONY: game
 # The same driving itself (throttle held), for emulator runs without input.
@@ -422,3 +438,4 @@ $(BUILD_DIR)/sloptona64-demo.elf: $(BUILD_DIR)/game-demo/main.o $(GAME_OBJS) $(B
     $(RACE_OBJS) $(BUILD_DIR)/src/platform/fpu_ieee.o $(BUILD_DIR)/libsoftfloat.a
 sloptona64-demo.z64: $(BUILD_DIR)/game.dfs
 sloptona64-demo.z64: N64_ROM_TITLE = "Daytona USA 64"
+sloptona64-demo.z64: N64_ROM_SAVETYPE = eeprom16k

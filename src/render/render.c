@@ -61,7 +61,7 @@ static uint8_t *file;
 static const uint8_t *blob;
 static uint32_t nmat, nbatch, nchunk;
 static float inv_scale, focus[2], center[2];
-static const uint8_t *mat_table, *batch_table, *cell_table, *chunk_table, *set_table;
+static const uint8_t *mat_table, *batch_table, *cell_table, *chunk_table, *set_table, *origin_table;
 static uint32_t nset;
 static uint16_t *set_place;             /* per texture set: its first palette in static_palettes */
 
@@ -98,12 +98,12 @@ static void load_scene(const char *name) {
     assertf(scene_file, "%s missing", name);
     uint8_t h[20];
     fread(h, 1, 20, scene_file);
-    assertf(!memcmp(h, "SCN8", 4), "%s: not a scene file (SCN8)", name);
+    assertf(!memcmp(h, "SCN9", 4), "%s: not a scene file (SCN9: rebuild it)", name);
     nmat = be32(h + 4); nbatch = be32(h + 8); nchunk = be32(h + 12);
     uint8_t c[4];
     fseek(scene_file, 84, SEEK_SET); fread(c, 1, 4, scene_file);
     nset = be32(c);
-    uint32_t table = 88 + nmat * 16 + nbatch * 44 + 256 * 4 + nchunk * 28 + nset * 32;
+    uint32_t table = 88 + nmat * 16 + nbatch * 44 + 256 * 4 + nchunk * 28 + nset * 32 + nchunk * 12;
     table += (16 - table % 16) % 16;
     /* Everything before the first batch's vertices stays in memory. */
     uint8_t v[4] = { 0 };
@@ -122,6 +122,7 @@ static void load_scene(const char *name) {
     cell_table = batch_table + nbatch * 44;
     chunk_table = cell_table + 256 * 4;
     set_table = chunk_table + nchunk * 28;
+    origin_table = set_table + nset * 32;
     blob = file + table;
     assertf(((uintptr_t)blob & 7) == 0, "scene data misaligned");
     data_cache_hit_writeback(file, size);
@@ -570,9 +571,8 @@ static void *recolour(const batch_rec_t *b, const uint8_t *src, uint32_t rgba, u
 }
 
 /* A chunk's static batches; `verts`: its cell's vertices, from blob offset `lo`. */
-static rspq_block_t *record_cell(T3DMat4FP *model, uint32_t first, uint32_t count, const uint8_t *verts, uint32_t lo) {
+static rspq_block_t *record_cell(uint32_t first, uint32_t count, const uint8_t *verts, uint32_t lo) {
     rspq_block_begin();
-    t3d_matrix_push(model);
     rdpq_mode_begin();
     rdpq_mode_filter(opt.point_filter ? FILTER_POINT : FILTER_BILINEAR);
     rdpq_mode_zbuf(!opt.no_zbuf, !opt.no_zbuf);
@@ -618,7 +618,6 @@ static rspq_block_t *record_cell(T3DMat4FP *model, uint32_t first, uint32_t coun
         rdpq_mode_end();
     }
     if (st.mode == 3) t3d_state_set_alpha_to_tile(false);   /* the cars' vertices' alpha is not a tile */
-    t3d_matrix_pop(1);
     return rspq_block_end();
 }
 
@@ -894,7 +893,7 @@ static inline void colour_face(uint8_t *verts, const aface_t *f, uint32_t rgba) 
 #endif
 
 static void draw_objects(const render_object_t *objects, unsigned count, const float m[12], const float eye[3],
-                         uint32_t frame) {
+                         uint32_t frame, const float lights[2][3]) {
     if (!count) return;
 #ifdef RENDER_STATS
     uint64_t stat_t = get_ticks();
@@ -930,19 +929,20 @@ static void draw_objects(const render_object_t *objects, unsigned count, const f
         }
         for (int r = 0; r < 3; ++r) {
             for (int c = 0; c < 3; ++c) w.m[c][r] *= RENDER_OBJECT_DEPTH;
-            w.m[3][r] = eye[r] + RENDER_OBJECT_DEPTH * (w.m[3][r] - eye[r]);
+            w.m[3][r] = RENDER_OBJECT_DEPTH * (w.m[3][r] - eye[r]);   /* eye-relative, as the view is */
         }
         t3d_mat4_to_fixed(&mats[k], (T3DMat4 *)&w);
 
         /* The light, the view position and the depth axis in object space. */
+        const float *L = objects[k].light >= 1 && objects[k].light <= 2 ? lights[objects[k].light - 1] : Lv;
         float Lo[3], To[3], Z[3];
         for (int c = 0; c < 3; ++c) {
-            Lo[c] = (M[c * 3] * Lv[0] + M[c * 3 + 1] * Lv[1] + M[c * 3 + 2] * Lv[2]) * (1.0f / 127.0f);
+            Lo[c] = (M[c * 3] * L[0] + M[c * 3 + 1] * L[1] + M[c * 3 + 2] * L[2]) * (1.0f / 127.0f);
             To[c] = (M[c * 3] * M[9] + M[c * 3 + 1] * M[10] + M[c * 3 + 2] * M[11]) * (1.0f / 127.0f);
             Z[c] = M[c * 3 + 2] * (1.0f / 127.0f);
         }
         const aface_t *faces = act.faces + mesh.first_face;
-        for (unsigned fi = 0; fi < mesh.nface; ++fi) act.lumas[fi] = face_luma(&faces[fi], Lo, To, Z, Lv[2]);
+        for (unsigned fi = 0; fi < mesh.nface; ++fi) act.lumas[fi] = face_luma(&faces[fi], Lo, To, Z, L[2]);
         STAT_MARK(0);
 
         /* Colours: solid faces exactly; textured batches get the palette of
@@ -987,7 +987,10 @@ static void draw_objects(const render_object_t *objects, unsigned count, const f
 /* ---- The frame ------------------------------------------------------------- */
 enum { RING = 3 };
 static T3DViewport viewport;
-static T3DMat4FP *model_fp;
+/* Per frame slot and chunk: the chunk's matrix, its origin relative to the eye (convert_cells.py stores
+ * a chunk's vertices relative to its origin; the view holds only the rotation): the RSP's 16.16 matrices
+ * then see small numbers near the camera, where their rounding would show as polygons wobbling. */
+static T3DMat4FP *chunk_mats;
 static rspq_block_t **chunks;
 static rspq_block_t *frame_blocks[RING];
 static uint32_t frame_count;
@@ -1045,7 +1048,6 @@ void render_init(const char *actors) {
     T3DMat4 identity;
     t3d_mat4_identity(&identity);
     t3d_viewport_set_view_matrix(&viewport, &identity);
-    model_fp = malloc_uncached(sizeof(T3DMat4FP));
 }
 
 /* ---- Cells: the scenery streamed from the ROM ----------------------------- */
@@ -1108,7 +1110,7 @@ static int cell_load(unsigned c, uint32_t frame) {
     data_cache_hit_writeback(verts, bytes);
     for (unsigned k = first; k < first + count; ++k) {
         const uint8_t *ch = chunk_table + 28 * k;
-        chunks[k] = record_cell(model_fp, be16(ch), be16(ch + 2), verts, lo);
+        chunks[k] = record_cell(be16(ch), be16(ch + 2), verts, lo);
         unsigned tris = 0;
         chunk_specular[k] = 0;
         for (unsigned i = be16(ch); i < be16(ch) + be16(ch + 2); ++i) {
@@ -1135,6 +1137,7 @@ static void unload_course(void) {
     free(chunks); chunks = NULL;
     free(chunk_tris); chunk_tris = NULL;
     free(chunk_specular); chunk_specular = NULL;
+    free_uncached(chunk_mats); chunk_mats = NULL;
     fclose(scene_file); scene_file = NULL;
     for (uint32_t i = 0; i < nmat; ++i) if (tex_blocks[i]) rspq_block_free(tex_blocks[i]);
     free(tex_blocks); tex_blocks = NULL;
@@ -1193,10 +1196,6 @@ void render_course(const char *scene, const char *sky_name) {
             palette(&m, p[4 + 4 * i + 2], static_palettes + (set_place[s2] + i) * 16);
         }
     }
-    fm_mat4_t model;
-    fm_mat4_identity(&model);
-    fm_mat4_scale(&model, &(fm_vec3_t){{ inv_scale, inv_scale, inv_scale }});
-    t3d_mat4_to_fixed(model_fp, &model);
     /* Texture loads first: the chunk blocks run them. */
     rspq_block_t **texs = calloc(nmat, sizeof *texs);
     for (uint32_t i = 0; i < nmat; ++i) {
@@ -1209,6 +1208,7 @@ void render_course(const char *scene, const char *sky_name) {
     chunks = calloc(nchunk, sizeof *chunks);
     chunk_tris = calloc(nchunk, sizeof *chunk_tris);
     chunk_specular = calloc(nchunk, 1);
+    chunk_mats = malloc_uncached(RING * (nchunk ? nchunk : 1) * sizeof(T3DMat4FP));
 #ifdef RENDER_MEMORY
     { heap_stats_t h; sys_get_heap_stats(&h); debugf("RENDER before blocks: heap %d KiB (scene file, buffers)\n", h.used / 1024);
       count_mode = count_tlut = count_tex = count_tile = 0; }
@@ -1227,7 +1227,7 @@ void render_course(const char *scene, const char *sky_name) {
 /* A chunk's specular batches, lit for this view (first every colour, then
  * the draws: palettes go in banks). */
 static void draw_specular(uint32_t first, uint32_t count, const struct cell_cache *cc, const float m[12],
-                          const float eye[3], uint32_t slot) {
+                          const float eye[3], uint32_t slot, T3DMat4FP *model) {
     uint16_t *pal_first = NULL, *pal_end = NULL;
     int any = 0;
     for (uint32_t i = first; i < first + count; ++i) {
@@ -1258,7 +1258,7 @@ static void draw_specular(uint32_t first, uint32_t count, const struct cell_cach
     }
     if (!any) return;
     if (pal_first) data_cache_hit_writeback(pal_first, (pal_end - pal_first) * 2);
-    t3d_matrix_push(model_fp);
+    t3d_matrix_push(model);
     rdpq_mode_begin();
     rdpq_mode_filter(opt.point_filter ? FILTER_POINT : FILTER_BILINEAR);
     rdpq_mode_zbuf(!opt.no_zbuf, !opt.no_zbuf);
@@ -1282,6 +1282,17 @@ static int log_state;   /* 1: log the next frame, 2: logging */
 void render_log_next_frame(void) { if (!log_state) log_state = 1; }
 #endif
 
+/* Chunk k's matrix for this frame: its vertices' units, moved to its origin relative to the eye. */
+static void chunk_matrix(T3DMat4FP *out, unsigned k, const float eye[3]) {
+    const uint8_t *o = origin_table + 12 * k;
+    T3DMat4 m;
+    memset(&m, 0, sizeof m);
+    m.m[0][0] = m.m[1][1] = m.m[2][2] = inv_scale;
+    for (int a = 0; a < 3; ++a) m.m[3][a] = (float)(int32_t)be32(o + 4 * a) * inv_scale - eye[a];
+    m.m[3][3] = 1.0f;
+    t3d_mat4_to_fixed(out, &m);
+}
+
 void render_begin(const render_frame_t *f) {
 #ifdef RENDER_RDPLOG
     if (log_state == 1) { rspq_wait(); rdpq_debug_start(); debugf("RDPLOG BEGIN\n"); rdpq_debug_log(true); log_state = 2; }
@@ -1290,6 +1301,7 @@ void render_begin(const render_frame_t *f) {
     T3DMat4 proj, view;
     center[1] = f->centre_y;
     arcade_view(&view, m);
+    view.m[3][0] = view.m[3][1] = view.m[3][2] = 0.0f;   /* the eye at the origin: positions go eye-relative */
     arcade_projection(&proj, f->focus, opt_near, opt_far);
     t3d_viewport_set_view_matrix(&viewport, &view);
     t3d_viewport_set_projection_matrix(&viewport, &proj);
@@ -1333,7 +1345,10 @@ void render_begin(const render_frame_t *f) {
 #define PASS_MARK(i) do { PASS_LOG(i); if (fi->timed) rdpq_sync_full(pass_reached, (void *)(uintptr_t)((pslot << 8) | (i))); } while (0)
     PASS_MARK(0);
     if (!opt.no_zbuf) t3d_screen_clear_depth();
-    if (opt.no_sky) {
+    if (f->background) {
+        f->background(f->background_arg);
+        rdpq_set_mode_standard();   /* the background's copy mode would not draw triangles */
+    } else if (opt.no_sky) {
         rdpq_set_mode_fill(RGBA32(0, 0, 0, 255));
         rdpq_fill_rectangle(0, 0, 320, 240);
         rdpq_set_mode_standard();   /* triangles drawn in FILL mode crash the RDP */
@@ -1364,7 +1379,11 @@ void render_begin(const render_frame_t *f) {
             for (unsigned k = first_chunk; k < first_chunk + chunk_count; ++k) {
                 const uint8_t *ch = chunk_table + 28 * k;
                 if (!chunk_visible(ch, m, f->focus, f->centre_y)) continue;
+                T3DMat4FP *cm = &chunk_mats[slot * nchunk + k];
+                chunk_matrix(cm, k, eye);
+                t3d_matrix_push(cm);
                 rspq_block_run(chunks[k]);
+                t3d_matrix_pop(1);
                 ++counts.chunks; counts.static_tris += chunk_tris[k];
                 if (chunk_specular[k] && nvisible < 1024) {
                     visible_cells[nvisible] = (uint8_t)c; visible_chunks[nvisible++] = (uint16_t)k;
@@ -1389,7 +1408,7 @@ void render_begin(const render_frame_t *f) {
     /* The objects: per object a matrix and its recorded block, run directly
      * (blocks called from a block being recorded cost rdpq a new buffer each). */
     if (!opt.no_objects) {
-        draw_objects(f->objects, f->object_count, m, eye, frame_count);
+        draw_objects(f->objects, f->object_count, m, eye, frame_count, f->lights);
         counts.objects = f->object_count;
     }
     PASS_MARK(3);
@@ -1399,7 +1418,8 @@ void render_begin(const render_frame_t *f) {
 #endif
     for (unsigned v = 0; v < nvisible; ++v) {
         const uint8_t *ch = chunk_table + 28 * visible_chunks[v];
-        draw_specular(be16(ch), be16(ch + 2), &cell_cache[visible_cells[v]], m, eye, slot);
+        draw_specular(be16(ch), be16(ch + 2), &cell_cache[visible_cells[v]], m, eye, slot,
+                      &chunk_mats[slot * nchunk + visible_chunks[v]]);
     }
 #ifdef RENDER_STATS
     const uint64_t s1 = get_ticks();

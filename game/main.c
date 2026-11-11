@@ -24,6 +24,7 @@
 #include "select_screen.h"
 #include "results_screen.h"
 #include "name_screen.h"
+#include "save.h"
 #include "audio/music_select.h"
 #include "hud_game.h"
 #include "race_script_data.h"   /* generated: docs/building.md */
@@ -190,14 +191,12 @@ static void report_print(const report_t *r) {
 }
 
 static void overlay(const report_t *r) {
+    (void)r;
     if (report_on) {
         rdpq_set_mode_copy(false);
         rdpq_tex_blit(&report_surface, REPORT_X, REPORT_Y, NULL);
-        return;
     }
-    char line[16];
-    snprintf(line, sizeof line, "%.0f fps", r->fps);
-    rdpq_text_print(NULL, 1, 256, 222, line);
+    /* Without the report nothing: the fps is in its first line (Z+START). */
 }
 
 static render_object_t objects[RENDER_MAX_OBJECTS];
@@ -382,7 +381,7 @@ static void run_race(int course, int watch, unsigned transmission) {
             sum_report += get_ticks() - q0;
         }
         const uint64_t c2 = get_ticks();
-        render_frame_t f;
+        render_frame_t f = { 0 };
         race_frame(&f, catalog, catalog_count, objects, RENDER_MAX_OBJECTS);
         f.overlay = no_hud ? NULL : hud_overlay;
 #ifdef GAME_NO_HUD
@@ -497,7 +496,10 @@ static void run_race(int course, int watch, unsigned transmission) {
     race_stop();
     if (podium) run_podium((unsigned)course, &result);
     results_art_free();
-    if (podium || results) name_run(&record);   /* phases 29/30: the name entry, or straight to the attract */
+    if (podium || results) {
+        name_run(&record);   /* phases 29/30: the name entry, or straight to the attract */
+        if (record.record) save_write();   /* the time took a place in its course's table */
+    }
 }
 
 /* ---- The arcade's flow ------------------------------------------------------ */
@@ -522,7 +524,7 @@ static int run_attract(void) {
         if (start_pressed()) { started = 1; break; }
         const uint32_t index = (uint32_t)(TIMER_MICROS(get_ticks() - start) * TICK_HZ / 1e6);
         if (index >= cinematic_frames()) break;
-        render_frame_t f;
+        render_frame_t f = { 0 };
         cinematic_frame(index, &f, objects);
         render_begin(&f);
         render_end();
@@ -570,6 +572,7 @@ int main(void) {
     load_catalog("rom:/cars.cat");
     sound_init();
     if (!hud_load("rom:/")) debugf("GAME no HUD art\n");
+    save_load();
 #ifdef GAME_COURSE
 #ifdef GAME_SCRIPT
     for (;;) run_race(GAME_COURSE, 1, 0);
@@ -587,6 +590,9 @@ int main(void) {
             unsigned course = 0, transmission = 0;
 #ifdef GAME_FLOW_TEST
             select_autopilot = 1;
+#endif
+#ifdef GAME_SELECT_SPIN
+            select_spin_override = GAME_SELECT_SPIN;
 #endif
 #ifdef GAME_RESULTS_HOLD
             results_hold = 1;

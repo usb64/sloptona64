@@ -50,6 +50,9 @@ done
 # ARES_SHOT_DELAY: seconds to wait after TEXT before the screenshot (default none).
 [ -n "$shot" ] && [ -n "${ARES_SHOT_DELAY:-}" ] && sleep "$ARES_SHOT_DELAY"
 [ -n "$shot" ] && DISPLAY="$display" import -window root "$shot" 2>/dev/null
+# A polite stop first: ares writes the cartridge's save (EEPROM) when it quits.
+kill "$ares_pid" 2>/dev/null
+for _ in $(seq 20); do kill -0 "$ares_pid" 2>/dev/null || break; sleep 0.1; done
 kill -9 "$ares_pid" 2>/dev/null; wait "$ares_pid" 2>/dev/null
 [ -n "$xvfb_pid" ] && kill "$xvfb_pid" 2>/dev/null
 

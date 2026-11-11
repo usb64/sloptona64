@@ -47,11 +47,12 @@ view. A chunk's textured faces go in texture sets (up to 7 textures sharing
 TMEM's 2 KiB of texels, loaded together, each face's vertices naming its
 tile in their alpha's top 3 bits: tiny3d's alpha-to-tile).
 
-Output, big-endian (read by src/render/render.c): header ("SCN8", counts of
+Output, big-endian (read by src/render/render.c): header ("SCN9", counts of
 materials, batches and chunks, 1/scale), camera, the count of texture sets,
 materials, batches, a 256-entry cell table (first chunk, chunks), the chunks
 (first batch, batches, box min and max), the texture sets (32 bytes each:
-count, then 7 x (material, top luma)). A batch's kind: 0 static, 1 specular,
+count, then 7 x (material, top luma)), each chunk's origin (3 int32, in the file's
+units: its vertices are stored relative to it). A batch's kind: 0 static, 1 specular,
 2 static decal, 3 static texture set, 4 decal texture set (material field:
 the set). A batch record's triangle field counts its quads: its vertices are
 four per quad (tiny3d's unindexed quads, one command per vertex load).
@@ -369,11 +370,21 @@ def main():
             key = (fc["unit"], 2 if fc["decal"] else 0, mi)
         batches.setdefault(key, []).append(fc)
 
-    allv = np.array([v[:3] for fc in faces for v in fc["v"]])
-    extent = float(np.abs(allv).max())
+    # Each chunk's vertices are stored relative to its own origin (the centre of its box, in the file's
+    # units): the N64's RSP transforms 16-bit positions through 16.16 fixed-point matrices, whose rounding
+    # grows with the positions' size and moved with the camera (polygons wobbling); small positions and a
+    # camera-relative matrix per chunk (src/render/render.c) keep it under a pixel.
+    unit_extent = {}
+    for fc in faces:
+        v = np.array([p[:3] for p in fc["v"]])
+        lo, hi = unit_extent.get(fc["unit"], (v.min(axis=0), v.max(axis=0)))
+        unit_extent[fc["unit"]] = (np.minimum(lo, v.min(axis=0)), np.maximum(hi, v.max(axis=0)))
+    extent = max(float(np.abs(hi - lo).max()) / 2 + 1.0 for lo, hi in unit_extent.values())
     scale = 1
     while extent * scale * 2 < 30000 and scale < 64:
         scale *= 2
+    unit_origin = {u: tuple(int(round(float(c) * scale)) for c in (lo + hi) / 2)
+                   for u, (lo, hi) in unit_extent.items()}
 
     out_batches = []
     texture_sets = []     # per set: [(material, top luma)], its tile = the member's index
@@ -413,7 +424,8 @@ def main():
                 l = fc["luma"] >> 2
                 r = m["ramps"]
                 rgba = r[l] << 24 | r[64 + l] << 16 | r[128 + l] << 8 | 0xFF
-            points = [(int(round(x * scale)), int(round(y * scale)), int(round(z * scale)),
+            ox, oy, oz = unit_origin[cell]
+            points = [(int(round(x * scale)) - ox, int(round(y * scale)) - oy, int(round(z * scale)) - oz,
                        int(round(u * 32)), int(round(v * 32)), rgba)
                       for (x, y, z, _, _), u, v in zip(fc["v"], us, vs)]
             for quad in order:
@@ -520,7 +532,8 @@ def main():
         assert idx == list(range(idx[0], idx[0] + len(idx)))
         lo, hi = unit_box[u]
         chunk_table += struct.pack(">HH6f", idx[0], len(idx), *lo, *hi)
-    header = struct.pack(">4sIIIf", b"SCN8", len(materials), len(out_batches), len(units), 1.0 / scale)
+    header = struct.pack(">4sIIIf", b"SCN9", len(materials), len(out_batches), len(units), 1.0 / scale)
+    origin_table = b"".join(struct.pack(">3i", *unit_origin[u]) for u in units)
     camera = struct.pack(">12f2f2f", *matrix, *focus, *center)
     set_table = bytearray()
     for entries in texture_sets:
@@ -528,7 +541,7 @@ def main():
         for mi, top in entries + [(0, 0)] * (7 - len(entries)):
             set_table += struct.pack(">HBB", mi, min(255, top), 0)
     table = header + camera + struct.pack(">I", len(texture_sets)) + b"".join(mat_records) + \
-        b"".join(batch_records) + bytes(cell_table) + bytes(chunk_table) + bytes(set_table)
+        b"".join(batch_records) + bytes(cell_table) + bytes(chunk_table) + bytes(set_table) + origin_table
     pad = (-len(table)) % 16
     with open(args.output, "wb") as out:
         out.write(table + bytes(pad) + blob)
