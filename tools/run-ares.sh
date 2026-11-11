@@ -43,7 +43,7 @@ ares_pid=$!
 found=1
 deadline=$((SECONDS + timeout))
 while [ $SECONDS -lt $deadline ] && kill -0 "$ares_pid" 2>/dev/null; do
-  if [ -n "$until" ] && grep -qF -- "$until" "$log"; then found=0; sleep 0.5; break; fi
+  if [ -n "$until" ] && grep -aqF -- "$until" "$log"; then found=0; sleep 0.5; break; fi
   sleep 0.25
 done
 [ -z "$until" ] && found=0
@@ -54,6 +54,6 @@ kill -9 "$ares_pid" 2>/dev/null; wait "$ares_pid" 2>/dev/null
 [ -n "$xvfb_pid" ] && kill "$xvfb_pid" 2>/dev/null
 
 # ares' own start-up chatter and host audio warnings are not the ROM's output.
-grep -vE "Gtk-WARNING|^ALSA lib|^OpenGL|librashader|^Loaded |^Vulkan Enabled|^$" "$log"
+grep -avE "Gtk-WARNING|^ALSA lib|^OpenGL|librashader|^Loaded |^Vulkan Enabled|^$" "$log"
 rm -f "$log"
 exit $found
