@@ -16,6 +16,7 @@
 #include <math.h>
 #include "results_screen.h"
 #include "screen2d.h"
+#include "quad3d.h"
 #include "sound.h"
 #include "result_actor_data.h"
 #include "audio/music_select.h"
@@ -163,40 +164,20 @@ static void draw_labels(const results_t *r) {
     }
 }
 
-/* The eight letters: textured quads with perspective (the RDP's own), lit by how much they face the eye. */
+/* The eight letters: T(x, -0.01, y) S(1.2) Ry(-other) Rz(-angle) (include/result_actor.h), about the arcade's
+ * (248, 240); lit by how much they face the eye. */
 static void draw_letters(const nm_result_actor_t *a) {
-    rdpq_set_mode_standard();
-    rdpq_mode_combiner(RDPQ_COMBINER1((TEX0, 0, PRIM, 0), (0, 0, 0, TEX0)));
-    rdpq_mode_alphacompare(1);
-    rdpq_mode_persp(true);
-    rdpq_mode_filter(FILTER_BILINEAR);
-    static const float corner[4][2] = { { -1, 1 }, { 1, 1 }, { 1, -1 }, { -1, -1 } };
-    static const float st[4][2] = { { 0, 0 }, { 32, 0 }, { 32, 32 }, { 0, 32 } };
+    quad3d_mode();
     for (unsigned part = 0; part < 8; ++part) {
         const screen2d_part_t *letter = screen2d_part(&art, ROLE_LETTER + part);
         if (!letter) continue;
         const float az = -a->angle[part] * (float)M_PI / 32768.0f, ay = -a->other_angle[part] * (float)M_PI / 32768.0f;
         const float cz = cosf(az), sz = sinf(az), cy = cosf(ay), sy = sinf(ay);
-        float v[4][5];
-        int skip = 0;
-        for (unsigned c = 0; c < 4; ++c) {
-            /* Rz, then Ry, scaled by 1.2, then moved. */
-            const float lx = corner[c][0] * 0.04f * 1.2f, ly = corner[c][1] * 0.04f * 1.2f;
-            const float rx = cz * lx - sz * ly, ry = sz * lx + cz * ly;
-            const float X = cy * rx + a->position[part].x, Y = ry - 0.01f, Z = -sy * rx + a->position[part].y;
-            if (Z < 0.05f) { skip = 1; break; }
-            v[c][0] = (248.0f + 280.0f * X / Z) * K;
-            v[c][1] = (240.0f - 280.0f * Y / Z) * K - CROP;
-            if (fabsf(v[c][0]) > 2000.0f || fabsf(v[c][1]) > 2000.0f) { skip = 1; break; }
-            v[c][2] = st[c][0]; v[c][3] = st[c][1];
-            v[c][4] = 0.05f / Z;
-        }
-        if (skip) continue;
-        const uint8_t shade = (uint8_t)(96 + 159 * fabsf(cy));
-        rdpq_set_prim_color(RGBA32(shade, shade, shade, 255));
-        rdpq_tex_upload(TILE0, &letter->image, NULL);
-        rdpq_triangle(&TRIFMT_TEX, v[0], v[1], v[2]);
-        rdpq_triangle(&TRIFMT_TEX, v[0], v[2], v[3]);
+        const float m[12] = { 1.2f * cy * cz, 1.2f * sz, -1.2f * sy * cz,
+                              -1.2f * cy * sz, 1.2f * cz, 1.2f * sy * sz,
+                              1.2f * sy, 0, 1.2f * cy,
+                              a->position[part].x, -0.01f, a->position[part].y };
+        quad3d_draw(&letter->image, m, 248.0f, 240.0f, (uint8_t)(96 + 159 * fabsf(cy)));
     }
 }
 

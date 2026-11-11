@@ -25,6 +25,8 @@
 #include "results_screen.h"
 #include "name_screen.h"
 #include "save.h"
+#include "screen2d.h"
+#include "quad3d.h"
 #include "audio/music_select.h"
 #include "hud_game.h"
 #include "race_script_data.h"   /* generated: docs/building.md */
@@ -134,7 +136,20 @@ static race_input_t read_pad(int *start_latch) {
     return r;
 }
 
-static void hud_overlay(void *arg) { (void)arg; hud_draw(); }
+/* The finish's GOAL (the arcade's four letters, game/quad3d.c), over the HUD, about the race view's centre. */
+static screen2d_t finish_art;
+static void hud_overlay(void *arg) {
+    hud_draw();
+    float poses[4][12];
+    if (finish_art.file && race_finish(poses)) {
+        const float centre_y = *(const float *)arg;
+        quad3d_mode();
+        for (unsigned part = 0; part < 4; ++part) {
+            const screen2d_part_t *letter = screen2d_part(&finish_art, part);
+            if (letter) quad3d_draw(&letter->image, poses[part], 248.0f, 512.0f - centre_y, 255);
+        }
+    }
+}
 
 /* The frame's numbers, averaged over the last two seconds (main). */
 typedef struct {
@@ -387,7 +402,9 @@ static void run_race(int course, int watch, unsigned transmission) {
 #ifdef GAME_NO_HUD
         f.overlay = NULL;
 #endif
-        f.overlay_arg = NULL;
+        static float overlay_centre;
+        overlay_centre = f.centre_y;
+        f.overlay_arg = &overlay_centre;
         if (results) { f.overlay = results_overlay; f.overlay_arg = &res; }   /* the HUD is off from the results on */
 #ifdef GAME_PROFILE
         const uint64_t p2 = get_ticks();
@@ -573,6 +590,7 @@ int main(void) {
     sound_init();
     if (!hud_load("rom:/")) debugf("GAME no HUD art\n");
     save_load();
+    if (!screen2d_load(&finish_art, "rom:/finish.t2d")) debugf("GAME no GOAL art\n");
 #ifdef GAME_COURSE
 #ifdef GAME_SCRIPT
     for (;;) run_race(GAME_COURSE, 1, 0);

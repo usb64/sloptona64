@@ -50,6 +50,9 @@ typedef struct {
 } race_record_result_t;
 int race_record(race_record_result_t *out);
 nm_race_record_t *race_records(unsigned course);
+/* The finish's GOAL letters (upstream's finish actor, phases 23/24): their four poses in view space and the
+ * branch (1 flying in, 2 settled), or 0 when they are not shown. */
+int race_finish(float poses[4][12]);
 /* The drive pack's parameters (upstream's pose helpers take them); NULL before a race. */
 #include "drive.h"
 const nm_drive_params_t *race_math(void);

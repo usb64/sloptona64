@@ -380,6 +380,13 @@ int race_record(race_record_result_t *out) {
 
 const nm_drive_params_t *race_math(void) { return math; }
 
+int race_finish(float poses[4][12]) {
+    if (!started || !race.finish_branch) return 0;
+    for (unsigned part = 0; part < 4; ++part)
+        if (!nm_finish_actor_pose(&race.finish_actor, part, race.finish_branch, poses[part])) return 0;
+    return race.finish_branch;
+}
+
 void race_set_catalog(const uint32_t *addresses, unsigned count) {
     catalog_addresses = addresses;
     catalog_address_count = count;

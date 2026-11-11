@@ -2,6 +2,7 @@
 """The results screen and the podium's 2D screen, for the N64.
 
     convert_results.py IMAGES POST_DIR OUT.t2d
+    convert_results.py --finish POST_DIR OUT.t2d     (GOAL, from POST_DIR/finish-models)
 
 IMAGES: the daytona93 program images (program.bin, main_data.bin). POST_DIR holds, from upstream's m2segment:
 result-colours.txt (--export-result-label-colors), name-colours.txt (--export-name-label-colors),
@@ -72,6 +73,31 @@ class Out:
         self.raw(role, int(round(x0 * K)), int(round(y0 * K)), img)
 
 
+def letter_textures(models_dir, order):
+    """The 32x32 textures of a set of one-quad models (the export's materials), in `order` (model addresses),
+    turned as the models map them (screen x along the texture's rows), as RGBA5551."""
+    materials = os.path.join(models_dir, 'materials')
+    by_header = {}
+    for line in open(os.path.join(materials, 'materials.txt')):
+        f = line.split()
+        if f and not line.startswith('#'):
+            by_header.setdefault(tuple(int(v) for v in f[4:8]), f[0])
+    mesh_of = {}
+    for line in open(os.path.join(models_dir, 'instances.txt')):
+        f = line.split()
+        if f and not line.startswith('#'):
+            mesh_of[int(f[1])] = int(f[0])
+    out = []
+    for address in order:
+        face = [l.split() for l in open(os.path.join(models_dir, 'mesh_%d.txt' % mesh_of[address]))
+                if l.startswith('face')][0]
+        tex = by_header[tuple(int(v) for v in face[3:7])]
+        a = np.asarray(Image.open(os.path.join(materials, tex)).convert('RGBA')).astype(np.uint16)
+        img = ((a[..., 0] >> 3) << 11) | ((a[..., 1] >> 3) << 6) | ((a[..., 2] >> 3) << 1) | (a[..., 3] > 127)
+        out.append(img.T.astype(np.uint16))
+    return out
+
+
 def colours(path, header):
     rows = [l.split() for l in open(path).read().splitlines() if l and not l.startswith('#')]
     if len(rows) != 4096 or not open(path).readline().startswith(header):
@@ -79,7 +105,20 @@ def colours(path, header):
     return [int(r[2]) for r in rows]
 
 
+def finish(post, out_path):
+    """GOAL: the finish's four letters (--export-native-finish-models), in upstream's part order
+    (code/render/ui/finish_render.c, models[]), roles 0..3."""
+    out = Out()
+    for part, img in enumerate(letter_textures(os.path.join(post, 'finish-models'),
+                                               [9263988, 9264030, 9263967, 9264009])):
+        out.raw(part, 0, 0, img)
+    write_t2d(out_path, out.records, [], out.pixels)
+
+
 def main():
+    if len(sys.argv) == 4 and sys.argv[1] == '--finish':
+        finish(sys.argv[2], sys.argv[3])
+        return
     if len(sys.argv) != 4:
         sys.exit(__doc__)
     images, post, out_path = sys.argv[1:]
@@ -124,28 +163,11 @@ def main():
     for code in (0x20, 0x22, 0x27, *range(0x30, 0x3a)):
         out.relative(144 + code - 0x20, asset_rgba('glyph-%02x' % code))
 
-    # GAME OVER: the eight letters' textures (32x32 ARGB1555 TGAs), in part order.
-    materials = os.path.join(post, 'result-models', 'materials')
-    by_header = {}
-    for line in open(os.path.join(materials, 'materials.txt')):
-        f = line.split()
-        if f and not line.startswith('#'):
-            by_header[tuple(int(v) for v in f[4:8])] = f[0]
-    # Upstream's part order (code/render/ui/result_render.c, models[]): the export lists them by address.
-    models = [9263862, 9263799, 9263883, 9263820, 9263904, 9263946, 9263841, 9263925]
-    mesh_of = {}
-    for line in open(os.path.join(post, 'result-models', 'instances.txt')):
-        f = line.split()
-        if f and not line.startswith('#'):
-            mesh_of[int(f[1])] = int(f[0])
-    for part in range(8):
-        face = [l.split() for l in open(os.path.join(post, 'result-models', 'mesh_%d.txt' % mesh_of[models[part]]))
-                if l.startswith('face')][0]
-        tex = by_header[tuple(int(v) for v in face[3:7])]
-        rgba = np.asarray(Image.open(os.path.join(materials, tex)).convert('RGBA'))
-        a = rgba.astype(np.uint16)
-        img = ((a[..., 0] >> 3) << 11) | ((a[..., 1] >> 3) << 6) | ((a[..., 2] >> 3) << 1) | (a[..., 3] > 127)
-        out.raw(176 + part, 0, 0, img.T.astype(np.uint16))   # the model maps it turned: screen x along its rows
+    # GAME OVER: the eight letters, in upstream's part order (code/render/ui/result_render.c, models[]).
+    for part, img in enumerate(letter_textures(os.path.join(post, 'result-models'),
+                                               [9263862, 9263799, 9263883, 9263820, 9263904, 9263946, 9263841,
+                                                9263925])):
+        out.raw(176 + part, 0, 0, img)
 
     places = []
     for offset in meta['normal_offsets']:

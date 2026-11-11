@@ -367,6 +367,13 @@ $(GAME_FS)/results.t2d: tools/scene/convert_results.py tools/scene/convert_title
     $(POST)/name-colours.txt $(POST)/result-models/instances.txt $(POST)/podium-photo/mesh_0.txt
 	@mkdir -p $(GAME_FS)
 	python3 -I tools/scene/convert_results.py $(M2IMAGES) $(POST) $@
+# The finish's GOAL: its four letters (upstream's export_ui step).
+$(POST)/finish-models/instances.txt:
+	@mkdir -p $(POST); rm -rf $(POST)/finish-models
+	$(M2SEGMENT) $(M2IMAGES) 240 --export-native-finish-models $(CURDIR)/$(POST)/finish-models
+$(GAME_FS)/finish.t2d: tools/scene/convert_results.py $(POST)/finish-models/instances.txt
+	@mkdir -p $(GAME_FS)
+	python3 -I tools/scene/convert_results.py --finish $(POST) $@
 # The name entry: its models (upstream's export_ui step) and the layout header upstream's prepare_models.py
 # derives from them; its 2D art and models for the RDP (tools/scene/convert_name.py).
 $(POST)/name-models/instances.txt:
@@ -398,7 +405,7 @@ $(GAME_FS)/selcars.act: tools/scene/convert_select_cars.py tools/scene/convert_a
 	python3 -I tools/scene/convert_select_cars.py $(EXPORT)/selcars/objects.trace $(EXPORT)/selcars/models \
 	    $(EXPORT)/selcars/video $(EXPORT)/selcars/catalog $@ $(GAME_FS)/selcars.scr
 $(BUILD_DIR)/game.dfs: $(GAME_FS)/intro0.act $(GAME_FS)/title.t2d $(GAME_FS)/select.t2d $(GAME_FS)/results.t2d \
-    $(GAME_FS)/name.t2d $(GAME_FS)/selcars.act
+    $(GAME_FS)/name.t2d $(GAME_FS)/selcars.act $(GAME_FS)/finish.t2d
 $(BUILD_DIR)/game.dfs: N64_MKDFS_ROOT = $(GAME_FS)
 # The recordings of the sound test (`make soundtest`), linked in.
 $(GAME_FS)/index.txt: $(SOUNDTEST_FS)/index.txt
@@ -422,7 +429,8 @@ $(BUILD_DIR)/game/%.o: CFLAGS += $(GAME_CFLAGS) $(GAMEFLAGS)
 GAME_OBJS := $(BUILD_DIR)/game/race.o $(BUILD_DIR)/game/sound.o $(BUILD_DIR)/game/hud.o \
     $(BUILD_DIR)/game/cinematic.o $(BUILD_DIR)/game/title_screen.o \
     $(BUILD_DIR)/game/screen2d.o $(BUILD_DIR)/game/select_screen.o $(BUILD_DIR)/game/results_screen.o \
-    $(BUILD_DIR)/game/name_screen.o $(BUILD_DIR)/native/gameplay/name_scene.o $(BUILD_DIR)/game/save.o
+    $(BUILD_DIR)/game/name_screen.o $(BUILD_DIR)/native/gameplay/name_scene.o $(BUILD_DIR)/game/save.o \
+    $(BUILD_DIR)/game/quad3d.o
 $(BUILD_DIR)/sloptona64.elf: $(BUILD_DIR)/game/main.o $(GAME_OBJS) $(RENDER_OBJS) \
     $(RACE_OBJS) $(BUILD_DIR)/src/platform/fpu_ieee.o $(BUILD_DIR)/libsoftfloat.a
 sloptona64.z64: $(BUILD_DIR)/game.dfs

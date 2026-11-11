@@ -195,6 +195,11 @@ art and models from `--export-native-name-models`, converted by
 (`game/save.c`; the ROM header asks for it, flash carts provide it). Then the
 attract.
 
+At the finish line the arcade's GOAL flies in (upstream's finish actor,
+`include/finish_actor.h`, already part of the race's state; its four letters
+from `--export-native-finish-models`, drawn as the GAME OVER letters are,
+`game/quad3d.c`).
+
 The transmission screen's two turning cars are the arcade's own: every object
 it draws there is traced (`m2segment --trace-objects`, frames 1700..1730 of
 `race_to_end.txt`), with the video tables of that moment for their colours, and
