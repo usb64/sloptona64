@@ -16,6 +16,7 @@
 #include "render.h"
 #include <t3d/t3d.h>
 #include <string.h>
+#include <math.h>
 #include <malloc.h>
 #include <rdpq_constants.h>
 
@@ -526,17 +527,6 @@ static void draw_batch(draw_state_t *st, uint32_t i, const uint16_t *pal, const 
     block_cap();
 }
 
-/* Copy of a batch's vertices `src` with every vertex in colour `rgba`. */
-static void *recolour(const batch_rec_t *b, const uint8_t *src, uint32_t rgba, uint8_t *dst) {
-    memcpy(dst, src, (size_t)b->verts * 16);
-    for (uint32_t pair = 0; pair < b->verts / 2u; ++pair) {
-        uint8_t *v = dst + pair * 32;
-        memcpy(v + 16, &rgba, 4);
-        memcpy(v + 20, &rgba, 4);
-    }
-    return dst;
-}
-
 /* A chunk's static batches; `verts`: its cell's vertices, from blob offset `lo`. far: only each batch's first
  * `far` quads (the chunk seen from beyond FAR_DISTANCE). */
 static rspq_block_t *record_cell(uint32_t first, uint32_t count, const uint8_t *verts, uint32_t lo, int far) {
@@ -733,6 +723,8 @@ struct instance {
     uint16_t *pals[ACT_VERT_RING];
     rspq_block_t *block[ACT_VERT_RING];
     uint32_t bytes;             /* about what it holds: its vertex and palette copies, its blocks */
+    float lit[ACT_VERT_RING][6];    /* the light and depth axis (object space) each buffer was coloured with */
+    uint8_t coloured[ACT_VERT_RING];
 };
 /* The instances' memory: past ACT_BUDGET, those of meshes not drawn in the last two frames go first (the attract
  * draws hundreds of meshes, some of hundreds of vertices, in a few seconds). */
@@ -803,6 +795,7 @@ static struct instance *instance_get(unsigned mi, unsigned draw, uint32_t frame)
             data_cache_hit_writeback(in->verts[k], one);
             in->pals[k] = memalign(16, npal * 32 + 16);
             in->block[k] = record_instance(mi, in->verts[k], in->pals[k], npal);
+            in->coloured[k] = 0;
         }
         in->bytes = need;
         act_bytes += need;
@@ -921,13 +914,29 @@ static void draw_objects(const render_object_t *objects, unsigned count, const f
             Z[c] = M[c * 3 + 2] * (1.0f / 127.0f);
         }
         const aface_t *faces = act.faces + mesh.first_face;
+        struct instance *in = instance_get(mi, act.drawn[mi]++, frame);
+        act.last_drawn[mi] = frame;
+        /* The buffer's colours still hold when the light and the depth axis have turned less than about half a
+         * degree in the object since it was coloured (a parked car, a prop, a car running straight): its faces'
+         * light changes by under 2 of 256 levels. */
+        float *lit = in->lit[ring];
+        if (in->coloured[ring]) {
+            float d = 0;
+            for (int c = 0; c < 3; ++c) d = fmaxf(d, fmaxf(fabsf(Lo[c] - lit[c]), fabsf(Z[c] - lit[3 + c])));
+            if (d < 6e-5f) {
+                t3d_matrix_push(&mats[k]);
+                rspq_block_run(in->block[ring]);
+                t3d_matrix_pop(1);
+                continue;
+            }
+        }
+        for (int c = 0; c < 3; ++c) { lit[c] = Lo[c]; lit[3 + c] = Z[c]; }
+        in->coloured[ring] = 1;
         for (unsigned fi = 0; fi < mesh.nface; ++fi) act.lumas[fi] = face_luma(&faces[fi], Lo, To, Z, L[2]);
         STAT_MARK(0);
 
         /* Colours: solid faces exactly; textured batches get the palette of
          * their brightest face and each face a shade relative to it. */
-        struct instance *in = instance_get(mi, act.drawn[mi]++, frame);
-        act.last_drawn[mi] = frame;
         uint8_t *verts = in->verts[ring];
         uint16_t *pals = in->pals[ring], *pal_first = pals;
         for (unsigned bi = 0; bi < mesh.nbatch; ++bi) {
