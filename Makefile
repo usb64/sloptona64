@@ -347,7 +347,27 @@ $(GAME_FS)/select.t2d: tools/scene/convert_select.py tools/scene/convert_title.p
     $(EXPORT)/select-exp/course_cursor2/frame.txt
 	@mkdir -p $(GAME_FS)
 	python3 -I tools/scene/convert_select.py $(EXPORT)/select-rte $(EXPORT)/select-adv $(EXPORT)/select-exp $@
-$(BUILD_DIR)/game.dfs: $(GAME_FS)/intro0.act $(GAME_FS)/title.t2d $(GAME_FS)/select.t2d
+# The results and the podium's screen: upstream's label, photo and GAME OVER exports (its recipe steps
+# export_ui and podium_screen), read by tools/scene/convert_results.py through upstream's own tools.
+POST := $(EXPORT)/post
+$(POST)/result-colours.txt:
+	@mkdir -p $(POST)
+	$(M2SEGMENT) $(M2IMAGES) 240 --export-result-label-colors $(CURDIR)/$@
+$(POST)/name-colours.txt:
+	@mkdir -p $(POST)
+	$(M2SEGMENT) $(M2IMAGES) 240 --export-name-label-colors $(CURDIR)/$@
+$(POST)/result-models/instances.txt:
+	@mkdir -p $(POST); rm -rf $(POST)/result-models
+	$(M2SEGMENT) $(M2IMAGES) 240 --export-native-result-models $(CURDIR)/$(POST)/result-models
+$(POST)/podium-photo/mesh_0.txt:
+	@mkdir -p $(POST); rm -rf $(POST)/podium-photo
+	echo 288cb94 > $(POST)/photo-lists.txt
+	$(M2SEGMENT) $(M2IMAGES) 300 --export-native-objects $(CURDIR)/$(POST)/photo-lists.txt $(CURDIR)/$(POST)/podium-photo
+$(GAME_FS)/results.t2d: tools/scene/convert_results.py tools/scene/convert_title.py $(POST)/result-colours.txt \
+    $(POST)/name-colours.txt $(POST)/result-models/instances.txt $(POST)/podium-photo/mesh_0.txt
+	@mkdir -p $(GAME_FS)
+	python3 -I tools/scene/convert_results.py $(M2IMAGES) $(POST) $@
+$(BUILD_DIR)/game.dfs: $(GAME_FS)/intro0.act $(GAME_FS)/title.t2d $(GAME_FS)/select.t2d $(GAME_FS)/results.t2d
 $(BUILD_DIR)/game.dfs: N64_MKDFS_ROOT = $(GAME_FS)
 # The recordings of the sound test (`make soundtest`), linked in.
 $(GAME_FS)/index.txt: $(SOUNDTEST_FS)/index.txt
@@ -365,11 +385,12 @@ $(GAME_GEN)/player_wheels.h: tools/native/player_wheels.py
 	@mkdir -p $(dir $@)
 	python3 -I tools/native/player_wheels.py $(M2IMAGES)/program.bin $@
 $(BUILD_DIR)/game/race.o: $(GAME_GEN)/player_wheels.h
-GAME_CFLAGS := -Isrc/render -Isrc/platform -I$(GAME_GEN) -I$(NATIVE)/hud -I$(NATIVE)/headers/script-fast $(NATIVE_CFLAGS)
+GAME_CFLAGS := -Isrc/render -Isrc/platform -I$(GAME_GEN) -I$(NATIVE)/hud -I$(NATIVE)/headers/script-fast \
+    -I$(NATIVE)/headers/result-data $(NATIVE_CFLAGS)
 $(BUILD_DIR)/game/%.o: CFLAGS += $(GAME_CFLAGS) $(GAMEFLAGS)
 GAME_OBJS := $(BUILD_DIR)/game/race.o $(BUILD_DIR)/game/sound.o $(BUILD_DIR)/game/hud.o \
     $(BUILD_DIR)/game/cinematic.o $(BUILD_DIR)/game/title_screen.o \
-    $(BUILD_DIR)/game/screen2d.o $(BUILD_DIR)/game/select_screen.o
+    $(BUILD_DIR)/game/screen2d.o $(BUILD_DIR)/game/select_screen.o $(BUILD_DIR)/game/results_screen.o
 $(BUILD_DIR)/sloptona64.elf: $(BUILD_DIR)/game/main.o $(GAME_OBJS) $(RENDER_OBJS) \
     $(RACE_OBJS) $(BUILD_DIR)/src/platform/fpu_ieee.o $(BUILD_DIR)/libsoftfloat.a
 sloptona64.z64: $(BUILD_DIR)/game.dfs

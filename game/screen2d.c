@@ -59,3 +59,34 @@ void screen2d_draw(const screen2d_t *s, unsigned role, int dx, int dy) {
         rdpq_tex_blit(&p->image, x, y, &(rdpq_blitparms_t){ .s0 = s0, .t0 = t0, .width = w, .height = h });
     }
 }
+
+void screen2d_draw_wiped(const screen2d_t *s, unsigned role, int dx, int dy, int shift) {
+    if (!shift) { screen2d_draw(s, role, dx, dy); return; }
+    for (unsigned i = 0; i < s->count; ++i) {
+        const screen2d_part_t *p = &s->parts[i];
+        if (p->role != role) continue;
+        for (int row = 0; row < p->image.height; ++row) {
+            const int y = p->y + dy + row;
+            if (y < 0 || y >= 240) continue;
+            int x = p->x + dx + (y & 1 ? -shift : shift), s0 = 0, w = p->image.width;
+            if (x < 0) { s0 = -x; w += x; x = 0; }
+            if (x + w > 320) w = 320 - x;
+            if (w <= 0) continue;
+            rdpq_tex_blit(&p->image, x, y, &(rdpq_blitparms_t){ .s0 = s0, .t0 = row, .width = w, .height = 1 });
+        }
+    }
+}
+
+void screen2d_draw_scaled(const screen2d_t *s, unsigned role, float cx, float cy, float scale) {
+    for (unsigned i = 0; i < s->count; ++i) {
+        const screen2d_part_t *p = &s->parts[i];
+        if (p->role != role) continue;
+        rdpq_tex_blit(&p->image, cx, cy, &(rdpq_blitparms_t){
+            .cx = p->image.width / 2, .cy = p->image.height / 2, .scale_x = scale, .scale_y = scale });
+    }
+}
+
+const screen2d_part_t *screen2d_part(const screen2d_t *s, unsigned role) {
+    for (unsigned i = 0; i < s->count; ++i) if (s->parts[i].role == role) return &s->parts[i];
+    return NULL;
+}

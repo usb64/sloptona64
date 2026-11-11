@@ -23,4 +23,12 @@ int screen2d_load(screen2d_t *s, const char *path);
 void screen2d_free(screen2d_t *s);
 /* Every part of `role` at its place moved by (dx, dy), clipped to the screen; the caller sets copy mode. */
 void screen2d_draw(const screen2d_t *s, unsigned role, int dx, int dy);
+/* As screen2d_draw, line by line: even screen lines `shift` pixels to the right, odd ones to the left (the
+ * arcade's row-scroll wipe); copy mode. */
+void screen2d_draw_wiped(const screen2d_t *s, unsigned role, int dx, int dy, int shift);
+/* Every part of `role` scaled by `scale` about the screen point (cx, cy) that its centre is placed at;
+ * the caller sets a standard (1-cycle) mode. */
+void screen2d_draw_scaled(const screen2d_t *s, unsigned role, float cx, float cy, float scale);
+/* The first part of `role`, or NULL. */
+const screen2d_part_t *screen2d_part(const screen2d_t *s, unsigned role);
 #endif

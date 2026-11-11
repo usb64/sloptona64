@@ -172,8 +172,23 @@ race, which returns to the attract a few seconds after its finish.
   them, upstream's `race_to_end.txt`, `course_advanced.txt` and
   `course_expert.txt`), converted by `tools/scene/convert_select.py`.
 
-Both are reduced to the N64's scale at build time (RGBA5551) and copied 1:1 by
+- the results and the podium's screen (upstream's `--export-result-label-colors`,
+  `--export-name-label-colors`, `--export-native-result-models` and the staff
+  photo's `--export-native-objects 288cb94`), converted by
+  `tools/scene/convert_results.py`, which reads the tile art through upstream's
+  own `prepare_result_labels.py` and `prepare_podium_screen.py`.
+
+They are reduced to the N64's scale at build time (RGBA5551) and copied 1:1 by
 the RDP (`game/screen2d.c`).
+
+After the finish: a top-three finish shows the podium's screen (the staff
+photo, PRESENTED BY SEGA AM2; the arcade's cinematic of the field before it is
+not drawn yet), then the results on its background; otherwise the results come
+over the race. The results are upstream's (`code/gameplay/results.c`): the
+labels slide in, the rank is announced, then GAME OVER and its flying letters
+(3D quads drawn by the RDP). The name entry is next; for now the attract
+follows. `DEMOFLAGS="-DGAME_SELECT_ONLY -DGAME_FLOW_TEST -DGAME_RESULTS_TEST=1"`
+fakes a finish (rank from 0: 1 is 2nd, the podium; 39 is 40th) at tick 300.
 
 `make sloptona64-demo.z64 DEMOFLAGS=-DGAME_FLOW_TEST` runs the flow without a
 pad: START on the title after two seconds, Advanced and manual in the select,

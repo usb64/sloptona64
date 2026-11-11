@@ -31,6 +31,14 @@ int race_tick(const race_input_t *in);
 void race_frame(render_frame_t *f, const uint16_t *catalog, unsigned catalog_count, render_object_t *objects,
                 unsigned room);
 void race_status(race_status_t *s);
+/* At the finish handoff: what the results show. phase 27: a top-three finish (the podium first), 25: the
+ * results straight away. rank from 0 (1st), clock the race's time in ticks, best the best lap's. */
+typedef struct {
+    unsigned phase, rank, course;
+    uint32_t clock;
+    int16_t best;
+} race_result_t;
+void race_result(race_result_t *r);
 /* The model address of each catalogue entry (for the player's parts, named by address). */
 void race_set_catalog(const uint32_t *addresses, unsigned count);
 /* The sound board commands of the ticks since the last call (the arcade's 24-bit commands). */

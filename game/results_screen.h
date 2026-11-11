@@ -1,0 +1,38 @@
+#ifndef SLOPTONA64_RESULTS_SCREEN_H
+#define SLOPTONA64_RESULTS_SCREEN_H
+/* After the finish (game/results_screen.c): the podium's 2D screen and the results, upstream's logic
+ * (include/podium.h, include/result_actor.h, code/gameplay/results.c) on the arcade's art
+ * (tools/scene/convert_results.py). */
+#include <stdint.h>
+#include "result_actor.h"
+
+int results_art_load(void);
+void results_art_free(void);
+
+/* The podium (a top-three finish): its timer from the photo on (the cinematic before it is not drawn yet). */
+typedef struct {
+    int32_t timer;   /* upstream's podium timer: 1600 at the entry, results once below 0 */
+} podium_screen_t;
+void podium_screen_start(podium_screen_t *p, unsigned course);
+/* One tick: 1 while the podium runs, 0 once the results follow. */
+int podium_screen_tick(podium_screen_t *p);
+/* The frame, into the attached (2D) frame. */
+void podium_screen_draw(const podium_screen_t *p);
+
+typedef struct {
+    unsigned rank, mode, show_labels, after_podium, phase;
+    uint32_t clock, timer, penalty, announcement;
+    int16_t best, scroll;
+    nm_result_playback_t playback;
+} results_t;
+/* The results' entry (phase 25). after_podium: drawn on the podium's background, else over the race. */
+void results_start(results_t *r, unsigned rank, uint32_t clock, int16_t best, int after_podium);
+/* One tick (phase 26): 1 while they run, 0 once over (phase 29: the name entry, the attract for now).
+ * start_held: START held skips the GAME OVER letters' flight, as on the arcade. */
+int results_tick(results_t *r, int start_held);
+/* Nonzero: the results stop with GAME OVER at rest (screenshots, GAME_RESULTS_TEST). */
+extern int results_hold;
+/* The frame's results, over what is drawn already (the race, or nothing: the podium's background is drawn
+ * here then). */
+void results_draw(const results_t *r);
+#endif

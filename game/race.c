@@ -336,6 +336,14 @@ void race_status(race_status_t *s) {
     s->remaining = race.award.remaining;
 }
 
+void race_result(race_result_t *r) {
+    r->phase = race.phase;
+    r->rank = race.cars[0].rank;
+    r->course = race.course;
+    r->clock = race.shared.clock;
+    r->best = (int16_t)race.cars[0].car.lap.best_ticks;
+}
+
 void race_set_catalog(const uint32_t *addresses, unsigned count) {
     catalog_addresses = addresses;
     catalog_address_count = count;

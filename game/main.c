@@ -22,6 +22,7 @@
 #include "cinematic.h"
 #include "title_screen.h"
 #include "select_screen.h"
+#include "results_screen.h"
 #include "audio/music_select.h"
 #include "hud_game.h"
 #include "race_script_data.h"   /* generated: docs/building.md */
@@ -200,6 +201,36 @@ static void overlay(const report_t *r) {
 
 static render_object_t objects[RENDER_MAX_OBJECTS];
 
+static void results_overlay(void *arg) { results_draw(arg); }
+
+/* After a top-three finish: the podium's screen, then the results on its background (2D frames). */
+static void run_podium(unsigned course, const race_result_t *rr) {
+    podium_screen_t podium;
+    results_t res;
+    podium_screen_start(&podium, course);
+    debugf("GAME podium\n");
+    uint64_t start = get_ticks(), done = 0;
+    int results = 0;
+    for (;;) {
+        joypad_poll();
+        const int start_held = joypad_get_buttons_held(JOYPAD_PORT_1).start;
+        const uint64_t due = (uint64_t)(TIMER_MICROS(get_ticks() - start) * TICK_HZ / 1e6);
+        for (unsigned k = 0; k < 4 && done < due; ++k, ++done) {
+            if (!results && !podium_screen_tick(&podium)) {
+                results = 1;
+                results_start(&res, rr->rank, rr->clock, rr->best, 1);
+            } else if (results && !results_tick(&res, start_held)) {
+                return;
+            }
+        }
+        if (done < due) done = due;
+        render_begin_2d();
+        if (results) results_draw(&res); else podium_screen_draw(&podium);
+        render_end();
+        sound_update();
+    }
+}
+
 /* One race on `course` (watch: the arcade's own run, replayed), from its start to a few seconds after
  * its finish handoff (the finish, or the time running out). */
 #define RACE_TAIL_US 6000000
@@ -236,10 +267,15 @@ static void run_race(int course, int watch, unsigned transmission) {
     rdp_counters(rdp_now);
     int start_latch = 0, finished = 0;
     uint64_t finished_at = 0;
+    /* After the finish: the podium (after this loop) or the results over the race (in it). */
+    race_result_t result = { 0 };
+    results_t res;
+    int results = 0, podium = 0;
+    uint64_t results_done = 0;
     uint32_t simulated = 0;   /* ticks simulated (ticks_done also counts those dropped behind real time) */
     for (;; ++frames) {
 #ifndef GAME_COURSE
-        if (finished && TIMER_MICROS(get_ticks() - finished_at) > RACE_TAIL_US) break;
+        if (finished && (podium || (!results && TIMER_MICROS(get_ticks() - finished_at) > RACE_TAIL_US))) break;
 #endif
 #ifdef GAME_FLOW_TEST
         if (simulated >= 1500) break;   /* the flow test: a short race, then the attract again */
@@ -288,7 +324,39 @@ static void run_race(int course, int watch, unsigned transmission) {
 #endif
             if (r == 2) { finished = 1; debugf("GAME finish handoff at tick %llu\n", (unsigned long long)ticks_done); }
             else if (!r) { finished = 1; debugf("GAME simulation stopped at tick %llu\n", (unsigned long long)ticks_done); }
-            if (finished) finished_at = get_ticks();
+#ifdef GAME_RESULTS_TEST
+            /* The results without a race to the end: a finish faked at tick 300, rank GAME_RESULTS_TEST (from 0). */
+            if (simulated == 300) { finished = 2; debugf("GAME results test: finish faked\n"); }
+#endif
+            if (finished) {
+                /* The results' art is read now (about 1 MB: not held through the race). */
+                const int have_results = results_art_load();
+                finished_at = get_ticks();
+                race_result(&result);
+#ifdef GAME_RESULTS_TEST
+                result.rank = GAME_RESULTS_TEST; result.phase = GAME_RESULTS_TEST < 3 ? 27 : 25; result.clock = 9252; result.best = 1003;
+#endif
+                if (finished == 1 && (result.phase == 25 || result.phase == 27) && have_results) {
+                    if (result.phase == 27) podium = 1;
+                    else { results = 1; results_start(&res, result.rank, result.clock, result.best, 0); }
+                }
+                if (finished == 2) {
+                    finished = 1;
+                    if (have_results) {
+                        if (result.phase == 27) podium = 1;
+                        else { results = 1; results_start(&res, result.rank, result.clock, result.best, 0); }
+                    }
+                }
+            }
+        }
+        if (results) {
+            /* The results' ticks, in time since the finish. */
+            const uint64_t rdue = (uint64_t)(TIMER_MICROS(get_ticks() - finished_at) * TICK_HZ / 1e6);
+            const int start_held = joypad_get_buttons_held(JOYPAD_PORT_1).start;
+            for (unsigned k = 0; k < 4 && results_done < rdue; ++k, ++results_done)
+                if (!results_tick(&res, start_held)) { results = 2; break; }
+            if (results_done < rdue) results_done = rdue;
+            if (results == 2) break;
         }
         if (ticks_done < due) { dropped += due - ticks_done; ticks_done = due; }   /* behind by more than 4: drop the rest */
         sum_sim += get_ticks() - c0;
@@ -316,6 +384,7 @@ static void run_race(int course, int watch, unsigned transmission) {
         f.overlay = NULL;
 #endif
         f.overlay_arg = NULL;
+        if (results) { f.overlay = results_overlay; f.overlay_arg = &res; }   /* the HUD is off from the results on */
 #ifdef GAME_PROFILE
         const uint64_t p2 = get_ticks();
 #endif
@@ -421,6 +490,8 @@ static void run_race(int course, int watch, unsigned transmission) {
         }
     }
     race_stop();
+    if (podium) run_podium((unsigned)course, &result);
+    results_art_free();
 }
 
 /* ---- The arcade's flow ------------------------------------------------------ */
@@ -510,6 +581,9 @@ int main(void) {
             unsigned course = 0, transmission = 0;
 #ifdef GAME_FLOW_TEST
             select_autopilot = 1;
+#endif
+#ifdef GAME_RESULTS_TEST
+            results_hold = 1;
 #endif
             if (!select_run(&course, &transmission)) continue;
             run_race((int)course, 0, transmission);

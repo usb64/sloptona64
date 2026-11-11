@@ -76,8 +76,8 @@ def music_titles():
 
 # The front end's voices beyond upstream's race banks (include/select.h): the select's calls (ae2158,
 # ae215a-ae2160), time attack (ae2173, ae221c), the course calls (ae2112, ae2113) and ae2001 at the
-# GENTLEMEN screen; the podium's YOU MADE IT (ae211c).
-FRONT_END = ["frontend - ae2001 ae2112 ae2113 ae2158 ae215a-ae2160 ae2173 ae221c ae211c"]
+# GENTLEMEN screen; the podium's YOU MADE IT (ae211c); the results' rank calls (ae2200-ae221a, result_actor_data.h).
+FRONT_END = ["frontend - ae2001 ae2112 ae2113 ae2158 ae215a-ae2160 ae2173 ae221c ae211c ae2200-ae221a"]
 
 
 def used_effects():
