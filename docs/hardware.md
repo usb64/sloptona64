@@ -30,7 +30,9 @@ trace of every car) and how many FPU operations were completed in software.
 
 ## 3. sloptona64.z64, the game
 
-Pick a course in the boot menu and drive. **Z+START** (hold Z, press START)
+The game starts in the attract; START (or A) on it or on the title goes to the
+course select (left/right, A or START to confirm), the transmission select
+(manual: R shifts up, L down) and the race. **Z+START** (hold Z, press START)
 shows the report, again hides it. It is updated every two seconds:
 
 | line | meaning |

@@ -23,6 +23,7 @@
 #include "race_sound.h"
 #include "audio/music_select.h"
 #include "hud_game.h"
+#include "shifter.h"
 #include "player_wheels.h"   /* generated: tools/native/player_wheels.py */
 
 static nm_race_scene_t race;
@@ -95,6 +96,10 @@ int race_start(const char *root, unsigned course, unsigned gearbox) {
     cameras.pit_views = tables->pit_views;
 #endif
     transmission = gearbox;
+    if (transmission && !nm_shifter_check(math->gear_selector)) {
+        debugf("RACE the drive pack's shifter table is not the one expected: automatic\n");
+        transmission = 0;
+    }
     marks.count = road.profile_count - 1;
     marks.values = calloc(road.profile_count, 1);
     nm_steer_table_build(steer_table, NM_STEER_CURVE, NM_STEER_DEADZONE);
@@ -144,7 +149,8 @@ int race_tick(const race_input_t *in) {
     input.award.difficulty = NM_DIFFICULTY_NORMAL;
     input.active.force_recovery = in->start;
     input.active.dynamics.curve = (uint8_t)transmission;
-    input.active.gear_selector = (uint8_t)(transmission ? in->gear : 0);
+    /* Manual: one gear up or down per press (upstream's sequential shifter, include/shifter.h). */
+    input.active.gear_selector = transmission ? nm_shifter_sequential(race.cars[0].car.gear, in->shift) : 0;
     input.active.variant = (uint8_t)((race.counter_base + race.ticks) & 1u);
     const uint32_t clock_before = race.shared.clock;
     const uint8_t crashes_before = race.cars[0].car.boundary.damage.crash_count;

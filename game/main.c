@@ -2,11 +2,12 @@
  *
  * The game is upstream's native reimplementation of the arcade program
  * (platform/dreamcast-native, bit-exact to the arcade: see racetest/), its
- * assets converted from your ROM set; the renderer is src/render. For now: a
- * race on the Beginner course from the grid, automatic transmission.
+ * assets converted from your ROM set; the renderer is src/render. The
+ * arcade's flow: the attract (cinematic, title), START, the course and
+ * transmission select, the race, back to the attract.
  *
  * Controls: stick steers, A accelerates, B (or Z) brakes, START recovers;
- * C-left/up/right/down pick the views VR1..VR4.
+ * manual: R shifts up, L down; C-left/up/right/down pick the views VR1..VR4.
  *
  * The arcade ticks its game at 57.5 Hz. Ticks follow real time here: a frame
  * that takes longer to draw is followed by several ticks (up to 4), as the
@@ -20,6 +21,7 @@
 #include "sound.h"
 #include "cinematic.h"
 #include "title_screen.h"
+#include "select_screen.h"
 #include "audio/music_select.h"
 #include "hud_game.h"
 #include "race_script_data.h"   /* generated: docs/building.md */
@@ -120,6 +122,8 @@ static race_input_t read_pad(int *start_latch) {
         if (pressed.d_down) toggle_change(toggle_at, -1);
     }
     /* VR1..VR4: race_view.h's held-button bits 1..4. */
+    /* Manual: R one gear up, L one down (the D-pad's up and down too while the report is hidden). */
+    r.shift = (int8_t)(pressed.r || (!report_on && pressed.d_up) ? 1 : pressed.l || (!report_on && pressed.d_down) ? -1 : 0);
     r.views = (in.btn.c_left ? 2u : 0) | (in.btn.c_up ? 4u : 0) | (in.btn.c_right ? 8u : 0) | (in.btn.c_down ? 16u : 0);
 #ifdef GAME_DEMO
     r.accel = 255;
@@ -194,55 +198,12 @@ static void overlay(const report_t *r) {
     rdpq_text_print(NULL, 1, 256, 222, line);
 }
 
-/* A full-screen text page. */
-static void page(const char *const *lines, unsigned count, int selected) {
-    surface_t *fb = display_get();
-    rdpq_attach_clear(fb, NULL);
-    for (unsigned i = 0; i < count; ++i) {
-        char line[64];
-        snprintf(line, sizeof line, "%s%s", (int)i == selected ? "> " : "  ", lines[i]);
-        rdpq_text_print(NULL, 1, 32, 40 + 14 * i, line);
-    }
-    rdpq_detach_show();
-}
-
-
-/* The boot menu: course, and whether to drive or to watch the arcade's own run. */
-static void menu(int *course, int *watch) {
-    static const struct { const char *label; int course, watch, ready; } items[] = {
-        { "BEGINNER  - drive", 0, 0, 1 },
-        { "BEGINNER  - watch the arcade's run", 0, 1, 1 },
-        { "ADVANCED  - drive", 2, 0, 1 },
-        { "EXPERT    - drive", 1, 0, 1 },
-    };
-    const unsigned n = sizeof items / sizeof items[0];
-    int at = 0;
-    for (;;) {
-        joypad_poll();
-        const joypad_buttons_t p = joypad_get_buttons_pressed(JOYPAD_PORT_1);
-        const joypad_axis_t dir = joypad_get_axis_pressed(JOYPAD_PORT_1, JOYPAD_AXIS_STICK_Y);
-        if (p.d_down || dir < 0) at = (at + 1) % n;
-        if (p.d_up || dir > 0) at = (at + n - 1) % n;
-        if ((p.a || p.start) && items[at].ready) { *course = items[at].course; *watch = items[at].watch; break; }
-        const char *lines[16];
-        lines[0] = "SELECT COURSE  (the arcade's screen: soon)";
-        lines[1] = "";
-        for (unsigned i = 0; i < n; ++i) lines[2 + i] = items[i].label;
-        lines[2 + n] = "";
-        lines[3 + n] = "A: start   Stick: steer   A: gas   B/Z: brake";
-        lines[4 + n] = "C buttons: views   START: recover";
-        page(lines, 5 + n, at + 2);
-    }
-    const char *loading[] = { "Loading..." };
-    page(loading, 1, -1);
-}
-
 static render_object_t objects[RENDER_MAX_OBJECTS];
 
 /* One race on `course` (watch: the arcade's own run, replayed), from its start to a few seconds after
  * its finish handoff (the finish, or the time running out). */
 #define RACE_TAIL_US 6000000
-static void run_race(int course, int watch) {
+static void run_race(int course, int watch, unsigned transmission) {
     render_actors("rom:/cars.act");
     {
         char scene[32], sky[32];
@@ -252,7 +213,7 @@ static void run_race(int course, int watch) {
         options.pass_timing = (uint8_t)report_on;
         render_set_options(&options);
     }
-    if (!race_start("rom:", course, 0)) {
+    if (!race_start("rom:", course, transmission)) {
         debugf("GAME race start failed\n");
         return;
     }
@@ -320,6 +281,7 @@ static void run_race(int course, int watch) {
             sampler_active = 1;
 #endif
             const int r = race_tick(&input);
+            input.shift = 0;   /* a press shifts once, on the frame's first tick */
             ++simulated;
 #ifdef GAME_SAMPLE
             sampler_active = 0;
@@ -533,18 +495,24 @@ int main(void) {
     if (!hud_load("rom:/")) debugf("GAME no HUD art\n");
 #ifdef GAME_COURSE
 #ifdef GAME_SCRIPT
-    for (;;) run_race(GAME_COURSE, 1);
+    for (;;) run_race(GAME_COURSE, 1, 0);
 #else
-    for (;;) run_race(GAME_COURSE, 0);
+    for (;;) run_race(GAME_COURSE, 0, 0);
 #endif
 #else
     for (;;) {
+#ifdef GAME_SELECT_ONLY
+        /* Screenshots of the select screens: straight to them, every time. */
+        if (1) {
+#else
         if (run_attract() || run_title()) {
-            int course = 0, watch = 1;
-#ifndef GAME_FLOW_TEST
-            menu(&course, &watch);
 #endif
-            run_race(course, watch);
+            unsigned course = 0, transmission = 0;
+#ifdef GAME_FLOW_TEST
+            select_autopilot = 1;
+#endif
+            if (!select_run(&course, &transmission)) continue;
+            run_race((int)course, 0, transmission);
             heap_stats_t heap;
             sys_get_heap_stats(&heap);
             debugf("GAME back to the attract; heap %d KiB used of %d\n", heap.used / 1024, heap.total / 1024);

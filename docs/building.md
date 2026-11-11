@@ -140,7 +140,8 @@ view (src/render/render.c, `cell_load`).
 
 ### Watch mode
 
-The boot menu's "watch the arcade's run" replays the decoded controls of a
+`make sloptona64-demo.z64 DEMOFLAGS="-DGAME_COURSE=0 -DGAME_SCRIPT"` (the
+benchmark build: no attract, the race again and again) replays the decoded controls of a
 scripted arcade race (Beginner, `inputs-finish-fast.txt`) through the
 simulation, which then drives exactly as the arcade did. The script header
 comes from upstream's `tests/trace_race_native.c` built for the host, fed the
@@ -154,17 +155,26 @@ cd extern/daytona-arcade-recomp && X=../../build/romdata/export && ./build-clang
 cd extern/daytona-arcade-recomp/platform/dreamcast-native && N=../../../../build/romdata/native && H=$N/headers && gcc -std=gnu11 -O2 -fno-fast-math -ffp-contract=off -Iinclude -Icode -I$H/intro -I$H/podium-data -I$H/race-start-data -I$H/record-data -I$H/intent-data -I$H/result-data -I$H/name -o /tmp/trace_race_native tests/trace_race_native.c code/drive.c code/contact.c code/road.c code/path.c code/visibility.c code/meshpack.c code/render/scene/damage_bodies.c code/props.c code/props_scene.c code/expert_actors.c -lm && mkdir -p $H/script-fast && /tmp/trace_race_native $N/packs ../../../../build/romdata/export/race.trace /dev/null 5 14000 production --script-header $H/script-fast/race_script_data.h
 ```
 
-### Attract and title
+### Attract, title and select
 
 The game boots into the arcade's flow: the attract (the Beginner course's
 cinematic, the scene viewer's data: `intro0.cam`, `intro0.afr`, `intro0.act`)
-and the title, in turn; START or A goes to the course choice (for now the
-text menu; the arcade's select screens are next) and the race, which returns
-to the attract a few seconds after its finish. `make game` exports the title
-screen itself (`m2segment ... 3120 --export-native-2d`, as upstream's recipe
-step `export_ui`) and converts it with `tools/scene/convert_title.py`, which
-also reads the logo's slide-in from the program image.
+and the title, in turn; START or A goes to the arcade's course select,
+transmission select and GENTLEMEN START YOUR ENGINES screens (upstream's
+select logic, `include/select.h`, with its timers and announcer calls), then the
+race, which returns to the attract a few seconds after its finish.
+
+`make game` exports the 2D art itself:
+- the title (`m2segment ... 3120 --export-native-2d`, as upstream's recipe
+  step `export_ui`), converted by `tools/scene/convert_title.py`, which also
+  reads the logo's slide-in from the program image;
+- the select screens (`m2segment --export-native-select` on three runs through
+  them, upstream's `race_to_end.txt`, `course_advanced.txt` and
+  `course_expert.txt`), converted by `tools/scene/convert_select.py`.
+
+Both are reduced to the N64's scale at build time (RGBA5551) and copied 1:1 by
+the RDP (`game/screen2d.c`).
 
 `make sloptona64-demo.z64 DEMOFLAGS=-DGAME_FLOW_TEST` runs the flow without a
-pad: START on the title after two seconds, Beginner (the arcade's scripted
-run), the race cut after 1500 ticks, and round again.
+pad: START on the title after two seconds, Advanced and manual in the select,
+the race (throttle held) cut after 1500 ticks, and round again.

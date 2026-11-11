@@ -1,0 +1,26 @@
+#ifndef SLOPTONA64_SCREEN2D_H
+#define SLOPTONA64_SCREEN2D_H
+/* 2D screens of the arcade's art at the N64's scale (T2D1 files: tools/scene/convert_title.py,
+ * convert_select.py): parts of RGBA5551 pixels, each with a role and a place on the 320x240 screen, copied
+ * 1:1 by the RDP's copy mode. */
+#include <libdragon.h>
+
+typedef struct {
+    uint8_t role;
+    int16_t x, y;
+    surface_t image;
+} screen2d_part_t;
+
+typedef struct {
+    uint8_t *file;
+    screen2d_part_t *parts;
+    unsigned count, data_count;
+    const int16_t *data;    /* the file's own values (the title's motion, the select's ring anchors) */
+} screen2d_t;
+
+int screen2d_load(screen2d_t *s, const char *path);
+/* Waits for the RSP and RDP to be done with it first. */
+void screen2d_free(screen2d_t *s);
+/* Every part of `role` at its place moved by (dx, dy), clipped to the screen; the caller sets copy mode. */
+void screen2d_draw(const screen2d_t *s, unsigned role, int dx, int dy);
+#endif

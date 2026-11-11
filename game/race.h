@@ -8,7 +8,7 @@ typedef struct {
     int8_t stick;           /* steering, -127..127 */
     uint8_t accel, brake;   /* pedals, 0..255 */
     uint8_t start;          /* START pressed this tick (recover; the slot machine) */
-    uint8_t gear;           /* manual: the selector position */
+    int8_t shift;           /* manual: +1 one gear up, -1 one down (this tick) */
     uint32_t views;         /* the view buttons held (race_view.h layout) */
     /* Scripted: controls already decoded (steer, pedals, edges as upstream's race scripts hold them). */
     uint8_t scripted, edges;

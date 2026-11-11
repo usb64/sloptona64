@@ -50,10 +50,10 @@ def title_motion(program):
     sys.exit("unterminated title curve")
 
 
-def reduce(rgba, opaque):
-    """Area reduction by K; alpha-weighted colour, opaque where at least half covered."""
+def reduce(rgba, opaque, size=None):
+    """Area reduction by K (or to size, (w, h)); alpha-weighted colour, opaque where at least half covered."""
     h, w = rgba.shape[:2]
-    nw, nh = max(1, round(w * K)), max(1, round(h * K))
+    nw, nh = size or (max(1, round(w * K)), max(1, round(h * K)))
     a = rgba[..., 3:4].astype(np.float32) / 255.0 if not opaque else np.ones((h, w, 1), np.float32)
     pre = np.concatenate([rgba[..., :3].astype(np.float32) * a, a * 255.0], axis=2)
     small = np.asarray(Image.fromarray(pre[..., 0].astype(np.float32), "F").resize((nw, nh), Image.BOX))[..., None]
@@ -67,6 +67,18 @@ def reduce(rgba, opaque):
     keep = alpha >= 0.5
     out[keep] = (r[keep] << 11) | (g[keep] << 6) | (b[keep] << 1) | 1
     return out
+
+
+def write_t2d(out, records, data, pixels):
+    """records: (role, x, y, w, h, offset into pixels); data: int16 values; pixels: bytes."""
+    head = struct.pack(">4sHHH", b"T2D1", len(records), len(data), 0)
+    table = b"".join(struct.pack(">BBhhHHI", r, 0, x, y, w, h, o) for r, x, y, w, h, o in records)
+    body = head + table + struct.pack(">%dh" % len(data), *data)
+    body += b"\0" * ((-len(body)) % 8)
+    with open(out, "wb") as f:
+        f.write(body)
+        f.write(pixels)
+    return len(body) + len(pixels)
 
 
 def main():
@@ -86,14 +98,8 @@ def main():
         x, y = int(round(sx * K)), int(round(sy * K - CROP))
         records.append((role, x, y, small.shape[1], small.shape[0], len(pixels)))
         pixels += small.astype(">u2").tobytes()
-    head = struct.pack(">4sHHH", b"T2D1", len(records), len(motion), 0)
-    table = b"".join(struct.pack(">BBhhHHI", r, 0, x, y, w, h, o) for r, x, y, w, h, o in records)
-    body = head + table + struct.pack(">%dh" % len(motion), *motion)
-    body += b"\0" * ((-len(body)) % 8)
-    with open(out, "wb") as f:
-        f.write(body)
-        f.write(pixels)
-    print("title: %d parts, %d motion samples, %d KiB" % (len(records), len(motion), (len(body) + len(pixels)) // 1024))
+    size = write_t2d(out, records, motion, pixels)
+    print("title: %d parts, %d motion samples, %d KiB" % (len(records), len(motion), size // 1024))
 
 
 if __name__ == "__main__":

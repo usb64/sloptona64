@@ -327,7 +327,27 @@ $(EXPORT)/title/layers.txt:
 $(GAME_FS)/title.t2d: tools/scene/convert_title.py $(EXPORT)/title/layers.txt
 	@mkdir -p $(GAME_FS)
 	python3 -I tools/scene/convert_title.py $(EXPORT)/title $(M2IMAGES)/program.bin $@
-$(BUILD_DIR)/game.dfs: $(GAME_FS)/intro0.act $(GAME_FS)/title.t2d
+# The course and transmission select: three runs through the arcade's select (upstream's inputs: the cursor
+# on each course), as upstream's prepare_select.py takes them.
+SELECT_INPUTS := $(CURDIR)/$(UPSTREAM)/platform/dreamcast-native/recipes/inputs
+$(EXPORT)/select-rte/course/frame.txt:
+	@mkdir -p $(EXPORT); rm -rf $(EXPORT)/select-rte
+	$(M2SEGMENT) $(M2IMAGES) 2600 --inputs $(CURDIR)/$(UPSTREAM)/scripts/inputs/race_to_end.txt \
+	    --export-native-select $(CURDIR)/$(EXPORT)/select-rte > $(EXPORT)/select-rte.log
+$(EXPORT)/select-adv/course_cursor1/frame.txt:
+	@mkdir -p $(EXPORT); rm -rf $(EXPORT)/select-adv
+	$(M2SEGMENT) $(M2IMAGES) 1700 --inputs $(SELECT_INPUTS)/course_advanced.txt \
+	    --export-native-select $(CURDIR)/$(EXPORT)/select-adv > $(EXPORT)/select-adv.log
+$(EXPORT)/select-exp/course_cursor2/frame.txt:
+	@mkdir -p $(EXPORT); rm -rf $(EXPORT)/select-exp
+	$(M2SEGMENT) $(M2IMAGES) 1740 --inputs $(SELECT_INPUTS)/course_expert.txt \
+	    --export-native-select $(CURDIR)/$(EXPORT)/select-exp > $(EXPORT)/select-exp.log
+$(GAME_FS)/select.t2d: tools/scene/convert_select.py tools/scene/convert_title.py \
+    $(EXPORT)/select-rte/course/frame.txt $(EXPORT)/select-adv/course_cursor1/frame.txt \
+    $(EXPORT)/select-exp/course_cursor2/frame.txt
+	@mkdir -p $(GAME_FS)
+	python3 -I tools/scene/convert_select.py $(EXPORT)/select-rte $(EXPORT)/select-adv $(EXPORT)/select-exp $@
+$(BUILD_DIR)/game.dfs: $(GAME_FS)/intro0.act $(GAME_FS)/title.t2d $(GAME_FS)/select.t2d
 $(BUILD_DIR)/game.dfs: N64_MKDFS_ROOT = $(GAME_FS)
 # The recordings of the sound test (`make soundtest`), linked in.
 $(GAME_FS)/index.txt: $(SOUNDTEST_FS)/index.txt
@@ -348,7 +368,8 @@ $(BUILD_DIR)/game/race.o: $(GAME_GEN)/player_wheels.h
 GAME_CFLAGS := -Isrc/render -Isrc/platform -I$(GAME_GEN) -I$(NATIVE)/hud -I$(NATIVE)/headers/script-fast $(NATIVE_CFLAGS)
 $(BUILD_DIR)/game/%.o: CFLAGS += $(GAME_CFLAGS) $(GAMEFLAGS)
 GAME_OBJS := $(BUILD_DIR)/game/race.o $(BUILD_DIR)/game/sound.o $(BUILD_DIR)/game/hud.o \
-    $(BUILD_DIR)/game/cinematic.o $(BUILD_DIR)/game/title_screen.o
+    $(BUILD_DIR)/game/cinematic.o $(BUILD_DIR)/game/title_screen.o \
+    $(BUILD_DIR)/game/screen2d.o $(BUILD_DIR)/game/select_screen.o
 $(BUILD_DIR)/sloptona64.elf: $(BUILD_DIR)/game/main.o $(GAME_OBJS) $(RENDER_OBJS) \
     $(RACE_OBJS) $(BUILD_DIR)/src/platform/fpu_ieee.o $(BUILD_DIR)/libsoftfloat.a
 sloptona64.z64: $(BUILD_DIR)/game.dfs

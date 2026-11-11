@@ -74,10 +74,17 @@ def music_titles():
     return titles
 
 
+# The front end's voices beyond upstream's race banks (include/select.h): the select's calls (ae2158,
+# ae215a-ae2160), time attack (ae2173, ae221c), the course calls (ae2112, ae2113) and ae2001 at the
+# GENTLEMEN screen; the podium's YOU MADE IT (ae211c).
+FRONT_END = ["frontend - ae2001 ae2112 ae2113 ae2158 ae215a-ae2160 ae2173 ae221c ae211c"]
+
+
 def used_effects():
     """(command, category) of every effect the game sends, engine layers aside."""
     out = []
-    for line in open(os.path.join(UPSTREAM_DN, "recipes", "sfx-banks.txt")):
+    lines = list(open(os.path.join(UPSTREAM_DN, "recipes", "sfx-banks.txt"))) + FRONT_END
+    for line in lines:
         line = line.split("#")[0].split()
         if len(line) < 3:
             continue
@@ -92,7 +99,7 @@ def used_effects():
                 if c <= 0xffff:  # 9exx: a kit note at velocity 127
                     out.append(("%04x7f" % c, "Kit note %02x" % (c & 0xff)))
                 else:
-                    out.append(("%06x" % c, ("Announcer %06x" if group == "voices" else "Race cue %06x") % c))
+                    out.append(("%06x" % c, ("Announcer %06x" if group in ("voices", "frontend") else "Race cue %06x") % c))
     return out
 
 
