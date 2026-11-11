@@ -134,6 +134,9 @@ static void draw_model(unsigned binding, const float m[12]) {
         /* nm_face_lighting_eval, mode 1: the source normal turned by the pose, light (0, 0, 1). */
         float n[3];
         for (int a = 0; a < 3; ++a) n[a] = m[a] * face->normal[0] + m[a + 3] * face->normal[1] + m[a + 6] * face->normal[2];
+        /* Unit length: the pose's scale (0.02) would leave only the ambient term (the arcade's letters are lit). */
+        const float len = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+        if (len > 0) for (int a = 0; a < 3; ++a) n[a] /= len;
         const float dotl = n[2], dotp = n[0] * p[2][0] + n[1] * p[2][1] + n[2] * p[2][2];
         if (!(face->flags & 1) && dotp < 0) continue;   /* its back */
         float lum = (dotl * dotp < 0 ? 0 : fabsf(dotl)) * face->diffuse + face->ambient;
