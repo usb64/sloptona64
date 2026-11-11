@@ -218,9 +218,11 @@ static void arcade_view(T3DMat4 *v, const float *m) {
  * fill; horizontally u = (x - heading >> 5) mod 2048. */
 static struct {
     uint8_t *file;
-    uint16_t w, sky_rows, ground_w, ground_rows;
+    uint16_t w, sky_rows, ground_w, ground_rows;            /* reduced to the N64's scale */
+    uint16_t aw, a_sky_rows, a_ground_w, a_ground_rows;     /* the arcade's */
     color_t fill_sky, fill_ground;
     surface_t pages[4], ground;
+    unsigned npages;
     uint16_t *tlut;
 } sky;
 
@@ -231,64 +233,80 @@ static color_t from5551(uint16_t c) {
 static void load_sky(const char *name) {
     int size;
     sky.file = asset_load(name, &size);
-    assertf(sky.file && !memcmp(sky.file, "SKY1", 4), "%s: not a sky file", name);
+    assertf(sky.file && !memcmp(sky.file, "SKY2", 4), "%s: not a sky file (SKY2)", name);
     const uint8_t *p = sky.file;
     sky.w = be16(p + 4); sky.sky_rows = be16(p + 6); sky.ground_w = be16(p + 8); sky.ground_rows = be16(p + 10);
     sky.fill_sky = from5551(be16(p + 12)); sky.fill_ground = from5551(be16(p + 14));
+    sky.aw = be16(p + 18); sky.a_sky_rows = be16(p + 20); sky.a_ground_w = be16(p + 22); sky.a_ground_rows = be16(p + 24);
     sky.tlut = (uint16_t *)(sky.file + 32);
     uint8_t *texels = sky.file + 32 + 512;
-    assertf(sky.w == 2048, "%s: unexpected panorama width", name);
-    for (int i = 0; i < 4; ++i)
+    sky.npages = (sky.w + 511u) / 512u;
+    assertf(sky.aw == 2048 && sky.npages <= 4, "%s: unexpected panorama", name);
+    for (unsigned i = 0; i < sky.npages; ++i)
         sky.pages[i] = surface_make_linear(texels + (size_t)i * 512 * sky.sky_rows, FMT_CI8, 512, sky.sky_rows);
-    sky.ground = surface_make_linear(texels + (size_t)sky.w * sky.sky_rows, FMT_CI8, sky.ground_w, sky.ground_rows);
+    sky.ground = surface_make_linear(texels + (size_t)sky.npages * 512 * sky.sky_rows, FMT_CI8,
+                                     sky.ground_w, sky.ground_rows);
     data_cache_hit_writeback(sky.file, size);
 }
 
-/* One run of panorama rows (source rows `row`.. of the pages, `rows` of them,
- * each page `period` wide) at screen row y (in arcade pixels), from
- * horizontal source position u. */
-static void sky_run(const surface_t *pages, int npages, int period, int u, int row, int rows, float y, float k, float crop) {
+/* One run of panorama rows at screen rows y0.. (`rows` of them), from source
+ * row t0 and column u (the source `period` wide, in `npages` pages of
+ * `page_w`), copied 1:1 across the screen. */
+static void sky_run(const surface_t *pages, unsigned page_w, int period, int u, int t0, int rows, int y0) {
     int x = 0;
-    while (x < 496) {
-        const int at = u % (npages * period), uu = at % period;
-        const surface_t *surf = &pages[at / period];
-        int w = 496 - x;
-        if (w > period - uu) w = period - uu;
-        rdpq_tex_blit(surf, x * k, y * k - crop, &(rdpq_blitparms_t){
-            .s0 = uu, .t0 = row, .width = w, .height = rows, .scale_x = k, .scale_y = k });
-        x += w; u += w;
+    u %= period;
+    while (x < 320) {
+        const int at = (u + x) % period, page = at / (int)page_w, uu = at % (int)page_w;
+        int w = 320 - x;
+        if (w > (int)page_w - uu) w = (int)page_w - uu;
+        if (w > period - at) w = period - at;
+        rdpq_tex_blit(&pages[page], x, y0, &(rdpq_blitparms_t){ .s0 = uu, .t0 = t0, .width = w, .height = rows });
+        x += w;
     }
 }
 
 static void draw_sky(uint16_t heading5, uint16_t scroll) {
+    /* The arcade's rows (y on its 384, v in the layer's 1024) to the N64's: scaled by 320/496 and the
+     * middle 240 kept, as the scenery is (arcade_projection). */
     const float k = 320.0f / 496.0f, crop = (384.0f * k - 240.0f) * 0.5f;
     rdpq_mode_push();
-    rdpq_set_mode_standard();
+    rdpq_set_mode_copy(false);
     rdpq_mode_tlut(TLUT_RGBA16);
-    rdpq_mode_filter(opt.point_filter ? FILTER_POINT : FILTER_BILINEAR);
     rdpq_tex_upload_tlut(sky.tlut, 0, 256);
     const int u0 = (int)((2048u - (heading5 & 2047u)) & 2047u);
     int y = 0, v = scroll & 1023;
     while (y < 384) {
         int end, kind;   /* 0 sky fill, 1 sky rows, 2 ground rows, 3 ground fill */
-        const int sky_end = 48 + sky.sky_rows, ground_end = sky_end + sky.ground_rows;
+        const int sky_end = 48 + sky.a_sky_rows, ground_end = sky_end + sky.a_ground_rows;
         if (v < 48) { end = 48; kind = 0; }
         else if (v < sky_end) { end = sky_end; kind = 1; }
         else if (v < ground_end) { end = ground_end; kind = 2; }
         else if (v < 672) { end = 672; kind = 3; }
         else { end = 1024; kind = 0; }
         const int h = end - v < 384 - y ? end - v : 384 - y;
-        if (kind == 1) sky_run(sky.pages, 4, 512, u0, v - 48, h, y, k, crop);
-        else if (kind == 2) sky_run(&sky.ground, 1, sky.ground_w, u0, v - sky_end, h, y, k, crop);
-        else {
-            /* Fills: a rectangle in the fill colour, edges rounded outward
-             * so neighbouring runs leave no gap. */
-            rdpq_set_mode_fill(kind == 0 ? sky.fill_sky : sky.fill_ground);
-            const float y0 = y * k - crop, y1 = (y + h) * k - crop;
-            rdpq_fill_rectangle(0, (int)y0, 320, (int)(y1 + 0.999f));
-            rdpq_set_mode_standard();
-            rdpq_mode_tlut(TLUT_RGBA16);
-            rdpq_mode_filter(opt.point_filter ? FILTER_POINT : FILTER_BILINEAR);
+        int y0 = (int)floorf(y * k - crop + 0.5f), y1 = (int)floorf((y + h) * k - crop + 0.5f);
+        int skip = 0;
+        if (y0 < 0) { skip = -y0; y0 = 0; }
+        if (y1 > 240) y1 = 240;
+        if (y1 > y0) {
+            if (kind == 1 || kind == 2) {
+                const int src_rows = kind == 1 ? sky.sky_rows : sky.ground_rows;
+                const int a_rows = kind == 1 ? sky.a_sky_rows : sky.a_ground_rows;
+                int t0 = (int)floorf((v - (kind == 1 ? 48 : sky_end)) * (float)src_rows / a_rows + 0.5f) + skip;
+                int rows = y1 - y0;
+                if (t0 >= src_rows) t0 = src_rows - 1;
+                if (t0 + rows > src_rows) rows = src_rows - t0;
+                if (kind == 1)
+                    sky_run(sky.pages, 512, sky.w, (int)(u0 * (float)sky.w / sky.aw + 0.5f), t0, rows, y0);
+                else
+                    sky_run(&sky.ground, sky.ground_w, sky.ground_w,
+                            (int)((u0 % sky.a_ground_w) * (float)sky.ground_w / sky.a_ground_w + 0.5f), t0, rows, y0);
+            } else {
+                rdpq_set_mode_fill(kind == 0 ? sky.fill_sky : sky.fill_ground);
+                rdpq_fill_rectangle(0, y0, 320, y1);
+                rdpq_set_mode_copy(false);
+                rdpq_mode_tlut(TLUT_RGBA16);
+            }
         }
         y += h; v = (v + h) & 1023;
     }
