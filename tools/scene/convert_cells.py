@@ -41,18 +41,24 @@ brightest face's light, and each face's vertices carry its light over that
 one, multiplied in by the RDP (exact for that face, close for the others,
 mostly turned the same way): the N64 pays about 45 us of RSP time per batch.
 
-Each cell's faces are split into a 2 x 2 grid of chunks (by face centre over
-the cell's extent in x and z), each with the bounding box of its faces: the
-arcade draws whole cells, the N64 leaves out the chunks outside the view.
+Each cell is one chunk (CHUNKS: a grid of them per cell is possible), with
+the bounding box of its faces: the N64 leaves out the chunks outside the
+view. A chunk's textured faces go in texture sets (up to 7 textures sharing
+TMEM's 2 KiB of texels, loaded together, each face's vertices naming its
+tile in their alpha's top 3 bits: tiny3d's alpha-to-tile).
 
-Output, big-endian (read by src/render/render.c): header ("SCN7", counts of
-materials, batches and chunks, 1/scale), camera, materials, batches, a
-256-entry cell table (first chunk, chunks), the chunks (first batch,
-batches, box min and max). A batch record's triangle field counts its quads:
-its vertices are four per quad (tiny3d's unindexed quads, one command per
-vertex load). Every output is ROM-derived: build/ only.
+Output, big-endian (read by src/render/render.c): header ("SCN8", counts of
+materials, batches and chunks, 1/scale), camera, the count of texture sets,
+materials, batches, a 256-entry cell table (first chunk, chunks), the chunks
+(first batch, batches, box min and max), the texture sets (32 bytes each:
+count, then 7 x (material, top luma)). A batch's kind: 0 static, 1 specular,
+2 static decal, 3 static texture set, 4 decal texture set (material field:
+the set). A batch record's triangle field counts its quads: its vertices are
+four per quad (tiny3d's unindexed quads, one command per vertex load).
+Every output is ROM-derived: build/ only.
 """
 import argparse
+import sys
 import glob
 import os
 import struct
@@ -290,6 +296,9 @@ def main():
     ap.add_argument("--live-specular", action="store_true",
                     help="keep specular faces in batches lit per frame (default: baked, see baked_specular)")
     args = ap.parse_args()
+    if args.live_specular:
+        sys.exit("--live-specular: not with texture sets (SCN8); the renderer's specular path takes only "
+                 "single-material batches")
     cells = args.cells
     tables = Tables(args.video)
 
@@ -367,34 +376,19 @@ def main():
         scale *= 2
 
     out_batches = []
-    # Within a chunk: by kind, then solid materials before textured ones and
-    # textured ones by texture, so that drawing a chunk changes the RDP's mode
-    # once and loads each texture once (each change drains its pipeline).
-    def batch_order(k):
-        m = materials[k[2]]
-        texture = texture_files[m["h"]][0] if m["textured"] else ""
-        return (k[0], k[1], m["textured"], texture, k[2], str(k[3:]))
-    for key in sorted(batches, key=batch_order):
-        flist = batches[key]
-        cell, kind, mi = key[0], key[1], key[2]
-        m = materials[mi]
-        top = 1
-        if kind != 1:
-            top = max(1, max(fc["luma"] for fc in flist))
-            light = (top, 0.0, 0.0, 0.0, 0, 0, 0, 0, 0.0, 0.0, 0.0)
-        else:
-            n = np.mean([fc["n"] for fc in flist], axis=0)
-            n = n / (np.linalg.norm(n) or 1.0)
-            c = np.mean([v[:3] for fc in flist for v in fc["v"]], axis=0)
-            light = (0, float(n[0]), float(n[1]), float(n[2]), key[4], key[5], key[6], key[7],
-                     float(c[0]), float(c[1]), float(c[2]))
+    texture_sets = []     # per set: [(material, top luma)], its tile = the member's index
+
+    def emit(cell, kind, mi, light, faces_of):
+        """faces_of: (face, material, top, tile) in drawing order; batches of
+        up to MAX_BATCH_VERTICES vertices (quads of 4)."""
         chunk_v = []
 
         def flush():
             if chunk_v:
                 out_batches.append((cell, kind, mi, light, list(chunk_v), len(chunk_v) // 4))
             chunk_v.clear()
-        for fc in flist:
+        for fc, fmi, top, tile in faces_of:
+            m = materials[fmi]
             n = len(fc["v"])
             # Quads of four consecutive vertices, drawn by tiny3d in one command
             # per vertex load (t3d_quad_draw_unindexed: triangles 0,1,2 and
@@ -410,12 +404,12 @@ def main():
                 du = np.floor(min(us) / w) * w; dv = np.floor(min(vs) / hh) * hh
                 us = [u - du for u in us]; vs = [v - dv for v in vs]
             # A static face's colour in its vertices: a solid face's own, exactly;
-            # a textured face's light over the batch's brightest (the palette's).
-            rgba = 0xFFFFFFFF
-            if kind != 1 and m["textured"]:
+            # a textured face's light over its material's brightest (the
+            # palette's), and in alpha's top 3 bits its tile in the set.
+            if m["textured"]:
                 g = int(round(fc["luma"] * 255 / top))
-                rgba = g << 24 | g << 16 | g << 8 | 0xFF
-            elif kind != 1:
+                rgba = g << 24 | g << 16 | g << 8 | (tile << 5 | 0x1F)
+            else:
                 l = fc["luma"] >> 2
                 r = m["ramps"]
                 rgba = r[l] << 24 | r[64 + l] << 16 | r[128 + l] << 8 | 0xFF
@@ -425,6 +419,50 @@ def main():
             for quad in order:
                 chunk_v.extend(points[i] for i in quad)
         flush()
+
+    def tmem_bytes(m):
+        w, hh = m["small"].shape[1], m["small"].shape[0]
+        return ((w // 2 + 7) & ~7) * hh
+
+    # Per chunk and kind (static, decal): solid materials first, each its own
+    # batches; then the textured ones in texture sets: up to 7 textures
+    # sharing TMEM's 2 KiB of texels, loaded together, each its own tile and
+    # palette, drawn as one run of batches whose vertices choose the tile
+    # (tiny3d's alpha-to-tile). A chunk then loads TMEM once a set instead of
+    # once a material: every load stalls the RDP's pipeline.
+    groups = {}
+    for key, flist in batches.items():
+        groups.setdefault((key[0], key[1]), []).append((key[2], flist))
+    for (cell, kind) in sorted(groups):
+        members = groups[(cell, kind)]
+        solid = sorted((mi, fl) for mi, fl in members if not materials[mi]["textured"])
+        textured = sorted(((mi, fl) for mi, fl in members if materials[mi]["textured"]),
+                          key=lambda e: (texture_files[materials[e[0]]["h"]][0], e[0]))
+        for mi, flist in solid:
+            emit(cell, kind, mi, (1, 0.0, 0.0, 0.0, 0, 0, 0, 0, 0.0, 0.0, 0.0),
+                 [(fc, mi, 1, 0) for fc in flist])
+        sets, cur, used, texels_in = [], [], 0, {}
+        for mi, flist in textured:
+            m = materials[mi]
+            texels = m["small"].tobytes()
+            need = 0 if texels in texels_in else tmem_bytes(m)
+            if cur and (len(cur) == 7 or used + need > 2048):
+                sets.append(cur); cur, used, texels_in = [], 0, {}
+                need = tmem_bytes(m)
+            cur.append((mi, flist))
+            used += need
+            texels_in[texels] = True
+        if cur:
+            sets.append(cur)
+        for st in sets:
+            si = len(texture_sets)
+            entries, faces_of = [], []
+            for tile, (mi, flist) in enumerate(st):
+                top = max(1, max(fc["luma"] for fc in flist))
+                entries.append((mi, top))
+                faces_of += [(fc, mi, top, tile) for fc in flist]
+            texture_sets.append(entries)
+            emit(cell, 3 if kind == 0 else 4, si, (0, 0.0, 0.0, 0.0, 0, 0, 0, 0, 0.0, 0.0, 0.0), faces_of)
 
     blob = bytearray()
 
@@ -482,15 +520,23 @@ def main():
         assert idx == list(range(idx[0], idx[0] + len(idx)))
         lo, hi = unit_box[u]
         chunk_table += struct.pack(">HH6f", idx[0], len(idx), *lo, *hi)
-    header = struct.pack(">4sIIIf", b"SCN7", len(materials), len(out_batches), len(units), 1.0 / scale)
+    header = struct.pack(">4sIIIf", b"SCN8", len(materials), len(out_batches), len(units), 1.0 / scale)
     camera = struct.pack(">12f2f2f", *matrix, *focus, *center)
-    table = header + camera + b"".join(mat_records) + b"".join(batch_records) + bytes(cell_table) + bytes(chunk_table)
+    set_table = bytearray()
+    for entries in texture_sets:
+        set_table += struct.pack(">BBH", len(entries), 0, 0)
+        for mi, top in entries + [(0, 0)] * (7 - len(entries)):
+            set_table += struct.pack(">HBB", mi, min(255, top), 0)
+    table = header + camera + struct.pack(">I", len(texture_sets)) + b"".join(mat_records) + \
+        b"".join(batch_records) + bytes(cell_table) + bytes(chunk_table) + bytes(set_table)
     pad = (-len(table)) % 16
     with open(args.output, "wb") as out:
         out.write(table + bytes(pad) + blob)
     spec = [b for b in out_batches if b[1] == 1]
-    print("faces %d (skipped %d), materials %d, batches %d (%d specular), vertices %d, triangles %d, scale %d, %d KiB"
-          % (len(faces), skipped, len(materials), len(out_batches), len(spec), sum(len(b[4]) for b in out_batches),
+    print("faces %d (skipped %d), materials %d, batches %d (%d specular), texture sets %d, vertices %d, triangles %d, "
+          "scale %d, %d KiB"
+          % (len(faces), skipped, len(materials), len(out_batches), len(spec), len(texture_sets),
+             sum(len(b[4]) for b in out_batches),
              2 * sum(b[5] for b in out_batches), scale, (len(table) + pad + len(blob)) // 1024))
 
 

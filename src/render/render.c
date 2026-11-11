@@ -31,7 +31,12 @@ enum { MAT_TEXTURED = 1, MAT_CUTOUT = 2, MAT_WRAP_S = 4, MAT_WRAP_T = 8, MAT_MIR
 /* Batch kinds (convert_cells.py): static, specular (lit per frame), and
  * static decals (faces on other faces: drawn after their chunk's other
  * batches, in decal depth mode). */
-enum { KIND_STATIC = 0, KIND_SPECULAR = 1, KIND_DECAL = 2 };
+enum { KIND_STATIC = 0, KIND_SPECULAR = 1, KIND_DECAL = 2, KIND_SET = 3, KIND_SET_DECAL = 4 };
+/* Texture sets (kinds 3, 4): the batch's material field names a set, up to 7
+ * materials whose textures share TMEM (each its own tile and palette); the
+ * vertices' alpha names the tile (tiny3d's alpha-to-tile). */
+#define KIND_IS_SET(k) ((k) == KIND_SET || (k) == KIND_SET_DECAL)
+#define KIND_IS_DECAL(k) ((k) == KIND_DECAL || (k) == KIND_SET_DECAL)
 #ifdef RENDER_STATS
 unsigned render_stat_batches, render_stat_tris, render_stat_uploads;
 uint64_t render_stat_time[4], render_stat_spec, render_stat_overlay;   /* actors: matrix+light, colours+palettes, submission */
@@ -56,7 +61,9 @@ static uint8_t *file;
 static const uint8_t *blob;
 static uint32_t nmat, nbatch, nchunk;
 static float inv_scale, focus[2], center[2];
-static const uint8_t *mat_table, *batch_table, *cell_table, *chunk_table;
+static const uint8_t *mat_table, *batch_table, *cell_table, *chunk_table, *set_table;
+static uint32_t nset;
+static uint16_t *set_place;             /* per texture set: its first palette in static_palettes */
 
 
 static uint16_t be16(const uint8_t *p) { return (uint16_t)(p[0] << 8 | p[1]); }
@@ -91,13 +98,16 @@ static void load_scene(const char *name) {
     assertf(scene_file, "%s missing", name);
     uint8_t h[20];
     fread(h, 1, 20, scene_file);
-    assertf(!memcmp(h, "SCN7", 4), "%s: not a scene file", name);
+    assertf(!memcmp(h, "SCN8", 4), "%s: not a scene file (SCN8)", name);
     nmat = be32(h + 4); nbatch = be32(h + 8); nchunk = be32(h + 12);
-    uint32_t table = 84 + nmat * 16 + nbatch * 44 + 256 * 4 + nchunk * 28;
+    uint8_t c[4];
+    fseek(scene_file, 84, SEEK_SET); fread(c, 1, 4, scene_file);
+    nset = be32(c);
+    uint32_t table = 88 + nmat * 16 + nbatch * 44 + 256 * 4 + nchunk * 28 + nset * 32;
     table += (16 - table % 16) % 16;
     /* Everything before the first batch's vertices stays in memory. */
     uint8_t v[4] = { 0 };
-    if (nbatch) { fseek(scene_file, 84 + nmat * 16 + 8, SEEK_SET); fread(v, 1, 4, scene_file); }
+    if (nbatch) { fseek(scene_file, 88 + nmat * 16 + 8, SEEK_SET); fread(v, 1, 4, scene_file); }
     const uint32_t size = table + be32(v);
     file = memalign(16, size);
     assertf(file, "%s: out of memory", name);
@@ -107,10 +117,11 @@ static void load_scene(const char *name) {
     inv_scale = bef(file + 16);
     const uint8_t *cam = file + 20;
     focus[0] = bef(cam + 48); focus[1] = bef(cam + 52); center[0] = bef(cam + 56); center[1] = bef(cam + 60);
-    mat_table = file + 84;
+    mat_table = file + 88;
     batch_table = mat_table + nmat * 16;
     cell_table = batch_table + nbatch * 44;
     chunk_table = cell_table + 256 * 4;
+    set_table = chunk_table + nchunk * 28;
     blob = file + table;
     assertf(((uintptr_t)blob & 7) == 0, "scene data misaligned");
     data_cache_hit_writeback(file, size);
@@ -382,6 +393,7 @@ static void use_material(draw_state_t *st, const mat_rec_t *mp, int modulate, co
 #ifdef RENDER_MEMORY
         ++count_mode;
 #endif
+        if (st->mode == 3) t3d_state_set_alpha_to_tile(false);
         rdpq_mode_begin();
         rdpq_mode_combiner(mode == 2 ? RDPQ_COMBINER_TEX_SHADE : mode == 1 ? RDPQ_COMBINER_TEX : RDPQ_COMBINER_SHADE);
         rdpq_mode_tlut(textured ? TLUT_RGBA16 : TLUT_NONE);
@@ -447,6 +459,62 @@ static void use_material(draw_state_t *st, const mat_rec_t *mp, int modulate, co
         rdpq_set_tile_size(TILE0, 0, 0, m.w, m.h);
     }
     st->palette = parms.palette;
+}
+
+/* Texture set s for the batches that follow: its palettes into TLUT slots
+ * 0..n-1, its textures into TMEM one after another (one shared copy for
+ * materials with the same texels), tile i the i-th material's (palette i),
+ * and the vertices' alpha choosing the tile. One pipeline stall for the set
+ * instead of one a material. */
+static void use_set(draw_state_t *st, unsigned s, const uint16_t *pals) {
+    const uint8_t *p = set_table + 32 * s;
+    const unsigned n = p[0];
+    if (opt.no_textures) {
+        if (st->mode != 0) {
+            if (st->mode == 3) t3d_state_set_alpha_to_tile(false);
+            rdpq_mode_begin();
+            rdpq_mode_combiner(RDPQ_COMBINER_SHADE);
+            rdpq_mode_tlut(TLUT_NONE);
+            rdpq_mode_end();
+            t3d_state_set_drawflags((opt.no_zbuf ? 0 : T3D_FLAG_DEPTH) | T3D_FLAG_SHADED);
+            st->mode = 0;
+        }
+        return;
+    }
+    if (st->mode != 3) {
+        rdpq_mode_begin();
+        rdpq_mode_combiner(RDPQ_COMBINER1((TEX0, 0, SHADE, 0), (0, 0, 0, TEX0)));   /* alpha: the texture's */
+        rdpq_mode_tlut(TLUT_RGBA16);
+        rdpq_mode_end();
+        t3d_state_set_drawflags((opt.no_zbuf ? 0 : T3D_FLAG_DEPTH) | T3D_FLAG_TEXTURED | T3D_FLAG_SHADED);
+        t3d_state_set_alpha_to_tile(true);
+        st->mode = 3;
+    }
+    st->material = NULL; st->bank = NULL; st->palette = -1;
+    rdpq_tex_upload_tlut((uint16_t *)pals, 0, n * 16);
+    const uint8_t *loaded[7];
+    int addr[7], tmem = 0;
+    for (unsigned i = 0; i < n; ++i) {
+        const mat_rec_t m = mat_read(mat_table, blob, be16(p + 4 + 4 * i));
+        const int pitch = ((m.w / 2) + 7) & ~7;
+        int at = -1;
+        for (unsigned j = 0; j < i; ++j) if (loaded[j] == m.texels) at = addr[j];
+        loaded[i] = m.texels;
+        if (at < 0) {
+            addr[i] = tmem;
+            tmem += pitch * m.h;
+            surface_t surf = surface_make_linear((void *)m.texels, FMT_CI4, m.w, m.h);
+            rdpq_tex_upload(TILE0 + i, &surf, &(rdpq_texparms_t){ .tmem_addr = addr[i], .palette = (int)i,
+                .s = { .repeats = REPEAT_INFINITE, .mirror = (m.flags & MAT_MIRROR_S) != 0 },
+                .t = { .repeats = REPEAT_INFINITE, .mirror = (m.flags & MAT_MIRROR_T) != 0 } });
+        } else {
+            addr[i] = at;
+            rdpq_set_tile(TILE0 + i, FMT_CI4, at, pitch, &(rdpq_tileparms_t){ .palette = (int)i,
+                .s = { .mirror = (m.flags & MAT_MIRROR_S) != 0, .mask = __builtin_ctz(m.w) },
+                .t = { .mirror = (m.flags & MAT_MIRROR_T) != 0, .mask = __builtin_ctz(m.h) } });
+            rdpq_set_tile_size(TILE0 + i, 0, 0, m.w, m.h);
+        }
+    }
 }
 
 /* A scenery material's texture load, recorded once: its texels into TMEM 0
@@ -516,12 +584,25 @@ static rspq_block_t *record_cell(T3DMat4FP *model, uint32_t first, uint32_t coun
         const batch_rec_t b = batch_at(i);
         if (b.kind == KIND_SPECULAR) continue;
         /* A chunk's decals come after its other batches (convert_cells.py sorts by kind). */
-        if (b.kind == KIND_DECAL && !in_decal) {
+        if (KIND_IS_DECAL(b.kind) && !in_decal) {
             rdpq_mode_begin();
             rdpq_mode_zbuf(!opt.no_zbuf, false);
             rdpq_mode_zmode(ZMODE_DECAL);
             rdpq_mode_end();
             in_decal = 1;
+        }
+        if (KIND_IS_SET(b.kind)) {
+            if (st.material != (const void *)(uintptr_t)(b.material + 1) || st.mode != 3) {
+                use_set(&st, b.material, static_palettes + set_place[b.material] * 16);
+                st.material = (const void *)(uintptr_t)(b.material + 1);
+            }
+            t3d_vert_load((const T3DVertPacked *)(verts + (b.vert_off - lo)), 0, b.verts);
+#ifndef RENDER_NO_TRIS
+            t3d_quad_draw_unindexed(0, b.tris);
+#endif
+            t3d_tri_sync();
+            block_cap();
+            continue;
         }
         const mat_rec_t m = mat_at(b.material);
         /* Static batches carry their faces' colours in their vertices (convert_cells.py): solid ones
@@ -536,6 +617,7 @@ static rspq_block_t *record_cell(T3DMat4FP *model, uint32_t first, uint32_t coun
         rdpq_mode_zmode(ZMODE_STANDARD);
         rdpq_mode_end();
     }
+    if (st.mode == 3) t3d_state_set_alpha_to_tile(false);   /* the cars' vertices' alpha is not a tile */
     t3d_matrix_pop(1);
     return rspq_block_end();
 }
@@ -1027,7 +1109,7 @@ static void unload_course(void) {
     fclose(scene_file); scene_file = NULL;
     for (uint32_t i = 0; i < nmat; ++i) if (tex_blocks[i]) rspq_block_free(tex_blocks[i]);
     free(tex_blocks); tex_blocks = NULL;
-    free(place); free_uncached(static_palettes); free_uncached(solid_vertices);
+    free(place); free(set_place); set_place = NULL; free_uncached(static_palettes); free_uncached(solid_vertices);
     free(spec_palettes); free(spec_vertices);
     free(file); file = NULL;
     free(sky.file); sky.file = NULL;
@@ -1051,6 +1133,7 @@ void render_course(const char *scene, const char *sky_name) {
     uint32_t npal = 0, nsolid = 0;
     for (uint32_t i = 0; i < nbatch; ++i) {
         const batch_rec_t b = batch_at(i);
+        if (KIND_IS_SET(b.kind)) { place[i] = 0; continue; }
         const int textured = (mat_at(b.material).flags & MAT_TEXTURED) != 0;
         /* A batch split from the one before (same material, same light: convert_cells.py splits by vertex
          * count) shares its palette: no new palette for the RDP to select. */
@@ -1059,6 +1142,8 @@ void render_course(const char *scene, const char *sky_name) {
             place[i] = place[i - 1];
         else place[i] = b.kind != KIND_SPECULAR && textured ? npal++ : 0;
     }
+    set_place = malloc(nset * sizeof *set_place + 1);
+    for (uint32_t s2 = 0; s2 < nset; ++s2) { set_place[s2] = (uint16_t)npal; npal += set_table[32 * s2]; }
     static_palettes = malloc_uncached_aligned(16, npal * 32 + 1);
     static_palettes_end = static_palettes + npal * 16;
     solid_vertices = malloc_uncached_aligned(16, nsolid + 1);
@@ -1066,9 +1151,18 @@ void render_course(const char *scene, const char *sky_name) {
     spec_vertices = memalign(16, RING * SPEC_VERTEX_BYTES);
     for (uint32_t i = 0; i < nbatch; ++i) {
         const batch_rec_t b = batch_at(i);
-        if (b.kind == KIND_SPECULAR) continue;
+        if (b.kind == KIND_SPECULAR || KIND_IS_SET(b.kind)) continue;
         const mat_rec_t m = mat_at(b.material);
         if (m.flags & MAT_TEXTURED) palette(&m, b.luma, static_palettes + place[i] * 16);
+    }
+    /* The texture sets' palettes: each material's at its top light (its faces' vertices carry theirs
+     * relative to it, convert_cells.py). */
+    for (uint32_t s2 = 0; s2 < nset; ++s2) {
+        const uint8_t *p = set_table + 32 * s2;
+        for (unsigned i = 0; i < p[0]; ++i) {
+            const mat_rec_t m = mat_at(be16(p + 4 + 4 * i));
+            palette(&m, p[4 + 4 * i + 2], static_palettes + (set_place[s2] + i) * 16);
+        }
     }
     fm_mat4_t model;
     fm_mat4_identity(&model);
