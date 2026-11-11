@@ -163,11 +163,8 @@ sloptona64-soundtest-demo.z64: $(BUILD_DIR)/soundtest.dfs
 sloptona64-soundtest-demo.z64: N64_ROM_TITLE = "Daytona sound test"
 
 # ---------------------------------------------------------------------------
-# Scene viewer (scene/main.c): the course scenery from your ROM set, drawn
-# with tiny3d. Needs build/romdata (docs/building.md); `make sceneview`.
-# ROM-derived: built locally, never distributed.
-SCENE_FS := $(BUILD_DIR)/scene/filesystem
 # Upstream's host tools (docs/building.md) export what the arcade draws.
+# ROM-derived: built locally, never distributed.
 UPSTREAM := extern/daytona-arcade-recomp
 M2SEGMENT := $(CURDIR)/$(UPSTREAM)/build-clang/m2segment
 M2IMAGES := $(CURDIR)/$(UPSTREAM)/build/rom_cache/daytona93
@@ -181,52 +178,9 @@ $(EXPORT)/video300/palram.bin:
 $(EXPORT)/sky0/panorama.tga:
 	@mkdir -p $(EXPORT)
 	$(M2SEGMENT) $(M2IMAGES) 240 --export-native-sky $(CURDIR)/$(EXPORT)/sky0
-$(EXPORT)/attract3600.trace:
-	@mkdir -p $(EXPORT)
-	$(M2SEGMENT) $(M2IMAGES) 3600 --trace-race $(CURDIR)/$@ --trace-attract
-# The tile RAM of the Beginner cinematic's frames (180..1784, shown two later).
-$(EXPORT)/tiles-intro/tiles_01786.bin:
-	@mkdir -p $(dir $@)
-	$(M2SEGMENT) $(M2IMAGES) 1790 --dump-2d $(CURDIR)/$(dir $@) 180 1789 1
-$(SCENE_FS)/course0.scn: tools/scene/convert_cells.py $(EXPORT)/cells240/manifest.json $(EXPORT)/video300/palram.bin $(SCENE_FS)/intro0.cam
-	@mkdir -p $(SCENE_FS)
-	python3 -I tools/scene/convert_cells.py $(EXPORT)/cells240 $(EXPORT)/video300 $(SCENE_FS)/intro0.cam $@
-$(SCENE_FS)/intro0.cam: tools/scene/camera_path.py $(EXPORT)/attract3600.trace $(EXPORT)/tiles-intro/tiles_01786.bin
-	@mkdir -p $(SCENE_FS)
-	python3 -I tools/scene/camera_path.py $(EXPORT)/attract3600.trace $@ --phase 3 --course 0 --tiles $(EXPORT)/tiles-intro
-# Every object drawn in the cinematic (frames 180..1789) and its mesh.
-$(EXPORT)/objects-intro.trace:
-	@mkdir -p $(EXPORT)
-	rm -rf $(CURDIR)/$(EXPORT)/objects-intro
-	$(M2SEGMENT) $(M2IMAGES) 1790 --trace-objects $(CURDIR)/$@ 180 1789 --trace-objects-models $(CURDIR)/$(EXPORT)/objects-intro
-$(SCENE_FS)/intro0.act: tools/scene/convert_actors.py tools/scene/convert_cells.py $(EXPORT)/objects-intro.trace $(EXPORT)/cells240/manifest.json $(EXPORT)/video300/palram.bin $(SCENE_FS)/intro0.cam
-	@mkdir -p $(SCENE_FS)
-	python3 -I tools/scene/convert_actors.py $(EXPORT)/objects-intro $(EXPORT)/objects-intro.trace $(EXPORT)/cells240 $(EXPORT)/video300 $(SCENE_FS)/intro0.cam $@ $(SCENE_FS)/intro0.afr
-$(SCENE_FS)/sky0.sky: tools/scene/convert_sky.py $(EXPORT)/sky0/panorama.tga
-	@mkdir -p $(SCENE_FS)
-	python3 -I tools/scene/convert_sky.py $(EXPORT)/sky0 $@
-$(BUILD_DIR)/scene.dfs: N64_MKDFS_ROOT = $(SCENE_FS)
-$(BUILD_DIR)/scene.dfs: $(SCENE_FS)/course0.scn $(SCENE_FS)/intro0.cam $(SCENE_FS)/sky0.sky $(SCENE_FS)/intro0.act
-# The renderer (src/render/render.c), shared by the viewer and the game.
+# The renderer (src/render/render.c).
 RENDER_OBJS := $(BUILD_DIR)/src/render/render.o
 $(BUILD_DIR)/src/render/render.o: CFLAGS += $(RENDERFLAGS)
-$(BUILD_DIR)/scene/main.o: CFLAGS += -Isrc/render
-$(BUILD_DIR)/sloptona64-scene.elf: $(BUILD_DIR)/scene/main.o $(RENDER_OBJS)
-sloptona64-scene.z64: $(BUILD_DIR)/scene.dfs
-sloptona64-scene.z64: N64_ROM_TITLE = "Daytona scene"
-sceneview: sloptona64-scene.z64
-.PHONY: sceneview
-# A build that holds one frame of the path, for comparisons: make scenehold HOLD=600
-$(BUILD_DIR)/scene-hold/main.o: scene/main.c
-	@mkdir -p $(dir $@)
-	$(CC) -c $(CFLAGS) -Isrc/render -DSCENE_HOLD=$(HOLD) $(HOLDFLAGS) -o $@ $<
-$(BUILD_DIR)/sloptona64-scene-hold.elf: $(BUILD_DIR)/scene-hold/main.o $(RENDER_OBJS)
-sloptona64-scene-hold.z64: $(BUILD_DIR)/scene.dfs
-sloptona64-scene-hold.z64: N64_ROM_TITLE = "Daytona scene"
-scenehold:
-	rm -f $(BUILD_DIR)/scene-hold/main.o
-	$(MAKE) sloptona64-scene-hold.z64
-.PHONY: scenehold
 
 check: sloptona64-selftest.z64 sloptona64-audiotest.z64
 	tools/check_fpu_object.sh $(BUILD_DIR)/src/platform/fpu_ieee.o
@@ -272,8 +226,8 @@ racetest: sloptona64-racetest.z64
 .PHONY: racetest
 
 # ---------------------------------------------------------------------------
-# The game (game/): upstream's native game on the renderer. Needs the scene
-# data (`make sceneview`) and the native packs (docs/building.md).
+# The game (game/): upstream's native game on the renderer. Needs the arcade's
+# exports (above) and the native packs (docs/building.md).
 GAME_FS := $(BUILD_DIR)/game/filesystem
 $(EXPORT)/racecars/instances.txt:
 	@mkdir -p $(EXPORT)
@@ -283,12 +237,14 @@ $(GAME_FS)/cars.act: tools/scene/convert_actors.py tools/scene/convert_cells.py 
 	python3 -I tools/scene/convert_actors.py --catalog $(EXPORT)/racecars $(EXPORT)/video300 $@ $(GAME_FS)/cars.cat
 $(GAME_FS)/drive.dnd: tools/native/convert_packs.py tools/native/pack_types.c $(wildcard $(NATIVE)/packs/*)
 	python3 tools/native/convert_packs.py $(NATIVE)/packs $(GAME_FS)
-$(GAME_FS)/course0.scn: $(SCENE_FS)/course0.scn $(SCENE_FS)/sky0.sky
-	@mkdir -p $(GAME_FS)
-	cp $(SCENE_FS)/course0.scn $(SCENE_FS)/sky0.sky $(GAME_FS)/
-# Advanced (2) and Expert (1): their cells, palettes and skies from the frame
-# each course's race starts on, the attract run's camera paths for the light
-# sides (as course0.scn uses the Beginner cinematic's).
+# The courses, numbered as the game numbers them: Beginner 0, Expert 1, Advanced 2. Beginner's cells, palettes and
+# sky from the attract; Advanced's and Expert's from the frame each course's race starts on.
+CELLS_0 := cells240
+VIDEO_0 := video300
+CELLS_1 := cells1
+VIDEO_1 := video1
+CELLS_2 := cells2
+VIDEO_2 := video2
 COURSE_FRAME_2 := 3422
 COURSE_FRAME_1 := 6602
 COURSE_INPUTS := $(UPSTREAM)/platform/dreamcast-native/recipes/inputs
@@ -303,24 +259,43 @@ $(EXPORT)/video1/palram.bin $(EXPORT)/video2/palram.bin: $(EXPORT)/video%/palram
 $(EXPORT)/sky1/panorama.tga $(EXPORT)/sky2/panorama.tga: $(EXPORT)/sky%/panorama.tga:
 	@mkdir -p $(EXPORT)
 	$(M2SEGMENT) $(M2IMAGES) $(COURSE_FRAME_$*) --export-native-sky $(CURDIR)/$(EXPORT)/sky$*
-$(EXPORT)/attract7200.trace:
-	@mkdir -p $(EXPORT)
-	$(M2SEGMENT) $(M2IMAGES) 7200 --trace-race $(CURDIR)/$@ --trace-attract
-GAME_CAM := $(BUILD_DIR)/game/cam
-$(GAME_CAM)/intro1.cam $(GAME_CAM)/intro2.cam: $(GAME_CAM)/intro%.cam: tools/scene/camera_path.py $(EXPORT)/attract7200.trace
-	@mkdir -p $(GAME_CAM)
-	python3 -I tools/scene/camera_path.py $(EXPORT)/attract7200.trace $@ --phase 3 --course $*
-$(GAME_FS)/course1.scn $(GAME_FS)/course2.scn: $(GAME_FS)/course%.scn: tools/scene/convert_cells.py $(EXPORT)/cells%/manifest.json $(EXPORT)/video%/palram.bin $(GAME_CAM)/intro%.cam
+# The attract, as the arcade plays it without inputs (frames 179..9400): per course, in the arcade's order
+# Beginner, Advanced, Expert, its cinematic, ranking and V.R. demo (phases 3..7: ATTRACT_WINDOW), then the title.
+# Each window's objects and their meshes, and its tile RAM (the sky's scroll).
+ATTRACT := $(EXPORT)/attract
+ATTRACT_WINDOW_0 := 180 2944
+ATTRACT_WINDOW_2 := 3362 6124
+ATTRACT_WINDOW_1 := 6542 9304
+$(ATTRACT)/attract9400.trace:
+	@mkdir -p $(ATTRACT)
+	$(M2SEGMENT) $(M2IMAGES) 9400 --trace-race $(CURDIR)/$@ --trace-attract > /dev/null
+$(ATTRACT)/c0/objects.trace $(ATTRACT)/c1/objects.trace $(ATTRACT)/c2/objects.trace: $(ATTRACT)/c%/objects.trace:
+	rm -rf $(ATTRACT)/c$*; mkdir -p $(ATTRACT)/c$*/tiles
+	$(M2SEGMENT) $(M2IMAGES) $$(( $(word 2,$(ATTRACT_WINDOW_$*)) + 6 )) \
+	    --trace-objects $(CURDIR)/$@ $(ATTRACT_WINDOW_$*) --trace-objects-models $(CURDIR)/$(ATTRACT)/c$*/models \
+	    --dump-2d $(CURDIR)/$(ATTRACT)/c$*/tiles $(word 1,$(ATTRACT_WINDOW_$*)) $$(( $(word 2,$(ATTRACT_WINDOW_$*)) + 5 )) 1 \
+	    > /dev/null
+.SECONDEXPANSION:
+COURSES := 0 1 2
+$(COURSES:%=$(GAME_FS)/intro%.cam): $(GAME_FS)/intro%.cam: tools/scene/camera_path.py $(ATTRACT)/attract9400.trace \
+    $(ATTRACT)/c%/objects.trace
 	@mkdir -p $(GAME_FS)
-	python3 -I tools/scene/convert_cells.py $(EXPORT)/cells$* $(EXPORT)/video$* $(GAME_CAM)/intro$*.cam $@
-$(GAME_FS)/sky1.sky $(GAME_FS)/sky2.sky: $(GAME_FS)/sky%.sky: tools/scene/convert_sky.py $(EXPORT)/sky%/panorama.tga
+	python3 -I tools/scene/camera_path.py $(ATTRACT)/attract9400.trace $@ --phase 3,4,5,6,7 --course $* --tiles $(ATTRACT)/c$*/tiles
+$(COURSES:%=$(GAME_FS)/course%.scn): $(GAME_FS)/course%.scn: tools/scene/convert_cells.py \
+    $(EXPORT)/$$(CELLS_$$*)/manifest.json $(EXPORT)/$$(VIDEO_$$*)/palram.bin $(GAME_FS)/intro%.cam
+	python3 -I tools/scene/convert_cells.py $(EXPORT)/$(CELLS_$*) $(EXPORT)/$(VIDEO_$*) $(GAME_FS)/intro$*.cam $@
+$(COURSES:%=$(GAME_FS)/sky%.sky): $(GAME_FS)/sky%.sky: tools/scene/convert_sky.py $(EXPORT)/sky%/panorama.tga
 	@mkdir -p $(GAME_FS)
 	python3 -I tools/scene/convert_sky.py $(EXPORT)/sky$* $@
-$(BUILD_DIR)/game.dfs: $(GAME_FS)/course1.scn $(GAME_FS)/course2.scn $(GAME_FS)/sky1.sky $(GAME_FS)/sky2.sky
-# The attract: the Beginner cinematic (the scene viewer's data) and the title screen.
-$(GAME_FS)/intro0.act: $(SCENE_FS)/intro0.act $(SCENE_FS)/intro0.cam
-	@mkdir -p $(GAME_FS)
-	cp $(SCENE_FS)/intro0.act $(SCENE_FS)/intro0.afr $(SCENE_FS)/intro0.cam $(GAME_FS)/
+# The attract's objects (OUT.afr compressed for asset_fopen: mkasset, LZ4).
+$(COURSES:%=$(GAME_FS)/intro%.act): $(GAME_FS)/intro%.act: tools/scene/convert_actors.py tools/scene/convert_cells.py \
+    $(ATTRACT)/c%/objects.trace $(EXPORT)/$$(CELLS_$$*)/manifest.json $(EXPORT)/$$(VIDEO_$$*)/palram.bin \
+    $(GAME_FS)/intro%.cam
+	python3 -I tools/scene/convert_actors.py $(ATTRACT)/c$*/models $(ATTRACT)/c$*/objects.trace $(EXPORT)/$(CELLS_$*) \
+	    $(EXPORT)/$(VIDEO_$*) $(GAME_FS)/intro$*.cam $@ $(ATTRACT)/intro$*.afr
+	$(N64_INST)/bin/mkasset -c 1 -o $(GAME_FS) $(ATTRACT)/intro$*.afr
+$(BUILD_DIR)/game.dfs: $(COURSES:%=$(GAME_FS)/course%.scn) $(COURSES:%=$(GAME_FS)/sky%.sky) \
+    $(COURSES:%=$(GAME_FS)/intro%.act)
 $(EXPORT)/title/layers.txt:
 	@mkdir -p $(EXPORT)
 	$(M2SEGMENT) $(M2IMAGES) 3120 --export-native-2d $(CURDIR)/$(EXPORT)/title
@@ -367,6 +342,14 @@ $(GAME_FS)/results.t2d: tools/scene/convert_results.py tools/scene/convert_title
     $(POST)/name-colours.txt $(POST)/result-models/instances.txt $(POST)/podium-photo/mesh_0.txt
 	@mkdir -p $(GAME_FS)
 	python3 -I tools/scene/convert_results.py $(M2IMAGES) $(POST) $@
+# The attract's 2D layer: upstream's tools/prepare_attract_2d.py (its data header, the atlas of its characters
+# coloured by the pens of an attract frame), the atlas made linear (tools/scene/convert_attract_2d.py).
+$(NATIVE)/headers/attract-2d/attract_2d_data.h: tools/scene/convert_attract_2d.py $(ATTRACT)/c0/objects.trace
+	python3 -I tools/scene/convert_attract_2d.py $(M2IMAGES) $(ATTRACT)/c0/tiles/pens_00180.bin $(ATTRACT)/a2d $@ \
+	    $(GAME_FS)/attract2d.t2d
+$(GAME_FS)/attract2d.t2d: $(NATIVE)/headers/attract-2d/attract_2d_data.h
+$(BUILD_DIR)/game/attract_layer.o: $(NATIVE)/headers/attract-2d/attract_2d_data.h
+$(BUILD_DIR)/game.dfs: $(GAME_FS)/attract2d.t2d
 # The finish's GOAL: its four letters (upstream's export_ui step).
 $(POST)/finish-models/instances.txt:
 	@mkdir -p $(POST); rm -rf $(POST)/finish-models
@@ -404,7 +387,7 @@ $(GAME_FS)/selcars.act: tools/scene/convert_select_cars.py tools/scene/convert_a
 	@mkdir -p $(GAME_FS)
 	python3 -I tools/scene/convert_select_cars.py $(EXPORT)/selcars/objects.trace $(EXPORT)/selcars/models \
 	    $(EXPORT)/selcars/video $(EXPORT)/selcars/catalog $@ $(GAME_FS)/selcars.scr
-$(BUILD_DIR)/game.dfs: $(GAME_FS)/intro0.act $(GAME_FS)/title.t2d $(GAME_FS)/select.t2d $(GAME_FS)/results.t2d \
+$(BUILD_DIR)/game.dfs: $(GAME_FS)/title.t2d $(GAME_FS)/select.t2d $(GAME_FS)/results.t2d \
     $(GAME_FS)/name.t2d $(GAME_FS)/selcars.act $(GAME_FS)/finish.t2d
 $(BUILD_DIR)/game.dfs: N64_MKDFS_ROOT = $(GAME_FS)
 # The recordings of the sound test (`make soundtest`), linked in.
@@ -424,13 +407,14 @@ $(GAME_GEN)/player_wheels.h: tools/native/player_wheels.py
 	python3 -I tools/native/player_wheels.py $(M2IMAGES)/program.bin $@
 $(BUILD_DIR)/game/race.o: $(GAME_GEN)/player_wheels.h
 GAME_CFLAGS := -Isrc/render -Isrc/platform -I$(GAME_GEN) -I$(NATIVE)/hud -I$(NATIVE)/headers/script-fast \
-    -I$(NATIVE)/headers/result-data -I$(NATIVE)/headers/name -I$(NATIVE)/headers/name-layout $(NATIVE_CFLAGS)
+    -I$(NATIVE)/headers/result-data -I$(NATIVE)/headers/name -I$(NATIVE)/headers/name-layout \
+    -I$(NATIVE)/headers/attract-2d $(NATIVE_CFLAGS)
 $(BUILD_DIR)/game/%.o: CFLAGS += $(GAME_CFLAGS) $(GAMEFLAGS)
 GAME_OBJS := $(BUILD_DIR)/game/race.o $(BUILD_DIR)/game/sound.o $(BUILD_DIR)/game/hud.o \
     $(BUILD_DIR)/game/cinematic.o $(BUILD_DIR)/game/title_screen.o \
     $(BUILD_DIR)/game/screen2d.o $(BUILD_DIR)/game/select_screen.o $(BUILD_DIR)/game/results_screen.o \
     $(BUILD_DIR)/game/name_screen.o $(BUILD_DIR)/native/gameplay/name_scene.o $(BUILD_DIR)/game/save.o \
-    $(BUILD_DIR)/game/quad3d.o
+    $(BUILD_DIR)/game/quad3d.o $(BUILD_DIR)/game/attract_layer.o
 $(BUILD_DIR)/sloptona64.elf: $(BUILD_DIR)/game/main.o $(GAME_OBJS) $(RENDER_OBJS) \
     $(RACE_OBJS) $(BUILD_DIR)/src/platform/fpu_ieee.o $(BUILD_DIR)/libsoftfloat.a
 sloptona64.z64: $(BUILD_DIR)/game.dfs

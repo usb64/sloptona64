@@ -1,5 +1,4 @@
-/* A course cinematic (game/cinematic.h), as the scene viewer (scene/main.c)
- * plays it: the camera path in memory, the objects streamed from the ROM. */
+/* A recorded stretch of the arcade's attract: game/cinematic.h. */
 #include <libdragon.h>
 #include <string.h>
 #include "cinematic.h"
@@ -8,29 +7,41 @@ static uint32_t be32(const uint8_t *p) { return (uint32_t)p[0] << 24 | (uint32_t
 static uint16_t be16(const uint8_t *p) { return (uint16_t)(p[0] << 8 | p[1]); }
 static float bef(const uint8_t *p) { uint32_t v = be32(p); float f; memcpy(&f, &v, 4); return f; }
 
-/* The camera path: per frame 12 floats, 8 bitmap words, sky scroll, focus. */
+enum { CAM_RECORD = 92, AFR_RECORD = 34 };
+
+/* The camera path (CAM4), in memory. */
 static uint8_t *path;
 static uint32_t path_frames;
-/* The object stream (AFR2): an offset per frame, then per frame its objects. */
-static FILE *objects_file;
-static uint32_t objects_frames, *objects_offsets;
-static uint8_t objects_raw[4 + RENDER_MAX_OBJECTS * 52];
 static uint32_t cells[8];
+
+/* The object stream (AFR3), read in order: the decoded values of the frame last read, per slot. */
+static const char *objects_name;
+static FILE *objects_file;
+static uint32_t objects_frames, next_frame;
+static unsigned slots;
+static struct { uint16_t mesh; uint8_t exp; int32_t v[12]; } slot[RENDER_MAX_OBJECTS];
+static uint8_t raw[AFR_RECORD];
+
+static int objects_rewind(void) {
+    if (objects_file) fclose(objects_file);
+    objects_file = asset_fopen(objects_name, NULL);
+    if (!objects_file) return 0;
+    uint8_t h[16];
+    if (fread(h, 1, 16, objects_file) != 16 || memcmp(h, "AFR3", 4)) { fclose(objects_file); objects_file = NULL; return 0; }
+    objects_frames = be32(h + 4);
+    next_frame = 0;
+    slots = 0;
+    return 1;
+}
 
 int cinematic_open(const char *camera_path, const char *objects) {
     cinematic_close();
     int size;
     path = asset_load(camera_path, &size);
-    if (!path || memcmp(path, "CAM3", 4)) { debugf("CINEMATIC %s: not a camera path\n", camera_path); return 0; }
+    if (!path || memcmp(path, "CAM4", 4)) { debugf("CINEMATIC %s: not a camera path (CAM4)\n", camera_path); return 0; }
     path_frames = be32(path + 4);
-    objects_file = fopen(objects, "rb");
-    if (!objects_file) { debugf("CINEMATIC %s missing\n", objects); return 0; }
-    uint8_t h[24];
-    fread(h, 1, 24, objects_file);
-    if (memcmp(h, "AFR2", 4)) { debugf("CINEMATIC %s: not an object stream\n", objects); return 0; }
-    objects_frames = be32(h + 4);
-    objects_offsets = malloc(objects_frames * 4);
-    fread(objects_offsets, 4, objects_frames, objects_file);   /* big-endian, as the CPU */
+    objects_name = objects;
+    if (!objects_rewind()) { debugf("CINEMATIC %s: not an object stream (AFR3)\n", objects); return 0; }
     return 1;
 }
 
@@ -38,30 +49,46 @@ void cinematic_close(void) {
     free(path); path = NULL;
     if (objects_file) fclose(objects_file);
     objects_file = NULL;
-    free(objects_offsets); objects_offsets = NULL;
     path_frames = objects_frames = 0;
 }
 
 uint32_t cinematic_frames(void) { return path_frames; }
 
-static unsigned read_objects(uint32_t index, render_object_t *objects) {
-    if (index >= objects_frames) return 0;
-    fseek(objects_file, objects_offsets[index], SEEK_SET);
-    fread(objects_raw, 1, 4, objects_file);
-    unsigned count = be16(objects_raw);
-    if (count > RENDER_MAX_OBJECTS) count = RENDER_MAX_OBJECTS;
-    fread(objects_raw + 4, 52, count, objects_file);
+unsigned cinematic_phase(uint32_t index) {
+    if (!path || !path_frames) return 0;
+    if (index >= path_frames) index = path_frames - 1;
+    return path[12 + index * CAM_RECORD + 88];
+}
+
+/* Decode one frame into the slots. */
+static int decode_frame(void) {
+    uint8_t c[2];
+    if (fread(c, 1, 2, objects_file) != 2) return 0;
+    unsigned count = be16(c), kept = 0;
     for (unsigned k = 0; k < count; ++k) {
-        const uint8_t *e = objects_raw + 4 + k * 52;
-        objects[k].mesh = be16(e); objects[k].light = 0;
-        for (int i = 0; i < 12; ++i) objects[k].matrix[i] = bef(e + 4 + 4 * i);
+        if (fread(raw, 1, AFR_RECORD, objects_file) != AFR_RECORD) return 0;
+        if (k >= RENDER_MAX_OBJECTS) continue;
+        const uint16_t word = be16(raw);
+        const int delta = (word & 0x8000) && k < slots && slot[k].mesh == (word & 0x7fff) && slot[k].exp == raw[2];
+        slot[k].mesh = word & 0x7fff;
+        slot[k].exp = raw[2];
+        for (int i = 0; i < 9; ++i) {
+            const int32_t d = (int16_t)be16(raw + 4 + 2 * i);
+            slot[k].v[i] = delta ? slot[k].v[i] + d : d;
+        }
+        for (int i = 0; i < 3; ++i) {
+            const int32_t d = (int32_t)be32(raw + 22 + 4 * i);
+            slot[k].v[9 + i] = delta ? slot[k].v[9 + i] + d : d;
+        }
+        ++kept;
     }
-    return count;
+    slots = kept;
+    return 1;
 }
 
 void cinematic_frame(uint32_t index, render_frame_t *f, render_object_t *objects) {
     if (index >= path_frames) index = path_frames - 1;
-    const uint8_t *pf = path + 12 + index * 88;
+    const uint8_t *pf = path + 12 + index * CAM_RECORD;
     memset(f, 0, sizeof *f);
     for (int i = 0; i < 12; ++i) f->view[i] = bef(pf + 4 * i);
     for (int w = 0; w < 8; ++w) cells[w] = be32(pf + 48 + 4 * w);
@@ -69,5 +96,17 @@ void cinematic_frame(uint32_t index, render_frame_t *f, render_object_t *objects
     f->sky_heading5 = be16(pf + 80); f->sky_scroll = be16(pf + 82);
     f->focus = bef(pf + 84); f->centre_y = 270.0f;
     f->objects = objects;
-    f->object_count = read_objects(index, objects);
+    /* The objects: frames are read in order (the stream is compressed); an earlier frame starts it again. */
+    if (objects_file && index < objects_frames) {
+        if (index + 1 < next_frame && !objects_rewind()) return;
+        while (next_frame <= index && decode_frame()) ++next_frame;
+    }
+    for (unsigned k = 0; k < slots; ++k) {
+        objects[k].mesh = slot[k].mesh;
+        objects[k].light = 0;
+        const float unit = 1.0f / (float)(1u << slot[k].exp);
+        for (int i = 0; i < 9; ++i) objects[k].matrix[i] = slot[k].v[i] * unit;
+        for (int i = 9; i < 12; ++i) objects[k].matrix[i] = slot[k].v[i] * (1.0f / 64.0f);
+    }
+    f->object_count = slots;
 }

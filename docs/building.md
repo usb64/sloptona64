@@ -35,7 +35,7 @@ cd extern/daytona-arcade-recomp && git apply ../../patches/upstream/*.patch
 ```
 
 The second patch adds the camera's focus to `m2segment --trace-race` rows
-(the intro's shots zoom; the scene viewer follows them).
+(the intro's shots zoom; the attract follows them).
 
 ```bash
 mkdir -p extern roms && ln -sfn ../../softfloat extern/softfloat && ln -sfn ~/roms/merged/daytona93.zip roms/daytona93.zip
@@ -79,13 +79,12 @@ upstream's native port enabled (GCC rejects part of it):
 cd extern/daytona-arcade-recomp && cmake -S . -B build-clang -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DM2_ROMSET=daytona93 -DCMAKE_BUILD_TYPE=Release -DM2_DREAMCAST_NATIVE=ON -DCMAKE_CXX_FLAGS=-DM2_DAYTONA93_REVA_SOUND -DM2_GEN_DIR=$PWD/build/gen && cmake --build build-clang --target m2segment
 ```
 
-Then `make sceneview` runs it for what the scene needs (the course's cells
-and video tables, the sky panorama, the attract loop's trace and the intro's
+Then `make game` runs it for what the game's scenes need (each course's cells
+and video tables, the sky panoramas, the attract loop's trace, objects and
 tile RAM, all under `build/romdata/export`) and converts the result into
-`build/scene/filesystem`. `make scenehold HOLD=N` holds the view of trace
-frame N (the arcade shows it at frame N + 1: the geometry board draws the
-view of the frame before, checked against camera cuts and model switches), for
-comparisons.
+`build/game/filesystem`. The arcade draws a frame with the view of the frame
+before (checked against camera cuts and model switches): the recordings keep
+that.
 
 ## Native gameplay
 
@@ -157,9 +156,23 @@ cd extern/daytona-arcade-recomp/platform/dreamcast-native && N=../../../../build
 
 ### Attract, title and select
 
-The game boots into the arcade's flow: the attract (the Beginner course's
-cinematic, the scene viewer's data: `intro0.cam`, `intro0.afr`, `intro0.act`)
-and the title, in turn; START or A goes to the arcade's course select,
+The game boots into the arcade's flow: the attract, as the arcade loops it
+over the three courses in its order (Beginner, Advanced, Expert): each
+course's cinematic, its ranking table (the course's saved records) and its
+V.R. demo race, then the title. They are recordings of the arcade's own run
+without inputs (`m2segment --trace-race --trace-attract` to frame 9400, and
+per course `--trace-objects` and `--dump-2d` over its frames):
+`tools/scene/camera_path.py` (CAM4: the camera, the cells drawn, the sky's
+scroll and the phase of each frame) and `tools/scene/convert_actors.py` (the
+objects' meshes, and AFR3: every object's matrix each frame, quantised and
+delta-coded, compressed by `mkasset` and read in order through
+`asset_fopen`), `intro{0,1,2}.{cam,act,afr}`. The 2D layer over them is
+upstream's port of the arcade's writers (`include/attract_2d.h`: the
+footer, the ranking's lines, the demo's text), set to free play (PUSH START
+BUTTON), its characters from upstream's `prepare_attract_2d.py`
+(`tools/scene/convert_attract_2d.py`). After a game the loop goes on from
+the course raced. `DEMOFLAGS=-DGAME_ATTRACT_COURSE=N` starts it on course N.
+START or A in the attract or the title goes to the arcade's course select,
 transmission select and GENTLEMEN START YOUR ENGINES screens (upstream's
 select logic, `include/select.h`, with its timers and announcer calls), then the
 race, which returns to the attract a few seconds after its finish.

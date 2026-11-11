@@ -20,6 +20,7 @@
 #include "race.h"
 #include "sound.h"
 #include "cinematic.h"
+#include "attract_layer.h"
 #include "title_screen.h"
 #include "select_screen.h"
 #include "results_screen.h"
@@ -528,24 +529,61 @@ static int start_pressed(void) {
     return pressed.start || pressed.a;
 }
 
-/* The Beginner course's cinematic, in real time (the arcade's 57.5 Hz frames): 1 when START ends it. */
+/* The attract as the arcade loops it, one course at a time in its order (Beginner, Advanced, Expert): the course's
+ * cinematic, its ranking over the cinematic's last shot and its V.R. demo race, recorded (game/cinematic.c), with the
+ * 2D layer over them (game/attract_layer.c), in real time (the arcade's 57.5 Hz frames). The title follows (run_title).
+ * After a game the loop goes on from the course raced, as the arcade's does. 1 when START ends it. */
+#ifdef GAME_ATTRACT_COURSE
+static unsigned attract_course = GAME_ATTRACT_COURSE;   /* screenshots: the loop from this course */
+#else
+static unsigned attract_course;
+#endif
+static const unsigned attract_next[3] = { 2, 0, 1 };   /* 0 -> 2 -> 1 -> 0 */
+
 static int run_attract(void) {
-    render_actors("rom:/intro0.act");
-    render_course("rom:/course0.scn", "rom:/sky0.sky");
-    if (!cinematic_open("rom:/intro0.cam", "rom:/intro0.afr")) return 0;
-    debugf("GAME attract: %lu frames\n", (unsigned long)cinematic_frames());
+    const unsigned course = attract_course;
+    char act[24], scene[24], sky[24], cam[24], afr[24];
+    snprintf(act, sizeof act, "rom:/intro%u.act", course);
+    snprintf(scene, sizeof scene, "rom:/course%u.scn", course);
+    snprintf(sky, sizeof sky, "rom:/sky%u.sky", course);
+    snprintf(cam, sizeof cam, "rom:/intro%u.cam", course);
+    snprintf(afr, sizeof afr, "rom:/intro%u.afr", course);
+    render_actors(act);
+    render_course(scene, sky);
+    attract_course = attract_next[course];
+    if (!cinematic_open(cam, afr)) return 0;
+    const int layer = attract_layer_load();
+    if (layer) attract_layer_begin(course, race_records(course));
+    debugf("GAME attract: course %u, %lu frames\n", course, (unsigned long)cinematic_frames());
     sound_command(NM_MUSIC_ADVERTISE);
     const uint64_t start = get_ticks();
+    uint32_t ticked = 0;   /* the layer's ticks done */
+    uint32_t heap_at = 0;
     int started = 0;
     for (;;) {
         if (start_pressed()) { started = 1; break; }
+        const uint32_t frames = cinematic_frames();
         const uint32_t index = (uint32_t)(TIMER_MICROS(get_ticks() - start) * TICK_HZ / 1e6);
-        if (index >= cinematic_frames()) break;
+        if (index >= frames) break;
+        for (; layer && ticked <= index; ++ticked) {
+            const unsigned phase = cinematic_phase(ticked);
+            static unsigned last_phase;
+            if (phase != last_phase) { debugf("GAME attract phase %u\n", phase); last_phase = phase; }
+            attract_layer_tick(phase, ticked, phase == 5 && (ticked + 1 >= frames || cinematic_phase(ticked + 1) != 5));
+        }
         render_frame_t f = { 0 };
         cinematic_frame(index, &f, objects);
         render_begin(&f);
+        if (layer) attract_layer_draw();   /* direct, not in the frame's recorded block (its memory) */
         render_end();
         sound_update();
+        if (index / 115 != heap_at) {
+            heap_at = index / 115;
+            heap_stats_t heap;
+            sys_get_heap_stats(&heap);
+            debugf("GAME attract frame %lu: heap %d KiB used of %d\n", (unsigned long)index, heap.used / 1024,
+                   heap.total / 1024);
+        }
     }
     cinematic_close();
     return started;
@@ -617,6 +655,7 @@ int main(void) {
 #endif
             if (!select_run(&course, &transmission)) continue;
             run_race((int)course, 0, transmission);
+            attract_course = course;   /* the attract goes on from the course raced, as the arcade's */
             heap_stats_t heap;
             sys_get_heap_stats(&heap);
             debugf("GAME back to the attract; heap %d KiB used of %d\n", heap.used / 1024, heap.total / 1024);

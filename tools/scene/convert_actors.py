@@ -45,11 +45,13 @@ tables number them) and writes OUT.cat: "CAT2", the instance count, each
 instance's model address (words), then its mesh number (halfwords; 0xffff
 for an instance without faces).
 
-OUT.afr (read a frame at a time), big-endian: "AFR2", frames, first frame,
-the most objects, vertices and batches of any frame, an offset per frame, the
-most draws of each mesh in one frame (halfwords, padded to 8 bytes); at each offset a count and per object the mesh
-(halfword), a zero halfword and the 12 floats of the object-to-view matrix
-(column-major 3x4 as the camera path's).
+OUT.afr (read in order, frame after frame), big-endian: "AFR3", frames, first
+frame, the most objects of any frame; per frame its object count (halfword) and
+per object the mesh (halfword; top bit: a delta from the same slot of the frame
+before, which held the same mesh and exponent), the exponent e (a byte, then a
+pad byte), the object-to-view matrix's rotation x 2^e (9 int16; e is 12 but for
+objects scaled large) and translation in 1/64 units (3 int32), column-major as
+the camera path's. The Makefile compresses it (mkasset, LZ4) for asset_fopen.
 
 Every output is ROM-derived: build/ only.
 """
@@ -150,7 +152,7 @@ def traced_objects(args):
     first frame."""
     cell_addresses = {int(p[1]) for p in cc.rows(os.path.join(args.cells, "instances.txt"))}
     cam = open(args.camera_path, "rb").read()
-    assert cam[:4] == b"CAM3", "camera path: not CAM3"
+    assert cam[:4] == b"CAM4", "camera path: not CAM4"
     count, first = struct.unpack_from(">II", cam, 4)
 
     # The cells' vertices, to recognise objects the scene file already has.
@@ -162,7 +164,7 @@ def traced_objects(args):
 
     def duplicates_cells(mesh, matrix, index):
         """Most of the mesh's vertices, placed in the world, on cell vertices."""
-        m = struct.unpack_from(">12f", cam, 12 + index * 88)
+        m = struct.unpack_from(">12f", cam, 12 + index * 92)
         r = np.array([[m[c * 3 + a] for c in range(3)] for a in range(3)])
         rm = np.array([[matrix[c * 3 + a] for c in range(3)] for a in range(3)])
         points = [np.array(list(map(float, p[1:4]))) for p in cc.rows(os.path.join(args.objects, "mesh_%d.txt" % mesh))
@@ -375,45 +377,45 @@ def main():
                  (len(table) + pad + len(blob)) // 1024))
         return
     # The frames.
-    mesh_verts = [struct.unpack_from(">HHHHIHH", rec)[5] for rec in meshes]
-    mesh_batches_n = [struct.unpack_from(">HHHHIHH", rec)[1] for rec in meshes]
     frames = [[(mesh_number[a], m) for a, m in objs if a in mesh_number] for objs in per_frame]
-    instances = [0] * len(meshes)   # the most draws of each mesh in a frame
-    for objs in frames:
-        seen = {}
-        for k, _ in objs:
-            seen[k] = seen.get(k, 0) + 1
-        for k, n in seen.items():
-            instances[k] = max(instances[k], n)
-    table = struct.pack(">%dH" % len(meshes), *instances)
-    table += bytes((-len(table)) % 8)
+    # AFR3: the frames in order (read sequentially, from an LZ4-compressed asset: Makefile, mkasset), each
+    # object's matrix quantised (rotation x 2^e as int16, translation in 1/64 units as int32), as a delta from
+    # the same slot of the frame before when it holds the same mesh (the top bit of the mesh number says so).
     body = bytearray()
-    offsets = []
-    base = 24 + 4 * count + len(table)
-    max_objects = max_verts = max_batches = 0
+    previous = []
+    max_objects = 0
     for objs in frames:
         max_objects = max(max_objects, len(objs))
-        max_verts = max(max_verts, sum(mesh_verts[k] for k, _ in objs))
-        max_batches = max(max_batches, sum(mesh_batches_n[k] for k, _ in objs))
-        offsets.append(base + len(body))
-        body += struct.pack(">HH", len(objs), 0)
-        for mesh, m in objs:
-            body += struct.pack(">HH12f", mesh, 0, *m)
-        while len(body) % 8:
-            body.append(0)
+        body += struct.pack(">H", len(objs))
+        current = []
+        for slot, (mesh, m) in enumerate(objs):
+            # The rotation's scale: 2^12 a unit, less for an object scaled large (Expert's backdrops).
+            exp = 12
+            while exp and max(abs(v) for v in m[:9]) * (1 << exp) > 32767:
+                exp -= 1
+            rot = [int(round(v * (1 << exp))) for v in m[:9]]
+            if max(abs(v) for v in rot) > 32767:
+                sys.exit("an object's matrix is out of AFR3's range: %r" % (m,))
+            pos = [int(round(v * 64)) for v in m[9:12]]
+            values = rot + pos
+            if slot < len(previous) and previous[slot][0] == (mesh, exp):
+                delta = [a - b for a, b in zip(values, previous[slot][1])]
+                if max(abs(v) for v in delta[:9]) <= 32767:
+                    body += struct.pack(">HBx9h3i", mesh | 0x8000, exp, *delta)
+                    current.append(((mesh, exp), values))
+                    continue
+            body += struct.pack(">HBx9h3i", mesh, exp, *values)
+            current.append(((mesh, exp), values))
+        previous = current
     with open(args.frames_output, "wb") as out:
-        out.write(struct.pack(">4sIIIII", b"AFR2", count, first, max_objects, max_verts, max_batches))
-        out.write(struct.pack(">%dI" % count, *offsets))
-        out.write(table)
+        out.write(struct.pack(">4sIII", b"AFR3", count, first, max_objects))
         out.write(body)
-    print("vertex buffers for every instance: %d KiB a frame"
-          % (sum(n * v * 16 for n, v in zip(instances, mesh_verts)) // 1024))
     per = [len(o) for o in per_frame]
     print("left out, as the cells have them: %s" % " ".join("%x" % a for a in duplicates))
     print("actors: %d meshes, %d materials, %d batches, %d faces (skipped %d checker), %d KiB; "
           "frames %d, objects per frame up to %d, %d KiB"
           % (len(meshes), len(materials), len(batches), len(face_records), skipped,
-             (len(table) + pad + len(blob)) // 1024, count, max(per), (12 + 4 * count + len(body)) // 1024))
+             (len(table) + pad + len(blob)) // 1024, count, max(per), (16 + len(body)) // 1024))
 
 
 if __name__ == "__main__":

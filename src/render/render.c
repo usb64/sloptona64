@@ -6,9 +6,9 @@
  * carries its colour ramps (64 light levels per channel, from the colour
  * translation tables) and, if textured, the luminance of each of its 16
  * texel values; a palette for any light level is computed here, as the
- * arcade's rasterizer computes each texel's colour. Faces with a specular
- * term get their light from the current view every frame (include/lighting.h
- * upstream). Only the cells in the frame's draw bitmap are drawn. Behind
+ * arcade's rasterizer computes each texel's colour; every face's light is
+ * baked (convert_cells.py, the specular term averaged over the course's
+ * views). Only the cells in the frame's draw bitmap are drawn. Behind
  * them, the sky panorama (tools/scene/convert_sky.py) at the arcade's scroll.
  * In front, the objects of the frame (cars, wheels, props:
  * tools/scene/convert_actors.py), each with its object-to-view matrix. */
@@ -22,16 +22,15 @@
 /* tex: the scenery's materials have their texture load recorded once (render_course), run from each
  * batch that needs it; NULL: loaded with rdpq_tex_upload where used. */
 typedef struct { uint16_t w, h, flags; const uint8_t *ramps, *texels; rspq_block_t *tex; } mat_rec_t;
-typedef struct {
-    uint8_t kind, luma; uint16_t material, verts, tris; uint32_t vert_off, tri_off;
-    float n[3]; uint8_t diffuse, ambient, control, scale; float centre[3];
-} batch_rec_t;
+/* A batch (convert_cells.py, SCNA): `tris` counts its quads, `far` those drawn when its chunk is far away (its
+ * larger faces come first). */
+typedef struct { uint8_t kind, luma; uint16_t material, verts, tris; uint32_t vert_off; uint16_t far; } batch_rec_t;
 
 enum { MAT_TEXTURED = 1, MAT_CUTOUT = 2, MAT_WRAP_S = 4, MAT_WRAP_T = 8, MAT_MIRROR_S = 16, MAT_MIRROR_T = 32 };
-/* Batch kinds (convert_cells.py): static, specular (lit per frame), and
- * static decals (faces on other faces: drawn after their chunk's other
- * batches, in decal depth mode). */
-enum { KIND_STATIC = 0, KIND_SPECULAR = 1, KIND_DECAL = 2, KIND_SET = 3, KIND_SET_DECAL = 4 };
+/* Batch kinds (convert_cells.py): static, and static decals (faces on other
+ * faces: drawn after their chunk's other batches, in decal depth mode); 1 was
+ * the specular faces lit per frame, now baked. */
+enum { KIND_STATIC = 0, KIND_DECAL = 2, KIND_SET = 3, KIND_SET_DECAL = 4 };
 /* Texture sets (kinds 3, 4): the batch's material field names a set, up to 7
  * materials whose textures share TMEM (each its own tile and palette); the
  * vertices' alpha names the tile (tiny3d's alpha-to-tile). */
@@ -39,7 +38,7 @@ enum { KIND_STATIC = 0, KIND_SPECULAR = 1, KIND_DECAL = 2, KIND_SET = 3, KIND_SE
 #define KIND_IS_DECAL(k) ((k) == KIND_DECAL || (k) == KIND_SET_DECAL)
 #ifdef RENDER_STATS
 unsigned render_stat_batches, render_stat_tris, render_stat_uploads;
-uint64_t render_stat_time[4], render_stat_spec, render_stat_overlay;   /* actors: matrix+light, colours+palettes, submission */
+uint64_t render_stat_time[4], render_stat_overlay;   /* actors: matrix+light, colours+palettes, submission */
 #define STAT_MARK(i) do { const uint64_t n_ = get_ticks(); render_stat_time[i] += n_ - stat_t; stat_t = n_; } while (0)
 #else
 #define STAT_MARK(i) do { } while (0)
@@ -55,7 +54,6 @@ static render_options_t opt;
 static float opt_near = RENDER_NEAR, opt_far = 800.0f;
 static render_counts_t counts;
 static uint16_t *chunk_tris;            /* per chunk: its static batches' triangles */
-static uint8_t *chunk_specular;         /* per chunk: whether it has specular batches */
 
 static uint8_t *file;
 static const uint8_t *blob;
@@ -82,10 +80,8 @@ static mat_rec_t mat_at(uint32_t i) {
     return m;
 }
 static batch_rec_t batch_at(uint32_t i) {
-    const uint8_t *p = batch_table + i * 44;
-    return (batch_rec_t){ p[0], p[1], be16(p + 2), be16(p + 4), be16(p + 6), be32(p + 8), be32(p + 12),
-                          { bef(p + 16), bef(p + 20), bef(p + 24) }, p[28], p[29], p[30], p[31],
-                          { bef(p + 32), bef(p + 36), bef(p + 40) } };
+    const uint8_t *p = batch_table + i * 16;
+    return (batch_rec_t){ p[0], p[1], be16(p + 2), be16(p + 4), be16(p + 6), be32(p + 8), be16(p + 12) };
 }
 
 /* The scene file stays open: its vertex section, in cell order after the
@@ -98,12 +94,12 @@ static void load_scene(const char *name) {
     assertf(scene_file, "%s missing", name);
     uint8_t h[20];
     fread(h, 1, 20, scene_file);
-    assertf(!memcmp(h, "SCN9", 4), "%s: not a scene file (SCN9: rebuild it)", name);
+    assertf(!memcmp(h, "SCNA", 4), "%s: not a scene file (SCNA: rebuild it)", name);
     nmat = be32(h + 4); nbatch = be32(h + 8); nchunk = be32(h + 12);
     uint8_t c[4];
     fseek(scene_file, 84, SEEK_SET); fread(c, 1, 4, scene_file);
     nset = be32(c);
-    uint32_t table = 88 + nmat * 16 + nbatch * 44 + 256 * 4 + nchunk * 28 + nset * 32 + nchunk * 12;
+    uint32_t table = 88 + nmat * 16 + nbatch * 16 + 256 * 4 + nchunk * 28 + nset * 32 + nchunk * 12;
     table += (16 - table % 16) % 16;
     /* Everything before the first batch's vertices stays in memory. */
     uint8_t v[4] = { 0 };
@@ -119,7 +115,7 @@ static void load_scene(const char *name) {
     focus[0] = bef(cam + 48); focus[1] = bef(cam + 52); center[0] = bef(cam + 56); center[1] = bef(cam + 60);
     mat_table = file + 88;
     batch_table = mat_table + nmat * 16;
-    cell_table = batch_table + nbatch * 44;
+    cell_table = batch_table + nbatch * 16;
     chunk_table = cell_table + 256 * 4;
     set_table = chunk_table + nchunk * 28;
     origin_table = set_table + nset * 32;
@@ -131,7 +127,7 @@ static void load_scene(const char *name) {
 /* Whether a chunk's box can be on screen: not when all its corners are behind
  * the near plane or beyond one side of the view (the arcade's projection,
  * x = 248 + f x / z over 496 columns and y over 384 rows, with a margin). */
-static int chunk_visible(const uint8_t *chunk, const float m[12], float f, float centre_y) {
+static int chunk_visible(const uint8_t *chunk, const float m[12], float f, float centre_y, float *nearest_out) {
     float nearest = 1e30f;
     float lo[3], hi[3];
     for (int a = 0; a < 3; ++a) { lo[a] = bef(chunk + 4 + 4 * a); hi[a] = bef(chunk + 16 + 4 * a); }
@@ -149,6 +145,7 @@ static int chunk_visible(const uint8_t *chunk, const float m[12], float f, float
         above += v[1] > ky_up * v[2];
         below += v[1] < -ky_down * v[2];
     }
+    *nearest_out = nearest;
     return behind < 8 && left < 8 && right < 8 && above < 8 && below < 8 && nearest < opt_far;
 }
 
@@ -172,28 +169,6 @@ static uint32_t solid_rgba(const mat_rec_t *m, unsigned luma) {
     const uint8_t *ramps = m->ramps;
     const unsigned l = luma >> 2;
     return (uint32_t)ramps[l] << 24 | (uint32_t)ramps[64 + l] << 16 | (uint32_t)ramps[128 + l] << 8 | 0xff;
-}
-
-/* Face light with the specular term, for this view: lighting.h. The face is
- * lit when n.L and n.p agree in sign, p from the camera to the face (here
- * the group's centre: view-space z of the normal times the centre's depth
- * is not enough, the side is n . (centre - eye)). */
-static unsigned specular_luma(const batch_rec_t *b, const float view[12], const float eye[3]) {
-    const float *n = b->n, *L = RACE_LIGHT;
-    const float dotl = n[0] * L[0] + n[1] * L[1] + n[2] * L[2];
-    const float dotp = n[0] * (b->centre[0] - eye[0]) + n[1] * (b->centre[1] - eye[1]) + n[2] * (b->centre[2] - eye[2]);
-    const float nz = view[2] * n[0] + view[5] * n[1] + view[8] * n[2];
-    const float lz = view[2] * L[0] + view[5] * L[1] + view[8] * L[2];
-    float luminance = (dotl * dotp < 0 ? 0.0f : (dotl < 0 ? -dotl : dotl)) * b->diffuse + b->ambient;
-    float s = 2.0f * dotl * nz - lz;
-    if (s < 0 || b->control == 0) s = 0;
-    if (b->control >> 1) s *= s;
-    if (b->control >> 2) s *= s;
-    if ((b->control + 1) >> 3) s *= s;
-    luminance += s * b->scale;
-    if (luminance < 0) luminance = 0;
-    if (luminance > 255) luminance = 255;
-    return (unsigned)luminance;
 }
 
 /* ---- Projection ------------------------------------------------------------ */
@@ -534,27 +509,19 @@ static rspq_block_t *texture_block(const mat_rec_t *m) {
 static uint16_t *static_palettes;       /* 16 entries a batch, uncached */
 static const uint16_t *static_palettes_end;
 static uint8_t *solid_vertices;         /* recoloured copies of solid batches' vertices, uncached */
-/* The specular batches': per frame in flight, an arena for the frame's
- * visible ones (each batch's place in it in `place`, for that frame). */
-enum { SPEC_PALETTES = 640, SPEC_VERTEX_BYTES = 24 * 1024, SPEC_SKIPPED = 0xffffffffu };
-static uint16_t *spec_palettes;         /* RING x SPEC_PALETTES palettes */
-static uint8_t *spec_vertices;          /* RING x SPEC_VERTEX_BYTES */
-static uint32_t spec_pal_used, spec_vertex_used, spec_pal_peak, spec_vertex_peak;
 static uint32_t *place;                 /* each batch's place in its buffer */
 
 static void draw_batch(draw_state_t *st, uint32_t i, const uint16_t *pal, const uint16_t *pal_end, const void *verts,
-                       int modulate) {
+                       int modulate, unsigned quads) {
     const batch_rec_t b = batch_at(i);
 #ifdef RENDER_STATS
     ++render_stat_batches; render_stat_tris += b.tris;
 #endif
     const mat_rec_t m = mat_at(b.material);
     use_material(st, &m, modulate, pal, pal_end);
-    t3d_vert_load((const T3DVertPacked *)verts, 0, b.verts);
     /* Four vertices a quad (convert_cells.py): one command for the batch. */
-#ifndef RENDER_NO_TRIS
-    t3d_quad_draw_unindexed(0, b.tris);
-#endif
+    t3d_vert_load((const T3DVertPacked *)verts, 0, quads * 4);
+    t3d_quad_draw_unindexed(0, quads);
     t3d_tri_sync();
     block_cap();
 }
@@ -570,8 +537,9 @@ static void *recolour(const batch_rec_t *b, const uint8_t *src, uint32_t rgba, u
     return dst;
 }
 
-/* A chunk's static batches; `verts`: its cell's vertices, from blob offset `lo`. */
-static rspq_block_t *record_cell(uint32_t first, uint32_t count, const uint8_t *verts, uint32_t lo) {
+/* A chunk's static batches; `verts`: its cell's vertices, from blob offset `lo`. far: only each batch's first
+ * `far` quads (the chunk seen from beyond FAR_DISTANCE). */
+static rspq_block_t *record_cell(uint32_t first, uint32_t count, const uint8_t *verts, uint32_t lo, int far) {
     rspq_block_begin();
     rdpq_mode_begin();
     rdpq_mode_filter(opt.point_filter ? FILTER_POINT : FILTER_BILINEAR);
@@ -582,7 +550,8 @@ static rspq_block_t *record_cell(uint32_t first, uint32_t count, const uint8_t *
     int in_decal = 0;
     for (uint32_t i = first; i < first + count; ++i) {
         const batch_rec_t b = batch_at(i);
-        if (b.kind == KIND_SPECULAR) continue;
+        const unsigned quads = far ? b.far : b.tris;
+        if (!quads) continue;
         /* A chunk's decals come after its other batches (convert_cells.py sorts by kind). */
         if (KIND_IS_DECAL(b.kind) && !in_decal) {
             rdpq_mode_begin();
@@ -596,10 +565,8 @@ static rspq_block_t *record_cell(uint32_t first, uint32_t count, const uint8_t *
                 use_set(&st, b.material, static_palettes + set_place[b.material] * 16);
                 st.material = (const void *)(uintptr_t)(b.material + 1);
             }
-            t3d_vert_load((const T3DVertPacked *)(verts + (b.vert_off - lo)), 0, b.verts);
-#ifndef RENDER_NO_TRIS
-            t3d_quad_draw_unindexed(0, b.tris);
-#endif
+            t3d_vert_load((const T3DVertPacked *)(verts + (b.vert_off - lo)), 0, quads * 4);
+            t3d_quad_draw_unindexed(0, quads);
             t3d_tri_sync();
             block_cap();
             continue;
@@ -608,8 +575,8 @@ static rspq_block_t *record_cell(uint32_t first, uint32_t count, const uint8_t *
         /* Static batches carry their faces' colours in their vertices (convert_cells.py): solid ones
          * exactly, textured ones as each face's light over the palette's. */
         if (m.flags & MAT_TEXTURED)
-            draw_batch(&st, i, static_palettes + place[i] * 16, static_palettes_end, verts + (b.vert_off - lo), 1);
-        else draw_batch(&st, i, NULL, NULL, verts + (b.vert_off - lo), 0);
+            draw_batch(&st, i, static_palettes + place[i] * 16, static_palettes_end, verts + (b.vert_off - lo), 1, quads);
+        else draw_batch(&st, i, NULL, NULL, verts + (b.vert_off - lo), 0, quads);
     }
     if (in_decal) {
         rdpq_mode_begin();
@@ -765,7 +732,13 @@ struct instance {
     uint8_t *verts[ACT_VERT_RING];
     uint16_t *pals[ACT_VERT_RING];
     rspq_block_t *block[ACT_VERT_RING];
+    uint32_t bytes;             /* about what it holds: its vertex and palette copies, its blocks */
 };
+/* The instances' memory: past ACT_BUDGET, those of meshes not drawn in the last two frames go first (the attract
+ * draws hundreds of meshes, some of hundreds of vertices, in a few seconds). */
+enum { ACT_BUDGET = 1280 * 1024 };
+static uint32_t act_bytes;
+static void instances_evict_idle(uint32_t frame, uint32_t idle);
 
 static rspq_block_t *record_instance(unsigned mi, const uint8_t *verts, const uint16_t *pals, unsigned npal) {
     const amesh_t mesh = amesh_at(mi);
@@ -809,13 +782,15 @@ static rspq_block_t *record_instance(unsigned mi, const uint8_t *verts, const ui
     return rspq_block_end();
 }
 
-static struct instance *instance_get(unsigned mi, unsigned draw) {
+static struct instance *instance_get(unsigned mi, unsigned draw, uint32_t frame) {
     if (draw >= act.instances[mi]) {
         const amesh_t mesh = amesh_at(mi);
         const size_t one = (size_t)mesh.nverts * 16;
         unsigned npal = 0;
         for (unsigned bi = 0; bi < mesh.nbatch; ++bi)
             npal += (mat_read(act.mats, act.data, abatch_at(mesh.first_batch + bi).material & 0x7fff).flags & MAT_TEXTURED) != 0;
+        const uint32_t need = ACT_VERT_RING * ((uint32_t)one + npal * 32 + 16 + mesh.nbatch * 160u + 512);
+        if (act_bytes + need > ACT_BUDGET) instances_evict_idle(frame, 2);
         act.buffers[mi] = realloc(act.buffers[mi], (draw + 1) * sizeof *act.buffers[mi]);
         struct instance *in = &act.buffers[mi][draw];
         for (unsigned k = 0; k < ACT_VERT_RING; ++k) {
@@ -829,6 +804,8 @@ static struct instance *instance_get(unsigned mi, unsigned draw) {
             in->pals[k] = memalign(16, npal * 32 + 16);
             in->block[k] = record_instance(mi, in->verts[k], in->pals[k], npal);
         }
+        in->bytes = need;
+        act_bytes += need;
         act.instances[mi] = draw + 1;
     }
     return &act.buffers[mi][draw];
@@ -838,9 +815,9 @@ static struct instance *instance_get(unsigned mi, unsigned draw) {
  * through many: each car's levels of detail, the wrecks), long after the RSP
  * last read them. */
 enum { ACT_IDLE_FRAMES = 60 };
-static void instances_evict(uint32_t frame, int all) {
+static void instances_evict_idle(uint32_t frame, uint32_t idle) {
     for (uint32_t mi = 0; mi < act.nmesh; ++mi) {
-        if (!act.instances[mi] || (!all && (frame - act.last_drawn[mi] < ACT_IDLE_FRAMES ||
+        if (!act.instances[mi] || (idle && (frame - act.last_drawn[mi] < idle ||
                                             !rdp_done_with(act.last_drawn[mi])))) continue;
         for (unsigned d = 0; d < act.instances[mi]; ++d) {
             struct instance *in = &act.buffers[mi][d];
@@ -849,12 +826,14 @@ static void instances_evict(uint32_t frame, int all) {
                 free(in->verts[k]);
                 free(in->pals[k]);
             }
+            act_bytes -= in->bytes;
         }
         free(act.buffers[mi]);
         act.buffers[mi] = NULL;
         act.instances[mi] = 0;
     }
 }
+static void instances_evict(uint32_t frame, int all) { instances_evict_idle(frame, all ? 0 : ACT_IDLE_FRAMES); }
 
 /* The light of a face (lighting.h upstream). Lo: the race light, To: the
  * object-to-view translation, Z: the view's depth axis, all in the object's
@@ -947,7 +926,7 @@ static void draw_objects(const render_object_t *objects, unsigned count, const f
 
         /* Colours: solid faces exactly; textured batches get the palette of
          * their brightest face and each face a shade relative to it. */
-        struct instance *in = instance_get(mi, act.drawn[mi]++);
+        struct instance *in = instance_get(mi, act.drawn[mi]++, frame);
         act.last_drawn[mi] = frame;
         uint8_t *verts = in->verts[ring];
         uint16_t *pals = in->pals[ring], *pal_first = pals;
@@ -991,7 +970,8 @@ static T3DViewport viewport;
  * a chunk's vertices relative to its origin; the view holds only the rotation): the RSP's 16.16 matrices
  * then see small numbers near the camera, where their rounding would show as polygons wobbling. */
 static T3DMat4FP *chunk_mats;
-static rspq_block_t **chunks;
+static rspq_block_t **chunks, **chunks_far;   /* per chunk: all its faces; without its small faces */
+enum { FAR_DISTANCE = 200 };                    /* convert_cells.py's FAR_DISTANCE */
 static rspq_block_t *frame_blocks[RING];
 static uint32_t frame_count;
 static unsigned cells_drawn;
@@ -1064,7 +1044,8 @@ static void cell_free(unsigned c) {
     const unsigned first = be16(cell_table + 4 * c), count = be16(cell_table + 4 * c + 2);
     for (unsigned k = first; k < first + count; ++k) {
         if (chunks[k]) rspq_block_free(chunks[k]);
-        chunks[k] = NULL;
+        if (chunks_far[k]) rspq_block_free(chunks_far[k]);
+        chunks[k] = chunks_far[k] = NULL;
     }
     free(cc->verts);
     cc->verts = NULL;
@@ -1110,14 +1091,11 @@ static int cell_load(unsigned c, uint32_t frame) {
     data_cache_hit_writeback(verts, bytes);
     for (unsigned k = first; k < first + count; ++k) {
         const uint8_t *ch = chunk_table + 28 * k;
-        chunks[k] = record_cell(be16(ch), be16(ch + 2), verts, lo);
+        chunks[k] = record_cell(be16(ch), be16(ch + 2), verts, lo, 0);
+        chunks_far[k] = record_cell(be16(ch), be16(ch + 2), verts, lo, 1);
         unsigned tris = 0;
-        chunk_specular[k] = 0;
-        for (unsigned i = be16(ch); i < be16(ch) + be16(ch + 2); ++i) {
-            const batch_rec_t b = batch_at(i);
-            tris += b.tris * 2u;   /* quads (convert_cells.py) */
-            chunk_specular[k] |= b.kind == KIND_SPECULAR;
-        }
+        for (unsigned i = be16(ch); i < be16(ch) + be16(ch + 2); ++i)
+            tris += batch_at(i).tris * 2u;   /* quads (convert_cells.py) */
         chunk_tris[k] = (uint16_t)(tris > 65535 ? 65535 : tris);
     }
     sys_get_heap_stats(&h1);
@@ -1135,14 +1113,13 @@ static void unload_course(void) {
     for (unsigned s = 0; s < RING; ++s) if (frame_blocks[s]) { rspq_block_free(frame_blocks[s]); frame_blocks[s] = NULL; }
     for (unsigned c = 0; c < 256; ++c) if (cell_cache[c].verts) cell_free(c);
     free(chunks); chunks = NULL;
+    free(chunks_far); chunks_far = NULL;
     free(chunk_tris); chunk_tris = NULL;
-    free(chunk_specular); chunk_specular = NULL;
     free_uncached(chunk_mats); chunk_mats = NULL;
     fclose(scene_file); scene_file = NULL;
     for (uint32_t i = 0; i < nmat; ++i) if (tex_blocks[i]) rspq_block_free(tex_blocks[i]);
     free(tex_blocks); tex_blocks = NULL;
     free(place); free(set_place); set_place = NULL; free_uncached(static_palettes); free_uncached(solid_vertices);
-    free(spec_palettes); free(spec_vertices);
     free(file); file = NULL;
     free(sky.file); sky.file = NULL;
 }
@@ -1158,9 +1135,8 @@ void render_course(const char *scene, const char *sky_name) {
     { heap_stats_t h; sys_get_heap_stats(&h); debugf("RENDER scene and sky files: heap %d KiB\n", h.used / 1024); }
 #endif
 
-    /* Colours. Each batch gets a place in a compact buffer of its kind:
-     * static textured, a palette; the specular ones, per frame, three frames
-     * in flight. Static solid batches carry their colours in their vertices. */
+    /* Colours. Each textured batch gets a palette in one compact buffer; solid
+     * batches carry their colours in their vertices. */
     place = malloc(nbatch * sizeof *place);
     uint32_t npal = 0, nsolid = 0;
     for (uint32_t i = 0; i < nbatch; ++i) {
@@ -1169,21 +1145,19 @@ void render_course(const char *scene, const char *sky_name) {
         const int textured = (mat_at(b.material).flags & MAT_TEXTURED) != 0;
         /* A batch split from the one before (same material, same light: convert_cells.py splits by vertex
          * count) shares its palette: no new palette for the RDP to select. */
-        if (b.kind != KIND_SPECULAR && textured && i > 0 && batch_at(i - 1).material == b.material &&
+        if (textured && i > 0 && batch_at(i - 1).material == b.material &&
             batch_at(i - 1).luma == b.luma && batch_at(i - 1).kind == b.kind)
             place[i] = place[i - 1];
-        else place[i] = b.kind != KIND_SPECULAR && textured ? npal++ : 0;
+        else place[i] = textured ? npal++ : 0;
     }
     set_place = malloc(nset * sizeof *set_place + 1);
     for (uint32_t s2 = 0; s2 < nset; ++s2) { set_place[s2] = (uint16_t)npal; npal += set_table[32 * s2]; }
     static_palettes = malloc_uncached_aligned(16, npal * 32 + 1);
     static_palettes_end = static_palettes + npal * 16;
     solid_vertices = malloc_uncached_aligned(16, nsolid + 1);
-    spec_palettes = memalign(16, RING * SPEC_PALETTES * 32);     /* cached: written back when filled */
-    spec_vertices = memalign(16, RING * SPEC_VERTEX_BYTES);
     for (uint32_t i = 0; i < nbatch; ++i) {
         const batch_rec_t b = batch_at(i);
-        if (b.kind == KIND_SPECULAR || KIND_IS_SET(b.kind)) continue;
+        if (KIND_IS_SET(b.kind)) continue;
         const mat_rec_t m = mat_at(b.material);
         if (m.flags & MAT_TEXTURED) palette(&m, b.luma, static_palettes + place[i] * 16);
     }
@@ -1200,14 +1174,12 @@ void render_course(const char *scene, const char *sky_name) {
     rspq_block_t **texs = calloc(nmat, sizeof *texs);
     for (uint32_t i = 0; i < nmat; ++i) {
         const mat_rec_t m = mat_at(i);
-#ifndef RENDER_NO_TEXBLOCKS
         if (m.flags & MAT_TEXTURED) texs[i] = texture_block(&m);
-#endif
     }
     tex_blocks = texs;
     chunks = calloc(nchunk, sizeof *chunks);
+    chunks_far = calloc(nchunk, sizeof *chunks_far);
     chunk_tris = calloc(nchunk, sizeof *chunk_tris);
-    chunk_specular = calloc(nchunk, 1);
     chunk_mats = malloc_uncached(RING * (nchunk ? nchunk : 1) * sizeof(T3DMat4FP));
 #ifdef RENDER_MEMORY
     { heap_stats_t h; sys_get_heap_stats(&h); debugf("RENDER before blocks: heap %d KiB (scene file, buffers)\n", h.used / 1024);
@@ -1222,57 +1194,6 @@ void render_course(const char *scene, const char *sky_name) {
     sys_get_heap_stats(&heap);
     debugf("RENDER course %s: materials=%lu batches=%lu chunks=%lu; heap %d KiB used of %d KiB\n", scene,
            (unsigned long)nmat, (unsigned long)nbatch, (unsigned long)nchunk, heap.used / 1024, heap.total / 1024);
-}
-
-/* A chunk's specular batches, lit for this view (first every colour, then
- * the draws: palettes go in banks). */
-static void draw_specular(uint32_t first, uint32_t count, const struct cell_cache *cc, const float m[12],
-                          const float eye[3], uint32_t slot, T3DMat4FP *model) {
-    uint16_t *pal_first = NULL, *pal_end = NULL;
-    int any = 0;
-    for (uint32_t i = first; i < first + count; ++i) {
-        const batch_rec_t b = batch_at(i);
-        if (b.kind != KIND_SPECULAR) continue;
-        const mat_rec_t mt = mat_at(b.material);
-        const int textured = (mt.flags & MAT_TEXTURED) != 0;
-        /* A place in this frame's arena (one too full leaves the rest out: it is sized well past the
-         * most a view has shown, RENDER_STATS logs the peak). */
-        if (textured ? spec_pal_used >= SPEC_PALETTES : spec_vertex_used + b.verts * 16u > SPEC_VERTEX_BYTES) {
-            place[i] = SPEC_SKIPPED;
-            continue;
-        }
-        place[i] = textured ? spec_pal_used++ : spec_vertex_used;
-        if (!textured) spec_vertex_used += b.verts * 16u;
-        any = 1;
-        const unsigned luma = specular_luma(&b, m, eye);
-        if (textured) {
-            uint16_t *pal = spec_palettes + (slot * SPEC_PALETTES + place[i]) * 16;
-            palette(&mt, luma, pal);
-            if (!pal_first) pal_first = pal;
-            pal_end = pal + 16;
-        } else {
-            uint8_t *dst = spec_vertices + slot * SPEC_VERTEX_BYTES + place[i];
-            recolour(&b, cc->verts + (b.vert_off - cc->lo), solid_rgba(&mt, luma), dst);
-            data_cache_hit_writeback(dst, b.verts * 16u);
-        }
-    }
-    if (!any) return;
-    if (pal_first) data_cache_hit_writeback(pal_first, (pal_end - pal_first) * 2);
-    t3d_matrix_push(model);
-    rdpq_mode_begin();
-    rdpq_mode_filter(opt.point_filter ? FILTER_POINT : FILTER_BILINEAR);
-    rdpq_mode_zbuf(!opt.no_zbuf, !opt.no_zbuf);
-    rdpq_mode_end();
-    draw_state_t st = DRAW_STATE_INIT;
-    for (uint32_t i = first; i < first + count; ++i) {
-        const batch_rec_t b = batch_at(i);
-        if (b.kind != KIND_SPECULAR || place[i] == SPEC_SKIPPED) continue;
-        if (mat_at(b.material).flags & MAT_TEXTURED)
-            draw_batch(&st, i, spec_palettes + (slot * SPEC_PALETTES + place[i]) * 16, pal_end,
-                       cc->verts + (b.vert_off - cc->lo), 0);
-        else draw_batch(&st, i, NULL, NULL, spec_vertices + slot * SPEC_VERTEX_BYTES + place[i], 0);
-    }
-    t3d_matrix_pop(1);
 }
 
 #ifdef RENDER_RDPLOG
@@ -1358,16 +1279,11 @@ void render_begin(const render_frame_t *f) {
     t3d_light_set_ambient(ambient);
     t3d_light_set_count(0);
     const uint32_t slot = frame_count % RING;
-    spec_pal_used = spec_vertex_used = 0;
     cells_drawn = 0;
     /* The scenery's chunk blocks run directly (one command each). The frame's
-     * dynamic commands (the specular batches, the objects) go into a block of
-     * their own, run once and freed when the slot comes round again:
-     * recording never waits for the RSP, so the CPU goes on (to the next
-     * gameplay ticks) while the RSP draws. */
-    static uint16_t visible_chunks[1024];
-    static uint8_t visible_cells[1024];
-    unsigned nvisible = 0;
+     * 2D overlay goes into a block of its own, run once and freed when the slot
+     * comes round again: recording never waits for the RSP, so the CPU goes on
+     * (to the next gameplay ticks) while the RSP draws. */
     for (int w = 0; w < 8 && f->cells && !opt.no_scenery; ++w) {
         const uint32_t bits = f->cells[w];
         for (int bit = 0; bit < 32; ++bit) {
@@ -1378,16 +1294,14 @@ void render_begin(const render_frame_t *f) {
             ++cells_drawn;
             for (unsigned k = first_chunk; k < first_chunk + chunk_count; ++k) {
                 const uint8_t *ch = chunk_table + 28 * k;
-                if (!chunk_visible(ch, m, f->focus, f->centre_y)) continue;
+                float nearest;
+                if (!chunk_visible(ch, m, f->focus, f->centre_y, &nearest)) continue;
                 T3DMat4FP *cm = &chunk_mats[slot * nchunk + k];
                 chunk_matrix(cm, k, eye);
                 t3d_matrix_push(cm);
-                rspq_block_run(chunks[k]);
+                rspq_block_run(nearest > FAR_DISTANCE ? chunks_far[k] : chunks[k]);
                 t3d_matrix_pop(1);
                 ++counts.chunks; counts.static_tris += chunk_tris[k];
-                if (chunk_specular[k] && nvisible < 1024) {
-                    visible_cells[nvisible] = (uint8_t)c; visible_chunks[nvisible++] = (uint16_t)k;
-                }
 #ifdef RENDER_STATS
                 for (unsigned i = be16(ch); i < be16(ch) + be16(ch + 2); ++i) {
                     const batch_rec_t b = batch_at(i);
@@ -1414,16 +1328,7 @@ void render_begin(const render_frame_t *f) {
     PASS_MARK(3);
     rspq_block_begin();
 #ifdef RENDER_STATS
-    const uint64_t s0 = get_ticks();
-#endif
-    for (unsigned v = 0; v < nvisible; ++v) {
-        const uint8_t *ch = chunk_table + 28 * visible_chunks[v];
-        draw_specular(be16(ch), be16(ch + 2), &cell_cache[visible_cells[v]], m, eye, slot,
-                      &chunk_mats[slot * nchunk + visible_chunks[v]]);
-    }
-#ifdef RENDER_STATS
     const uint64_t s1 = get_ticks();
-    render_stat_spec += s1 - s0;
 #endif
     if (f->overlay) f->overlay(f->overlay_arg);
 #ifdef RENDER_STATS
@@ -1454,14 +1359,6 @@ unsigned render_pass_times(float ms[RENDER_PASSES]) {
 }
 
 void render_end(void) {
-    if (spec_pal_used > spec_pal_peak || spec_vertex_used > spec_vertex_peak) {
-        if (spec_pal_used > spec_pal_peak) spec_pal_peak = spec_pal_used;
-        if (spec_vertex_used > spec_vertex_peak) spec_vertex_peak = spec_vertex_used;
-#if defined(RENDER_MEMORY) || defined(RENDER_STATS)
-        debugf("RENDER specular arena peak: %lu of %u palettes, %lu of %u vertex bytes\n", (unsigned long)spec_pal_peak,
-               SPEC_PALETTES, (unsigned long)spec_vertex_peak, SPEC_VERTEX_BYTES);
-#endif
-    }
     rdpq_detach_cb(frame_drawn, &frame_info[frame_count % PASS_SLOTS]);
     ++frame_count;
 #ifdef RENDER_RDPLOG

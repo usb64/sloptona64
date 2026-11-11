@@ -26,9 +26,7 @@ is the side the cameras of CAMERA_PATH (tools/scene/camera_path.py) see it
 from, nearer cameras counting more. Faces with a specular term (mode bit 0,
 nonzero control), which depends on the view, get that term averaged over the
 camera path's views and are drawn as static scenery (baked_specular): lighting
-them every frame cost the N64 more time than the race. --live-specular keeps
-them lit per frame on the N64, side included, from their group's normal and
-centre.
+them every frame cost the N64 more time than the race.
 
 Textures: CI4, the arcade's own 4-bit texels; above --max-texels (TMEM holds
 4096 CI4 texels with a palette) reduced by halving the longer side, sampling.
@@ -52,8 +50,8 @@ materials, batches and chunks, 1/scale), camera, the count of texture sets,
 materials, batches, a 256-entry cell table (first chunk, chunks), the chunks
 (first batch, batches, box min and max), the texture sets (32 bytes each:
 count, then 7 x (material, top luma)), each chunk's origin (3 int32, in the file's
-units: its vertices are stored relative to it). A batch's kind: 0 static, 1 specular,
-2 static decal, 3 static texture set, 4 decal texture set (material field:
+units: its vertices are stored relative to it). A batch's kind: 0 static (1, once
+the specular faces lit per frame, is no longer made), 2 static decal, 3 static texture set, 4 decal texture set (material field:
 the set). A batch record's triangle field counts its quads: its vertices are
 four per quad (tiny3d's unindexed quads, one command per vertex load).
 Every output is ROM-derived: build/ only.
@@ -68,6 +66,11 @@ import numpy as np
 
 RACE_LIGHT = np.array([-0.45, -0.89, -0.45])
 MAX_BATCH_VERTICES = 64
+# Far detail: a face smaller than this (its longest edge, world units) is under about 2 N64 pixels beyond
+# FAR_DISTANCE (the arcade's focus of about 280 at the N64's scale); a chunk whose nearest point is farther
+# is drawn without them (src/render/render.c, each batch's first `far` quads).
+FAR_DISTANCE = 200.0
+FAR_SIZE = FAR_DISTANCE * 2.0 / (280.0 * 320.0 / 496.0)
 CHUNKS = 1   # chunks per cell along x and z (1: per-batch RDP cost outweighs finer culling)
 GAMMA = [int(max((i - 64) * 255 / 191, 0)) for i in range(256)]
 
@@ -253,7 +256,7 @@ def camera_eyes(path, every=8):
     count = struct.unpack_from(">I", data, 4)[0]
     eyes, axes = [], []
     for i in range(0, count, every):
-        m = struct.unpack_from(">12f", data, 12 + i * 88)
+        m = struct.unpack_from(">12f", data, 12 + i * 92)
         r = np.array([[m[0], m[3], m[6]], [m[1], m[4], m[7]], [m[2], m[5], m[8]]])
         eyes.append(-r.T @ np.array(m[9:12]))
         axes.append(r[2])
@@ -287,6 +290,117 @@ def seen_side(fc, eyes):
     return 1 if votes > 0 else -1
 
 
+def _key(v):
+    return (round(v[0], 3), round(v[1], 3), round(v[2], 3))
+
+
+def _area2(poly):
+    p = np.array([v[:3] for v in poly])
+    return float(np.linalg.norm(sum(np.cross(p[k] - p[0], p[k + 1] - p[0]) for k in range(1, len(p) - 1))))
+
+
+def _uv_affine(poly, others, textured):
+    """Whether `others`' texture coordinates lie on the affine map poly's first non-collinear triple defines
+    (within an eighth of a texel: the arcade's unit)."""
+    if not textured:
+        return True
+    p = np.array([v[:3] for v in poly]); uv = np.array([v[3:5] for v in poly], float)
+    for k in range(2, len(p)):
+        e1, e2 = p[1] - p[0], p[k] - p[0]
+        if np.linalg.norm(np.cross(e1, e2)) > 1e-6:
+            break
+    else:
+        return False
+    basis = np.array([e1, e2]).T                      # 3x2
+    duv = np.array([uv[1] - uv[0], uv[k] - uv[0]])    # 2x2 (rows: e1, e2)
+    for v in others:
+        coef, *_ = np.linalg.lstsq(basis, np.array(v[:3]) - p[0], rcond=None)
+        want = uv[0] + coef @ duv
+        if abs(want[0] - v[3]) > 1.0 or abs(want[1] - v[4]) > 1.0:
+            return False
+    return True
+
+
+def _convex_planar(poly, normal):
+    """Convex and turning one way in the plane of `normal`; collinear points already dropped."""
+    p = np.array([v[:3] for v in poly]); sign = 0
+    for k in range(len(p)):
+        c = float(np.cross(p[(k + 1) % len(p)] - p[k], p[(k + 2) % len(p)] - p[(k + 1) % len(p)]) @ normal)
+        if abs(c) < 1e-9:
+            return False
+        if sign and (c > 0) != (sign > 0):
+            return False
+        sign = c
+    return True
+
+
+def _drop_collinear(poly):
+    out = list(poly)
+    changed = True
+    while changed and len(out) > 3:
+        changed = False
+        for k in range(len(out)):
+            a, b, c = (np.array(out[(k + j) % len(out)][:3]) for j in range(3))
+            if np.linalg.norm(np.cross(b - a, c - b)) < 1e-6 * max(1.0, np.linalg.norm(c - a) ** 2):
+                del out[(k + 1) % len(out)]
+                changed = True
+                break
+    return out
+
+
+def merge_faces(flist, textured, limit=512 * 8):
+    """Lossless simplification of one batch's faces (one material, one light): zero-area and duplicate faces
+    out, then neighbours merged while the result is one convex planar polygon of at most 4 vertices whose
+    texture coordinates follow one affine map (so it draws exactly the same) and fit tiny3d's range."""
+    seen, faces = set(), []
+    for fc in flist:
+        if _area2(fc["v"]) < 1e-6:
+            continue
+        sig = (frozenset(_key(v) for v in fc["v"]), fc["luma"])
+        if sig in seen:
+            continue
+        seen.add(sig)
+        faces.append(dict(fc))
+    merged = True
+    while merged:
+        merged = False
+        edges = {}
+        for i, fc in enumerate(faces):
+            n = len(fc["v"])
+            for k in range(n):
+                edges.setdefault((_key(fc["v"][k]), _key(fc["v"][(k + 1) % n])), []).append((i, k))
+        gone = set()
+        for i, fc in enumerate(faces):
+            if i in gone:
+                continue
+            a = fc["v"]
+            for k in range(len(a)):
+                hits = [(j, m) for j, m in edges.get((_key(a[(k + 1) % len(a)]), _key(a[k])), []) if j != i and j not in gone]
+                if len(hits) != 1:
+                    continue
+                j, m = hits[0]
+                other = faces[j]
+                if other["luma"] != fc["luma"] or float(np.dot(other["n"], fc["n"])) < 0.99999:
+                    continue
+                b = other["v"]
+                if max(abs(float(np.dot(np.array(v[:3]) - np.array(a[0][:3]), fc["n"]))) for v in b) > 1e-3:
+                    continue
+                # A's vertices up to the shared edge's start, B's from after its end round to before its start.
+                poly = [a[(k + 1 + t) % len(a)] for t in range(len(a))]           # starts at the edge's end
+                poly += [b[(m + 2 + t) % len(b)] for t in range(len(b) - 2)]      # B's other vertices
+                poly = _drop_collinear(poly)
+                if len(poly) > 4 or not _convex_planar(poly, fc["n"]) or not _uv_affine(a, b, textured):
+                    continue
+                if textured and max(max(v[ax] for v in poly) - min(v[ax] for v in poly) for ax in (3, 4)) > limit:
+                    continue
+                faces[i] = dict(fc, v=poly)
+                gone.add(j)
+                merged = True
+                break
+        faces = [fc for i, fc in enumerate(faces) if i not in gone]
+    return faces
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("cells")
@@ -294,12 +408,7 @@ def main():
     ap.add_argument("camera_path")
     ap.add_argument("output")
     ap.add_argument("--max-texels", type=int, default=4096)
-    ap.add_argument("--live-specular", action="store_true",
-                    help="keep specular faces in batches lit per frame (default: baked, see baked_specular)")
     args = ap.parse_args()
-    if args.live_specular:
-        sys.exit("--live-specular: not with texture sets (SCN8); the renderer's specular path takes only "
-                 "single-material batches")
     cells = args.cells
     tables = Tables(args.video)
 
@@ -356,19 +465,24 @@ def main():
             continue
         mi = material(h)
         dotl = float(fc["n"] @ RACE_LIGHT)
-        specular = (fc["mode"] & 1) and fc["spec_control"] and fc["spec_scale"]
         side = seen_side(fc, eyes)
         base = (abs(dotl) if dotl * side >= 0 else 0.0) * fc["diffuse"] + fc["ambient"]
-        if specular and not args.live_specular:
+        if (fc["mode"] & 1) and fc["spec_control"] and fc["spec_scale"]:
             base += baked_specular(fc, dotl, eyes, axes)
-            specular = False
-        if specular:
-            n = tuple(round(float(x), 1) for x in fc["n"])
-            key = (fc["unit"], 1, mi, n, fc["diffuse"], fc["ambient"], fc["spec_control"], fc["spec_scale"])
-        else:
-            fc["luma"] = int(max(0, min(255, base)))
-            key = (fc["unit"], 2 if fc["decal"] else 0, mi)
-        batches.setdefault(key, []).append(fc)
+        fc["luma"] = int(max(0, min(255, base)))
+        batches.setdefault((fc["unit"], 2 if fc["decal"] else 0, mi), []).append(fc)
+
+    # Lossless simplification per batch (merge_faces): same material, kind and light.
+    before = sum(len(fl) for fl in batches.values())
+    tris_before = sum(len(fc["v"]) - 2 for fl in batches.values() for fc in fl)
+    for key in list(batches):
+        batches[key] = merge_faces(batches[key], materials[key[2]]["textured"])
+    print("merged: faces %d -> %d, triangles %d -> %d" % (before, sum(len(fl) for fl in batches.values()), tris_before,
+          sum(len(fc["v"]) - 2 for fl in batches.values() for fc in fl)))
+    faces = [fc for fl in batches.values() for fc in fl]
+    for fc in faces:
+        p = np.array([v[:3] for v in fc["v"]])
+        fc["size"] = max(float(np.linalg.norm(p[(k + 1) % len(p)] - p[k])) for k in range(len(p)))
 
     # Each chunk's vertices are stored relative to its own origin (the centre of its box, in the file's
     # units): the N64's RSP transforms 16-bit positions through 16.16 fixed-point matrices, whose rounding
@@ -391,13 +505,18 @@ def main():
 
     def emit(cell, kind, mi, light, faces_of):
         """faces_of: (face, material, top, tile) in drawing order; batches of
-        up to MAX_BATCH_VERTICES vertices (quads of 4)."""
+        up to MAX_BATCH_VERTICES vertices (quads of 4). The faces at least
+        FAR_SIZE long come first, so a batch's first `far` quads are what is
+        drawn far away."""
         chunk_v = []
+        far = [0]
 
         def flush():
             if chunk_v:
-                out_batches.append((cell, kind, mi, light, list(chunk_v), len(chunk_v) // 4))
+                out_batches.append((cell, kind, mi, light, list(chunk_v), len(chunk_v) // 4, far[0]))
             chunk_v.clear()
+            far[0] = 0
+        faces_of = [e for e in faces_of if e[0]["size"] >= FAR_SIZE] + [e for e in faces_of if e[0]["size"] < FAR_SIZE]
         for fc, fmi, top, tile in faces_of:
             m = materials[fmi]
             n = len(fc["v"])
@@ -430,6 +549,8 @@ def main():
                       for (x, y, z, _, _), u, v in zip(fc["v"], us, vs)]
             for quad in order:
                 chunk_v.extend(points[i] for i in quad)
+                if fc["size"] >= FAR_SIZE:
+                    far[0] += 1
         flush()
 
     def tmem_bytes(m):
@@ -503,7 +624,7 @@ def main():
                 | (16 if h0 & 0x100 else 0) | (32 if h0 & 0x200 else 0)
         mat_records.append(struct.pack(">HHHHII", w, hh, flags, 0, ramp_off, texel_off))
     batch_records = []
-    for cell, kind, mi, light, verts, quads in out_batches:
+    for cell, kind, mi, light, verts, quads, far in out_batches:
         align(16)
         vert_off = len(blob)
         if len(verts) % 2:
@@ -511,10 +632,7 @@ def main():
         for a, b in zip(verts[0::2], verts[1::2]):
             blob += struct.pack(">hhhHhhhHII", a[0], a[1], a[2], 0, b[0], b[1], b[2], 0, a[5], b[5])
             blob += struct.pack(">hhhh", a[3], a[4], b[3], b[4])
-        tri_off = 0
-        luma, nx, ny, nz, diffuse, ambient, control, sscale, cx, cy, cz = light
-        batch_records.append(struct.pack(">BBHHHII3fBBBB3f", kind, luma, mi, len(verts), quads, vert_off, tri_off,
-                                         nx, ny, nz, diffuse, ambient, control, sscale, cx, cy, cz))
+        batch_records.append(struct.pack(">BBHHHIHH", kind, light[0], mi, len(verts), quads, vert_off, far, 0))
     # Chunks in unit order; per chunk its batches and the box of their faces.
     units = sorted({b[0] for b in out_batches})
     unit_box = {}
@@ -532,7 +650,7 @@ def main():
         assert idx == list(range(idx[0], idx[0] + len(idx)))
         lo, hi = unit_box[u]
         chunk_table += struct.pack(">HH6f", idx[0], len(idx), *lo, *hi)
-    header = struct.pack(">4sIIIf", b"SCN9", len(materials), len(out_batches), len(units), 1.0 / scale)
+    header = struct.pack(">4sIIIf", b"SCNA", len(materials), len(out_batches), len(units), 1.0 / scale)
     origin_table = b"".join(struct.pack(">3i", *unit_origin[u]) for u in units)
     camera = struct.pack(">12f2f2f", *matrix, *focus, *center)
     set_table = bytearray()
@@ -545,10 +663,9 @@ def main():
     pad = (-len(table)) % 16
     with open(args.output, "wb") as out:
         out.write(table + bytes(pad) + blob)
-    spec = [b for b in out_batches if b[1] == 1]
-    print("faces %d (skipped %d), materials %d, batches %d (%d specular), texture sets %d, vertices %d, triangles %d, "
+    print("faces %d (skipped %d), materials %d, batches %d, texture sets %d, vertices %d, triangles %d, "
           "scale %d, %d KiB"
-          % (len(faces), skipped, len(materials), len(out_batches), len(spec), len(texture_sets),
+          % (len(faces), skipped, len(materials), len(out_batches), len(texture_sets),
              sum(len(b[4]) for b in out_batches),
              2 * sum(b[5] for b in out_batches), scale, (len(table) + pad + len(blob)) // 1024))
 
