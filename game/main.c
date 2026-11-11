@@ -127,10 +127,16 @@ static race_input_t read_pad(int *start_latch) {
         if (pressed.d_up) toggle_change(toggle_at, 1);
         if (pressed.d_down) toggle_change(toggle_at, -1);
     }
-    /* VR1..VR4: race_view.h's held-button bits 1..4. */
     /* Manual: R one gear up, L one down (the D-pad's up and down too while the report is hidden). */
     r.shift = (int8_t)(pressed.r || (!report_on && pressed.d_up) ? 1 : pressed.l || (!report_on && pressed.d_down) ? -1 : 0);
-    r.views = (in.btn.c_left ? 2u : 0) | (in.btn.c_up ? 4u : 0) | (in.btn.c_right ? 8u : 0) | (in.btn.c_down ? 16u : 0);
+    /* The view buttons as the arcade holds them (upstream include/race_view.h, 53e120): VR1..VR3 bits 5..7, VR4 bit
+     * 16, START bit 4 (held: the views do not change, the CONDITION panel zooms). C-left, C-up, C-right, C-down are
+     * VR1..VR4. */
+    r.views = (in.btn.c_left ? 1u << 5 : 0) | (in.btn.c_up ? 1u << 6 : 0) | (in.btn.c_right ? 1u << 7 : 0) |
+              (in.btn.c_down ? 1u << 16 : 0) | (in.btn.start ? 1u << 4 : 0);
+#ifdef GAME_VIEW_TEST
+    r.views |= 1u << GAME_VIEW_TEST;   /* checks without a pad: that view button held (5..7: VR1..VR3, 16: VR4) */
+#endif
 #ifdef GAME_DEMO
     r.accel = 255;
 #endif

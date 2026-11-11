@@ -32,7 +32,8 @@ trace of every car) and how many FPU operations were completed in software.
 
 The game starts in the attract; START (or A) on it or on the title goes to the
 course select (left/right, A or START to confirm), the transmission select
-(manual: R shifts up, L down) and the race. After it: the podium (top three),
+(manual: R shifts up, L down) and the race (C-left, C-up, C-right, C-down:
+the views VR1..VR4, held as the arcade's buttons; START held keeps the view). After it: the podium (top three),
 the results, and with a top-six time the name entry (the stick picks a letter,
 A takes it). The best times are saved on the cartridge (16 kbit EEPROM: the
 flash cart must provide it; the log says "SAVE records written (read back
