@@ -32,7 +32,9 @@ trace of every car) and how many FPU operations were completed in software.
 
 The game starts in the attract; START (or A) on it or on the title goes to the
 course select (left/right, A or START to confirm), the transmission select
-(manual: R shifts up, L down) and the race. **Z+START** (hold Z, press START)
+(manual: R shifts up, L down) and the race. After it: the podium (top three),
+the results, and with a top-six time the name entry (the stick picks a letter,
+A takes it). **Z+START** (hold Z, press START)
 shows the report, again hides it. It is updated every two seconds:
 
 | line | meaning |

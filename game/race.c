@@ -344,6 +344,37 @@ void race_result(race_result_t *r) {
     r->best = (int16_t)race.cars[0].car.lap.best_ticks;
 }
 
+/* The best-time tables, one per course (the arcade's 24 records), seeded from its defaults at power-on.
+ * Kept in RAM for now: lost at power-off. */
+static nm_race_record_t records[3][24];
+static uint8_t records_seeded[3];
+
+nm_race_record_t *race_records(unsigned course) {
+    if (course > 2) return NULL;
+    if (!records_seeded[course]) {
+        nm_race_records_reset(records[course], nm_race_record_seeds[course]);
+        records_seeded[course] = 1;
+    }
+    return records[course];
+}
+
+int race_record(race_record_result_t *out) {
+    memset(out, 0, sizeof *out);
+    nm_race_record_t *table = race_records(race.course);
+    if (!table) return 0;
+    unsigned selected = 24;
+    /* upstream nm_race_scene_record (the phase-25 hand-off, after the podium too): penalty 0. */
+    const int result = nm_race_record_update(table, race.cars[0].car.checkpoints.finish_flags, race.shared.clock,
+        race.view_ticks, 0, race.cars[0].car.checkpoints.reverse, &selected, &out->notification);
+    out->record = result == 2 && selected < 24 ? table + selected : NULL;
+    out->best_lap = race.cars[0].car.lap.best_ticks;
+    out->completed = race.cars[0].car.lap.completed;
+    debugf("RACE record: result %d slot %u notification %lu\n", result, selected, (unsigned long)out->notification);
+    return result != 0;
+}
+
+const nm_drive_params_t *race_math(void) { return math; }
+
 void race_set_catalog(const uint32_t *addresses, unsigned count) {
     catalog_addresses = addresses;
     catalog_address_count = count;

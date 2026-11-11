@@ -186,9 +186,16 @@ photo, PRESENTED BY SEGA AM2; the arcade's cinematic of the field before it is
 not drawn yet), then the results on its background; otherwise the results come
 over the race. The results are upstream's (`code/gameplay/results.c`): the
 labels slide in, the rank is announced, then GAME OVER and its flying letters
-(3D quads drawn by the RDP). The name entry is next; for now the attract
-follows. `DEMOFLAGS="-DGAME_SELECT_ONLY -DGAME_FLOW_TEST -DGAME_RESULTS_TEST=1"`
-fakes a finish (rank from 0: 1 is 2nd, the podium; 39 is 40th) at tick 300.
+(3D quads drawn by the RDP). A time in the course's top six then asks for
+initials: the name entry (upstream's `name_scene.c` and `include/name_entry.h`;
+its 3D letter ring as flat-shaded models, lit as upstream lights them; the
+art and models from `--export-native-name-models`, converted by
+`tools/scene/convert_name.py`, the layout header by upstream's
+`prepare_models.py`). The records are kept in RAM for now (lost at power-off).
+Then the attract. `DEMOFLAGS="-DGAME_SELECT_ONLY -DGAME_FLOW_TEST -DGAME_RESULTS_TEST=1"`
+fakes a finish (rank from 0: 1 is 2nd, the podium; 39 is 40th) at tick 300,
+with a record (the name entry follows); `-DGAME_RESULTS_HOLD` stops the
+results with GAME OVER at rest.
 
 `make sloptona64-demo.z64 DEMOFLAGS=-DGAME_FLOW_TEST` runs the flow without a
 pad: START on the title after two seconds, Advanced and manual in the select,

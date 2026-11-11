@@ -39,6 +39,20 @@ typedef struct {
     int16_t best;
 } race_result_t;
 void race_result(race_result_t *r);
+/* The best-time records: the race's time goes into its course's table at the results' hand-off (upstream
+ * nm_race_scene_record). notification bit 0: a place in the top 6, the name entry asks for initials. */
+#include "race_records.h"
+typedef struct {
+    nm_race_record_t *record;   /* the slot taken, or NULL */
+    uint32_t notification;
+    uint16_t best_lap;
+    unsigned completed;
+} race_record_result_t;
+int race_record(race_record_result_t *out);
+nm_race_record_t *race_records(unsigned course);
+/* The drive pack's parameters (upstream's pose helpers take them); NULL before a race. */
+#include "drive.h"
+const nm_drive_params_t *race_math(void);
 /* The model address of each catalogue entry (for the player's parts, named by address). */
 void race_set_catalog(const uint32_t *addresses, unsigned count);
 /* The sound board commands of the ticks since the last call (the arcade's 24-bit commands). */

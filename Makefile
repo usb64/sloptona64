@@ -367,7 +367,23 @@ $(GAME_FS)/results.t2d: tools/scene/convert_results.py tools/scene/convert_title
     $(POST)/name-colours.txt $(POST)/result-models/instances.txt $(POST)/podium-photo/mesh_0.txt
 	@mkdir -p $(GAME_FS)
 	python3 -I tools/scene/convert_results.py $(M2IMAGES) $(POST) $@
-$(BUILD_DIR)/game.dfs: $(GAME_FS)/intro0.act $(GAME_FS)/title.t2d $(GAME_FS)/select.t2d $(GAME_FS)/results.t2d
+# The name entry: its models (upstream's export_ui step) and the layout header upstream's prepare_models.py
+# derives from them; its 2D art and models for the RDP (tools/scene/convert_name.py).
+$(POST)/name-models/instances.txt:
+	@mkdir -p $(POST); rm -rf $(POST)/name-models
+	$(M2SEGMENT) $(M2IMAGES) 240 --export-native-name-models $(CURDIR)/$(POST)/name-models
+$(NATIVE)/headers/name-layout/name_data.h: $(POST)/name-models/instances.txt
+	rm -rf $(NATIVE)/headers/name-layout $(NATIVE)/name-layout; mkdir -p $(NATIVE)/name-layout $(NATIVE)/headers/name-layout
+	cd $(UPSTREAM)/platform/dreamcast-native && python3 tools/prepare_models.py $(CURDIR)/$(POST)/name-models \
+	    $(CURDIR)/$(NATIVE)/name-layout/name.dnm --name-models $(M2IMAGES) \
+	    --name-header $(CURDIR)/$(NATIVE)/headers/name-layout/name_data.h --share-positions > /dev/null
+$(BUILD_DIR)/game/name_screen.o: $(NATIVE)/headers/name-layout/name_data.h
+$(GAME_FS)/name.t2d: tools/scene/convert_name.py tools/scene/convert_results.py $(POST)/name-colours.txt \
+    $(POST)/name-models/instances.txt
+	@mkdir -p $(GAME_FS)
+	python3 -I tools/scene/convert_name.py $(M2IMAGES) $(POST) $@ $(GAME_FS)/name.nms
+$(BUILD_DIR)/game.dfs: $(GAME_FS)/intro0.act $(GAME_FS)/title.t2d $(GAME_FS)/select.t2d $(GAME_FS)/results.t2d \
+    $(GAME_FS)/name.t2d
 $(BUILD_DIR)/game.dfs: N64_MKDFS_ROOT = $(GAME_FS)
 # The recordings of the sound test (`make soundtest`), linked in.
 $(GAME_FS)/index.txt: $(SOUNDTEST_FS)/index.txt
@@ -386,11 +402,12 @@ $(GAME_GEN)/player_wheels.h: tools/native/player_wheels.py
 	python3 -I tools/native/player_wheels.py $(M2IMAGES)/program.bin $@
 $(BUILD_DIR)/game/race.o: $(GAME_GEN)/player_wheels.h
 GAME_CFLAGS := -Isrc/render -Isrc/platform -I$(GAME_GEN) -I$(NATIVE)/hud -I$(NATIVE)/headers/script-fast \
-    -I$(NATIVE)/headers/result-data $(NATIVE_CFLAGS)
+    -I$(NATIVE)/headers/result-data -I$(NATIVE)/headers/name -I$(NATIVE)/headers/name-layout $(NATIVE_CFLAGS)
 $(BUILD_DIR)/game/%.o: CFLAGS += $(GAME_CFLAGS) $(GAMEFLAGS)
 GAME_OBJS := $(BUILD_DIR)/game/race.o $(BUILD_DIR)/game/sound.o $(BUILD_DIR)/game/hud.o \
     $(BUILD_DIR)/game/cinematic.o $(BUILD_DIR)/game/title_screen.o \
-    $(BUILD_DIR)/game/screen2d.o $(BUILD_DIR)/game/select_screen.o $(BUILD_DIR)/game/results_screen.o
+    $(BUILD_DIR)/game/screen2d.o $(BUILD_DIR)/game/select_screen.o $(BUILD_DIR)/game/results_screen.o \
+    $(BUILD_DIR)/game/name_screen.o $(BUILD_DIR)/native/gameplay/name_scene.o
 $(BUILD_DIR)/sloptona64.elf: $(BUILD_DIR)/game/main.o $(GAME_OBJS) $(RENDER_OBJS) \
     $(RACE_OBJS) $(BUILD_DIR)/src/platform/fpu_ieee.o $(BUILD_DIR)/libsoftfloat.a
 sloptona64.z64: $(BUILD_DIR)/game.dfs

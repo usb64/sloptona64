@@ -30,7 +30,7 @@ void results_start(results_t *r, unsigned rank, uint32_t clock, int16_t best, in
 /* One tick (phase 26): 1 while they run, 0 once over (phase 29: the name entry, the attract for now).
  * start_held: START held skips the GAME OVER letters' flight, as on the arcade. */
 int results_tick(results_t *r, int start_held);
-/* Nonzero: the results stop with GAME OVER at rest (screenshots, GAME_RESULTS_TEST). */
+/* Nonzero: the results stop with GAME OVER at rest (screenshots, GAME_RESULTS_HOLD). */
 extern int results_hold;
 /* The frame's results, over what is drawn already (the race, or nothing: the podium's background is drawn
  * here then). */

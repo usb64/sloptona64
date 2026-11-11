@@ -23,6 +23,7 @@
 #include "title_screen.h"
 #include "select_screen.h"
 #include "results_screen.h"
+#include "name_screen.h"
 #include "audio/music_select.h"
 #include "hud_game.h"
 #include "race_script_data.h"   /* generated: docs/building.md */
@@ -269,6 +270,7 @@ static void run_race(int course, int watch, unsigned transmission) {
     uint64_t finished_at = 0;
     /* After the finish: the podium (after this loop) or the results over the race (in it). */
     race_result_t result = { 0 };
+    race_record_result_t record = { 0 };
     results_t res;
     int results = 0, podium = 0;
     uint64_t results_done = 0;
@@ -333,8 +335,11 @@ static void run_race(int course, int watch, unsigned transmission) {
                 const int have_results = results_art_load();
                 finished_at = get_ticks();
                 race_result(&result);
+                if (result.phase == 25 || result.phase == 27) race_record(&record);
 #ifdef GAME_RESULTS_TEST
                 result.rank = GAME_RESULTS_TEST; result.phase = GAME_RESULTS_TEST < 3 ? 27 : 25; result.clock = 9252; result.best = 1003;
+                /* and a record: the course's best time, its initials asked for */
+                record.record = race_records(result.course); record.notification = 1; record.best_lap = 1003; record.completed = 1;
 #endif
                 if (finished == 1 && (result.phase == 25 || result.phase == 27) && have_results) {
                     if (result.phase == 27) podium = 1;
@@ -492,6 +497,7 @@ static void run_race(int course, int watch, unsigned transmission) {
     race_stop();
     if (podium) run_podium((unsigned)course, &result);
     results_art_free();
+    if (podium || results) name_run(&record);   /* phases 29/30: the name entry, or straight to the attract */
 }
 
 /* ---- The arcade's flow ------------------------------------------------------ */
@@ -582,7 +588,7 @@ int main(void) {
 #ifdef GAME_FLOW_TEST
             select_autopilot = 1;
 #endif
-#ifdef GAME_RESULTS_TEST
+#ifdef GAME_RESULTS_HOLD
             results_hold = 1;
 #endif
             if (!select_run(&course, &transmission)) continue;
