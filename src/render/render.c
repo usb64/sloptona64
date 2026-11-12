@@ -1135,6 +1135,7 @@ static void unload_course(void) {
 
 void render_course(const char *scene, const char *sky_name) {
     unload_course();
+    if (!scene) return;   /* only unloaded: its memory for the screens without 3D */
 #ifdef RENDER_MEMORY
     { heap_stats_t h; sys_get_heap_stats(&h); debugf("RENDER before course: heap %d KiB\n", h.used / 1024); }
 #endif

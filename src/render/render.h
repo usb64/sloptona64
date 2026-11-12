@@ -39,7 +39,7 @@ void render_init(const char *actors);
 void render_actors(const char *actors);
 /* A frame of 2D only (title screens): attached, nothing drawn yet; the caller draws with rdpq, then render_end. */
 void render_begin_2d(void);
-/* Load a course's scenery (.scn) and sky (.sky), in place of the last one's. */
+/* Load a course's scenery (.scn) and sky (.sky), in place of the last one's (scene NULL: none). */
 void render_course(const char *scene, const char *sky);
 /* Draw a frame's 3D part; the caller may draw 2D after it, then render_end. */
 void render_begin(const render_frame_t *frame);

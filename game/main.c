@@ -564,13 +564,16 @@ static int run_attract(void) {
     sound_command(NM_MUSIC_ADVERTISE);
     const uint64_t start = get_ticks();
     uint32_t ticked = 0;   /* the layer's ticks done */
-    uint32_t heap_at = 0;
+    uint32_t heap_at = 0, drawn = 0;
     int started = 0;
     for (;;) {
         if (start_pressed()) { started = 1; break; }
         const uint32_t frames = cinematic_frames();
         const uint32_t index = (uint32_t)(TIMER_MICROS(get_ticks() - start) * TICK_HZ / 1e6);
         if (index >= frames) break;
+#ifdef GAME_ATTRACT_START
+        if (index >= GAME_ATTRACT_START) { debugf("GAME attract: START at frame %lu\n", (unsigned long)index); started = 1; break; }
+#endif
         for (; layer && ticked <= index; ++ticked) {
             const unsigned phase = cinematic_phase(ticked);
             static unsigned last_phase;
@@ -583,15 +586,21 @@ static int run_attract(void) {
         if (layer) attract_layer_draw();   /* direct, not in the frame's recorded block (its memory) */
         render_end();
         sound_update();
-        if (index / 115 != heap_at) {
+        ++drawn;
+        if (index / 115 != heap_at) {   /* about every 2 s: the frames drawn in that time, the heap */
             heap_at = index / 115;
             heap_stats_t heap;
             sys_get_heap_stats(&heap);
-            debugf("GAME attract frame %lu: heap %d KiB used of %d\n", (unsigned long)index, heap.used / 1024,
-                   heap.total / 1024);
+            debugf("GAME attract frame %lu: %.1f fps, heap %d KiB used of %d\n", (unsigned long)index,
+                   drawn * TICK_HZ / 115.0, heap.used / 1024, heap.total / 1024);
+            drawn = 0;
         }
     }
     cinematic_close();
+    /* The course and the recorded cars out before the next screen: Advanced's and Expert's leave too little
+     * of the heap for the select screen's art (out of memory on a console). */
+    render_actors(NULL);
+    render_course(NULL, NULL);
     return started;
 }
 
