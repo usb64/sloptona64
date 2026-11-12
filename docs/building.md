@@ -60,6 +60,10 @@ make -C tools/render_audio
 ```
 
 ```bash
+mkdir -p build/romdata/music build/romdata/effects
+```
+
+```bash
 tools/render_audio/render_audio extern/daytona-arcade-recomp/build/rom_cache/daytona93 build/romdata/music --seconds 900
 ```
 
@@ -76,7 +80,7 @@ The renderer's data come from upstream's `m2segment`, built with clang and
 upstream's native port enabled (GCC rejects part of it):
 
 ```bash
-cd extern/daytona-arcade-recomp && cmake -S . -B build-clang -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DM2_ROMSET=daytona93 -DCMAKE_BUILD_TYPE=Release -DM2_DREAMCAST_NATIVE=ON -DCMAKE_CXX_FLAGS=-DM2_DAYTONA93_REVA_SOUND -DM2_GEN_DIR=$PWD/build/gen && cmake --build build-clang --target m2segment
+cd extern/daytona-arcade-recomp && cmake -S . -B build-clang -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DM2_ROMSET=daytona93 -DCMAKE_BUILD_TYPE=Release -DM2_DREAMCAST_NATIVE=ON -DCMAKE_CXX_FLAGS=-DM2_DAYTONA93_REVA_SOUND -DM2_GEN_ROOT=$PWD/build/gen && cmake --build build-clang --target m2segment
 ```
 
 Then `make game` runs it for what the game's scenes need (each course's cells
@@ -104,7 +108,7 @@ name). Every pack and header matches upstream's `recipes/expected.sha256`.
 The packs are little-endian structs read straight into memory;
 `tools/native/convert_packs.py` swaps every scalar for the N64, taking the
 structs' layouts from the DWARF of `tools/native/pack_types.c` compiled for
-the N64's ABI. `patches/upstream/0004-big-endian-packs.patch` lets upstream's
+the N64's ABI (needs `pip install pyelftools`). `patches/upstream/0004-big-endian-packs.patch` lets upstream's
 loaders read them (`NM_PACK_LOW_BYTE=0`).
 
 `make racetest` builds a ROM that runs upstream's headless race driver
