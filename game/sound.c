@@ -20,7 +20,7 @@
 
 static wav64_t *music;
 static wav64_t *fx[FX_PAIRS];
-static uint32_t fx_started[FX_PAIRS], play_clock;
+static uint32_t fx_started[FX_PAIRS], fx_command[FX_PAIRS], play_clock;
 static uint32_t *effects;          /* commands with a recording, sorted */
 static unsigned effect_count;
 
@@ -30,7 +30,7 @@ static int cmp_u32(const void *a, const void *b) {
 }
 
 void sound_init(void) {
-    audio_init(44100, 4);
+    audio_init(32000, 4);   /* a quarter less to mix than at 44.1 kHz */
     mixer_init(2 + 2 * FX_PAIRS);
     wav64_init_compression(2);
     /* The recordings are at the MultiPCM's rate (44,643 Hz): resampled. */
@@ -75,6 +75,13 @@ static void play_music(unsigned track, int loops) {
 
 static void play_effect(uint32_t command) {
     unsigned slot = FX_PAIRS;
+    /* A free pair that last played this effect has it open still: no file opened mid-race. */
+    for (unsigned i = 0; i < FX_PAIRS; ++i)
+        if (fx[i] && fx_command[i] == command && !mixer_ch_playing(2 + 2 * i)) {
+            wav64_play(fx[i], 2 + 2 * i);
+            fx_started[i] = ++play_clock;
+            return;
+        }
     for (unsigned i = 0; i < FX_PAIRS && slot == FX_PAIRS; ++i)
         if (!fx[i] || !mixer_ch_playing(2 + 2 * i)) slot = i;
     if (slot == FX_PAIRS) {
@@ -87,6 +94,7 @@ static void play_effect(uint32_t command) {
     fx[slot] = wav64_load(path, NULL);
     if (!fx[slot]) return;
     wav64_play(fx[slot], 2 + 2 * slot);
+    fx_command[slot] = command;
     fx_started[slot] = ++play_clock;
 }
 
