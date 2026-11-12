@@ -345,6 +345,15 @@ static void block_cap_check(void) {
     if (!block_cap_ok) debugf("RENDER rdpq's block state is not as expected: block buffers uncapped\n");
 }
 
+/* Whether `bytes` more can be allocated with HEAP_RESERVE to spare. libdragon asserts when a block being recorded
+ * cannot grow, so what records blocks (cell_load, instance_get) asks first and skips its draw for the frame. */
+enum { HEAP_RESERVE = 64 * 1024 };
+static int heap_has(uint32_t bytes) {
+    void *p = malloc(bytes + HEAP_RESERVE);
+    free(p);
+    return p != NULL;
+}
+
 /* TILE0 as rdpq_tex_upload makes it for a CI4 texture at TMEM 0, repeating, with palette `palette`. */
 static void set_render_tile(const mat_rec_t *m, int palette) {
     rdpq_set_tile(TILE0, FMT_CI4, 0, ((m->w / 2) + 7) & ~7, &(rdpq_tileparms_t){
@@ -714,7 +723,7 @@ static void load_actors(const char *mesh_name) {
     act.lumas = malloc(most_faces + 1);
 }
 
-/* The `draw`th draw of a mesh in a frame: its own vertex copies and palettes,
+/* The `draw`th draw of a mesh in a frame (NULL: no memory for it): its own vertex copies and palettes,
  * one set per ring half, and for each half a command block recorded once that
  * draws the mesh from them. A frame then only writes the colours and runs the
  * block (recording the commands every frame cost the CPU about 40 us a batch). */
@@ -782,8 +791,11 @@ static struct instance *instance_get(unsigned mi, unsigned draw, uint32_t frame)
         for (unsigned bi = 0; bi < mesh.nbatch; ++bi)
             npal += (mat_read(act.mats, act.data, abatch_at(mesh.first_batch + bi).material & 0x7fff).flags & MAT_TEXTURED) != 0;
         const uint32_t need = ACT_VERT_RING * ((uint32_t)one + npal * 32 + 16 + mesh.nbatch * 160u + 512);
-        if (act_bytes + need > ACT_BUDGET) instances_evict_idle(frame, 2);
-        act.buffers[mi] = realloc(act.buffers[mi], (draw + 1) * sizeof *act.buffers[mi]);
+        if (act_bytes + need > ACT_BUDGET || !heap_has(need)) instances_evict_idle(frame, 2);
+        if (!heap_has(need)) return NULL;
+        struct instance *grown = realloc(act.buffers[mi], (draw + 1) * sizeof *act.buffers[mi]);
+        if (!grown) return NULL;
+        act.buffers[mi] = grown;
         struct instance *in = &act.buffers[mi][draw];
         for (unsigned k = 0; k < ACT_VERT_RING; ++k) {
             in->verts[k] = memalign(16, one);
@@ -863,6 +875,11 @@ static inline void colour_face(uint8_t *verts, const aface_t *f, uint32_t rgba) 
 #ifndef RENDER_OBJECT_DEPTH
 #define RENDER_OBJECT_DEPTH 0.97f
 #endif
+/* And this many depth steps nearer on top: 3% of the distance is under one step of tiny3d's 15-bit depth beyond
+ * about 330 units, where wheels and shadows sank into the road; a constant offset is the same at every distance. */
+#ifndef RENDER_OBJECT_DEPTH_OFFSET
+#define RENDER_OBJECT_DEPTH_OFFSET (-6)
+#endif
 
 static void draw_objects(const render_object_t *objects, unsigned count, const float m[12], const float eye[3],
                          uint32_t frame, const float lights[2][3]) {
@@ -881,6 +898,7 @@ static void draw_objects(const render_object_t *objects, unsigned count, const f
     for (int a = 0; a < 3; ++a) Lv[a] = m[a] * RACE_LIGHT[0] + m[3 + a] * RACE_LIGHT[1] + m[6 + a] * RACE_LIGHT[2];
 
     T3DMat4FP *mats = act.matrices + slot * act.max_objects;
+    t3d_state_set_depth_offset(RENDER_OBJECT_DEPTH_OFFSET);
     for (unsigned k = 0; k < count; ++k) {
         const unsigned mi = objects[k].mesh;
         if (mi >= act.nmesh) continue;
@@ -914,7 +932,9 @@ static void draw_objects(const render_object_t *objects, unsigned count, const f
             Z[c] = M[c * 3 + 2] * (1.0f / 127.0f);
         }
         const aface_t *faces = act.faces + mesh.first_face;
-        struct instance *in = instance_get(mi, act.drawn[mi]++, frame);
+        struct instance *in = instance_get(mi, act.drawn[mi], frame);
+        if (!in) { ++counts.skipped; continue; }
+        ++act.drawn[mi];
         act.last_drawn[mi] = frame;
         /* The buffer's colours still hold when the light and the depth axis have turned less than about half a
          * degree in the object since it was coloured (a parked car, a prop, a car running straight): its faces'
@@ -970,6 +990,7 @@ static void draw_objects(const render_object_t *objects, unsigned count, const f
 #endif
         STAT_MARK(2);
     }
+    t3d_state_set_depth_offset(0);
 }
 
 /* ---- The frame ------------------------------------------------------------- */
@@ -980,6 +1001,7 @@ static T3DViewport viewport;
  * then see small numbers near the camera, where their rounding would show as polygons wobbling. */
 static T3DMat4FP *chunk_mats;
 static rspq_block_t **chunks, **chunks_far;   /* per chunk: all its faces; without its small faces */
+static struct chunk_order { float nearest; uint32_t chunk; } *chunk_order;   /* the frame's chunks, nearest first */
 enum { FAR_DISTANCE = 200 };                    /* convert_cells.py's FAR_DISTANCE */
 static rspq_block_t *frame_blocks[RING];
 static uint32_t frame_count;
@@ -1089,12 +1111,12 @@ static int cell_load(unsigned c, uint32_t frame) {
     cells_evict(frame, bytes + bytes / 2);
     heap_stats_t h0, h1;
     sys_get_heap_stats(&h0);
-    uint8_t *verts = memalign(16, bytes);
-    if (!verts) {
+    if (!heap_has(bytes + bytes / 2)) {
         cells_evict(frame, CELL_BUDGET);    /* all that can go */
-        verts = memalign(16, bytes);
-        if (!verts) return 0;
+        if (!heap_has(bytes + bytes / 2)) { ++counts.skipped; return 0; }
     }
+    uint8_t *verts = memalign(16, bytes);
+    if (!verts) { ++counts.skipped; return 0; }
     fseek(scene_file, scene_blob_at + lo, SEEK_SET);
     fread(verts, 1, bytes, scene_file);
     data_cache_hit_writeback(verts, bytes);
@@ -1124,6 +1146,7 @@ static void unload_course(void) {
     free(chunks); chunks = NULL;
     free(chunks_far); chunks_far = NULL;
     free(chunk_tris); chunk_tris = NULL;
+    free(chunk_order); chunk_order = NULL;
     free_uncached(chunk_mats); chunk_mats = NULL;
     fclose(scene_file); scene_file = NULL;
     for (uint32_t i = 0; i < nmat; ++i) if (tex_blocks[i]) rspq_block_free(tex_blocks[i]);
@@ -1190,6 +1213,7 @@ void render_course(const char *scene, const char *sky_name) {
     chunks = calloc(nchunk, sizeof *chunks);
     chunks_far = calloc(nchunk, sizeof *chunks_far);
     chunk_tris = calloc(nchunk, sizeof *chunk_tris);
+    chunk_order = malloc((nchunk ? nchunk : 1) * sizeof *chunk_order);
     chunk_mats = malloc_uncached(RING * (nchunk ? nchunk : 1) * sizeof(T3DMat4FP));
 #ifdef RENDER_MEMORY
     { heap_stats_t h; sys_get_heap_stats(&h); debugf("RENDER before blocks: heap %d KiB (scene file, buffers)\n", h.used / 1024);
@@ -1257,6 +1281,8 @@ void render_begin(const render_frame_t *f) {
     rdpq_mode_alphacompare(1);
     rdpq_mode_dithering(DITHER_SQUARE_NONE);   /* dithered alpha would stipple alpha compare */
     rdpq_mode_end();
+    t3d_viewport_set_w_normalize(&viewport, opt_near, opt_far);   /* as the projection: the toggles change both */
+    viewport.guardBandScale = opt.guard_band ? opt.guard_band : 2;
     t3d_viewport_attach(&viewport);
     if (opt.half_screen) rdpq_set_scissor(0, 0, 160, 240);
     /* Pass timing: the slot's last frame is finished (render_begin waited for it below, a frame ago). */
@@ -1290,10 +1316,12 @@ void render_begin(const render_frame_t *f) {
     t3d_light_set_count(0);
     const uint32_t slot = frame_count % RING;
     cells_drawn = 0;
-    /* The scenery's chunk blocks run directly (one command each). The frame's
+    /* The scenery's chunk blocks run directly (one command each), nearest first: the z-buffer then rejects
+     * the hidden pixels of what is behind before they are textured and written. The frame's
      * 2D overlay goes into a block of its own, run once and freed when the slot
      * comes round again: recording never waits for the RSP, so the CPU goes on
      * (to the next gameplay ticks) while the RSP draws. */
+    unsigned ordered = 0;
     for (int w = 0; w < 8 && f->cells && !opt.no_scenery; ++w) {
         const uint32_t bits = f->cells[w];
         for (int bit = 0; bit < 32; ++bit) {
@@ -1306,11 +1334,10 @@ void render_begin(const render_frame_t *f) {
                 const uint8_t *ch = chunk_table + 28 * k;
                 float nearest;
                 if (!chunk_visible(ch, m, f->focus, f->centre_y, &nearest)) continue;
-                T3DMat4FP *cm = &chunk_mats[slot * nchunk + k];
-                chunk_matrix(cm, k, eye);
-                t3d_matrix_push(cm);
-                rspq_block_run(nearest > FAR_DISTANCE ? chunks_far[k] : chunks[k]);
-                t3d_matrix_pop(1);
+                chunk_matrix(&chunk_mats[slot * nchunk + k], k, eye);
+                unsigned at = ordered++;
+                for (; at && chunk_order[at - 1].nearest > nearest; --at) chunk_order[at] = chunk_order[at - 1];
+                chunk_order[at] = (struct chunk_order){ nearest, k };
                 ++counts.chunks; counts.static_tris += chunk_tris[k];
 #ifdef RENDER_STATS
                 for (unsigned i = be16(ch); i < be16(ch) + be16(ch + 2); ++i) {
@@ -1320,6 +1347,13 @@ void render_begin(const render_frame_t *f) {
 #endif
             }
         }
+    }
+    /* Run after all are loaded: a cell loaded this frame is not evicted in it (cells_evict). */
+    for (unsigned i = 0; i < ordered; ++i) {
+        const unsigned k = chunk_order[i].chunk;
+        t3d_matrix_push(&chunk_mats[slot * nchunk + k]);
+        rspq_block_run(chunk_order[i].nearest > FAR_DISTANCE ? chunks_far[k] : chunks[k]);
+        t3d_matrix_pop(1);
     }
     PASS_MARK(2);
     if (frame_blocks[slot]) {
@@ -1374,6 +1408,14 @@ void render_end(void) {
 #ifdef RENDER_RDPLOG
     if (log_state == 2) { rspq_wait(); rdpq_debug_log(false); rdpq_debug_stop(); debugf("RDPLOG END\n"); log_state = 3; }
 #endif
+}
+
+void render_trim(void) {
+    if (!file) return;
+    rspq_wait();
+    for (unsigned c = 0; c < 256; ++c)
+        if (cell_cache[c].verts && cell_cache[c].last_frame + 1 != frame_count) cell_free(c);
+    if (act.file) instances_evict_idle(frame_count, 2);
 }
 
 unsigned render_cells_drawn(void) { return cells_drawn; }

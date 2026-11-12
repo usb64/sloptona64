@@ -51,6 +51,7 @@ typedef struct {
     uint8_t pass_timing;        /* time the RDP's passes (render_pass_times); costs a sync per pass */
     uint8_t no_textures;        /* scenery and cars flat-shaded: what texture loads cost */
     uint8_t half_screen;        /* draw only the left 160 columns: what pixel fill costs */
+    uint8_t guard_band;         /* tiny3d's guard band, 1..15 (0: its default, 2): larger clips fewer triangles */
     float far;                  /* projection far plane and scenery draw distance (0: the default, 800) */
     float near;                 /* near plane (0: the default) */
 } render_options_t;
@@ -58,7 +59,11 @@ void render_set_options(const render_options_t *options);
 
 /* What the last render_begin drew, and the CPU time it spent waiting (for a
  * free frame buffer, for the RSP to finish a frame in flight). */
-typedef struct { unsigned chunks, static_tris, objects; uint64_t wait_ticks; } render_counts_t;
+typedef struct {
+    unsigned chunks, static_tris, objects;
+    unsigned skipped;           /* cells and objects left out for lack of memory */
+    uint64_t wait_ticks;
+} render_counts_t;
 void render_counts(render_counts_t *counts);
 
 /* With pass_timing: the RDP's average time per frame, in ms, since the last
@@ -67,6 +72,9 @@ void render_counts(render_counts_t *counts);
  * the frames averaged (0: none yet). */
 enum { RENDER_PASSES = 5 };
 unsigned render_pass_times(float ms[RENDER_PASSES]);
+
+/* Between frames: the cells and object instances the last frame did not draw out of memory (before a large load). */
+void render_trim(void);
 
 /* Cells drawn by the last render_begin. */
 unsigned render_cells_drawn(void);
