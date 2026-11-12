@@ -1,6 +1,16 @@
 # Performance, stability, z-fighting and memory: diagnosis and plan
 
-Status: **diagnosis only, nothing implemented yet.** Written from a reading of
+Status: **first code-only steps implemented, unbuilt and unmeasured** (no
+toolchain or ROM set in that session either; syntax-checked against the
+libdragon and tiny3d headers only): the report's memory line and its guard
+band and pass timing toggles (5.1), W normalisation following near/far
+(5.2.1; the default near is still 1: pick it on a console), a constant depth
+offset for objects on top of the 0.97 scale (5.2.4), cells and objects
+skipped instead of an out-of-memory assert (5.3.1), cells and instances out
+of view freed before the results art (5.3.4), an effect's file kept open by
+its channel pair (5.3.5, in part), scenery cells drawn nearest first (5.4.2),
+the mixer at 32 kHz (5.4.5, in part). The rest below is the original
+diagnosis. Written from a reading of
 the source at `241279a` and the console figures recorded in the commit
 history. The game was not built or run for this (the session had no N64
 toolchain and no ROM set), so every item is from code and arithmetic, not a

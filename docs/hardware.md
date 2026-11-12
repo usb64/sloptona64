@@ -51,13 +51,17 @@ it. It is updated every two seconds:
 | tris, chunks, objects | scenery triangles and chunks drawn, cars and parts drawn |
 | ticks dropped | game ticks skipped because frames took too long (the race slows down then) |
 | heap free, cells | memory left; scenery cells in memory, their size, cells read so far |
+| low, block, stack, skipped | the least heap free seen this race; the largest block that can be allocated now (a power of two: fragmentation); the most stack used, in bytes of 65536; cells and objects left out for lack of memory since the last report |
 
 While the report is up, the **D-pad** changes one setting at a time:
 left and right pick it, up and down change it. Each leaves out or simplifies
 one cost: scenery, cars, sky, HUD, z-buffer, filter (bilinear or point),
 far (draw distance), near (near plane), textures (flat shading: what texture
 loads cost), half screen (only the left 160 columns drawn: what pixel fill
-costs), music (what decoding it costs). A photo of the report with a setting
+costs), music (what decoding it costs), guard band (tiny3d's: larger sends
+fewer triangles through the clipper), pass timing (OFF: without the full sync
+per pass that timing the RDP passes costs, so the frame time is the game's
+own). A photo of the report with a setting
 changed shows what that cost is.
 
 ## What to report

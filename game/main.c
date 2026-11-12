@@ -15,6 +15,7 @@
  * runs without input. */
 #include <libdragon.h>
 #include <string.h>
+#include <stdlib.h>
 #include "fpu_ieee.h"
 #include "render.h"
 #include "race.h"
@@ -62,9 +63,11 @@ static int report_on;
 static int no_hud, toggle_at, report_dirty = 1;
 static render_options_t options;
 static const float FAR_STEPS[] = { 0, 400, 250, 1600, 3200 }, NEAR_STEPS[] = { 0, 2, 4, 8 };
-static unsigned far_step, near_step;
-enum { TOGGLES = 11 };
+static const uint8_t GUARD_STEPS[] = { 0, 4, 8, 15 };
+static unsigned far_step, near_step, guard_step;
+enum { TOGGLES = 13 };
 static int no_music;
+static int no_pass_timing;   /* the passes' timing costs a full sync a pass: off, the frame time is the game's own */
 
 static void toggle_change(int toggle, int delta) {
     switch (toggle) {
@@ -79,6 +82,8 @@ static void toggle_change(int toggle, int delta) {
     case 8: options.no_textures ^= 1; break;
     case 9: options.half_screen ^= 1; break;
     case 10: no_music ^= 1; sound_music_enable(!no_music); break;
+    case 11: guard_step = (guard_step + 4 + delta) % 4; options.guard_band = GUARD_STEPS[guard_step]; break;
+    case 12: no_pass_timing ^= 1; options.pass_timing = (uint8_t)(report_on && !no_pass_timing); break;
     }
     render_set_options(&options);
     report_dirty = 1;
@@ -86,7 +91,7 @@ static void toggle_change(int toggle, int delta) {
 
 static void toggle_text(int toggle, char *out, size_t n) {
     static const char *const names[] = { "scenery", "cars", "sky", "HUD", "z-buffer", "filter", "far", "near",
-                                         "textures", "half screen", "music" };
+                                         "textures", "half screen", "music", "guard band", "pass timing" };
     const char *value;
     char number[16];
     switch (toggle) {
@@ -100,7 +105,9 @@ static void toggle_text(int toggle, char *out, size_t n) {
     case 7: snprintf(number, sizeof number, "%s%.0f", near_step ? "" : "default ", near_step ? NEAR_STEPS[near_step] : 1.0f); value = number; break;
     case 8: value = options.no_textures ? "OFF" : "on"; break;
     case 9: value = options.half_screen ? "ON (left half)" : "off"; break;
-    default: value = no_music ? "OFF" : "on"; break;
+    case 10: value = no_music ? "OFF" : "on"; break;
+    case 11: snprintf(number, sizeof number, "%s%u", guard_step ? "" : "default ", guard_step ? GUARD_STEPS[guard_step] : 2u); value = number; break;
+    default: value = no_pass_timing ? "OFF" : "on"; break;
     }
     snprintf(out, n, "< %s: %s >  (D-pad)", names[toggle], value);
 }
@@ -117,7 +124,7 @@ static race_input_t read_pad(int *start_latch) {
     r.brake = (in.btn.b || in.btn.z) ? 255 : 0;
     if (pressed.start && in.btn.z) {
         report_on = !report_on; report_dirty = 1;
-        options.pass_timing = (uint8_t)report_on;
+        options.pass_timing = (uint8_t)(report_on && !no_pass_timing);
         render_set_options(&options);
     }
     else if (pressed.start) *start_latch = 1;
@@ -167,7 +174,26 @@ typedef struct {
     float pass_ms[RENDER_PASSES];               /* the RDP per pass (render_pass_times) */
     unsigned chunks, static_tris, objects, cells_drawn, cell_loads;
     uint32_t heap_free;                         /* sys_get_heap_stats walks the heap: once per report */
+    uint32_t heap_low, heap_block;              /* the least heap_free seen; the largest block malloc gives now */
+    unsigned skipped;                           /* cells and objects left out for lack of memory, since the last report */
 } report_t;
+
+/* The stack's high-water mark: the part of it not in use at the start is painted, and how far the paint has been
+ * overwritten is read for the report. libdragon's stack is the top 64 KiB of RAM (STACK_SIZE, system.c), which the
+ * heap never reaches. */
+enum { STACK_BYTES = 0x10000, STACK_PAINT = 0x5ac0ffee };
+static uint32_t *stack_floor(void) { return (uint32_t *)(0x80000000u + (uint32_t)get_memory_size() - STACK_BYTES); }
+static void stack_paint(void) {
+    uint32_t *const base = stack_floor(), *const sp = __builtin_frame_address(0);
+    if (sp < base || sp > base + STACK_BYTES / 4) return;   /* not where expected: nothing painted, reads as all used */
+    for (uint32_t *p = base; p < sp - 64; ++p) *p = STACK_PAINT;
+}
+static unsigned stack_used(void) {
+    const uint32_t *const base = stack_floor();
+    unsigned clean = 0;
+    while (clean < STACK_BYTES / 4 && base[clean] == STACK_PAINT) ++clean;
+    return STACK_BYTES - clean * 4;
+}
 
 /* The RDP's own counters (DPC_CLOCK, DPC_BUFBUSY, DPC_PIPEBUSY, DPC_TMEM:
  * 24-bit cycle counts at 62.5 MHz), read and cleared once a frame. */
@@ -182,7 +208,7 @@ static void rdp_counters(uint32_t out[4]) {
  * top and bottom). Printing it costs the CPU some 18 ms, so it is printed
  * into its own surface when its numbers change (report_print, before the
  * frame) and only copied onto each frame (overlay). */
-enum { REPORT_X = 16, REPORT_Y = 110, REPORT_W = 288, REPORT_H = 118 };
+enum { REPORT_X = 16, REPORT_Y = 99, REPORT_W = 288, REPORT_H = 129 };
 static surface_t report_surface;
 
 static void report_print(const report_t *r) {
@@ -205,6 +231,8 @@ static void report_print(const report_t *r) {
     LINE("ticks dropped %.1f/s, FPU emulated %lu", r->dropped_per_s, (unsigned long)fpu.emulated);
     LINE("heap free %lu KiB, cells %u kept %lu KiB, %u loads", (unsigned long)(r->heap_free / 1024), resident,
          (unsigned long)(cell_bytes / 1024), r->cell_loads);
+    LINE("low %lu block %lu KiB, stack %u, skipped %u", (unsigned long)(r->heap_low / 1024),
+         (unsigned long)(r->heap_block / 1024), stack_used(), r->skipped);
     toggle_text(toggle_at, line, sizeof line);
     rdpq_text_print(NULL, 1, 4, y + 4, line);
 #undef LINE
@@ -263,7 +291,7 @@ static void run_race(int course, int watch, unsigned transmission) {
         snprintf(scene, sizeof scene, "rom:/course%d.scn", course);
         snprintf(sky, sizeof sky, "rom:/sky%d.sky", course);
         render_course(scene, sky);
-        options.pass_timing = (uint8_t)report_on;
+        options.pass_timing = (uint8_t)(report_on && !no_pass_timing);
         render_set_options(&options);
     }
     if (!race_start("rom:", course, transmission)) {
@@ -286,6 +314,7 @@ static void run_race(int course, int watch, unsigned transmission) {
     uint64_t frame_start = get_ticks(), worst_frame = 0, dropped = 0;
     uint64_t sum_sim = 0, sum_draw = 0, sum_wait = 0, sum_sound = 0, sum_report = 0, sum_flip = 0, sum_rdp[4] = { 0 };
     uint32_t rdp_now[4];
+    unsigned sum_skipped = 0;
     rdp_counters(rdp_now);
     int start_latch = 0, finished = 0;
     uint64_t finished_at = 0;
@@ -352,7 +381,9 @@ static void run_race(int course, int watch, unsigned transmission) {
             if (simulated == 300) { finished = 2; debugf("GAME results test: finish faked\n"); }
 #endif
             if (finished) {
-                /* The results' art is read now (about 1 MB: not held through the race). */
+                /* The results' art is read now (about 1 MB: not held through the race), into what the cells and
+                 * cars out of view leave. */
+                render_trim();
                 const int have_results = results_art_load();
                 finished_at = get_ticks();
                 race_result(&result);
@@ -423,6 +454,7 @@ static void run_race(int course, int watch, unsigned transmission) {
             sum_wait += rc.wait_ticks;
             sum_draw += get_ticks() - c2 - rc.wait_ticks;
             report.chunks = rc.chunks; report.static_tris = rc.static_tris; report.objects = rc.objects;
+            sum_skipped += rc.skipped;
         }
 #ifdef GAME_PROFILE
         const uint64_t p3 = get_ticks();
@@ -509,6 +541,15 @@ static void run_race(int course, int watch, unsigned transmission) {
             heap_stats_t heap;
             sys_get_heap_stats(&heap);
             report.heap_free = (uint32_t)(heap.total - heap.used);
+            if (!report.heap_low || report.heap_free < report.heap_low) report.heap_low = report.heap_free;
+            report.heap_block = 0;
+            for (uint32_t size = 4u << 20; size >= 16384 && !report.heap_block; size >>= 1) {
+                void *probe = malloc(size);
+                if (probe) { free(probe); report.heap_block = size; }
+            }
+            report.skipped = sum_skipped; sum_skipped = 0;
+            debugf("GAME heap low %lu KiB, block %lu KiB, stack %u, skipped %u\n", (unsigned long)(report.heap_low / 1024),
+                   (unsigned long)(report.heap_block / 1024), stack_used(), report.skipped);
             report_dirty = 1;
             debugf("GAME heap %d KiB used of %d\n", heap.used / 1024, heap.total / 1024);
             debugf("GAME tick %lu: %.1f fps, phase %u, lap %u, rank %u, speed %ld, %u objects, %u cells\n",
@@ -632,6 +673,7 @@ static int run_title(void) {
 }
 
 int main(void) {
+    stack_paint();
     debug_init_isviewer();
     debug_init_usblog();
     dfs_init(DFS_DEFAULT_LOCATION);
