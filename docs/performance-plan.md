@@ -1,0 +1,205 @@
+# Performance, stability, z-fighting and memory: diagnosis and plan
+
+Status: **diagnosis only, nothing implemented yet.** Written from a reading of
+the source at `241279a` and the console figures recorded in the commit
+history. The game was not built or run for this (the session had no N64
+toolchain and no ROM set), so every item is from code and arithmetic, not a
+new measurement. Items marked *(to confirm)* need a console or ares run.
+
+References used: libdragon preview `39d0d60` (the pinned build) and tiny3d
+`f2eccc3` (the submodule).
+
+## 1. Z-fighting
+
+### 1.1 Depth precision (the root cause)
+
+- tiny3d stores each vertex's screen depth as an s16 (`rsp_tiny3d.rspl`,
+  vertex attribute "Depth", offset 0x04): 15 bits over NDC [-1, 1].
+- The projection is hyperbolic (`arcade_projection`, `src/render/render.c:179`)
+  with near = 1.0 (`RENDER_NEAR`, `render.c:49`) and far = 800.
+- depth16(d) ~ 32767 * (1 - n/d), so one depth step is about
+  **d^2 / (32767 * n)** world units:
+
+  | distance | near 1 | near 4 | near 8 |
+  | --- | --- | --- | --- |
+  | 100 | 0.31 | 0.08 | 0.04 |
+  | 200 | 1.2 | 0.31 | 0.15 |
+  | 400 | 4.9 | 1.2 | 0.6 |
+  | 800 | 19.5 | 4.9 | 2.4 |
+
+  (A car body is 1.28 units tall.) Any two surfaces closer than a step
+  flicker. The far plane hardly matters; the near plane is the lever.
+- tiny3d does **not** clip at the near plane (it clips at w = 0), so geometry
+  nearer than `near` gets NDC z < -1, a negative depth, which the RDP clamps
+  to 0: it draws in front of everything, only its own mutual sorting is lost.
+  Raising near is therefore benign *(to confirm: the player's car in the
+  bumper/cockpit views, the transmission screen's cars)*.
+- The report's `near` toggle (2, 4, 8: `game/main.c:64`) already exists to
+  try this on a console.
+- `t3d_viewport_set_w_normalize` is only called once at init with near 1,
+  far 800 (`render.c:1036`); it is not updated when `opt_near`/`opt_far`
+  change. Update it with the projection.
+
+### 1.2 Decal detection misses most painted markings
+
+`scenery_decals`, `tools/scene/convert_cells.py:195-249`:
+
+- only compares faces of the **same mesh** (`key = (fc["mesh"], ...)`);
+- needs the face to lie 90% on **one** earlier face (`convert_cells.py:246`).
+  A painted line crossing two road quads is not a decal. Detection runs
+  before `merge_faces`, so the road is still in its small original quads;
+- buckets by `round(n * 50)` and `round(d * 20)` (`convert_cells.py:220`):
+  coplanar faces straddling a rounding boundary are in different buckets and
+  never compared;
+- compares plane distances `abs(di - dj) > 0.05` with normals only required
+  to agree to 0.995: far from the origin (coordinates reach 30000) a tiny
+  normal difference changes d by far more than 0.05.
+
+Faces missed here are drawn as ordinary z-buffered geometry on top of the
+road: the visible texture z-fighting.
+
+### 1.3 Decal mode fails far away
+
+`ZMODE_DECAL` passes where |z - zmem| is within the polygons' dz. With the
+vertex depth error of 1.1 that is larger than dz at distance, so even
+correctly classified decals flicker or vanish far off.
+
+### 1.4 Cars against the road
+
+`RENDER_OBJECT_DEPTH 0.97` (`render.c:864`) pulls objects 3% nearer. 3% of d
+is under one depth step beyond about 330 units (near 1): distant wheels and
+shadows sink into the road. A constant depth offset
+(`t3d_state_set_depth_offset`, tiny3d `t3d.c:367`) is a constant number of
+steps at every distance.
+
+## 2. Memory overflows
+
+- **Out of heap is a crash.** libdragon asserts "Out of memory" when a block
+  being recorded needs a buffer (`rspq.c:1371`, `rdpq.c:729`). Unchecked in
+  the renderer: `instance_get` (`render.c:786-796`: realloc, two memaligns,
+  then `fread` into the result), `load_actors` (`render.c:672-714`),
+  `render_course` (`render.c:1150-1193`). `cell_load` checks only its vertex
+  buffer (`render.c:1092-1097`), not the blocks it then records.
+- **The budgets are soft.** `CELL_BUDGET` (1 MiB, `render.c:1047`) and
+  `ACT_BUDGET` (1.28 MiB, `render.c:731`) cannot evict what was drawn this
+  frame or what the RDP has not finished (`rdp_done_with`). On a console the
+  RDP lags a frame or more, so more stays resident than in ares, where the
+  RDP takes no time. `cells_evict` simply returns when nothing can go
+  (`render.c:1073`).
+- **Per-draw copies of shared meshes.** Every draw of a mesh in a frame owns
+  2 vertex copies, 2 palette sets and 2 recorded blocks
+  (`struct instance`, `render.c:721-728`). Wheels, windows and shadows are
+  drawn tens of times a frame.
+- **Each chunk is recorded twice** (full and far: `render.c:1103-1104`).
+- **Results art at the finish.** About 1 MB is loaded while the course, cars
+  and HUD are still in memory (`game/main.c:356`); Expert had about 1.7 MiB
+  spare before fragmentation.
+- **Fragmentation.** Blocks (64-word minimum chunks), vertex buffers,
+  palettes and per-effect `wav64_load`/`wav64_close`
+  (`game/sound.c:77-91`) of mixed sizes and lifetimes share one heap.
+- **Stack**: 64 KiB (`STACK_SIZE`, libdragon `system.c:57`), no guard, shared
+  with the FPU trap handler and SoftFloat. Depth of upstream's simulation at
+  -O3 not checked *(to confirm with a high-water mark)*.
+- **Fragile**: `block_cap` reaches into rdpq's private block state
+  (`render.c:324-346`); guarded by a layout check, but a libdragon update
+  silently uncaps it (blocks then grow to 16 KiB buffers).
+- Checked and found sound: TMEM use (texture sets capped at 2048 bytes,
+  `convert_cells.py:582`; HUD bands `4096 / pitch`), vertex cache (64 of 70),
+  object and slot arrays, the frame/ring buffer reuse (with 3 frame buffers,
+  `display_get` returning implies frames up to N-2 are finished).
+
+## 3. Frame rate
+
+Last console figures in the history (`ab63b76`): frames 69-86 ms; RDP scenery
+pass 34-63 ms; cars 16-30 ms. The texture sets, sky and sound changes since
+have no recorded console figures. The RDP is the bottleneck.
+
+- **No back-face culling**: no draw sets `T3D_FLAG_CULL_BACK`
+  (`use_material`, `render.c:378`). The hidden half of every car is set up
+  and filled. Model 2 normals are not reliably outward
+  (`convert_cells.py` docstring, "seen_side"), so winding must be fixed in
+  the converters first; cars (closed meshes) are the safe first target.
+- **Scenery drawn in cell-index order**, not front to back
+  (`render.c:1297-1323`).
+- **Guard band** left at tiny3d's default 2 (`t3d.h:191`): large road
+  polygons near the camera go through the RSP clipper. Up to 15 is accepted
+  at 320 wide.
+- **HUD**: an `rdpq_tex_upload_sub` per sprite band per frame, 1-cycle mode,
+  re-recorded into the frame block every frame (`game/hud.c:137-186`).
+  Sprites drawn about 1:1 could be copy-mode blits from an atlas.
+- **Simulation**: about 7 ms a tick at 57.5 Hz, roughly 40% of the CPU, and
+  it must stay bit-exact. Below about 14 fps the 4-tick cap drops ticks and
+  the game slows (`game/main.c:327`, `387`).
+- **Sound**: `mixer_try_play` waits on the RSP's high-priority queue behind
+  drawing (10-26 ms a frame measured before `d8c43be` halved it). 44.1 kHz,
+  16 channels (`game/sound.c:33-34`), ULC music at 11.5% of real time.
+  Probable mechanism: the RSP spin-waits on the RDP at each static-buffer
+  switch (one per block run) and is not preemptible there *(inference)*.
+- **Pass timing** adds six `rdpq_sync_full` a frame while the report is up
+  (`render.c:1276`): the report itself perturbs what it measures.
+- Minor CPU: `chunk_visible` and the table decoders (`batch_at`, `mat_at`,
+  `bef`) decode big-endian bytes on every use.
+- Lever not yet used: horizontal resolution (e.g. 288 or 256 wide, VI
+  scaled) cuts fill by 10-20%.
+
+## 4. Stability
+
+- Frames are unpaced: each carries 2-4 ticks, varying, which shows as judder;
+  ticks are 57.5 Hz against a 59.94 Hz display.
+- Starting an effect opens its file from the ROM mid-race
+  (`play_effect`, `game/sound.c:77-91`): a possible hitch and heap churn.
+- Nothing sheds load when a heavy view arrives; the only response is dropped
+  ticks.
+- Crash sources: section 2.
+
+## 5. Plan
+
+Order: measure, then z-fighting and memory (correctness), then speed.
+
+1. **Measure (console).** With Z+START on each course, start line and
+   mid-lap: the report as is; cars OFF; scenery OFF; z-buffer OFF; half
+   screen; textures OFF; near 2, 4, 8. Add to the report: stack high-water
+   mark, peak heap, largest free block.
+2. **Z-fighting.**
+   1. Near plane 4-8 (pick from 1.1's console check); keep W normalisation
+      in step.
+   2. Rewrite `scenery_decals`: candidates by true point-to-plane distance,
+      across meshes of a cell (and neighbouring cells), coverage against the
+      **union** of the faces underneath, layers (decal on decal) in order.
+   3. Faces that overlap but are not covered: a depth offset instead of
+      decal mode. In far blocks: decals by depth offset too, or left out
+      when small.
+   4. Cars and shadows: a constant depth offset in place of the 0.97 scale.
+3. **Memory.**
+   1. Hard budgets: when a cell or instance does not fit, skip it for the
+      frame instead of asserting; null-check every renderer allocation.
+   2. One vertex buffer and block per shared mesh where the colours match
+      (wheels, shadows, windows); one block per chunk with a far cut
+      instead of two.
+   3. Fixed-size pools for blocks and vertex buffers.
+   4. Free the cars and far cells before the results art loads.
+   5. Open the effects' files once per race.
+4. **Frame rate.**
+   1. Winding fixed in `convert_actors.py`, then back-face culling for cars;
+      scenery after, where `seen_side` is unanimous.
+   2. Chunks sorted front to back.
+   3. Guard band widened.
+   4. HUD in copy mode from an atlas, its block recorded only when it
+      changes.
+   5. Mixer at 32 kHz, channels trimmed; mix when the RSP is idle.
+5. **Stability.**
+   1. Presentation locked to whole vblanks (30 fps, falling to 20).
+   2. A governor: draw distance, the far-detail distance and the cars'
+      level-of-detail thresholds follow the measured RDP time, so ticks are
+      never dropped.
+
+Each step: ares against the frozen start-line frame (`GAME_FREEZE`) and the
+race test's hash (`8619a63dc931b76e`), then the console report.
+
+## 6. What a new session needs
+
+- The N64 toolchain, libdragon preview `39d0d60`, and the ROM set
+  (`docs/building.md`) to build the game and re-convert scenery. Without the
+  ROM set only `render.c` and the game sources can be edited, unbuilt.
+- Code-only items (no asset conversion): 2.1, 2.4, 3.1, 3.4, 3.5, 4.2, 4.3,
+  4.5, 5.1, 5.2. Converter items: 2.2, 2.3, 3.2 (far cut), 4.1, 4.4.
