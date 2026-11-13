@@ -27,7 +27,13 @@ git apply ../sloptona64/tools/ares/ares-no-sdl3.patch && cp ../sloptona64/tools/
 cmake -S . -B build -G Ninja -DARES_CORES=n64 -DCMAKE_BUILD_TYPE=Release && ninja -C build
 ```
 
-Then `ARES=$PWD/build/rundir/bin/ares make -C ../sloptona64 check`. Tested
+Then `ARES=$PWD/build/rundir/bin/ares make -C ../sloptona64 check`. Build packages on
+Ubuntu 24.04: `libgtk-3-dev mesa-vulkan-drivers libgl-dev libglx-dev
+libx11-dev libxrandr-dev libudev-dev libasound2-dev libpulse-dev
+imagemagick x11-utils`. `tools/run-ares.sh` passes settings by the names an
+existing ares settings file has; a fresh install of that commit knows
+`Developer/HomebrewMode` and `Audio/Mute` instead of `General/HomebrewMode`
+and `Audio/Driver` (untouched here: say which your ares takes). Tested
 with ares `dd73766` (6 November 2026), Mesa's software Vulkan driver for
 paraLLEl-RDP.
 

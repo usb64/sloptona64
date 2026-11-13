@@ -18,6 +18,37 @@ new measurement. Items marked *(to confirm)* need a console or ares run.
 References used: libdragon preview `39d0d60` (the pinned build) and tiny3d
 `f2eccc3` (the submodule).
 
+## 0. Console measurements, 13 November 2026
+
+15 photos of the report on a console (build `cd6f583`), default settings:
+
+| Where | frame ms | sim | draw | sound | RDP pipe busy | scenery / cars pass | ticks dropped |
+|---|---|---|---|---|---|---|---|
+| Beginner start (40 cars) | 76.4 | 34.9 | 23.5 | 17.1 | 65.7 | 32.1 / 30.8 | 8.7/s |
+| Beginner mid-lap | 67.5 | 34.3 | 25.8 | 4.3 | 66.5 | 52.2 / 9.8 | 0 |
+| Advanced start (20 cars) | 75.9 | 22.7 | 18.7 | 33.2 | 70.1 | 25.1 / 37.4 | 6.3/s |
+| Advanced mid-lap | 64.1 | 21.0 | 24.9 | 17.1 | 62.1 | 49.1 / 9.7 | 1.9/s |
+| Expert start (30 cars) | 81.2 | 29.1 | 23.5 | 27.3 | 79.1 | 45.2 / 26.4 | 8.4/s |
+| Expert mid-lap | 65.1 | 30.0 | 28.3 | 4.6 | 64.1 | 50.0 / 9.8 | 0 |
+
+Expert's start area after the field has left (7 objects): far 400 and far 250
+both 53.4 ms (draw distance is no lever there); textures OFF 43.9 ms (scenery
+pass 38 to 31 ms: mostly fill, not texture loads); music OFF 51.3 ms (sound
+4.4 to 2.4 ms: the music costs about 2 ms a frame); cars OFF near the grid
+43.0 ms.
+
+- The RDP is busy 86 to 98% of every frame; the CPU's parts (sim, draw,
+  sound) add up to the frame time too, with its waits inside "draw" and
+  "sound" ("waiting" read 0.0).
+- "sound" at the start lines (17 to 33 ms against 4) is the mixer waiting for
+  the RSP behind the grid's cars. Since then: mixed twice a frame.
+- The grid's cars cost about 38 ms a frame. Since then: a culling toggle.
+- The simulation is 7.5 to 8.7 ms a tick. A steady 20 fps is the realistic
+  target; a vblank lock or a draw-distance governor would not get there.
+- Memory: at least 1.58 MiB free (Expert), nothing skipped, 13.7 of 64 KiB
+  of stack.
+- Not measured yet: half screen, point filter, near, guard band.
+
 ## 1. Z-fighting
 
 ### 1.1 Depth precision (the root cause)

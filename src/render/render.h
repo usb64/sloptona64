@@ -51,6 +51,7 @@ typedef struct {
     uint8_t pass_timing;        /* time the RDP's passes (render_pass_times); costs a sync per pass */
     uint8_t no_textures;        /* scenery and cars flat-shaded: what texture loads cost */
     uint8_t half_screen;        /* draw only the left 160 columns: what pixel fill costs */
+    uint8_t cull;               /* objects: the faces turned away are not drawn */
     uint8_t guard_band;         /* tiny3d's guard band, 1..15 (0: its default, 2): larger clips fewer triangles */
     float far;                  /* projection far plane and scenery draw distance (0: the default, 800) */
     float near;                 /* near plane (0: the default) */
@@ -63,6 +64,7 @@ typedef struct {
     unsigned chunks, static_tris, objects;
     unsigned skipped;           /* cells and objects left out for lack of memory */
     uint64_t wait_ticks;
+    uint64_t cpu_ticks[4];      /* the CPU's time without waits: frame start and sky, scenery, objects, overlay */
 } render_counts_t;
 void render_counts(render_counts_t *counts);
 

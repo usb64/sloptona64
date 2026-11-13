@@ -309,6 +309,8 @@ typedef struct {
     const void *material; int mode, palette;
     const uint16_t *bank; int bank_n;
 } draw_state_t;
+/* Added to the draw flags of the block being recorded: the objects' culling (record_instance). */
+static int extra_drawflags;
 #define DRAW_STATE_INIT { NULL, -1, -1, NULL, 0 }
 
 #ifdef RENDER_MEMORY
@@ -384,7 +386,7 @@ static void use_material(draw_state_t *st, const mat_rec_t *mp, int modulate, co
         rdpq_mode_combiner(mode == 2 ? RDPQ_COMBINER_TEX_SHADE : mode == 1 ? RDPQ_COMBINER_TEX : RDPQ_COMBINER_SHADE);
         rdpq_mode_tlut(textured ? TLUT_RGBA16 : TLUT_NONE);
         rdpq_mode_end();
-        t3d_state_set_drawflags((opt.no_zbuf ? 0 : T3D_FLAG_DEPTH) | (mode == 2 ? T3D_FLAG_TEXTURED | T3D_FLAG_SHADED
+        t3d_state_set_drawflags(extra_drawflags | (opt.no_zbuf ? 0 : T3D_FLAG_DEPTH) | (mode == 2 ? T3D_FLAG_TEXTURED | T3D_FLAG_SHADED
                                                   : mode == 1 ? T3D_FLAG_TEXTURED : T3D_FLAG_SHADED));
         st->mode = mode;
         st->material = NULL;
@@ -462,7 +464,7 @@ static void use_set(draw_state_t *st, unsigned s, const uint16_t *pals) {
             rdpq_mode_combiner(RDPQ_COMBINER_SHADE);
             rdpq_mode_tlut(TLUT_NONE);
             rdpq_mode_end();
-            t3d_state_set_drawflags((opt.no_zbuf ? 0 : T3D_FLAG_DEPTH) | T3D_FLAG_SHADED);
+            t3d_state_set_drawflags(extra_drawflags | (opt.no_zbuf ? 0 : T3D_FLAG_DEPTH) | T3D_FLAG_SHADED);
             st->mode = 0;
         }
         return;
@@ -472,7 +474,7 @@ static void use_set(draw_state_t *st, unsigned s, const uint16_t *pals) {
         rdpq_mode_combiner(RDPQ_COMBINER1((TEX0, 0, SHADE, 0), (0, 0, 0, TEX0)));   /* alpha: the texture's */
         rdpq_mode_tlut(TLUT_RGBA16);
         rdpq_mode_end();
-        t3d_state_set_drawflags((opt.no_zbuf ? 0 : T3D_FLAG_DEPTH) | T3D_FLAG_TEXTURED | T3D_FLAG_SHADED);
+        t3d_state_set_drawflags(extra_drawflags | (opt.no_zbuf ? 0 : T3D_FLAG_DEPTH) | T3D_FLAG_TEXTURED | T3D_FLAG_SHADED);
         t3d_state_set_alpha_to_tile(true);
         st->mode = 3;
     }
@@ -752,6 +754,10 @@ static rspq_block_t *record_instance(unsigned mi, const uint8_t *verts, const ui
     rdpq_mode_end();
     draw_state_t st = DRAW_STATE_INIT;
     int in_decal = 0;
+    /* Every face of the actors winds the same way about its normal (checked over the race cars' 21319), so
+     * the side facing away can be culled: tiny3d's "front" under this projection (in ares, CULL_BACK leaves
+     * the cars' insides and CULL_FRONT the picture as it was). */
+    extra_drawflags = opt.cull ? T3D_FLAG_CULL_FRONT : 0;
     const uint16_t *pal = pals;
     for (unsigned bi = 0; bi < mesh.nbatch; ++bi) {
         const abatch_t b = abatch_at(mesh.first_batch + bi);
@@ -780,6 +786,7 @@ static rspq_block_t *record_instance(unsigned mi, const uint8_t *verts, const ui
         rdpq_mode_zmode(ZMODE_STANDARD);
         rdpq_mode_end();
     }
+    extra_drawflags = 0;
     return rspq_block_end();
 }
 
@@ -890,7 +897,11 @@ static void draw_objects(const render_object_t *objects, unsigned count, const f
     if (count > act.max_objects) count = act.max_objects;
     /* The vertex buffers of two frames ago must be free. */
     const unsigned ring = frame % ACT_VERT_RING, slot = frame % ACT_RING;
-    if (frame >= ACT_VERT_RING) wait_rdp_frame(frame - ACT_VERT_RING);
+    if (frame >= ACT_VERT_RING) {
+        const uint64_t w = get_ticks();
+        wait_rdp_frame(frame - ACT_VERT_RING);
+        counts.wait_ticks += get_ticks() - w;
+    }
     memset(act.drawn, 0, act.nmesh * 2);
     if (frame % 16 == 0) instances_evict(frame, 0);
 
@@ -1311,6 +1322,11 @@ void render_begin(const render_frame_t *f) {
         rdpq_set_mode_standard();   /* triangles drawn in FILL mode crash the RDP */
     } else draw_sky(f->sky_heading5, f->sky_scroll);
     PASS_MARK(1);
+    uint64_t seg = get_ticks(), seg_wait = counts.wait_ticks;
+    counts.cpu_ticks[0] = seg - w0 - counts.wait_ticks;
+    /* The CPU's time in a part of the frame, without its waits. */
+#define SEGMENT(i) do { const uint64_t n_ = get_ticks(); counts.cpu_ticks[i] = n_ - seg - (counts.wait_ticks - seg_wait); \
+                        seg = n_; seg_wait = counts.wait_ticks; } while (0)
     static uint8_t ambient[4] = { 0xff, 0xff, 0xff, 0xff };
     t3d_light_set_ambient(ambient);
     t3d_light_set_count(0);
@@ -1356,6 +1372,7 @@ void render_begin(const render_frame_t *f) {
         t3d_matrix_pop(1);
     }
     PASS_MARK(2);
+    SEGMENT(1);
     if (frame_blocks[slot]) {
         const uint64_t w1 = get_ticks();
         wait_rdp_frame(frame_count - RING);
@@ -1370,6 +1387,7 @@ void render_begin(const render_frame_t *f) {
         counts.objects = f->object_count;
     }
     PASS_MARK(3);
+    SEGMENT(2);
     rspq_block_begin();
 #ifdef RENDER_STATS
     const uint64_t s1 = get_ticks();
@@ -1381,6 +1399,8 @@ void render_begin(const render_frame_t *f) {
     frame_blocks[slot] = rspq_block_end();
     rspq_block_run(frame_blocks[slot]);
     PASS_MARK(4);
+    SEGMENT(3);
+#undef SEGMENT
 #undef PASS_MARK
 }
 
@@ -1426,7 +1446,7 @@ void render_set_options(const render_options_t *o) {
     /* The z-buffer and the filter are in the recorded blocks: those go, to be
      * recorded again as they are next drawn. */
     const int rerecord = o->no_zbuf != opt.no_zbuf || o->point_filter != opt.point_filter ||
-                         o->no_textures != opt.no_textures;
+                         o->no_textures != opt.no_textures || o->cull != opt.cull;
     opt = *o;
     opt_near = o->near > 0 ? o->near : RENDER_NEAR;
     opt_far = o->far > 0 ? o->far : 800.0f;

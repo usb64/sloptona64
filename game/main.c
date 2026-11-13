@@ -61,11 +61,14 @@ static int report_on = 1;
 static int report_on;
 #endif
 static int no_hud, toggle_at, report_dirty = 1;
-static render_options_t options;
+#ifndef GAME_CULL
+#define GAME_CULL 0   /* the report's car culling at boot */
+#endif
+static render_options_t options = { .cull = GAME_CULL };
 static const float FAR_STEPS[] = { 0, 400, 250, 1600, 3200 }, NEAR_STEPS[] = { 0, 2, 4, 8 };
 static const uint8_t GUARD_STEPS[] = { 0, 4, 8, 15 };
 static unsigned far_step, near_step, guard_step;
-enum { TOGGLES = 13 };
+enum { TOGGLES = 14 };
 static int no_music;
 static int no_pass_timing;   /* the passes' timing costs a full sync a pass: off, the frame time is the game's own */
 
@@ -83,6 +86,7 @@ static void toggle_change(int toggle, int delta) {
     case 9: options.half_screen ^= 1; break;
     case 10: no_music ^= 1; sound_music_enable(!no_music); break;
     case 11: guard_step = (guard_step + 4 + delta) % 4; options.guard_band = GUARD_STEPS[guard_step]; break;
+    case 13: options.cull ^= 1; break;
     case 12: no_pass_timing ^= 1; options.pass_timing = (uint8_t)(report_on && !no_pass_timing); break;
     }
     render_set_options(&options);
@@ -91,7 +95,8 @@ static void toggle_change(int toggle, int delta) {
 
 static void toggle_text(int toggle, char *out, size_t n) {
     static const char *const names[] = { "scenery", "cars", "sky", "HUD", "z-buffer", "filter", "far", "near",
-                                         "textures", "half screen", "music", "guard band", "pass timing" };
+                                         "textures", "half screen", "music", "guard band", "pass timing",
+                                         "car culling" };
     const char *value;
     char number[16];
     switch (toggle) {
@@ -107,7 +112,8 @@ static void toggle_text(int toggle, char *out, size_t n) {
     case 9: value = options.half_screen ? "ON (left half)" : "off"; break;
     case 10: value = no_music ? "OFF" : "on"; break;
     case 11: snprintf(number, sizeof number, "%s%u", guard_step ? "" : "default ", guard_step ? GUARD_STEPS[guard_step] : 2u); value = number; break;
-    default: value = no_pass_timing ? "OFF" : "on"; break;
+    case 12: value = no_pass_timing ? "OFF" : "on"; break;
+    default: value = options.cull ? "ON" : "off"; break;
     }
     snprintf(out, n, "< %s: %s >  (D-pad)", names[toggle], value);
 }
@@ -170,6 +176,7 @@ typedef struct {
     float fps, frame_ms, worst_ms, dropped_per_s;
     float sim_ms, draw_ms, wait_ms;             /* CPU: simulation, render submission, waiting for the RCP */
     float sound_ms, report_ms, flip_ms;         /* CPU: sound, this report, showing the frame */
+    float list_ms, part_ms[4];                  /* draw's parts: the frame's objects listed (race_frame); render_counts */
     float rdp_clock_ms, rdp_busy_ms, rdp_pipe_ms, rdp_tmem_ms;
     float pass_ms[RENDER_PASSES];               /* the RDP per pass (render_pass_times) */
     unsigned chunks, static_tris, objects, cells_drawn, cell_loads;
@@ -208,7 +215,7 @@ static void rdp_counters(uint32_t out[4]) {
  * top and bottom). Printing it costs the CPU some 18 ms, so it is printed
  * into its own surface when its numbers change (report_print, before the
  * frame) and only copied onto each frame (overlay). */
-enum { REPORT_X = 16, REPORT_Y = 99, REPORT_W = 288, REPORT_H = 129 };
+enum { REPORT_X = 16, REPORT_Y = 88, REPORT_W = 288, REPORT_H = 140 };
 static surface_t report_surface;
 
 static void report_print(const report_t *r) {
@@ -223,6 +230,8 @@ static void report_print(const report_t *r) {
     LINE("frame %.1f ms (worst %.1f), %.0f fps", r->frame_ms, r->worst_ms, r->fps);
     LINE("CPU: sim %.1f, draw %.1f, waiting %.1f ms", r->sim_ms, r->draw_ms, r->wait_ms);
     LINE("CPU: sound %.1f, report %.1f, flip %.1f ms", r->sound_ms, r->report_ms, r->flip_ms);
+    LINE("draw: list %.1f sky %.1f scn %.1f car %.1f HUD %.1f", r->list_ms, r->part_ms[0], r->part_ms[1],
+         r->part_ms[2], r->part_ms[3]);
     LINE("RDP: busy %.1f pipe %.1f tmem %.1f / %.1f ms", r->rdp_busy_ms, r->rdp_pipe_ms, r->rdp_tmem_ms,
          r->rdp_clock_ms);
     LINE("RDP passes: sky %.1f, scenery %.1f, cars %.1f,", r->pass_ms[0], r->pass_ms[1], r->pass_ms[2]);
@@ -313,6 +322,7 @@ static void run_race(int course, int watch, unsigned transmission) {
     report_t report = { 0 };
     uint64_t frame_start = get_ticks(), worst_frame = 0, dropped = 0;
     uint64_t sum_sim = 0, sum_draw = 0, sum_wait = 0, sum_sound = 0, sum_report = 0, sum_flip = 0, sum_rdp[4] = { 0 };
+    uint64_t sum_list = 0, sum_part[4] = { 0 };
     uint32_t rdp_now[4];
     unsigned sum_skipped = 0;
     rdp_counters(rdp_now);
@@ -436,6 +446,7 @@ static void run_race(int course, int watch, unsigned transmission) {
         const uint64_t c2 = get_ticks();
         render_frame_t f = { 0 };
         race_frame(&f, catalog, catalog_count, objects, RENDER_MAX_OBJECTS);
+        sum_list += get_ticks() - c2;
         f.overlay = no_hud ? NULL : hud_overlay;
 #ifdef GAME_NO_HUD
         f.overlay = NULL;
@@ -455,6 +466,7 @@ static void run_race(int course, int watch, unsigned transmission) {
             sum_draw += get_ticks() - c2 - rc.wait_ticks;
             report.chunks = rc.chunks; report.static_tris = rc.static_tris; report.objects = rc.objects;
             sum_skipped += rc.skipped;
+            for (int i = 0; i < 4; ++i) sum_part[i] += rc.cpu_ticks[i];
         }
 #ifdef GAME_PROFILE
         const uint64_t p3 = get_ticks();
@@ -485,7 +497,9 @@ static void run_race(int course, int watch, unsigned transmission) {
          * longest frames. */
         const uint64_t r2 = get_ticks();
         render_end();
-        sum_report += r1 - r0; sum_sound += r2 - r1; sum_flip += get_ticks() - r2;
+        const uint64_t r3 = get_ticks();
+        sound_update();   /* a second top-up: the mixer waits for the RSP only when its queue has run low */
+        sum_report += r1 - r0; sum_sound += r2 - r1 + get_ticks() - r3; sum_flip += r3 - r2;
         rdp_counters(rdp_now);
         for (int i = 0; i < 4; ++i) sum_rdp[i] += rdp_now[i];
 
@@ -518,6 +532,9 @@ static void run_race(int course, int watch, unsigned transmission) {
             report.sound_ms = TIMER_MICROS(sum_sound) / 1000.0f / window_frames;
             report.report_ms = TIMER_MICROS(sum_report) / 1000.0f / window_frames;
             report.flip_ms = TIMER_MICROS(sum_flip) / 1000.0f / window_frames;
+            report.list_ms = TIMER_MICROS(sum_list) / 1000.0f / window_frames;
+            for (int i = 0; i < 4; ++i) { report.part_ms[i] = TIMER_MICROS(sum_part[i]) / 1000.0f / window_frames; sum_part[i] = 0; }
+            sum_list = 0;
             sum_sim = sum_draw = sum_wait = sum_sound = sum_report = sum_flip = 0;
             for (int i = 0; i < 4; ++i) sum_rdp[i] = 0;
             worst_frame = 0; dropped = 0;
@@ -623,6 +640,7 @@ static int run_attract(void) {
         }
         render_frame_t f = { 0 };
         cinematic_frame(index, &f, objects);
+        sound_update();
         render_begin(&f);
         if (layer) attract_layer_draw();   /* direct, not in the frame's recorded block (its memory) */
         render_end();
