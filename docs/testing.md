@@ -30,10 +30,11 @@ cmake -S . -B build -G Ninja -DARES_CORES=n64 -DCMAKE_BUILD_TYPE=Release && ninj
 Then `ARES=$PWD/build/rundir/bin/ares make -C ../sloptona64 check`. Build packages on
 Ubuntu 24.04: `libgtk-3-dev mesa-vulkan-drivers libgl-dev libglx-dev
 libx11-dev libxrandr-dev libudev-dev libasound2-dev libpulse-dev
-imagemagick x11-utils`. `tools/run-ares.sh` passes settings by the names an
-existing ares settings file has; a fresh install of that commit knows
-`Developer/HomebrewMode` and `Audio/Mute` instead of `General/HomebrewMode`
-and `Audio/Driver` (untouched here: say which your ares takes). Tested
+imagemagick x11-utils`. `tools/run-ares.sh` passes
+`Developer/HomebrewMode=true Audio/Mute=true`, the names a fresh install of
+that commit knows. ares refuses a name it does not know ("Invalid setting"),
+so an ares with an older settings file needs
+`ARES_SETTINGS="General/HomebrewMode=true Audio/Driver=None"`. Tested
 with ares `dd73766` (6 November 2026), Mesa's software Vulkan driver for
 paraLLEl-RDP.
 

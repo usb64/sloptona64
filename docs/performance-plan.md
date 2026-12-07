@@ -1,19 +1,28 @@
 # Performance, stability, z-fighting and memory: diagnosis and plan
 
-Status: **first code-only steps implemented; the game builds with them, but
-they have not been run** (no ares or console in that session): the report's memory line and its guard
-band and pass timing toggles (5.1), W normalisation following near/far
-(5.2.1; the default near is still 1: pick it on a console), a constant depth
-offset for objects on top of the 0.97 scale (5.2.4), cells and objects
-skipped instead of an out-of-memory assert (5.3.1), cells and instances out
-of view freed before the results art (5.3.4), an effect's file kept open by
-its channel pair (5.3.5, in part), scenery cells drawn nearest first (5.4.2),
-the mixer at 32 kHz (5.4.5, in part). The rest below is the original
-diagnosis. Written from a reading of
-the source at `241279a` and the console figures recorded in the commit
-history. The game was not built or run for this (the session had no N64
-toolchain and no ROM set), so every item is from code and arithmetic, not a
-new measurement. Items marked *(to confirm)* need a console or ares run.
+Status (7 December 2026): **Phase 1 and a follow-up are built and checked in
+ares; the follow-up has not been on a console yet.** Phase 1 (`c11c956`)
+reached the console and produced §0's figures. It covers:
+- the report's memory line, plus its guard band and pass-timing toggles
+  (5.1);
+- W normalisation following near/far (5.2.1; the default near is still 1);
+- a constant depth offset for objects (5.2.4);
+- cells and objects skipped instead of an out-of-memory assert (5.3.1);
+- cells and instances freed before the results art (5.3.4);
+- an effect's file kept open by its channel pair (5.3.5, in part);
+- scenery drawn nearest first (5.4.2);
+- the mixer at 32 kHz (5.4.5, in part).
+
+The follow-up (`2d81225`), from §0, adds three things:
+- the mixer topped up twice a frame;
+- the report's CPU time split into list/sky, scenery, cars and HUD, with
+  object waits now counted as waiting;
+- a car back-face culling toggle (`T3D_FLAG_CULL_FRONT`, default off).
+
+In ares, both pass the self-test (12/12) and the race test's hash. The cull
+screenshots look right. §6 is the hand-off. §§1-5 below are the original
+diagnosis, written from the source at `241279a` before any build; items
+marked *(to confirm)* still need a console.
 
 References used: libdragon preview `39d0d60` (the pinned build) and tiny3d
 `f2eccc3` (the submodule).
@@ -236,10 +245,66 @@ Order: measure, then z-fighting and memory (correctness), then speed.
 Each step: ares against the frozen start-line frame (`GAME_FREEZE`) and the
 race test's hash (`8619a63dc931b76e`), then the console report.
 
-## 6. What a new session needs
+## 6. Hand-off for a new session
 
-- The N64 toolchain, libdragon preview `39d0d60`, and the ROM set
-  (`docs/building.md`) to build the game and re-convert scenery. Without the
-  ROM set only `render.c` and the game sources can be edited, unbuilt.
-- Code-only items (no asset conversion): 2.1, 2.4, 3.1, 3.4, 3.5, 4.2, 4.3,
-  4.5, 5.1, 5.2. Converter items: 2.2, 2.3, 3.2 (far cut), 4.1, 4.4.
+**Where things stand.** `claude/n64-performance-optimization-7z4ozu` and
+`n64-port-foundation` (the default branch) are both at the hand-off commit.
+- `c11c956` is Phase 1 (see Status).
+- `cd6f583` fixes the build guide.
+- `2d81225` adds the second mix, the draw split and the cull toggle.
+
+The next step is waiting on a console run of `2d81225`. Ask the user for
+these photos, all at the same spot and five seconds after each change:
+- the default report at each start line: did "sound" fall from 17-33 ms to
+  about 4, and what does the draw split say?
+- car culling ON at a start line: holes or missing panels, and the cars pass;
+- half screen ON, and filter POINT: fill against geometry for scenery;
+- near 2 / 4 / 8 and guard band 4 / 8 / 15.
+
+Those photos decide four things:
+- culling becomes the default if the cars look whole;
+- the next scenery step: a narrower render width or scenery culling (§0
+  says fill, not textures);
+- the near plane (1.1, 2.1);
+- whether the CPU side (a 7.5-8.7 ms simulation tick, the "draw" CPU time)
+  or the RDP is the limit after the sound fix.
+
+The target is a steady 20 fps (50 ms). Draw distance and a vblank lock are
+measured as no help. Music costs about 2 ms a frame and stays as it is.
+
+**Setting up a fresh container.** Read `building.md` and `testing.md` first.
+- **Toolchain.** Build libdragon preview `39d0d60`'s toolchain into
+  `N64_INST`, then libdragon and `extern/tiny3d`.
+- **ROM set.** It is not in the repo. Ask the user to upload `daytona93.zip`
+  and `daytona.zip`. They must never be committed.
+- **Host build.** Upstream's host build needs `-DM2_GEN_ROOT` (not
+  `M2_GEN_DIR`).
+- **Audio.** `tools/render_audio` needs its output directories created
+  first.
+- **Python.** The scene tools need pyelftools (`pip install pyelftools`).
+- **Game ROM.** `make game` builds `sloptona64.z64`.
+- **Emulator.** ares is built from source with the patch in `tools/ares/`.
+  `tools/run-ares.sh` runs it under Xvfb. Use `make check` and the race
+  test's hash `8619a63dc931b76e`.
+- **Start-line frame.** For a frozen start-line frame, build with
+  `make sloptona64-demo.z64 DEMOFLAGS="-DGAME_COURSE=0 -DGAME_FREEZE=40"`.
+  It simulates exactly 40 ticks, then holds that frame and logs `GAME FROZEN`
+  (`game/main.c`). Add `-DGAME_CULL=1` to start with car culling on, then
+  `tools/run-ares.sh sloptona64-demo.z64 --until "GAME FROZEN" --shot f.png`.
+
+**Rules.** Work and push on `claude/n64-performance-optimization-7z4ozu`.
+Fast-forward `n64-port-foundation` only when the user asks. Never commit ROM
+data or anything derived from it, including built ROMs. Measure on the
+console before changing performance code: the user's photos of the Z+START
+report (`hardware.md`) are the reference.
+
+**Code-only items still open:**
+- 2.1: the near plane;
+- 4.3 / 4.5: the rest;
+- 5.1 / 5.2: the vblank lock and governor, low value per §0.
+
+**Converter items still open:**
+- 2.2, 2.3: decals;
+- 3.2: shared meshes and the far cut;
+- 4.1 for scenery;
+- 4.4: the HUD atlas.

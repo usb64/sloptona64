@@ -11,6 +11,12 @@
 # ARES points at the ares binary (default: ares on PATH). ares must be a build
 # with the Nintendo 64 core and paraLLEl-RDP; see docs/testing.md. This is a
 # development aid: real hardware is the reference (docs/hardware.md).
+#
+# ARES_SETTINGS overrides the settings passed to ares (space-separated
+# NAME=VALUE). The default uses the names a fresh ares install knows
+# (dd73766, November 2026); an ares whose settings file predates the
+# rename needs ARES_SETTINGS="General/HomebrewMode=true Audio/Driver=None".
+# ares refuses names it does not know, so both cannot be passed at once.
 set -u
 rom=""; timeout=60; until=""; shot=""
 while [ $# -gt 0 ]; do
@@ -34,10 +40,14 @@ if ! xdpyinfo -display "$display" >/dev/null 2>&1; then
   for _ in $(seq 50); do xdpyinfo -display "$display" >/dev/null 2>&1 && break; sleep 0.1; done
 fi
 
+settings=()
+for s in ${ARES_SETTINGS:-Developer/HomebrewMode=true Audio/Mute=true}; do
+  settings+=(--setting "$s")
+done
+
 log="$(mktemp)"
 DISPLAY="$display" "$ares" --system "Nintendo 64" --no-file-prompt \
-  --setting General/HomebrewMode=true --setting Audio/Driver=None \
-  "$(realpath "$rom")" >"$log" 2>&1 &
+  "${settings[@]}" "$(realpath "$rom")" >"$log" 2>&1 &
 ares_pid=$!
 
 found=1
