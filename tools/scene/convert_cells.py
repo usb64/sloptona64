@@ -73,6 +73,7 @@ MAX_BATCH_VERTICES = 64
 # is drawn without them (src/render/render.c, each batch's first `far` quads).
 FAR_DISTANCE = 200.0
 MAX_SCALE = 2   # the vertices' units at most: half an arcade unit (see unit_origin in main)
+NEAR_GAP = 0.6   # scenery_decals: units between a face and the parallel one it lies on, at most
 FAR_SIZE = FAR_DISTANCE * 2.0 / (280.0 * 320.0 / 496.0)
 CHUNKS = 1   # chunks per cell along x and z (1: per-batch RDP cost outweighs finer culling)
 GAMMA = [int(max((i - 64) * 255 / 191, 0)) for i in range(256)]
@@ -255,7 +256,7 @@ class Tables:
         return bytes(self.lumaram[(lb + n * 8) * 4] for n in range(16))
 
 
-def scenery_decals(faces):
+def scenery_decals(faces, eyes=None):
     """Which faces lie on part of an earlier face of the same mesh, in its
     plane (painted lines, the start line's checks, signs' panels): the arcade
     sorts polygons, the N64 tests depth, so these flicker against the face
@@ -284,6 +285,7 @@ def scenery_decals(faces):
         key = (fc["mesh"],) + tuple(int(round(x * 50)) for x in n) + (int(round(d * 20)),)
         buckets.setdefault(key, []).append(idx)
     out = [False] * len(faces)
+    bases = set()   # faces with an exact decal on them: not moved below
     for members in buckets.values():
         for jj, j in enumerate(members):
             nj, dj, vj = planes[j]
@@ -309,7 +311,55 @@ def scenery_decals(faces):
                 inter = clip_convex(pj, pi)
                 if own > 1e-6 and len(inter) >= 3 and area2(inter) > 0.9 * own and own <= abs(area2(pi)) * (1 + 1e-6):
                     out[j] = True
+                    bases.add(i)
                     break
+    # Nearly coplanar (with the camera path's EYES): a face up to NEAR_GAP in front of a parallel one, as the
+    # cameras see them, and wholly on it (signs, panels): the arcade's sort keeps it on top, the N64's depth
+    # buffer cannot at a distance (they flicker). It is moved onto the face behind, which nobody can see at that
+    # size, and drawn as its decal. Not on the ground: seen at a grazing angle, decal depth loses the far end
+    # of a road marking that its offset kept (Expert's skid marks).
+    near = {}
+    for idx, pl in enumerate(planes if eyes is not None else []):
+        if pl is not None and not out[idx] and abs(pl[0][1]) < 0.7:
+            near.setdefault((faces[idx]["mesh"],) + tuple(int(round(x * 20)) for x in pl[0]), []).append(idx)
+    for members in near.values():
+        members.sort(key=lambda k: planes[k][1])
+        for jj, j in enumerate(members):
+            for ii, i in enumerate(members[jj + 1:], jj + 1):
+                if planes[i][1] - planes[j][1] > NEAR_GAP:
+                    break
+                if out[i] or out[j] or abs(float(planes[i][0] @ planes[j][0])) < 0.999:
+                    continue
+                nb, db, vb = planes[j]
+                e1 = vb[1] - vb[0]
+                e1 = e1 / (np.linalg.norm(e1) or 1)
+                e2 = np.cross(nb, e1)
+                pa = [[(float(p @ e1), float(p @ e2)) for p in planes[k][2]] for k in (j, i)]
+                pa = [q if area2(q) > 0 else q[::-1] for q in pa]
+                toward_eye = -seen_side(faces[j], eyes) * np.asarray(faces[j]["n"])
+                small, big = (1, 0) if float(toward_eye @ nb) > 0 else (0, 1)   # i (larger d) or j in front
+                inter = clip_convex(pa[small], pa[big])
+                own = abs(area2(pa[small]))
+                # wholly on it: decal depth draws nothing where its own base is not under it
+                if own > 1e-6 and len(inter) >= 3 and area2(inter) > 0.999 * own:
+                    k, base = (j, i)[small], (j, i)[big]
+                    # only onto the next layer: with a face between them both would be decals on one plane,
+                    # in no set order
+                    between = [[(float(p @ e1), float(p @ e2)) for p in planes[m][2]] for m in members[jj + 1:ii]]
+                    if any(len(clip_convex(pa[small], q if area2(q) > 0 else q[::-1])) >= 3 for q in between):
+                        continue
+                    if k in bases:   # its own decals stay on it: a chain keeps its middle face's gap
+                        continue
+                    n, d = planes[base][0], planes[base][1]
+                    # every corner in front of the base, as the cameras see it, and near: faces that cross it
+                    # or tilt away from it are not overlays
+                    gaps = [(float(n @ np.array(p[:3])) - d) * np.sign(float(toward_eye @ n)) for p in faces[k]["v"]]
+                    if min(gaps) <= 0 or max(gaps) > NEAR_GAP:
+                        continue
+                    bases.add(base)
+                    faces[k]["v"] = [tuple(np.array(p[:3]) - (float(n @ np.array(p[:3])) - d) * n) + tuple(p[3:])
+                                     for p in faces[k]["v"]]
+                    out[k] = True
     return out
 
 
@@ -524,7 +574,7 @@ def main():
         ix, iz = (int(min(CHUNKS - 1, max(0, (centre[a] - lo[a]) * CHUNKS / max(hi[a] - lo[a], 1e-6)))) for a in (0, 2))
         fc["unit"] = fc["cell"] * CHUNKS * CHUNKS + iz * CHUNKS + ix
 
-    for fc, is_decal in zip(faces, scenery_decals(faces)):
+    for fc, is_decal in zip(faces, scenery_decals(faces, eyes)):
         fc["decal"] = is_decal
 
     batches = {}
