@@ -39,7 +39,7 @@ void attract_layer_begin(unsigned course, const nm_race_record_t *records) {
         for (unsigned i = 0; i < 24; ++i) shown[i].name = __builtin_bswap32(shown[i].name);
         records = shown;
     }
-    nm_a2d_phase2(&layer, course, records, 1u, 0u);
+    nm_a2d_phase2(&layer, course, records, GAME_COUNTRY & 1u, 0u);   /* 53e59a & 1: the demo's Japanese text */
     free_play(0, 0);
 }
 

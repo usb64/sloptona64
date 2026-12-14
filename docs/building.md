@@ -181,6 +181,13 @@ transmission select and GENTLEMEN START YOUR ENGINES screens (upstream's
 select logic, `include/select.h`, with its timers and announcer calls), then the
 race, which returns to the attract a few seconds after its finish.
 
+The arcade's COUNTRY setting (test mode > GAME ASSIGNMENTS) is a build setting:
+`make game REGION=USA` (or `EXPORT`; the default `JPN` is the factory value and
+the arcade this port was made from). It selects the select screens' art,
+captured from arcade runs with that setting in the board's EEPROM, the attract
+demo's text and the race's country voices. The HUD stays JPN's for now
+(`docs/performance-plan.md` §7, item 13).
+
 `make game` exports the 2D art itself:
 - the title (`m2segment ... 3120 --export-native-2d`, as upstream's recipe
   step `export_ui`), converted by `tools/scene/convert_title.py`, which also

@@ -169,6 +169,32 @@ UPSTREAM := extern/daytona-arcade-recomp
 M2SEGMENT := $(CURDIR)/$(UPSTREAM)/build-clang/m2segment
 M2IMAGES := $(CURDIR)/$(UPSTREAM)/build/rom_cache/daytona93
 EXPORT := build/romdata/export
+# The arcade's COUNTRY setting (test mode > GAME ASSIGNMENTS): JPN (its factory value), USA or EXPORT
+# (`make game REGION=USA`). It picks the select screens' art (captured from runs with that setting in the
+# board's EEPROM: upstream's tools/settings_eeprom.py, m2segment --nvram), the attract demo's text and the
+# race's two country voices. USA and EXPORT differ only in what this port does not draw yet (mph).
+# shortcut: the HUD keeps JPN's art (the wrong-way message, the CONDITION label) and km/h; upgrade in
+# upstream's prepare_hud.py, which reads the JPN entries of the program's tables.
+REGION ?= JPN
+REGION_COUNTRY_USA := 0
+REGION_COUNTRY_JPN := 1
+REGION_COUNTRY_EXPORT := 2
+COUNTRY := $(REGION_COUNTRY_$(REGION))
+ifeq ($(COUNTRY),)
+$(error REGION must be JPN, USA or EXPORT, not "$(REGION)")
+endif
+# JPN keeps the paths and the runs without an EEPROM it always had (the board's erased EEPROM gives the
+# factory settings); the others capture into export/REGION, from a settings EEPROM with their country.
+REGION_EXPORT := $(if $(filter JPN,$(REGION)),$(EXPORT),$(EXPORT)/$(REGION))
+REGION_NVRAM := $(if $(filter JPN,$(REGION)),,$(EXPORT)/$(REGION)/nvram/ioboard_eeprom.bin)
+M2REGION := $(if $(REGION_NVRAM),--nvram $(CURDIR)/$(EXPORT)/$(REGION)/nvram)
+$(EXPORT)/USA/nvram/ioboard_eeprom.bin $(EXPORT)/EXPORT/nvram/ioboard_eeprom.bin: $(EXPORT)/%/nvram/ioboard_eeprom.bin:
+	@mkdir -p $(EXPORT)/$*; rm -rf $(EXPORT)/$*/nvram
+	python3 -I $(UPSTREAM)/platform/dreamcast-native/tools/settings_eeprom.py $(M2IMAGES)/program.bin \
+	    $(EXPORT)/$*/nvram --country $(if $(filter USA,$*),usa,export)
+# What the region changes is rebuilt when it changes: this file holds the REGION last built.
+REGION_STAMP := $(BUILD_DIR)/region.txt
+$(shell mkdir -p $(BUILD_DIR); [ "$$(cat $(REGION_STAMP) 2>/dev/null)" = "$(REGION)" ] || echo $(REGION) > $(REGION_STAMP))
 $(EXPORT)/cells240/manifest.json:
 	@mkdir -p $(EXPORT)
 	$(M2SEGMENT) $(M2IMAGES) 240 --export-native-cells $(CURDIR)/$(EXPORT)/cells240 --race-scenery-lights
@@ -305,23 +331,24 @@ $(GAME_FS)/title.t2d: tools/scene/convert_title.py $(EXPORT)/title/layers.txt
 # The course and transmission select: three runs through the arcade's select (upstream's inputs: the cursor
 # on each course), as upstream's prepare_select.py takes them.
 SELECT_INPUTS := $(CURDIR)/$(UPSTREAM)/platform/dreamcast-native/recipes/inputs
-$(EXPORT)/select-rte/course/frame.txt:
-	@mkdir -p $(EXPORT); rm -rf $(EXPORT)/select-rte
-	$(M2SEGMENT) $(M2IMAGES) 2600 --inputs $(CURDIR)/$(UPSTREAM)/scripts/inputs/race_to_end.txt \
-	    --export-native-select $(CURDIR)/$(EXPORT)/select-rte > $(EXPORT)/select-rte.log
-$(EXPORT)/select-adv/course_cursor1/frame.txt:
-	@mkdir -p $(EXPORT); rm -rf $(EXPORT)/select-adv
-	$(M2SEGMENT) $(M2IMAGES) 1700 --inputs $(SELECT_INPUTS)/course_advanced.txt \
-	    --export-native-select $(CURDIR)/$(EXPORT)/select-adv > $(EXPORT)/select-adv.log
-$(EXPORT)/select-exp/course_cursor2/frame.txt:
-	@mkdir -p $(EXPORT); rm -rf $(EXPORT)/select-exp
-	$(M2SEGMENT) $(M2IMAGES) 1740 --inputs $(SELECT_INPUTS)/course_expert.txt \
-	    --export-native-select $(CURDIR)/$(EXPORT)/select-exp > $(EXPORT)/select-exp.log
-$(GAME_FS)/select.t2d: tools/scene/convert_select.py tools/scene/convert_title.py \
-    $(EXPORT)/select-rte/course/frame.txt $(EXPORT)/select-adv/course_cursor1/frame.txt \
-    $(EXPORT)/select-exp/course_cursor2/frame.txt
+$(REGION_EXPORT)/select-rte/course/frame.txt: $(REGION_NVRAM)
+	@mkdir -p $(REGION_EXPORT); rm -rf $(REGION_EXPORT)/select-rte
+	$(M2SEGMENT) $(M2IMAGES) 2600 $(M2REGION) --inputs $(CURDIR)/$(UPSTREAM)/scripts/inputs/race_to_end.txt \
+	    --export-native-select $(CURDIR)/$(REGION_EXPORT)/select-rte > $(REGION_EXPORT)/select-rte.log
+$(REGION_EXPORT)/select-adv/course_cursor1/frame.txt: $(REGION_NVRAM)
+	@mkdir -p $(REGION_EXPORT); rm -rf $(REGION_EXPORT)/select-adv
+	$(M2SEGMENT) $(M2IMAGES) 1700 $(M2REGION) --inputs $(SELECT_INPUTS)/course_advanced.txt \
+	    --export-native-select $(CURDIR)/$(REGION_EXPORT)/select-adv > $(REGION_EXPORT)/select-adv.log
+$(REGION_EXPORT)/select-exp/course_cursor2/frame.txt: $(REGION_NVRAM)
+	@mkdir -p $(REGION_EXPORT); rm -rf $(REGION_EXPORT)/select-exp
+	$(M2SEGMENT) $(M2IMAGES) 1740 $(M2REGION) --inputs $(SELECT_INPUTS)/course_expert.txt \
+	    --export-native-select $(CURDIR)/$(REGION_EXPORT)/select-exp > $(REGION_EXPORT)/select-exp.log
+$(GAME_FS)/select.t2d: tools/scene/convert_select.py tools/scene/convert_title.py $(REGION_STAMP) \
+    $(REGION_EXPORT)/select-rte/course/frame.txt $(REGION_EXPORT)/select-adv/course_cursor1/frame.txt \
+    $(REGION_EXPORT)/select-exp/course_cursor2/frame.txt
 	@mkdir -p $(GAME_FS)
-	python3 -I tools/scene/convert_select.py $(EXPORT)/select-rte $(EXPORT)/select-adv $(EXPORT)/select-exp $@
+	python3 -I tools/scene/convert_select.py $(REGION_EXPORT)/select-rte $(REGION_EXPORT)/select-adv \
+	    $(REGION_EXPORT)/select-exp $@
 # The results and the podium's screen: upstream's label, photo and GAME OVER exports (its recipe steps
 # export_ui and podium_screen), read by tools/scene/convert_results.py through upstream's own tools.
 POST := $(EXPORT)/post
@@ -408,7 +435,8 @@ $(GAME_GEN)/player_wheels.h: tools/native/player_wheels.py
 $(BUILD_DIR)/game/race.o: $(GAME_GEN)/player_wheels.h
 GAME_CFLAGS := -Isrc/render -Isrc/platform -I$(GAME_GEN) -I$(NATIVE)/hud -I$(NATIVE)/headers/script-fast \
     -I$(NATIVE)/headers/result-data -I$(NATIVE)/headers/name -I$(NATIVE)/headers/name-layout \
-    -I$(NATIVE)/headers/attract-2d $(NATIVE_CFLAGS)
+    -I$(NATIVE)/headers/attract-2d $(NATIVE_CFLAGS) -DGAME_COUNTRY=$(COUNTRY)
+$(BUILD_DIR)/game/attract_layer.o $(BUILD_DIR)/game/race.o: $(REGION_STAMP)
 $(BUILD_DIR)/game/%.o: CFLAGS += $(GAME_CFLAGS) $(GAMEFLAGS)
 GAME_OBJS := $(BUILD_DIR)/game/race.o $(BUILD_DIR)/game/sound.o $(BUILD_DIR)/game/hud.o \
     $(BUILD_DIR)/game/cinematic.o $(BUILD_DIR)/game/title_screen.o \

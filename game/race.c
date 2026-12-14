@@ -188,7 +188,7 @@ int race_tick(const race_input_t *in) {
     }
     nm_race_intent_output_t events;
     if (!nm_race_scene_events(&race, nm_race_intent_rows, 57, nm_race_intent_alternate[race.course],
-            nm_race_intent_special[NM_RACE_INTENT_UNIT], nm_race_announcement_rows + nm_race_announcement_offsets[race.course],
+            nm_race_intent_special[GAME_COUNTRY & 1u], nm_race_announcement_rows + nm_race_announcement_offsets[race.course],
             nm_race_announcement_counts[race.course], nm_race_announcement_ranks, input.award.penalty, &events)) return 0;
     for (unsigned i = 0; i < events.count; ++i) if (race.shared.flags & NM_RACE_SOUND_GATE) sound(events.command[i]);
     { uint32_t out[2]; for (unsigned i = 0, n = nm_race_sound_ambient(ambient, race.shared.flags, race.ticks - 1u, &race.cars[0].car, out); i < n; ++i) sound(out[i]); }
