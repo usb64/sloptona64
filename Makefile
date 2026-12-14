@@ -321,10 +321,18 @@ $(COURSES:%=$(GAME_FS)/intro%.cam): $(GAME_FS)/intro%.cam: tools/scene/camera_pa
     $(ATTRACT)/c%/objects.trace
 	@mkdir -p $(GAME_FS)
 	python3 -I tools/scene/camera_path.py $(ATTRACT)/attract9400.trace $@ --phase 3,4,5,6,7 --course $* --tiles $(ATTRACT)/c$*/tiles
+# A scripted race per course (its inputs, its frames): the cars' positions, the views for the light side of a face.
+RACE_0 := games-A.txt 7500
+RACE_2 := inputs-advanced-finish.txt 17800
+RACE_1 := inputs-expert-finish.txt 19100
+$(COURSES:%=$(EXPORT)/race%.trace): $(EXPORT)/race%.trace:
+	@mkdir -p $(EXPORT); rm -f $@
+	$(M2SEGMENT) $(M2IMAGES) $(word 2,$(RACE_$*)) --inputs $(CURDIR)/$(COURSE_INPUTS)/$(word 1,$(RACE_$*)) \
+	    --trace-race $(CURDIR)/$@ > /dev/null
 $(COURSES:%=$(GAME_FS)/course%.scn): $(GAME_FS)/course%.scn: tools/scene/convert_cells.py \
-    $(EXPORT)/$$(CELLS_$$*)/manifest.json $(EXPORT)/$$(VIDEO_$$*)/palram.bin $(GAME_FS)/intro%.cam $(EXPORT)/world%/sources/objects.txt
+    $(EXPORT)/$$(CELLS_$$*)/manifest.json $(EXPORT)/$$(VIDEO_$$*)/palram.bin $(GAME_FS)/intro%.cam $(EXPORT)/world%/sources/objects.txt $(EXPORT)/race%.trace
 	python3 -I tools/scene/convert_cells.py $(EXPORT)/$(CELLS_$*) $(EXPORT)/$(VIDEO_$*) $(GAME_FS)/intro$*.cam $@ \
-	    --world $(EXPORT)/world$*/sources $(EXPORT)/world$*/objects
+	    --world $(EXPORT)/world$*/sources $(EXPORT)/world$*/objects --race $(EXPORT)/race$*.trace
 $(COURSES:%=$(GAME_FS)/sky%.sky): $(GAME_FS)/sky%.sky: tools/scene/convert_sky.py $(EXPORT)/sky%/panorama.tga
 	@mkdir -p $(GAME_FS)
 	python3 -I tools/scene/convert_sky.py $(EXPORT)/sky$* $@

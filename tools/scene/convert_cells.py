@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Course scenery for the N64 renderer, from upstream's cell export.
 
-    convert_cells.py CELLS_DIR VIDEO_DIR CAMERA_PATH OUT.scn [--max-texels 4096] [--world SOURCES OBJECTS]
+    convert_cells.py CELLS_DIR VIDEO_DIR CAMERA_PATH OUT.scn [--max-texels 4096] [--world SOURCES OBJECTS] [--race TRACE]
 
 CELLS_DIR: `m2segment ROM N --export-native-cells DIR --race-scenery-lights`;
 VIDEO_DIR: `m2segment ROM N --dump-video DIR` (palram, lumaram, colorxlat).
@@ -59,6 +59,7 @@ four per quad (tiny3d's unindexed quads, one command per vertex load).
 Every output is ROM-derived: build/ only.
 """
 import argparse
+import re
 import sys
 import glob
 import os
@@ -377,6 +378,21 @@ def camera_eyes(path, every=8):
     return np.array(eyes), np.array(axes)
 
 
+def race_eyes(path, grid=4.0, height=3.0):
+    """The cars' positions in a race (m2segment --trace-race: C rows, x y z as float32 hex), one per GRID-unit
+    cell, raised to a chase camera's HEIGHT: the views a race has, all round the course, where the attract's
+    camera path (camera_eyes) leaves parts out and its nearest views can lie below a raised road."""
+    seen = set()
+    pattern = re.compile(r" x=([0-9a-f]{8}) y=([0-9a-f]{8}) z=([0-9a-f]{8})")
+    for line in open(path):
+        if line.startswith("C "):
+            m = pattern.search(line)
+            if m:
+                x, y, z = (struct.unpack(">f", bytes.fromhex(g))[0] for g in m.groups())
+                seen.add((round(x / grid), round(y / grid), round(z / grid)))
+    return np.array([(x * grid, y * grid + height, z * grid) for x, y, z in sorted(seen)]).reshape(-1, 3)
+
+
 def baked_specular(fc, dotl, eyes, axes):
     """A face's specular term (lighting.h upstream: 2 (n.L)(n.Z) - L.Z, raised
     to the power its control gives, times its scale) averaged over the views
@@ -522,6 +538,8 @@ def main():
     ap.add_argument("camera_path")
     ap.add_argument("output")
     ap.add_argument("--max-texels", type=int, default=4096)
+    ap.add_argument("--race", help="m2segment --trace-race of a race on this course: its cars' positions as more "
+                                    "views for the side a face is seen from (race_eyes)")
     ap.add_argument("--world", nargs=2, metavar=("SOURCES", "OBJECTS"),
                     help="prepare_world_objects.py sources and m2segment --export-native-objects: add the world "
                          "objects outside the scenery table (world_objects)")
@@ -543,6 +561,7 @@ def main():
         faces += world_objects(args.world[0], faces)
     faces = [piece for fc in faces for piece in split_long(fc)]
     eyes, axes = camera_eyes(args.camera_path)
+    side_eyes = np.vstack([eyes, race_eyes(args.race)]) if args.race else eyes   # for seen_side
 
     materials, material_index = [], {}
 
@@ -574,7 +593,7 @@ def main():
         ix, iz = (int(min(CHUNKS - 1, max(0, (centre[a] - lo[a]) * CHUNKS / max(hi[a] - lo[a], 1e-6)))) for a in (0, 2))
         fc["unit"] = fc["cell"] * CHUNKS * CHUNKS + iz * CHUNKS + ix
 
-    for fc, is_decal in zip(faces, scenery_decals(faces, eyes)):
+    for fc, is_decal in zip(faces, scenery_decals(faces, side_eyes)):
         fc["decal"] = is_decal
 
     batches = {}
@@ -587,7 +606,7 @@ def main():
         glass = bool(h[0] & 0x8000)   # the arcade's screen-door half coverage: the stands' windows
         mi = material(h)
         dotl = float(fc["n"] @ RACE_LIGHT)
-        side = seen_side(fc, eyes)
+        side = seen_side(fc, side_eyes)
         base = (abs(dotl) if dotl * side >= 0 else 0.0) * fc["diffuse"] + fc["ambient"]
         if (fc["mode"] & 1) and fc["spec_control"] and fc["spec_scale"]:
             base += baked_specular(fc, dotl, eyes, axes)
