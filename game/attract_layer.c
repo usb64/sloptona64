@@ -50,12 +50,8 @@ void attract_layer_tick(unsigned phase, uint32_t counter, int last) {
     free_play(phase == 3 || phase == 5 || phase == 7, counter);
 }
 
-/* A run of characters, rows [t0, t0 + h) of its 8, at screen row `row`. */
-static void run(const screen2d_part_t *p, unsigned slot, unsigned n, unsigned col, unsigned row, unsigned t0, unsigned h) {
-    rdpq_tex_blit(&p->image, col * 8 * K, (row * 8 + t0) * K - CROP, &(rdpq_blitparms_t){
-        .s0 = (int)(slot % 32u) * 8, .t0 = (int)(slot / 32u) * 8 + (int)t0, .width = (int)n * 8, .height = (int)h,
-        .scale_x = K, .scale_y = K });
-}
+/* A run of characters: n atlas tiles from `slot`, rows [t0, t0 + h) of their 8, at screen column `col`, row `row`. */
+typedef struct { uint16_t slot; uint8_t n, col, row, t0, h; } run_t;
 
 static void draw_layer(const nm_a2d_t *l);
 void attract_layer_draw(void) { draw_layer(&layer); }
@@ -76,9 +72,11 @@ void attract_layer_text(const char *word, unsigned row) {
 static void draw_layer(const nm_a2d_t *l) {
     const screen2d_part_t *p = screen2d_part(&atlas, 0);
     if (!p) return;
-    rdpq_set_mode_standard();
-    rdpq_mode_filter(FILTER_BILINEAR);
-    rdpq_mode_alphacompare(1);
+    /* The ranking is hundreds of runs: each atlas row of 32 tiles (256x8 RGBA16, all of TMEM) is loaded once and
+     * all its runs drawn from it, not one load per run (a blit each: the high scores' lag). */
+    static run_t runs[48 * 62 + 62];   /* one tile a run at worst; two pieces only in the row the hidden lines sit inside */
+    static uint8_t used[256];
+    unsigned count = 0;
     const unsigned hidden_first = l->hidden_first, hidden_end = l->hidden_end;
     for (unsigned row = 0; row < 48; ++row) {
         /* The line table's hidden scanlines (the ranking's reveal): the row's visible pieces. */
@@ -98,8 +96,35 @@ static void draw_layer(const nm_a2d_t *l) {
             unsigned n = 1;
             while (col + n < 62 && (unsigned)slot % 32u + n < 32u &&
                    nm_a2d_slot(l->tiles[row * 64 + col + n]) == slot + (int)n) ++n;
-            for (unsigned k = 0; k < npieces; ++k) run(p, (unsigned)slot, n, col, row, pieces[k][0], pieces[k][1]);
+            for (unsigned k = 0; k < npieces && count < sizeof runs / sizeof runs[0]; ++k) {
+                runs[count++] = (run_t){ (uint16_t)slot, (uint8_t)n, (uint8_t)col, (uint8_t)row,
+                                         (uint8_t)pieces[k][0], (uint8_t)pieces[k][1] };
+                used[(unsigned)slot / 32u] = 1;
+            }
             col += n;
+        }
+    }
+    if (!count) return;
+    rdpq_set_mode_standard();
+    rdpq_mode_filter(FILTER_BILINEAR);
+    rdpq_mode_alphacompare(1);
+    const unsigned strips = (unsigned)p->image.height / 8u;
+    for (unsigned strip = 0; strip < strips && strip < 256; ++strip) {
+        if (!used[strip]) continue;
+        used[strip] = 0;
+        rdpq_tex_upload_sub(TILE0, &p->image, NULL, 0, (int)strip * 8, 256, (int)strip * 8 + 8);   /* at TMEM 0 */
+        unsigned next = 0;   /* tiles 1..7 in turn: rewriting the tile the last rectangle used costs a sync */
+        for (unsigned i = 0; i < count; ++i) {
+            const run_t *r = &runs[i];
+            if (r->slot / 32u != strip) continue;
+            const rdpq_tile_t tile = (rdpq_tile_t)(TILE1 + next); next = (next + 1) % 7u;
+            /* Its own tile over its texels in the strip, clamped: bilinear filtering would otherwise blend in the
+             * neighbouring tiles' edges, as a blit of the run alone never did. */
+            rdpq_set_tile(tile, FMT_RGBA16, (int)(r->slot % 32u) * 16 + r->t0 * 512, 512,
+                          &(rdpq_tileparms_t){ .s.clamp = true, .t.clamp = true });
+            rdpq_set_tile_size(tile, 0, 0, r->n * 8, r->h);
+            const float x = r->col * 8 * K, y = (r->row * 8 + r->t0) * K - CROP;
+            rdpq_texture_rectangle_scaled(tile, x, y, x + r->n * 8 * K, y + r->h * K, 0, 0, r->n * 8, r->h);
         }
     }
 }
