@@ -26,7 +26,6 @@
 #include "audio/music_select.h"
 
 #define TICK_HZ 57.5242
-#define K (320.0f / 496.0f)
 /* The transmission screen's centre row as the renderer takes it (render_frame_t.centre_y: 384 + 128 - the
  * screen row of the view's axis), from the arcade's picture. */
 #ifndef SELECT_CARS_CENTRE
@@ -42,7 +41,10 @@ enum {
 int select_autopilot;
 int select_spin_override = -1;
 
-static int n64(float arcade) { return (int)lrintf(arcade * K); }
+/* Arcade pixels to the N64's screen, as the art is fitted (RENDER_FIT): a distance, and a place. */
+static int n64(float arcade) { return (int)lrintf(arcade * RENDER_FIT); }
+static int n64x(float arcade) { return RENDER_FIT_X + n64(arcade); }
+static int n64y(float arcade) { return RENDER_FIT_Y + n64(arcade); }
 
 /* ---- the transmission screen's cars (tools/scene/convert_select_cars.py) ---- */
 
@@ -120,10 +122,10 @@ static void timer_digits(const view_t *v) {
     /* The timer, +56 >> 6, right-aligned at the arcade's (432, 24) and (456, 24); the tens blank under 10. */
     const unsigned value = v->s->timer >> 6;
     const unsigned glyph[2] = { value >= 10u ? (value / 10u) % 10u : 10u, value % 10u };
-    const int y = (int)lrintf(24 * K - (384 * K - 240) / 2);
+    const int y = n64y(24);
     rdpq_set_mode_copy(true);
     for (unsigned place = 0; place < 2; ++place)
-        screen2d_draw(v->art, ROLE_DIGIT + glyph[place], n64(432.0f + 24.0f * place), y);
+        screen2d_draw(v->art, ROLE_DIGIT + glyph[place], n64x(432.0f + 24.0f * place), y);
 }
 
 static void course_screen(const view_t *v) {
@@ -184,6 +186,7 @@ static void draw(const screen2d_t *art, const nm_select_t *s, uint32_t counter) 
         f.view[0] = f.view[4] = f.view[8] = 1.0f;   /* the cars' matrices are object-to-view already */
         f.focus = cars.focus;
         f.centre_y = SELECT_CARS_CENTRE;
+        f.fit = 1;   /* over the fitted art */
         f.objects = objects;
         f.object_count = cars_objects(select_spin_override >= 0 ? (uint16_t)select_spin_override : s->spin, objects);
         memcpy(f.lights, cars.lights, sizeof f.lights);

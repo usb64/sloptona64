@@ -96,6 +96,8 @@ static unsigned catalog_entry(uint32_t address);
  * its HUD: here the whole draw is scaled by SIGNAL_NEAR toward the eye, which leaves its picture as it is
  * and puts it nearer than the player's car (2.9 units at the closest; the signal is 4.7 or more away). */
 #define SIGNAL_NEAR 0.4f
+#define SIGNAL_RADIUS 2.1f   /* the bar's half width, 1.613 x its scale 1.3: the largest of the five */
+#define SIGNAL_MIN_Z 1.0f    /* render.c RENDER_NEAR */
 static unsigned signal_parts(float focus, const uint16_t *catalog, unsigned catalog_count, render_object_t *out,
                              unsigned n, unsigned room) {
     if (!signal_data || race.ticks < signal_first || race.ticks - signal_first >= signal_count) return n;
@@ -112,6 +114,10 @@ static unsigned signal_parts(float focus, const uint16_t *catalog, unsigned cata
             out[n].matrix[c * 3] *= k * SIGNAL_NEAR; out[n].matrix[c * 3 + 1] *= k * SIGNAL_NEAR;
             out[n].matrix[c * 3 + 2] *= SIGNAL_NEAR;
         }
+        /* After GO one copy of the bar flies through the camera (the arcade shows it for 4 frames, clipped at its
+         * near plane); nearer than the renderer's near plane (RENDER_NEAR) its far faces would draw over its near
+         * ones, so a copy that reaches it is left out, from about 8 ticks before the arcade's flash. */
+        if (out[n].matrix[11] - SIGNAL_RADIUS * SIGNAL_NEAR < SIGNAL_MIN_Z) continue;
         ++n;
     }
     return n;

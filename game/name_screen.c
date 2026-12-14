@@ -61,11 +61,10 @@ typedef struct {
     uint8_t control, pad[3];
     float v[4][3];
 } face_t;
-typedef struct { const face_t *faces; unsigned count; } model_t;
+typedef struct { face_t *faces; unsigned count; } model_t;
 
 static uint8_t *mesh_file;
 static model_t models[30];
-static face_t *faces;
 static int material_of[2];   /* our two headers -> nm_name_material_headers' rows */
 
 static float be_float(const uint8_t *p) {
@@ -78,20 +77,14 @@ static int load_models(void) {
     int size;
     mesh_file = asset_load("rom:/name.nms", &size);
     if (!mesh_file || memcmp(mesh_file, "NMS1", 4) || be16(mesh_file + 4) != 30) return 0;
-    /* Count, then unpack (the file's floats are big-endian, as the CPU's). */
-    unsigned total = 0;
+    /* Unpacked model by model (the file's floats are big-endian, as the CPU's): 29394 faces of 88 bytes are
+     * 2.5 MB, which as one block a fragmented heap after a race may not have; the file is freed after. */
     const uint8_t *p = mesh_file + 8;
     for (unsigned m = 0; m < 30; ++m) {
         const unsigned n = be16(p); p += 2;
-        for (unsigned f = 0; f < n; ++f) p += 40 + 12 * p[0];
-        total += n;
-    }
-    faces = malloc(total * sizeof *faces);
-    p = mesh_file + 8;
-    face_t *out = faces;
-    for (unsigned m = 0; m < 30; ++m) {
-        const unsigned n = be16(p); p += 2;
-        models[m].faces = out; models[m].count = n;
+        face_t *out = models[m].faces = malloc(n * sizeof *out);
+        models[m].count = n;
+        if (!out && n) { debugf("GAME name entry: no memory for model %u\n", m); return 0; }
         for (unsigned f = 0; f < n; ++f, ++out) {
             out->count = p[0]; out->flags = p[1];
             for (int i = 0; i < 4; ++i) out->header[i] = be16(p + 2 + 2 * i);
@@ -103,11 +96,12 @@ static int load_models(void) {
             p += 38 + 12 * out->count;
         }
     }
+    free(mesh_file); mesh_file = NULL;
     return 1;
 }
 
 static void free_models(void) {
-    free(faces); faces = NULL;
+    for (unsigned m = 0; m < 30; ++m) { free(models[m].faces); models[m].faces = NULL; models[m].count = 0; }
     free(mesh_file); mesh_file = NULL;
 }
 

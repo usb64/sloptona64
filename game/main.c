@@ -847,6 +847,31 @@ static int run_title(void) {
     return started;
 }
 
+#if GAME_COUNTRY == 0
+/* USA's warning after the title, as a USA board shows it (attract phase 11: 320 ticks; tools/scene/convert_warning.py):
+ * 1 when START ends it. */
+static int run_warning(void) {
+    screen2d_t warning;
+    if (!screen2d_load(&warning, "rom:/warning.t2d")) return 0;
+    debugf("GAME warning\n");
+    const uint64_t start = get_ticks();
+    int started = 0;
+    for (;;) {
+        if (start_pressed()) { started = 1; break; }
+        if (TIMER_MICROS(get_ticks() - start) * TICK_HZ / 1e6 >= 320) break;
+        render_begin_2d();
+        rdpq_set_mode_copy(false);
+        screen2d_draw(&warning, 0, 0, 0);
+        render_end();
+        sound_update();
+    }
+    screen2d_free(&warning);
+    return started;
+}
+#else
+static int run_warning(void) { return 0; }
+#endif
+
 int main(void) {
     stack_paint();
     debug_init_isviewer();
@@ -873,7 +898,7 @@ int main(void) {
         /* Screenshots of the select screens: straight to them, every time. */
         if (1) {
 #else
-        if (run_attract() || run_title()) {
+        if (run_attract() || run_title() || run_warning()) {
 #endif
             unsigned course = 0, transmission = 0;
 #ifdef GAME_FLOW_TEST

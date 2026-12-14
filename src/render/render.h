@@ -6,6 +6,11 @@
 
 #define RENDER_MAX_OBJECTS 64
 
+/* The arcade's 496x384 fitted whole into the title-safe area (16..304 x 12..228): screen = RENDER_FIT_X/Y +
+ * RENDER_FIT * arcade (tools/scene/convert_title.py FG): the 2D screens' layout, and render_frame_t.fit. */
+#define RENDER_FIT (216.0f / 384.0f)
+enum { RENDER_FIT_X = 20, RENDER_FIT_Y = 12 };
+
 /* An object to draw: an actor mesh (tools/scene/convert_actors.py) and its
  * object-to-view matrix, column-major 3x4 (view[a] = sum_c m[c*3+a] p[c] + m[9+a]). */
 typedef struct {
@@ -18,6 +23,8 @@ typedef struct {
     float view[12];             /* world to view, column-major 3x4 */
     float focus;                /* the projection's focus, in the arcade's 496x384 pixels */
     float centre_y;             /* the window's centre row as the arcade has it (270 in the race) */
+    uint8_t fit;                /* 0: the arcade's screen scaled by 320/496, cropped to 240 rows (the race);
+                                 * 1: as RENDER_FIT (a 3D picture over a 2D screen: the transmission screen) */
     const uint32_t *cells;      /* the draw bitmap of the 256 scenery cells (8 words, cell = word*32+bit) */
     uint8_t frustum_cells;      /* load only the cells with a chunk in view (the free camera names every cell) */
     uint16_t sky_heading5;      /* the sky's horizontal scroll: heading >> 5 (0..2047) */

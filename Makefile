@@ -357,12 +357,27 @@ $(GAME_FS)/start1.sig $(GAME_FS)/start2.sig: $(GAME_FS)/start%.sig: tools/scene/
     $(EXPORT)/start%/objects.trace $(EXPORT)/race%.trace
 	@mkdir -p $(GAME_FS)
 	python3 -I tools/scene/convert_start.py table $(EXPORT)/start$*/objects.trace $(EXPORT)/race$*.trace $@
-$(EXPORT)/title/layers.txt:
-	@mkdir -p $(EXPORT)
-	$(M2SEGMENT) $(M2IMAGES) 3120 --export-native-2d $(CURDIR)/$(EXPORT)/title
-$(GAME_FS)/title.t2d: tools/scene/convert_title.py $(EXPORT)/title/layers.txt
+# The title from a board set to free play, as the N64 is (its footer reads FREEPLAY, not CREDIT 0/3), and the
+# country's.
+$(EXPORT)/$(REGION)/freeplay/ioboard_eeprom.bin: tools/native/freeplay_eeprom.py
+	rm -rf $(dir $@)
+	python3 -I tools/native/freeplay_eeprom.py $(M2IMAGES)/program.bin $(COUNTRY) $(dir $@)
+$(EXPORT)/$(REGION)/title/layers.txt: $(EXPORT)/$(REGION)/freeplay/ioboard_eeprom.bin
+	rm -rf $(dir $@)
+	$(M2SEGMENT) $(M2IMAGES) 3120 --nvram $(CURDIR)/$(EXPORT)/$(REGION)/freeplay --export-native-2d $(CURDIR)/$(dir $@)
+$(GAME_FS)/title.t2d: tools/scene/convert_title.py $(EXPORT)/$(REGION)/title/layers.txt
 	@mkdir -p $(GAME_FS)
-	python3 -I tools/scene/convert_title.py $(EXPORT)/title $(M2IMAGES)/program.bin $@
+	python3 -I tools/scene/convert_title.py $(EXPORT)/$(REGION)/title $(M2IMAGES)/program.bin $@
+# USA's warning screen after the title (attract phase 11, frames 3363..3682 on a USA board): one still frame.
+ifeq ($(REGION),USA)
+$(EXPORT)/USA/warning/frame_03485.rgb: $(REGION_NVRAM)
+	rm -rf $(dir $@); mkdir -p $(dir $@)
+	$(M2SEGMENT) $(M2IMAGES) 3486 $(M2REGION) --dump-frames $(CURDIR)/$(dir $@) 3485 3485 1 > $(dir $@)log
+$(GAME_FS)/warning.t2d: tools/scene/convert_warning.py tools/scene/convert_title.py $(EXPORT)/USA/warning/frame_03485.rgb
+	@mkdir -p $(GAME_FS)
+	python3 -I tools/scene/convert_warning.py $(EXPORT)/USA/warning/frame_03485.rgb $@
+$(BUILD_DIR)/game.dfs: $(GAME_FS)/warning.t2d
+endif
 # The course and transmission select: three runs through the arcade's select (upstream's inputs: the cursor
 # on each course), as upstream's prepare_select.py takes them.
 SELECT_INPUTS := $(CURDIR)/$(UPSTREAM)/platform/dreamcast-native/recipes/inputs
