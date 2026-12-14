@@ -253,21 +253,10 @@ race test's hash (`8619a63dc931b76e`), then the console report.
 - `cd6f583` fixes the build guide.
 - `2d81225` adds the second mix, the draw split and the cull toggle.
 
-The next step is waiting on a console run of `2d81225`. Ask the user for
-these photos, all at the same spot and five seconds after each change:
-- the default report at each start line: did "sound" fall from 17-33 ms to
-  about 4, and what does the draw split say?
-- car culling ON at a start line: holes or missing panels, and the cars pass;
-- half screen ON, and filter POINT: fill against geometry for scenery;
-- near 2 / 4 / 8 and guard band 4 / 8 / 15.
-
-Those photos decide four things:
-- culling becomes the default if the cars look whole;
-- the next scenery step: a narrower render width or scenery culling (§0
-  says fill, not textures);
-- the near plane (1.1, 2.1);
-- whether the CPU side (a 7.5-8.7 ms simulation tick, the "draw" CPU time)
-  or the RDP is the limit after the sound fix.
+The next steps are §7's **Execution order**. The user cannot photograph every setting, so the open speed
+questions (half screen, point filter, near plane, guard band, car culling, and §7 rows 24 to 28) are answered
+by the benchmark mode (§7 row 23): one replayed race, every option measured on the same frames, one table on
+screen, one photo. Until that photo, the options stay switches that are off by default.
 
 The target is a steady 20 fps (50 ms). Draw distance and a vblank lock are
 measured as no help. Music costs about 2 ms a frame and stays as it is.
@@ -340,8 +329,8 @@ Each finding goes in this table before any change.
 | 17 | Free camera on R (the user's request) | **Built** (`freecam_apply`, `game/main.c`): only the D-pad shifts (up, down); R toggles the free camera, and FREE CAMERA ON or OFF shows for 1.5 s under the HUD (`attract_layer_text`); C-left/C-right turn it about the player's car (about the world's vertical), C-up/C-down tilt it, L with C-up/C-down zoom (never inside the car); the C buttons are not the view buttons while it is on. Presentation only: one change of view applied to the view and the objects after `race_frame`, the arcade's camera running under it, so R returns to it exactly. Every cell is named and the renderer reads only those with a chunk in view (`frustum_cells`, `src/render/render.c`); the normal camera's path is unchanged | `-DGAME_FREECAM_TEST=deg` (with `GAME_FLOW_TEST`; `GAME_FREECAM_PITCH`) turns it on at tick 450: checked in ares at 0° (the arcade's view, unchanged), 90° and 150°. shortcut: the sky turns with the yaw, not the tilt. |
 | 18 | No start signal (stoplight) or GO text on Advanced and Expert (the user's report) | **Done (in ares; console check pending).** The signal is 3D, drawn in view space like a HUD element (focus 280; the race's scenery uses 210), the same five ROM models on both courses, Expert one tick later: the bar `924b5f`, a prism turned about x to show its red, yellow or green lamps, and under it the number panel, one model per step: `924a8c` 3, `9249b9` 2, `9248e6` 1, `924813` GO. Beginner's rolling start has none. Upstream draws none of it | `tools/scene/convert_start.py`: `merge` adds the five meshes to `cars.act` (`cars.cat` maps their addresses); `table` writes `start1.sig` and `start2.sig`, every countdown frame's view-space matrices by race tick (Advanced ticks 5–515, Expert 6–516), cut from an arcade trace at build time. `race.c` `signal_parts` appends them after the cars, x and y scaled by 280 / the frame's focus, the whole draw scaled 0.4 toward the eye so it sits in front of the player's car as the arcade's does. Checked against arcade frames 2520, 2610 and 2700 (ticks 193, 283, 373): same place, colours and numbers. After GO one copy of the bar flies through the camera (the arcade's own 4-frame flash, frames 2725..2728): a copy that would cross the renderer's near plane is left out (its far faces drew over its near ones: red lamps, seen in a pause at tick 400). Not done: in the free camera it stays in view space. |
 | 19 | The HUD more readable on a CRT TV and scaled right; nothing on any screen in the overscan (the user's request) | The HUD (`game/hud.c`, `hud_place`) puts each element's centre in a title-safe box (16..304 x 12..228) but keeps its size (the arcade's 496x384 scaled by 320/496 and averaged down once: thin strokes and small digits blur on a CRT), so wide elements can still reach the edge. The other screens (select, results, name entry, the attract's characters, the title, PAUSE and the free camera's note) take the arcade's frame scaled by 320/496 and cropped to 240 lines, with no safe area at all | **Done for the race HUD, the attract and the title** (in ares, with the 16/12-pixel box drawn over them). HUD: the whole arcade layout scaled by one factor (0.622) and moved so that everything it ever draws (arcade x 24..487, y 8..294, found by logging every sprite's extent over a race and reading upstream's layout for the lap rows) lies in the box: sizes and spacing kept (the old centre-only mapping squeezed spacing by 10%, so the 20TH/20 pieces overlapped). Attract layer: the whole 496x384 layer at exactly half size, 248x192 at (36, 24). Title: the whole screen at 216/384 into the box, its background filled out to the edges from its own bands. **Since**: the course and transmission select fitted the same way (art and the transmission screen's 3D cars: `render_frame_t.fit`, one projection for the race's crop or the fit); results, PAUSE and the free camera's note checked inside. Still crossing: name entry (its banner at the top, the letter ring's A at the left; its 3D letters use the race's projection). Then the console's CRT. Found on the way: name entry unpacked 29394 faces (2.5 MB) as one block, which a fragmented heap after a race could lack (a crash); now one block a model, the file freed after. |
-| 21 | The HUD and the 2D screens at a whole-number scale: no stretching to odd sizes (the user's request) | Every 2D element is drawn from the arcade's 496x384 art stretched by 320/496 at run time (`HUD_K`, `game/hud.c`; `attract_layer.c`'s `rdpq_texture_rectangle_scaled`), so each sprite lands on fractional sizes and positions: uneven strokes, blur, shimmer as it moves | **Done for the race HUD, the attract and the title.** HUD: each sprite reduced once to its size on screen, then every upright sprite at its own size drawn texel for pixel at whole-pixel positions (only the stretched CONDITION panel and the turning needle and map markers stay scaled). Attract layer: its atlas halved at build time (each 8x8 character area-reduced to 4x4, an exact 2:1) and copied 1:1. Title: reduced at build time, copied 1:1, as before. The select, results and name screens were already converted at build time and copied 1:1; their places are #19's. |
 | 20 | The courses' animated world objects are not drawn | Upstream's actor tables (`prepare_world_objects.py actors`): Beginner's 14 pit crew, two spinning sign tops, video screen, slot machine, leader board; Advanced's 9 frame-counter animations and 6 pit crew; Expert's birds, figures, statue, animations and a model chosen by the camera angle. They need the race's state each frame | Draw them from upstream's DNA1 frames (`prepare_world_objects.py clock`, `include/clock_actors.h`) and the race's prop state, as the cars are drawn. With them: the glazing by bearing, the gantry board by race state, falling props |
+| 21 | The HUD and the 2D screens at a whole-number scale: no stretching to odd sizes (the user's request) | Every 2D element is drawn from the arcade's 496x384 art stretched by 320/496 at run time (`HUD_K`, `game/hud.c`; `attract_layer.c`'s `rdpq_texture_rectangle_scaled`), so each sprite lands on fractional sizes and positions: uneven strokes, blur, shimmer as it moves | **Done for the race HUD, the attract and the title.** HUD: each sprite reduced once to its size on screen, then every upright sprite at its own size drawn texel for pixel at whole-pixel positions (only the stretched CONDITION panel and the turning needle and map markers stay scaled). Attract layer: its atlas halved at build time (each 8x8 character area-reduced to 4x4, an exact 2:1) and copied 1:1. Title: reduced at build time, copied 1:1, as before. The select, results and name screens were already converted at build time and copied 1:1; their places are #19's. |
 | 22 | In the attract's Beginner intro the camera pans differently from the arcade's (the user's report) | The intro's camera is the arcade's own path, per frame, from an attract trace (`tools/scene/camera_path.py`, `attract9400.trace`, phases 3 to 7: the view matrix, the focus of each shot, the sky's scroll); `run_attract` (`game/main.c`) picks the frame by real time at the arcade's 57.5 Hz. Not yet known which part differs: the path itself, its timing (dropped or repeated frames when the N64 draws slower), the shot changes' focus (a frame late or early), or the sky's scroll against the camera | Shots of the N64's Beginner intro at fixed frames (a frozen-frame flag like the race's) against the arcade's own frames (`m2segment --dump-frames`, read as BGR) at the same frames; find the first frame that differs and fix that part. If they match frame for frame, it is timing: then the frame rate the intro reaches on the console decides. A short video of the console's intro from the user would settle which pan is meant. |
 | 23 | Measuring speed options needs a console photo each, which the user cannot give for every one (the user's report) | The Z+START report measures one setting at a time on whatever the player is doing, so comparing options takes a photo per option and per place | **Benchmark mode, first**: a ROM (or a menu entry) that replays the arcade's own race (the scripted fast race the race test uses: the same frames every time), measures each option below in turn over the same stretch of frames (start line, mid-lap, Expert's buildings), and ends on one table on screen: frame ms, RDP busy, scenery / cars / sound, per option. One photo then decides 24 to 28; ares checks the table is filled and the race stays bit-exact (`8619a63dc931b76e`). |
 | 24 | Hidden and back faces of the scenery are drawn (the user's question: the track's underside) | No back-face culling on scenery; faces that are always covered (undersides, insides) still cost fill, and the RDP is the limit (busy 86 to 98% of a frame, scenery 49 to 52 ms mid-lap) | Count offline first (the race views of `tools/scene/convert_cells.py` give each face's seen side): faces never seen from the road dropped at build time, the rest oriented so the RDP can cull back faces; then measured in 23. |
@@ -350,4 +339,38 @@ Each finding goes in this table before any change.
 | 27 | The CPU waits for the RDP instead of working alongside it | In the photos sim, draw and sound add up to the frame time, with waits inside draw: the frame is about the sum of CPU and RDP work, not the longer of the two | Find where the CPU waits (the report's wait counters); draw frame N while simulating N+1 (the display lists already go to the RSP; the waits for a free buffer or for the RDP are what to remove). Potentially as large as 24 to 26 together; measured in 23. |
 | 28 | The grid's cars cost about 38 ms a frame at the start lines | A culling toggle exists; all cars are drawn at full detail | Simpler meshes for distant cars (the arcade's own lower-detail models where it has them), measured in 23 at the start lines. |
 
-Order (agreed with the user): done 1, 2, 3, 5, 10, 15, 17 and most of 13. Then: the user's console check of 4, 7 and 3, with a Z+START photo; 18; 19, 21 and 13's remainder together (the same HUD and 2D code, with the intro's overscan); 22; 6; speed work: 23 (the benchmark mode, one photo), then 24 to 28 in the order its table shows; 9, with the time saved; 8 when the user's photo of the spot arrives; 20, 11 and 12 (the animated world objects and the reflections, one per-frame mechanism); 16. Not in the table yet, offered: the arcade's tyre smoke, dust, sparks and spin smoke, after 20.
+### Execution order
+
+Status: **done** 1, 2, 3, 5, 10, 13, 14, 15, 17; **built, console check pending** 2, 3, 4, 7, 18, 19 and 21 (the
+HUD, the attract, the title, the select screens); **open** 6, 8, 9, 11, 12, 16, 20, 22 to 28.
+
+The rules behind the order: what is half done is finished first; the user checks on the console once a phase,
+with one ROM and as few photos as possible (one benchmark table, not one photo a setting); speed comes before
+the features that cost speed, and each of those is measured by the benchmark when it lands; items that share
+code are done together.
+
+1. **Finish the 2D work** (no console needed): 19 and 21's last screen, name entry (its banner and letter ring
+   into the safe area; its 3D letters with `render_frame_t.fit`, as the select's cars). Then 22, the Beginner
+   intro's camera: N64 frames against the arcade's (`--dump-frames`, BGR) at the same frames, offline.
+2. **Benchmark mode (23)**, with the speed options built behind it as switches that are off by default, so the
+   game itself does not change before the table says so (the rule: speed changes start from the console's
+   numbers):
+   - 24: count the never-seen and back faces offline first (the race views), then drop or cull them;
+   - 25: the 3D at fewer lines or a smaller window;
+   - 26: the frame's cells near to far;
+   - 27: find the CPU's waits for the RDP (the report's counters) and overlap the simulation of the next frame
+     with the drawing of this one;
+   - 28: simpler distant cars on the grid.
+3. **One console session** with that ROM: the benchmark's table (one photo), and the pending checks in one pass
+   (a list on paper: 2 seams, 3 windows, 4 flicker, 7 the Advanced tunnel, 18 the signal, 19 and 21 the HUD and
+   screens on the CRT, 13 the USA screens). The user's answers go in the rows.
+4. **Apply what the table shows**: the switches that pay, on by default, in its order; a second benchmark photo
+   confirms the frame time.
+5. **The cars together** (one per-car level of detail): 9 (opponents as detailed as the intro's near the camera),
+   28's distant cars if 4 did not settle it, and 16 (damage) on the same models. Benchmark after.
+6. **6, the engine sound** (CPU and RSP cost: benchmark after).
+7. **The per-frame world, together** (one mechanism for objects that change each frame): 20 (the animated world
+   objects), 11 (the pit crew), 12 (the windows' and mirrors' reflections). Benchmark after.
+8. **Whenever the user's photo of the spot arrives**: 8 (Expert's buildings).
+
+Offered, not in the table: the arcade's tyre smoke, dust, sparks and spin smoke, after 7.
