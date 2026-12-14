@@ -89,5 +89,6 @@ alternative.
   music note); here the music is untouched.
 - The race pieces' repeat is a 50 ms crossfade, not the arcade's exact second
   pass (which differs from the first only in phase).
-- The RSP resamples the recordings from 44,643 Hz to the output rate
-  (Catmull-Rom); the music is otherwise the arcade's output, ULC-coded.
+- The recordings are resampled from 44,643 Hz to the 32 kHz output rate at
+  build time (audioconv64's `--wav-resample`, for speed: the mixer no longer
+  resamples each frame); the music is otherwise the arcade's output, ULC-coded.

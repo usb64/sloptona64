@@ -30,11 +30,14 @@ static int cmp_u32(const void *a, const void *b) {
 }
 
 void sound_init(void) {
+#ifdef SOUND_OFF
+    debugf("SOUND off\n"); return;   /* no audio at all: to measure what sound costs (GAMEFLAGS=-DSOUND_OFF) */
+#endif
     audio_init(32000, 4);   /* a quarter less to mix than at 44.1 kHz */
     mixer_init(2 + 2 * FX_PAIRS);
     wav64_init_compression(2);
-    /* The recordings are at the MultiPCM's rate (44,643 Hz): resampled. */
-    for (int ch = 0; ch < 2 + 2 * FX_PAIRS; ++ch) mixer_ch_set_limits(ch, 16, 48000, 0);
+    /* The recordings are at this rate (tools/soundtest_assets.py resamples them): played as they are. */
+    for (int ch = 0; ch < 2 + 2 * FX_PAIRS; ++ch) mixer_ch_set_limits(ch, 16, 32000, 0);
     mixer_set_vol(0.8f);
     /* The effects the index lists: sfx/eCCCCCC.wav64, CCCCCC the command. */
     FILE *f = fopen("rom:/index.txt", "r");
@@ -99,6 +102,9 @@ static void play_effect(uint32_t command) {
 }
 
 void sound_command(uint32_t command) {
+#ifdef SOUND_OFF
+    (void)command; return;
+#endif
     for (unsigned i = 0; i < sizeof nm_music_map / sizeof nm_music_map[0]; ++i)
         if (nm_music_map[i].command == command) {
             debugf("SOUND %06lx: music t%02u\n", (unsigned long)command, nm_music_map[i].track);
@@ -115,5 +121,7 @@ void sound_command(uint32_t command) {
 }
 
 void sound_update(void) {
+#ifndef SOUND_OFF
     mixer_try_play();
+#endif
 }

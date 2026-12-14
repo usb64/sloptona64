@@ -34,6 +34,10 @@ UPSTREAM_DN = os.path.join(HERE, "..", "extern", "daytona-arcade-recomp", "platf
 AUDIOCONV = os.path.join(os.environ.get("N64_INST", "/opt/libdragon"), "bin", "audioconv64")
 ULC_QUALITY = os.environ.get("ULC_QUALITY", "70")
 GAIN = 2.0  # +6 dB
+# To the game's mixing rate (game/sound.c, audio_init): the mixer then plays every sample as it is instead of
+# resampling from the MultiPCM's 44,643 Hz each frame, and decodes 28% fewer; above 16 kHz is lost either way.
+# audioconv64 moves the loop points with the rate.
+RESAMPLE = ["--wav-resample", "32000"]
 
 
 def read_wav(path):
@@ -132,7 +136,7 @@ def main():
         else:
             data, rate = read_wav(src)
             write_wav(final, data * GAIN, rate)
-        convert(final, os.path.join(out, "music"), ["--wav-compress", "ulc,quality=" + ULC_QUALITY] + loop_args)
+        convert(final, os.path.join(out, "music"), ["--wav-compress", "ulc,quality=" + ULC_QUALITY] + RESAMPLE + loop_args)
         index.append(("M", "music/%s.wav64" % name, 1 if loop_args else 0, titles.get(track, name)))
         print("music", name, titles.get(track, ""), "loop" if loop_args else "")
 
@@ -147,7 +151,7 @@ def main():
             data = data[:, 0]
         final = os.path.join(work, "e%s.wav" % command)
         write_wav(final, data, rate)
-        convert(final, os.path.join(out, "sfx"), ["--wav-compress", "1"])
+        convert(final, os.path.join(out, "sfx"), ["--wav-compress", "1"] + RESAMPLE)
         index.append(("S", "sfx/e%s.wav64" % command, 0, title))
 
     with open(os.path.join(out, "index.txt"), "w") as f:
