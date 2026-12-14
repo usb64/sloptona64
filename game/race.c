@@ -67,7 +67,59 @@ static int16_t reflection_heading(const nm_player_t *car) {
 
 static int started;
 
+/* The standing start's signal (Advanced, Expert): the arcade's view-space draws of its five models by race tick
+ * (tools/scene/convert_start.py table: "SIG1", first tick, frames, the five addresses; per frame a count, per draw
+ * the model and 12 floats). NULL on Beginner (its rolling start has no signal). */
+#define SIGNAL_FOCUS 280.0f
+static uint8_t *signal_data;
+static const uint8_t **signal_frames;
+static unsigned signal_first, signal_count;
+
+static void signal_load(unsigned course) {
+    char name[24];
+    snprintf(name, sizeof name, "rom:/start%u.sig", course);
+    int size = 0;
+    if (course == 0 || !(signal_data = asset_load(name, &size))) return;
+    assertf(size >= 28 && !memcmp(signal_data, "SIG1", 4), "%s: not a start signal table", name);
+    signal_first = signal_data[4] << 8 | signal_data[5];
+    signal_count = signal_data[6] << 8 | signal_data[7];
+    signal_frames = malloc(signal_count * sizeof *signal_frames);
+    const uint8_t *at = signal_data + 28;
+    for (unsigned i = 0; i < signal_count; ++i) { signal_frames[i] = at; at += 1 + at[0] * 49; }
+    assertf(at == signal_data + size, "%s: truncated", name);
+}
+
+static unsigned catalog_entry(uint32_t address);
+
+/* The signal's draws of this tick, after the cars: each matrix as the arcade's (focus 280), its x and y rows
+ * scaled to the frame's focus, the model's mesh from the catalogue. The arcade draws it over everything, as
+ * its HUD: here the whole draw is scaled by SIGNAL_NEAR toward the eye, which leaves its picture as it is
+ * and puts it nearer than the player's car (2.9 units at the closest; the signal is 4.7 or more away). */
+#define SIGNAL_NEAR 0.4f
+static unsigned signal_parts(float focus, const uint16_t *catalog, unsigned catalog_count, render_object_t *out,
+                             unsigned n, unsigned room) {
+    if (!signal_data || race.ticks < signal_first || race.ticks - signal_first >= signal_count) return n;
+    const uint8_t *at = signal_frames[race.ticks - signal_first];
+    const float k = SIGNAL_FOCUS / focus;
+    for (unsigned i = 0, count = *at++; i < count; ++i, at += 49) {
+        uint32_t address;
+        memcpy(&address, signal_data + 8 + 4 * at[0], 4);
+        const unsigned entry = catalog_entry(address);
+        if (n >= room || entry >= catalog_count || catalog[entry] == 0xffff) continue;
+        out[n].mesh = catalog[entry]; out[n].light = 0;
+        memcpy(out[n].matrix, at + 1, 48);
+        for (unsigned c = 0; c < 4; ++c) {
+            out[n].matrix[c * 3] *= k * SIGNAL_NEAR; out[n].matrix[c * 3 + 1] *= k * SIGNAL_NEAR;
+            out[n].matrix[c * 3 + 2] *= SIGNAL_NEAR;
+        }
+        ++n;
+    }
+    return n;
+}
+
 void race_stop(void) {
+    free(signal_data); free(signal_frames);
+    signal_data = NULL; signal_frames = NULL;
     if (!started) return;
     nm_contact_unload(&contact);
     nm_road_unload(&road);
@@ -116,6 +168,7 @@ int race_start(const char *root, unsigned course, unsigned gearbox) {
     ambient[0] = ambient[1] = 0;
     sound(nm_music_race[course & 3]);   /* the course's race music, as the game starts it */
     hud_race_start(&race, math, course, transmission);
+    signal_load(course);
     started = 1;
     return 1;
 }
@@ -328,6 +381,7 @@ void race_frame(render_frame_t *f, const uint16_t *catalog, unsigned catalog_cou
     f->sky_scroll = presentation.sky_scroll & 1023;
     f->objects = objects;
     f->object_count = car_parts(presentation.view, f->focus, catalog, catalog_count, objects, room);
+    f->object_count = signal_parts(f->focus, catalog, catalog_count, objects, f->object_count, room);
 }
 
 /* The player's car body's place in the world (the free camera turns about it); 0 before a race. */

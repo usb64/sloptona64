@@ -258,9 +258,13 @@ GAME_FS := $(BUILD_DIR)/game/filesystem
 $(EXPORT)/racecars/instances.txt:
 	@mkdir -p $(EXPORT)
 	$(M2SEGMENT) $(M2IMAGES) 528 --export-native-race-cars $(CURDIR)/$(EXPORT)/racecars
-$(GAME_FS)/cars.act: tools/scene/convert_actors.py tools/scene/convert_cells.py $(EXPORT)/racecars/instances.txt $(EXPORT)/video300/palram.bin
+# The race cars' catalogue, with the standing start's signal (tools/scene/convert_start.py merge) after it.
+$(EXPORT)/carsignal/instances.txt: tools/scene/convert_start.py $(EXPORT)/racecars/instances.txt $(EXPORT)/start2/objects.trace
+	python3 -I tools/scene/convert_start.py merge $(EXPORT)/racecars $(EXPORT)/start2/models $(EXPORT)/start2/objects.trace \
+	    $(EXPORT)/carsignal
+$(GAME_FS)/cars.act: tools/scene/convert_actors.py tools/scene/convert_cells.py $(EXPORT)/carsignal/instances.txt $(EXPORT)/video300/palram.bin
 	@mkdir -p $(GAME_FS)
-	python3 -I tools/scene/convert_actors.py --catalog $(EXPORT)/racecars $(EXPORT)/video300 $@ $(GAME_FS)/cars.cat
+	python3 -I tools/scene/convert_actors.py --catalog $(EXPORT)/carsignal $(EXPORT)/video300 $@ $(GAME_FS)/cars.cat
 $(GAME_FS)/drive.dnd: tools/native/convert_packs.py tools/native/pack_types.c $(wildcard $(NATIVE)/packs/*)
 	python3 tools/native/convert_packs.py $(NATIVE)/packs $(GAME_FS)
 # The courses, numbered as the game numbers them: Beginner 0, Expert 1, Advanced 2. Beginner's cells, palettes and
@@ -344,7 +348,17 @@ $(COURSES:%=$(GAME_FS)/intro%.act): $(GAME_FS)/intro%.act: tools/scene/convert_a
 	    $(EXPORT)/$(VIDEO_$*) $(GAME_FS)/intro$*.cam $@ $(ATTRACT)/intro$*.afr
 	$(N64_INST)/bin/mkasset -c 1 -o $(GAME_FS) $(ATTRACT)/intro$*.afr
 $(BUILD_DIR)/game.dfs: $(COURSES:%=$(GAME_FS)/course%.scn) $(COURSES:%=$(GAME_FS)/sky%.sky) \
-    $(COURSES:%=$(GAME_FS)/intro%.act)
+    $(COURSES:%=$(GAME_FS)/intro%.act) $(GAME_FS)/start1.sig $(GAME_FS)/start2.sig
+# The standing start's signal (Advanced, Expert): each course's countdown traced in its scripted race, cut into a
+# table by race tick (tools/scene/convert_start.py table).
+$(EXPORT)/start1/objects.trace $(EXPORT)/start2/objects.trace: $(EXPORT)/start%/objects.trace:
+	rm -rf $(EXPORT)/start$*; mkdir -p $(EXPORT)/start$*
+	$(M2SEGMENT) $(M2IMAGES) 2950 --inputs $(CURDIR)/$(COURSE_INPUTS)/$(word 1,$(RACE_$*)) \
+	    --trace-objects $(CURDIR)/$@ 2300 2949 --trace-objects-models $(CURDIR)/$(EXPORT)/start$*/models > /dev/null
+$(GAME_FS)/start1.sig $(GAME_FS)/start2.sig: $(GAME_FS)/start%.sig: tools/scene/convert_start.py \
+    $(EXPORT)/start%/objects.trace $(EXPORT)/race%.trace
+	@mkdir -p $(GAME_FS)
+	python3 -I tools/scene/convert_start.py table $(EXPORT)/start$*/objects.trace $(EXPORT)/race$*.trace $@
 $(EXPORT)/title/layers.txt:
 	@mkdir -p $(EXPORT)
 	$(M2SEGMENT) $(M2IMAGES) 3120 --export-native-2d $(CURDIR)/$(EXPORT)/title
