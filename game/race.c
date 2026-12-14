@@ -494,7 +494,10 @@ void race_frame(render_frame_t *f, const uint16_t *catalog, unsigned catalog_cou
     memcpy(f->view, presentation.view, sizeof f->view);
     const nm_race_view_frame_t *frame = &race.camera_frame;
     const int keyed = race.cars[0].car.camera_mode == 1;
-    f->focus = keyed ? presentation.camera.focus : frame->valid ? frame->focus : 210.0f;
+    /* practice.c nm_practice_render_projection: a keyed camera's focus eases an eighth of the way to the reset
+     * camera's (difference, times 2^-3, sum: single precision, in that order). */
+    const float key = presentation.camera.focus, reset = nm_force_float(math->camera_reset_words[5]);
+    f->focus = keyed ? key + (reset - key) * 0.125f : frame->valid ? frame->focus : 210.0f;
     if (!(f->focus > 0)) f->focus = 210.0f;
     int32_t offset = 0;
     f->centre_y = frame->valid && nm_drive_round_i32(frame->centre, &offset) && offset >= -200 && offset <= 200
