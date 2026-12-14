@@ -253,13 +253,18 @@ racetest: sloptona64-racetest.z64
 # The game (game/): upstream's native game on the renderer. Needs the arcade's
 # exports (above) and the native packs (docs/building.md).
 GAME_FS := $(BUILD_DIR)/game/filesystem
+COURSES := 0 1 2
 $(EXPORT)/racecars/instances.txt:
 	@mkdir -p $(EXPORT)
 	$(M2SEGMENT) $(M2IMAGES) 528 --export-native-race-cars $(CURDIR)/$(EXPORT)/racecars
 # The race cars' catalogue, with the standing start's signal (tools/scene/convert_start.py merge) after it.
-$(EXPORT)/carsignal/instances.txt: tools/scene/convert_start.py $(EXPORT)/racecars/instances.txt $(EXPORT)/start2/objects.trace
+# Then the courses' world objects the race chooses a mesh of (tools/scene/world_actors.py; their tables worldN.obj).
+$(EXPORT)/carsignal/instances.txt: tools/scene/convert_start.py tools/scene/world_actors.py $(EXPORT)/racecars/instances.txt \
+    $(EXPORT)/start2/objects.trace $(COURSES:%=$(EXPORT)/world%/sources/objects.txt)
 	python3 -I tools/scene/convert_start.py merge $(EXPORT)/racecars $(EXPORT)/start2/models $(EXPORT)/start2/objects.trace \
 	    $(EXPORT)/carsignal
+	@mkdir -p $(GAME_FS)
+	python3 -I tools/scene/world_actors.py $(EXPORT)/carsignal $(COURSES:%=$(EXPORT)/world%) --tables $(GAME_FS)/world
 $(GAME_FS)/cars.act: tools/scene/convert_actors.py tools/scene/convert_cells.py $(EXPORT)/carsignal/instances.txt $(EXPORT)/video300/palram.bin
 	@mkdir -p $(GAME_FS)
 	python3 -I tools/scene/convert_actors.py --catalog $(EXPORT)/carsignal $(EXPORT)/video300 $@ $(GAME_FS)/cars.cat
@@ -304,7 +309,6 @@ $(ATTRACT)/c0/objects.trace $(ATTRACT)/c1/objects.trace $(ATTRACT)/c2/objects.tr
 	    --dump-2d $(CURDIR)/$(ATTRACT)/c$*/tiles $(word 1,$(ATTRACT_WINDOW_$*)) $$(( $(word 2,$(ATTRACT_WINDOW_$*)) + 5 )) 1 \
 	    > /dev/null
 .SECONDEXPANSION:
-COURSES := 0 1 2
 # The world objects outside the scenery table (the courses' actor tables: sign towers, the stand's glazing, the gantry
 # board, props), as upstream builds them (recipes/build_assets.sh): their lists, their models from the frame upstream
 # uses, then the cells plus one world-space mesh per group (sources/objects.txt). convert_cells.py --world.

@@ -122,7 +122,7 @@ def load_faces(cells):
 
 # The kinds of upstream's objects.txt (prepare_world_objects.py) baked into the scene: ALWAYS, BOARD, BEARING, CONE.
 # The rest (TURN, CREW, SCREEN, RANK, SLOT, CLOCK; a SPIN-flagged ALWAYS) animate: they need the race's state.
-BAKED_KINDS = (0, 1, 2, 14)
+BAKED_KINDS = (0, 2, 14)   # the race chooses the others (tools/scene/world_actors.py)
 OBJECT_PLACED, OBJECT_SPIN = 0x200, 0x400
 
 
@@ -150,8 +150,7 @@ def world_objects(sources, scenery):
     """The faces of the course's world objects outside the scenery table (the actor table: upstream's
     prepare_world_objects.py sources), each in the cell its actor stands in.
     shortcut: the glazing (BEARING) is always its variant 0, where the arcade picks one of 64 by the camera's
-    bearing; the gantry board (BOARD) its variant 0, the one the arcade shows after the first seconds (2 before);
-    props (CONE) stand at rest and never fall. A prop's placement has its rest height only (the arcade finds the
+    bearing; props (CONE) stand at rest and never fall. A prop's placement has its rest height only (the arcade finds the
     ground when the prop starts), so it is lifted onto ground_height.
     Choose them per frame at run time with the animated actors (#12 for the glazing's reflection)."""
     meshes = [int(p[0]) for p in rows(os.path.join(sources, "instances.txt"))]
@@ -161,7 +160,7 @@ def world_objects(sources, scenery):
             continue
         fields = line.split(";")
         instance, cell, _, kind, variant, flags = map(int, fields[0].split())
-        if kind not in BAKED_KINDS or flags & OBJECT_SPIN or (kind in (1, 2) and variant):
+        if kind not in BAKED_KINDS or flags & OBJECT_SPIN or (kind == 2 and variant):
             continue
         mesh = meshes[instance]
         faces = mesh_faces(os.path.join(sources, "mesh_%d.txt" % mesh), cell, mesh)

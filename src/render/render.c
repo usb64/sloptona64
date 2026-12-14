@@ -1009,7 +1009,7 @@ static void draw_objects(const render_object_t *objects, unsigned count, const f
         if (in->coloured[ring] && !scroll) {
             float d = 0;
             for (int c = 0; c < 3; ++c) d = fmaxf(d, fmaxf(fabsf(Lo[c] - lit[c]), fabsf(Z[c] - lit[3 + c])));
-            if (d < 6e-5f) {
+            if (d < 6e-5f || objects[k].light == 3) {
                 t3d_matrix_push(&mats[k]);
                 rspq_block_run(in->block[ring]);
                 t3d_matrix_pop(1);

@@ -91,6 +91,76 @@ static void signal_load(unsigned course) {
 
 static unsigned catalog_entry(uint32_t address);
 
+/* The course's world objects the race chooses a mesh of (tools/scene/world_actors.py: "WOB1", the row count; per
+ * row kind, cell, flags, variant, the catalogue index of its first mesh, pad, and a PLACED row's placement). */
+enum { WORLD_PLACED = 0x200, WORLD_SPIN = 0x400, WORLD_MESHES = 0x800 };
+static uint8_t *world_data;
+static unsigned world_rows;
+
+static void world_load(unsigned course) {
+    char name[24];
+    snprintf(name, sizeof name, "rom:/world%u.obj", course);
+    int size = 0;
+    free(world_data);
+    world_rows = 0;
+    if (!(world_data = asset_load(name, &size))) return;
+    assertf(size >= 8 && !memcmp(world_data, "WOB1", 4), "%s: not a world object table", name);
+    memcpy(&world_rows, world_data + 4, 4);
+}
+
+/* The value of a kind (render/scene/practice.c practice_object_variants, practice_object_value): the gantry
+ * board's START/CHECK/GOAL from the laps, the spinning top's mesh and the crew's pose from the ticks the cell was
+ * near, the screen from the tick, the rank boards from the race's order, the slot machine's reels. */
+static unsigned world_value(unsigned kind, unsigned cell) {
+    const nm_player_t *player = &race.cars[0].car;
+    const unsigned n = presentation.object_near_ticks[cell];
+    switch (kind) {
+    case 1:  return race.start_flags & 1u ? 2u : (uint32_t)player->checkpoints.total_laps - player->lap.completed <= 1u;
+    case 3:  return n & 255u;
+    case 4:  return n % 25u / 8u;
+    case 5:  return ((race.ticks - 1u) >> 3) & 3u;
+    case 6: case 7: case 8: case 9: case 10: return race.order.rank[kind - 6];
+    case 11: case 12: case 13: return race.slot_machine.reel[kind - 11] & 63u;
+    default: return 0;
+    }
+}
+
+/* The world objects of the cells drawn this frame (practice_object_place): a world-space mesh with the view; a
+ * PLACED one with the view times its placement, times the turn about z of 256 x the cell's near ticks (SPIN). */
+static unsigned world_parts(const uint32_t *cells, const uint16_t *catalog, unsigned catalog_count,
+                            render_object_t *out, unsigned n, unsigned room) {
+    const uint8_t *at = world_data + 8;
+    for (unsigned i = 0; i < world_rows; ++i) {
+        const unsigned kind = at[0], cell = at[1];
+        uint16_t flags, variant, first;
+        memcpy(&flags, at + 2, 2); memcpy(&variant, at + 4, 2); memcpy(&first, at + 6, 2);
+        const float *placement = flags & WORLD_PLACED ? (const float *)(at + 12) : NULL;
+        at += 12 + (placement ? 48 : 0);
+        if (!(cells[cell >> 5] >> (cell & 31) & 1u)) continue;
+        const unsigned value = world_value(kind, cell);
+        unsigned entry = first;
+        if (flags & WORLD_MESHES) { if (value > variant) continue; entry += value; }
+        else if (value != variant) continue;
+        if (n >= room || entry >= catalog_count || catalog[entry] == 0xffff) continue;
+        /* shortcut: coloured once, from the view it is first drawn in (the side test and specular of that view),
+         * where upstream's world pack holds a light per side; light per side if a face seen from behind looks wrong. */
+        out[n].mesh = catalog[entry]; out[n].light = 3; out[n].scroll = 0;
+        if (!placement) memcpy(out[n].matrix, presentation.view, 48);
+        else {
+            float model[12];
+            memcpy(model, placement, 48);
+            if (flags & WORLD_SPIN) {
+                const float turn = (float)(uint16_t)(256u * presentation.object_near_ticks[cell]) * (6.28318530718f / 65536.0f);
+                const float c = cosf(turn), sn = sinf(turn), spin[12] = {c, -sn, 0, sn, c, 0, 0, 0, 1, 0, 0, 0};
+                if (!nm_pose_compose(placement, spin, model)) continue;
+            }
+            if (!nm_pose_compose(presentation.view, model, out[n].matrix)) continue;
+        }
+        ++n;
+    }
+    return n;
+}
+
 /* The signal's draws of this tick, after the cars: each matrix as the arcade's (focus 280), its x and y rows
  * scaled to the frame's focus, the model's mesh from the catalogue. The arcade draws it over everything, as
  * its HUD: here the whole draw is scaled by SIGNAL_NEAR toward the eye, which leaves its picture as it is
@@ -175,6 +245,7 @@ int race_start(const char *root, unsigned course, unsigned gearbox) {
     sound(nm_music_race[course & 3]);   /* the course's race music, as the game starts it */
     hud_race_start(&race, math, course, transmission);
     signal_load(course);
+    world_load(course);
     started = 1;
     return 1;
 }
@@ -410,6 +481,7 @@ void race_frame(render_frame_t *f, const uint16_t *catalog, unsigned catalog_cou
     f->objects = objects;
     f->object_count = car_parts(presentation.view, f->focus, catalog, catalog_count, objects, room);
     f->object_count = signal_parts(f->focus, catalog, catalog_count, objects, f->object_count, room);
+    f->object_count = world_parts(f->cells, catalog, catalog_count, objects, f->object_count, room);
 }
 
 /* The player's car body's place in the world (the free camera turns about it); 0 before a race. */

@@ -15,7 +15,8 @@ enum { RENDER_FIT_X = 20, RENDER_FIT_Y = 12 };
  * object-to-view matrix, column-major 3x4 (view[a] = sum_c m[c*3+a] p[c] + m[9+a]). */
 typedef struct {
     uint16_t mesh;
-    uint8_t light;              /* 0: the race's light; 1..2: the frame's lights[light - 1] */
+    uint8_t light;              /* 0: the race's light; 1..2: the frame's lights[light - 1]; 3: the race's light,
+                                 * coloured once (an object standing in the world: its colours need not follow the view) */
     uint8_t scroll;             /* 1: its texture shifted by the frame's reflection (the cars' windows) */
     float matrix[12];
 } render_object_t;

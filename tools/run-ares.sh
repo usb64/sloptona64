@@ -5,7 +5,7 @@
 #
 #   tools/run-ares.sh ROM [--timeout SECONDS] [--until TEXT] [--shot FILE.png] [--shots TEXT PREFIX]
 # --shots: a screenshot PREFIX-WORD.png after every new log line holding TEXT (WORD: the line's last
-# word; ARES_SHOT_DELAY seconds after the line), until --until TEXT or the timeout.
+# word, then -COUNT if that name was taken; ARES_SHOT_DELAY seconds after the line), until --until TEXT or the timeout.
 #
 # Exit status: 0 when TEXT was seen (or no --until given and ares ran until the
 # timeout), 1 when --until TEXT was not seen, 2 on usage errors.
@@ -62,7 +62,9 @@ while [ $SECONDS -lt $deadline ] && kill -0 "$ares_pid" 2>/dev/null; do
     if [ -n "$lines" ] && [ "$lines" != "${seen:-}" ]; then
       seen="$lines"
       sleep "${ARES_SHOT_DELAY:-0}"
-      DISPLAY="$display" import -window root "$prefix-$(printf '%s\n' "$lines" | tail -1 | awk '{print $NF}').png" 2>/dev/null
+      name="$prefix-$(printf '%s\n' "$lines" | tail -1 | awk '{print $NF}')"
+      [ -e "$name.png" ] && name="$name-$(printf '%s\n' "$lines" | wc -l)"   # lines ending in the same word
+      DISPLAY="$display" import -window root "$name.png" 2>/dev/null
     fi
   fi
   sleep 0.25

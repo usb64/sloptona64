@@ -11,7 +11,7 @@ a ROM under Xvfb, prints what it logs through IS-Viewer, and exits 0 once TEXT
 appears. `make check` runs the self-test this way.
 
 `--shots TEXT PREFIX` takes a screenshot `PREFIX-WORD.png` after every new log
-line holding TEXT (WORD: the line's last word), `ARES_SHOT_DELAY` seconds after
+line holding TEXT (WORD: the line's last word, then `-COUNT` if that name was taken), `ARES_SHOT_DELAY` seconds after
 it: many shots in one run. With `make game GAMEFLAGS="-DGAME_ATTRACT_SWEEP=50"`
 (and `-DGAME_ATTRACT_SWEEP_FROM=N` to start later) the attract's first cinematic
 holds every 50th frame for 2 s and logs `GAME attract hold INDEX`, so
