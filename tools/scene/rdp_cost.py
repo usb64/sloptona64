@@ -7,6 +7,7 @@ LOG: the output of a RENDER_RDPLOG build (src/render/render.c logs one frame
 between "RDPLOG BEGIN" and "RDPLOG END", with rdpq_debug_log, and marks the
 passes with "PASS n" messages). Per pass: triangles, the pixels they cover
 inside the 320x240 screen, the scanlines they span (inside and outside it),
+the thin ones (under 2 pixels a scanline) and what they cost,
 texture and palette loads, syncs and mode changes, and a rough RDP cycle
 estimate; then the triangles that cost most. The cycle model is only a
 guide (the RDP's real cost also depends on memory); the counts are exact.
@@ -110,7 +111,11 @@ def main():
             s["pixels"] += px
             s["scanlines spanned"] += span
             s["scanlines on screen"] += on
-            s["cycles"] += COST["tri"] + COST["scanline"] * on + px * COST["pixel_" + cycle]
+            cost = COST["tri"] + COST["scanline"] * on + px * COST["pixel_" + cycle]
+            s["cycles"] += cost
+            if on and px / on < 2:   # under 2 pixels a scanline: poles, cables, rails seen edge-on
+                s["thin triangles"] += 1
+                s["thin cycles"] += cost
             if cycle == "2cyc":
                 s["2-cycle triangles"] += 1
             worst.append((px, span, pass_no, text))
