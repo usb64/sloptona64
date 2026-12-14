@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Course scenery for the N64 renderer, from upstream's cell export.
 
-    convert_cells.py CELLS_DIR VIDEO_DIR CAMERA_PATH OUT.scn [--max-texels 4096]
+    convert_cells.py CELLS_DIR VIDEO_DIR CAMERA_PATH OUT.scn [--max-texels 4096] [--objects TRACE MODELS]
 
 CELLS_DIR: `m2segment ROM N --export-native-cells DIR --race-scenery-lights`;
 VIDEO_DIR: `m2segment ROM N --dump-video DIR` (palram, lumaram, colorxlat).
+--objects: one race frame's `--trace-objects` and `--trace-objects-models`, for the
+world-space objects the race draws outside the scenery table (world_objects).
 The scenery cell meshes share one world-to-view matrix: their coordinates are
 world coordinates, and that matrix and the focus are the camera of frame N.
 
@@ -93,23 +95,58 @@ def mesh_cells(cells):
     return out
 
 
-def load_faces(cells):
-    faces = []
-    cell_of = mesh_cells(cells)
-    for path in sorted(glob.glob(os.path.join(cells, "mesh_*.txt")), key=lambda p: int(p.split("_")[-1][:-4])):
-        mesh = int(path.split("_")[-1][:-4])
-        mode, cur = 0, None
-        for p in rows(path):
-            if p[0] == "mode":
-                mode = int(p[1])
-            elif p[0] == "face":
-                cur = {"cell": cell_of[mesh], "mesh": mesh, "mode": mode, "h": tuple(map(int, p[3:7])),
-                       "n": np.array(list(map(float, p[7:10]))), "diffuse": int(p[10]), "ambient": int(p[11]),
-                       "spec_control": int(p[12]), "spec_scale": int(p[13]), "v": []}
-                faces.append(cur)
-            elif p[0] == "v":
-                cur["v"].append((float(p[1]), float(p[2]), float(p[3]), int(p[4]), int(p[5])))
+def mesh_faces(path, cell, mesh):
+    faces, mode, cur = [], 0, None
+    for p in rows(path):
+        if p[0] == "mode":
+            mode = int(p[1])
+        elif p[0] == "face":
+            cur = {"cell": cell, "mesh": mesh, "mode": mode, "h": tuple(map(int, p[3:7])),
+                   "n": np.array(list(map(float, p[7:10]))), "diffuse": int(p[10]), "ambient": int(p[11]),
+                   "spec_control": int(p[12]), "spec_scale": int(p[13]), "v": []}
+            faces.append(cur)
+        elif p[0] == "v":
+            cur["v"].append((float(p[1]), float(p[2]), float(p[3]), int(p[4]), int(p[5])))
     return faces
+
+
+def load_faces(cells):
+    cell_of = mesh_cells(cells)
+    paths = sorted(glob.glob(os.path.join(cells, "mesh_*.txt")), key=lambda p: int(p.split("_")[-1][:-4]))
+    meshes = [int(path.split("_")[-1][:-4]) for path in paths]
+    return [fc for path, mesh in zip(paths, meshes) for fc in mesh_faces(path, cell_of[mesh], mesh)]
+
+
+def world_objects(cells, trace, models, faces):
+    """The faces of the objects (m2segment --trace-objects) drawn in world space but not in the scenery table,
+    as the stands' window panes, which the race rebuilds every frame with the cloud reflection scrolled. A cell's
+    model space is the world, so a frame's cell row gives the view; an object whose matrix equals it is in
+    world space. Each face goes to the cell whose box is nearest its centre.
+    shortcut: one frame's copy, so the panes' reflection stands still; scroll their v per frame for #12."""
+    cell_addr = {int(p[1]) for p in rows(os.path.join(cells, "instances.txt"))}
+    by_frame = {}
+    for p in rows(trace):
+        if p[0] == "O":
+            by_frame.setdefault(p[1], []).append(p)
+    boxes = {}
+    for fc in faces:
+        v = np.array([q[:3] for q in fc["v"]])
+        lo, hi = boxes.get(fc["cell"], (v.min(axis=0), v.max(axis=0)))
+        boxes[fc["cell"]] = (np.minimum(lo, v.min(axis=0)), np.maximum(hi, v.max(axis=0)))
+    out, seen = [], set()
+    for frame_rows in by_frame.values():
+        view = next((p[4:16] for p in frame_rows if int(p[2], 16) in cell_addr), None)
+        for p in frame_rows:
+            mesh = int(p[-1])
+            if view is None or mesh < 0 or int(p[2], 16) in cell_addr or mesh in seen or \
+                    np.abs(np.array(p[4:16], float) - np.array(view, float)).max() > 1e-3:
+                continue
+            seen.add(mesh)
+            for fc in mesh_faces(os.path.join(models, "mesh_%d.txt" % mesh), 0, mesh):
+                c = np.mean([q[:3] for q in fc["v"]], axis=0)
+                fc["cell"] = min(boxes, key=lambda k: np.linalg.norm(np.clip(c, *boxes[k]) - c))
+                out.append(fc)
+    return out
 
 
 def clip_axis(poly, axis, lo, hi):
@@ -197,6 +234,7 @@ def scenery_decals(faces):
     """Which faces lie on part of an earlier face of the same mesh, in its
     plane (painted lines, the start line's checks, signs' panels): the arcade
     sorts polygons, the N64 tests depth, so these flicker against the face
+    (or the same size: the stands' cutout overlays and window frames)
     under them unless drawn after it in the RDP's decal depth mode
     (convert_actors.py does the same for the cars' liveries). Only faces in
     the same plane are compared, bucketed by rounded normal and distance."""
@@ -244,7 +282,7 @@ def scenery_decals(faces):
                 # decal mode they would vanish wherever nothing is under them.
                 own = abs(area2(pj))
                 inter = clip_convex(pj, pi)
-                if own > 1e-6 and len(inter) >= 3 and area2(inter) > 0.9 * own and own < abs(area2(pi)):
+                if own > 1e-6 and len(inter) >= 3 and area2(inter) > 0.9 * own and own <= abs(area2(pi)) * (1 + 1e-6):
                     out[j] = True
                     break
     return out
@@ -409,6 +447,9 @@ def main():
     ap.add_argument("camera_path")
     ap.add_argument("output")
     ap.add_argument("--max-texels", type=int, default=4096)
+    ap.add_argument("--objects", nargs=2, metavar=("TRACE", "MODELS"),
+                    help="m2segment --trace-objects of a race frame and its --trace-objects-models: add the "
+                         "world-space objects outside the scenery table (world_objects)")
     args = ap.parse_args()
     cells = args.cells
     tables = Tables(args.video)
@@ -417,11 +458,15 @@ def main():
     f = list(map(float, inst[4:]))
     matrix, focus, center = f[0:12], f[12:14], (f[21], f[22])
 
-    texture_files = {}
-    for p in rows(os.path.join(cells, "materials", "materials.txt")):
-        texture_files.setdefault(tuple(map(int, p[4:8])), (p[0], int(p[2]), int(p[3])))
+    texture_files = {}   # header -> (path without extension, width, height)
+    for d in [cells] + ([args.objects[1]] if args.objects else []):
+        for p in rows(os.path.join(d, "materials", "materials.txt")):
+            texture_files.setdefault(tuple(map(int, p[4:8])), (os.path.join(d, "materials", p[0][:-4]), int(p[2]), int(p[3])))
 
-    faces = [piece for fc in load_faces(cells) for piece in split_long(fc)]
+    faces = load_faces(cells)
+    if args.objects:
+        faces += world_objects(cells, args.objects[0], args.objects[1], faces)
+    faces = [piece for fc in faces for piece in split_long(fc)]
     eyes, axes = camera_eyes(args.camera_path)
 
     materials, material_index = [], {}
@@ -433,7 +478,7 @@ def main():
         m = {"h": h, "textured": bool(h[0] & 0x4000), "ramps": tables.ramps(h)}
         if m["textured"]:
             name, w, hh = texture_files[h]
-            idx = m2t_indices(os.path.join(cells, "materials", name[:-4] + ".m2t"), w, hh)
+            idx = m2t_indices(name + ".m2t", w, hh)
             small, sx, sy = reduce(idx, args.max_texels)
             m.update(small=small, sx=sx, sy=sy, lumas=tables.nibble_lumas(h), cutout=((h[0] >> 13) & 3) == 3)
         material_index[key] = len(materials)
