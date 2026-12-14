@@ -372,4 +372,4 @@ code are done together.
    objects), 11 (the pit crew), 12 (the windows' and mirrors' reflections). Benchmark after.
 8. **Whenever the user's photo of the spot arrives**: 8 (Expert's buildings).
 
-Offered, not in the table: the arcade's tyre smoke, dust, sparks and spin smoke, after 7.
+Offered, not in the table: the arcade's tyre smoke, dust, sparks and spin smoke, after 7. What they need: the arcade draws them as checker faces (texture header bit 15: every other pixel, a translucent look), which `convert_actors.py` skips, so their catalogue entries have no mesh (35 smoke models from 8d4671 on). The slot machine's glass is the same kind of face (upstream draws it from `prepare_world_objects.py glass` as half-alpha grey bands, `slot_glass.c`). One translucent batch path in the converter and the renderer (alpha 1/2, depth tested, not written) would serve both; it adds frame time where they show.
