@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Course scenery for the N64 renderer, from upstream's cell export.
 
-    convert_cells.py CELLS_DIR VIDEO_DIR CAMERA_PATH OUT.scn [--max-texels 4096] [--objects TRACE MODELS]
+    convert_cells.py CELLS_DIR VIDEO_DIR CAMERA_PATH OUT.scn [--max-texels 4096] [--world SOURCES OBJECTS]
 
 CELLS_DIR: `m2segment ROM N --export-native-cells DIR --race-scenery-lights`;
 VIDEO_DIR: `m2segment ROM N --dump-video DIR` (palram, lumaram, colorxlat).
---objects: one race frame's `--trace-objects` and `--trace-objects-models`, for the
-world-space objects the race draws outside the scenery table (world_objects).
+--world SOURCES OBJECTS: upstream's `prepare_world_objects.py sources` and its
+`m2segment --export-native-objects`: the course's static world objects (world_objects).
 The scenery cell meshes share one world-to-view matrix: their coordinates are
 world coordinates, and that matrix and the focus are the camera of frame N.
 
@@ -117,35 +117,60 @@ def load_faces(cells):
     return [fc for path, mesh in zip(paths, meshes) for fc in mesh_faces(path, cell_of[mesh], mesh)]
 
 
-def world_objects(cells, trace, models, faces):
-    """The faces of the objects (m2segment --trace-objects) drawn in world space but not in the scenery table,
-    as the stands' window panes, which the race rebuilds every frame with the cloud reflection scrolled. A cell's
-    model space is the world, so a frame's cell row gives the view; an object whose matrix equals it is in
-    world space. Each face goes to the cell whose box is nearest its centre.
-    shortcut: one frame's copy, so the panes' reflection stands still; scroll their v per frame for #12."""
-    cell_addr = {int(p[1]) for p in rows(os.path.join(cells, "instances.txt"))}
-    by_frame = {}
-    for p in rows(trace):
-        if p[0] == "O":
-            by_frame.setdefault(p[1], []).append(p)
-    boxes = {}
+# The kinds of upstream's objects.txt (prepare_world_objects.py) baked into the scene: ALWAYS, BOARD, BEARING, CONE.
+# The rest (TURN, CREW, SCREEN, RANK, SLOT, CLOCK; a SPIN-flagged ALWAYS) animate: they need the race's state.
+BAKED_KINDS = (0, 1, 2, 14)
+OBJECT_PLACED, OBJECT_SPIN = 0x200, 0x400
+
+
+def ground_height(faces, x, z):
+    """The lowest upward-facing scenery face under (x, z): the road where a second layer (a bridge, a wall top)
+    lies above it. 0 where there is none."""
+    heights = []
     for fc in faces:
-        v = np.array([q[:3] for q in fc["v"]])
-        lo, hi = boxes.get(fc["cell"], (v.min(axis=0), v.max(axis=0)))
-        boxes[fc["cell"]] = (np.minimum(lo, v.min(axis=0)), np.maximum(hi, v.max(axis=0)))
-    out, seen = [], set()
-    for frame_rows in by_frame.values():
-        view = next((p[4:16] for p in frame_rows if int(p[2], 16) in cell_addr), None)
-        for p in frame_rows:
-            mesh = int(p[-1])
-            if view is None or mesh < 0 or int(p[2], 16) in cell_addr or mesh in seen or \
-                    np.abs(np.array(p[4:16], float) - np.array(view, float)).max() > 1e-3:
-                continue
-            seen.add(mesh)
-            for fc in mesh_faces(os.path.join(models, "mesh_%d.txt" % mesh), 0, mesh):
-                c = np.mean([q[:3] for q in fc["v"]], axis=0)
-                fc["cell"] = min(boxes, key=lambda k: np.linalg.norm(np.clip(c, *boxes[k]) - c))
-                out.append(fc)
+        if fc["n"][1] < 0.5 and fc["n"][1] > -0.5:
+            continue
+        q = [p[:3] for p in fc["v"]]
+        if not (min(p[0] for p in q) <= x <= max(p[0] for p in q) and min(p[2] for p in q) <= z <= max(p[2] for p in q)):
+            continue
+        inside = False
+        for a, b in zip(q, q[-1:] + q[:-1]):
+            if (a[2] > z) != (b[2] > z) and x < (b[0] - a[0]) * (z - a[2]) / (b[2] - a[2]) + a[0]:
+                inside = not inside
+        if inside:
+            n = fc["n"]
+            heights.append(q[0][1] - (n[0] * (x - q[0][0]) + n[2] * (z - q[0][2])) / n[1])
+    return min(heights, default=0.0)
+
+
+def world_objects(sources, scenery):
+    """The faces of the course's world objects outside the scenery table (the actor table: upstream's
+    prepare_world_objects.py sources), each in the cell its actor stands in.
+    shortcut: the glazing (BEARING) is always its variant 0, where the arcade picks one of 64 by the camera's
+    bearing; the gantry board (BOARD) its variant 0, the one the arcade shows after the first seconds (2 before);
+    props (CONE) stand at rest and never fall. A prop's placement has its rest height only (the arcade finds the
+    ground when the prop starts), so it is lifted onto ground_height.
+    Choose them per frame at run time with the animated actors (#12 for the glazing's reflection)."""
+    meshes = [int(p[0]) for p in rows(os.path.join(sources, "instances.txt"))]
+    out = []
+    for line in open(os.path.join(sources, "objects.txt")):
+        if line.startswith("#"):
+            continue
+        fields = line.split(";")
+        instance, cell, _, kind, variant, flags = map(int, fields[0].split())
+        if kind not in BAKED_KINDS or flags & OBJECT_SPIN or (kind in (1, 2) and variant):
+            continue
+        mesh = meshes[instance]
+        faces = mesh_faces(os.path.join(sources, "mesh_%d.txt" % mesh), cell, mesh)
+        if flags & OBJECT_PLACED:   # column-major 3x4: model to world
+            m = np.array(list(map(float, fields[3].split())))
+            rot, t = m[:9].reshape(3, 3).T, m[9:12]
+            if kind == 14:
+                t = t + (0, ground_height(scenery, t[0], t[2]), 0)
+            for fc in faces:
+                fc["n"] = rot @ fc["n"]
+                fc["v"] = [tuple(rot @ np.array(q[:3]) + t) + q[3:] for q in fc["v"]]
+        out += faces
     return out
 
 
@@ -447,9 +472,9 @@ def main():
     ap.add_argument("camera_path")
     ap.add_argument("output")
     ap.add_argument("--max-texels", type=int, default=4096)
-    ap.add_argument("--objects", nargs=2, metavar=("TRACE", "MODELS"),
-                    help="m2segment --trace-objects of a race frame and its --trace-objects-models: add the "
-                         "world-space objects outside the scenery table (world_objects)")
+    ap.add_argument("--world", nargs=2, metavar=("SOURCES", "OBJECTS"),
+                    help="prepare_world_objects.py sources and m2segment --export-native-objects: add the world "
+                         "objects outside the scenery table (world_objects)")
     args = ap.parse_args()
     cells = args.cells
     tables = Tables(args.video)
@@ -459,13 +484,13 @@ def main():
     matrix, focus, center = f[0:12], f[12:14], (f[21], f[22])
 
     texture_files = {}   # header -> (path without extension, width, height)
-    for d in [cells] + ([args.objects[1]] if args.objects else []):
+    for d in [cells] + ([args.world[1]] if args.world else []):
         for p in rows(os.path.join(d, "materials", "materials.txt")):
             texture_files.setdefault(tuple(map(int, p[4:8])), (os.path.join(d, "materials", p[0][:-4]), int(p[2]), int(p[3])))
 
     faces = load_faces(cells)
-    if args.objects:
-        faces += world_objects(cells, args.objects[0], args.objects[1], faces)
+    if args.world:
+        faces += world_objects(args.world[0], faces)
     faces = [piece for fc in faces for piece in split_long(fc)]
     eyes, axes = camera_eyes(args.camera_path)
 

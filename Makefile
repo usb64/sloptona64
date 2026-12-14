@@ -276,13 +276,6 @@ COURSE_FRAME_1 := 6602
 COURSE_INPUTS := $(UPSTREAM)/platform/dreamcast-native/recipes/inputs
 COURSE_INPUTS_2 := inputs-advanced-timeout.txt
 COURSE_INPUTS_1 := inputs-expert-timeout.txt
-# Beginner's world-space objects outside the scenery table (the stands' window panes, rebuilt every frame with the
-# cloud reflection scrolled), from frame 5079 of a scripted race: 700 ticks in. convert_cells.py --objects.
-OBJECTS_0 := $(EXPORT)/objects0/objects.trace
-$(EXPORT)/objects0/objects.trace:
-	rm -rf $(EXPORT)/objects0; mkdir -p $(EXPORT)/objects0
-	$(M2SEGMENT) $(M2IMAGES) 5080 --inputs $(CURDIR)/$(COURSE_INPUTS)/games-A.txt \
-	    --trace-objects $(CURDIR)/$@ 5079 5079 --trace-objects-models $(CURDIR)/$(EXPORT)/objects0/models > /dev/null
 $(EXPORT)/cells1/manifest.json $(EXPORT)/cells2/manifest.json: $(EXPORT)/cells%/manifest.json:
 	@mkdir -p $(EXPORT)
 	$(M2SEGMENT) $(M2IMAGES) $(COURSE_FRAME_$*) --export-native-cells $(CURDIR)/$(EXPORT)/cells$* --race-scenery-lights
@@ -310,14 +303,28 @@ $(ATTRACT)/c0/objects.trace $(ATTRACT)/c1/objects.trace $(ATTRACT)/c2/objects.tr
 	    > /dev/null
 .SECONDEXPANSION:
 COURSES := 0 1 2
+# The world objects outside the scenery table (the courses' actor tables: sign towers, the stand's glazing, the gantry
+# board, props), as upstream builds them (recipes/build_assets.sh): their lists, their models from the frame upstream
+# uses, then the cells plus one world-space mesh per group (sources/objects.txt). convert_cells.py --world.
+OBJECTS_FRAME_0 := 300
+OBJECTS_FRAME_2 := 3482
+OBJECTS_FRAME_1 := 6662
+$(COURSES:%=$(EXPORT)/world%/sources/objects.txt): $(EXPORT)/world%/sources/objects.txt: $(EXPORT)/$$(CELLS_$$*)/manifest.json
+	rm -rf $(EXPORT)/world$*; mkdir -p $(EXPORT)/world$*
+	python3 $(DN)/tools/prepare_world_objects.py lists $(M2IMAGES) $(EXPORT)/world$*/lists.txt --course $* \
+	    $(if $(filter 0,$*),--extra-models $(DN)/recipes/world-object-models.txt)
+	$(M2SEGMENT) $(M2IMAGES) $(OBJECTS_FRAME_$*) --export-native-objects $(CURDIR)/$(EXPORT)/world$*/lists.txt \
+	    $(CURDIR)/$(EXPORT)/world$*/objects > /dev/null
+	python3 $(DN)/tools/prepare_world_objects.py sources $(M2IMAGES) $(EXPORT)/world$*/objects $(EXPORT)/$(CELLS_$*) \
+	    $(EXPORT)/world$*/sources --course $* > $(EXPORT)/world$*/report.json
 $(COURSES:%=$(GAME_FS)/intro%.cam): $(GAME_FS)/intro%.cam: tools/scene/camera_path.py $(ATTRACT)/attract9400.trace \
     $(ATTRACT)/c%/objects.trace
 	@mkdir -p $(GAME_FS)
 	python3 -I tools/scene/camera_path.py $(ATTRACT)/attract9400.trace $@ --phase 3,4,5,6,7 --course $* --tiles $(ATTRACT)/c$*/tiles
 $(COURSES:%=$(GAME_FS)/course%.scn): $(GAME_FS)/course%.scn: tools/scene/convert_cells.py \
-    $(EXPORT)/$$(CELLS_$$*)/manifest.json $(EXPORT)/$$(VIDEO_$$*)/palram.bin $(GAME_FS)/intro%.cam $$(OBJECTS_$$*)
+    $(EXPORT)/$$(CELLS_$$*)/manifest.json $(EXPORT)/$$(VIDEO_$$*)/palram.bin $(GAME_FS)/intro%.cam $(EXPORT)/world%/sources/objects.txt
 	python3 -I tools/scene/convert_cells.py $(EXPORT)/$(CELLS_$*) $(EXPORT)/$(VIDEO_$*) $(GAME_FS)/intro$*.cam $@ \
-	    $(if $(OBJECTS_$*),--objects $(OBJECTS_$*) $(dir $(OBJECTS_$*))models)
+	    --world $(EXPORT)/world$*/sources $(EXPORT)/world$*/objects
 $(COURSES:%=$(GAME_FS)/sky%.sky): $(GAME_FS)/sky%.sky: tools/scene/convert_sky.py $(EXPORT)/sky%/panorama.tga
 	@mkdir -p $(GAME_FS)
 	python3 -I tools/scene/convert_sky.py $(EXPORT)/sky$* $@
