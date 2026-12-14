@@ -16,6 +16,7 @@ enum { RENDER_FIT_X = 20, RENDER_FIT_Y = 12 };
 typedef struct {
     uint16_t mesh;
     uint8_t light;              /* 0: the race's light; 1..2: the frame's lights[light - 1] */
+    uint8_t scroll;             /* 1: its texture shifted by the frame's reflection (the cars' windows) */
     float matrix[12];
 } render_object_t;
 
@@ -38,6 +39,9 @@ typedef struct {
     /* 2D drawn over the 3D inside the frame's command block (the HUD), or NULL. */
     void (*overlay)(void *arg);
     void *overlay_arg;
+    /* The cars' window reflection (upstream reflection.h): offsets to the s and t texture coordinates of the objects
+     * with scroll set, in the arcade's units (1/8 texel, wrapping at 16 bits). */
+    uint16_t reflection_s, reflection_t;
 } render_frame_t;
 
 /* Set the display up (320x240, 16-bit, three buffers) and load the actor

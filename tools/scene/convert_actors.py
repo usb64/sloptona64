@@ -339,8 +339,10 @@ def main():
         align(8)
         ramp_off = len(blob)
         blob += m["ramps"]
-        texel_off, w, hh, flags = 0, 0, 0, 0
+        texel_off, w, hh, flags, shifts = 0, 0, 0, 0, 0
         if m["textured"]:
+            # the reduction (log2 sx, sy): the renderer turns arcade texture offsets (the windows' reflection) into these
+            shifts = (int(m["sx"]).bit_length() - 1) << 8 | (int(m["sy"]).bit_length() - 1)
             blob += m["lumas"]
             small = m["small"]
             w, hh = small.shape[1], small.shape[0]
@@ -353,7 +355,7 @@ def main():
             h0 = m["h"][0]
             flags = 1 | (2 if m["cutout"] else 0) | (4 if h0 & 0x40 else 0) | (8 if h0 & 0x80 else 0) \
                 | (16 if h0 & 0x100 else 0) | (32 if h0 & 0x200 else 0)
-        mat_records.append(struct.pack(">HHHHII", w, hh, flags, 0, ramp_off, texel_off))
+        mat_records.append(struct.pack(">HHHHII", w, hh, flags, shifts, ramp_off, texel_off))
 
     header_size = 24
     table_size = header_size + 16 * (len(materials) + len(meshes) + len(batches) + len(face_records))

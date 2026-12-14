@@ -22,7 +22,7 @@
 
 /* tex: the scenery's materials have their texture load recorded once (render_course), run from each
  * batch that needs it; NULL: loaded with rdpq_tex_upload where used. */
-typedef struct { uint16_t w, h, flags; const uint8_t *ramps, *texels; rspq_block_t *tex; } mat_rec_t;
+typedef struct { uint16_t w, h, flags; const uint8_t *ramps, *texels; rspq_block_t *tex; uint8_t sx_shift, sy_shift; } mat_rec_t;
 /* A batch (convert_cells.py, SCNA): `tris` counts its quads, `far` those drawn when its chunk is far away (its
  * larger faces come first). */
 typedef struct { uint8_t kind, luma; uint16_t material, verts, tris; uint32_t vert_off; uint16_t far, flags; } batch_rec_t;
@@ -80,7 +80,7 @@ static float bef(const uint8_t *p) { uint32_t v = be32(p); float f; memcpy(&f, &
 /* A material record of a table, its ramps and texels in `data`. */
 static mat_rec_t mat_read(const uint8_t *table, const uint8_t *data, uint32_t i) {
     const uint8_t *p = table + i * 16;
-    return (mat_rec_t){ be16(p), be16(p + 2), be16(p + 4), data + be32(p + 8), data + be32(p + 12), NULL };
+    return (mat_rec_t){ be16(p), be16(p + 2), be16(p + 4), data + be32(p + 8), data + be32(p + 12), NULL, p[6], p[7] };
 }
 static rspq_block_t **tex_blocks;       /* the scenery materials' texture loads */
 static mat_rec_t mat_at(uint32_t i) {
@@ -766,6 +766,7 @@ struct instance {
     rspq_block_t *block[ACT_VERT_RING];
     uint32_t bytes;             /* about what it holds: its vertex and palette copies, its blocks */
     float lit[ACT_VERT_RING][6];    /* the light and depth axis (object space) each buffer was coloured with */
+    uint16_t uv[ACT_VERT_RING][2];  /* the reflection offset each buffer's texture coordinates hold (scroll) */
     uint8_t coloured[ACT_VERT_RING];
 };
 /* The instances' memory: past ACT_BUDGET, those of meshes not drawn in the last two frames go first (the attract
@@ -846,6 +847,7 @@ static struct instance *instance_get(unsigned mi, unsigned draw, uint32_t frame)
             in->pals[k] = memalign(16, npal * 32 + 16);
             in->block[k] = record_instance(mi, in->verts[k], in->pals[k], npal);
             in->coloured[k] = 0;
+            in->uv[k][0] = in->uv[k][1] = 0;   /* the file's texture coordinates: no reflection offset */
         }
         in->bytes = need;
         act_bytes += need;
@@ -904,6 +906,27 @@ static inline void colour_face(uint8_t *verts, const aface_t *f, uint32_t rgba) 
         *(uint32_t *)(verts + (v >> 1) * 32 + 16 + 4 * (v & 1)) = rgba;
 }
 
+/* An arcade texture offset (its units: 1/8 texel, wrapping at 16 bits) in a material's tiny3d texture coordinates
+ * (1/32 texel of the reduced texture), within one repeat of the texture. */
+static int reflection_st(uint16_t offset, unsigned shift, unsigned size) {
+    return size ? (int)((((uint32_t)offset << 2) >> shift) % (size * 32u)) : 0;
+}
+/* The windows' reflection (upstream reflection.h nm_reflection_apply: base + offset): an instance buffer holds the
+ * offset `had`; its textured batches' coordinates move by the difference to `want` (integers: no drift). */
+static void reflection_shift(uint8_t *verts, const amesh_t *mesh, const uint16_t had[2], const uint16_t want[2]) {
+    for (unsigned bi = 0; bi < mesh->nbatch; ++bi) {
+        const abatch_t b = abatch_at(mesh->first_batch + bi);
+        const mat_rec_t mt = mat_read(act.mats, act.data, b.material & 0x7fff);
+        if (!(mt.flags & MAT_TEXTURED)) continue;
+        const int ds = reflection_st(want[0], mt.sx_shift, mt.w) - reflection_st(had[0], mt.sx_shift, mt.w);
+        const int dt = reflection_st(want[1], mt.sy_shift, mt.h) - reflection_st(had[1], mt.sy_shift, mt.h);
+        for (unsigned v = b.first_vert; v < b.first_vert + b.nverts; ++v) {
+            int16_t *st = (int16_t *)(verts + (v >> 1) * 32 + 24 + 4 * (v & 1));
+            st[0] = (int16_t)(st[0] + ds); st[1] = (int16_t)(st[1] + dt);
+        }
+    }
+}
+
 /* Draw the objects of a frame, seen with the view m (the frame's camera,
  * column-major 3x4). `frame` counts the frames drawn. */
 /* Objects are drawn this much nearer the eye than they are (scaled about the
@@ -920,7 +943,7 @@ static inline void colour_face(uint8_t *verts, const aface_t *f, uint32_t rgba) 
 #endif
 
 static void draw_objects(const render_object_t *objects, unsigned count, const float m[12], const float eye[3],
-                         uint32_t frame, const float lights[2][3]) {
+                         uint32_t frame, const float lights[2][3], const uint16_t reflection[2]) {
     if (!count) return;
 #ifdef RENDER_STATS
     uint64_t stat_t = get_ticks();
@@ -982,7 +1005,8 @@ static void draw_objects(const render_object_t *objects, unsigned count, const f
          * degree in the object since it was coloured (a parked car, a prop, a car running straight): its faces'
          * light changes by under 2 of 256 levels. */
         float *lit = in->lit[ring];
-        if (in->coloured[ring]) {
+        const int scroll = objects[k].scroll && (in->uv[ring][0] != reflection[0] || in->uv[ring][1] != reflection[1]);
+        if (in->coloured[ring] && !scroll) {
             float d = 0;
             for (int c = 0; c < 3; ++c) d = fmaxf(d, fmaxf(fabsf(Lo[c] - lit[c]), fabsf(Z[c] - lit[3 + c])));
             if (d < 6e-5f) {
@@ -1019,6 +1043,10 @@ static void draw_objects(const render_object_t *objects, unsigned count, const f
                 for (unsigned fi = f0; fi < f0 + b.nface; ++fi)
                     colour_face(verts, &faces[fi], solid_rgba(&mt, act.lumas[fi]));
             }
+        }
+        if (scroll) {
+            reflection_shift(verts, &mesh, in->uv[ring], reflection);
+            in->uv[ring][0] = reflection[0]; in->uv[ring][1] = reflection[1];
         }
         data_cache_hit_writeback(verts, (size_t)mesh.nverts * 16);
         if (pals > pal_first) data_cache_hit_writeback(pal_first, (pals - pal_first) * 2);
@@ -1424,7 +1452,8 @@ void render_begin(const render_frame_t *f) {
     /* The objects: per object a matrix and its recorded block, run directly
      * (blocks called from a block being recorded cost rdpq a new buffer each). */
     if (!opt.no_objects) {
-        draw_objects(f->objects, f->object_count, m, eye, frame_count, f->lights);
+        const uint16_t reflection[2] = { f->reflection_s, f->reflection_t };
+        draw_objects(f->objects, f->object_count, m, eye, frame_count, f->lights, reflection);
         counts.objects = f->object_count;
     }
     PASS_MARK(3);

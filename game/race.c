@@ -108,7 +108,7 @@ static unsigned signal_parts(float focus, const uint16_t *catalog, unsigned cata
         memcpy(&address, signal_data + 8 + 4 * at[0], 4);
         const unsigned entry = catalog_entry(address);
         if (n >= room || entry >= catalog_count || catalog[entry] == 0xffff) continue;
-        out[n].mesh = catalog[entry]; out[n].light = 0;
+        out[n].mesh = catalog[entry]; out[n].light = 0; out[n].scroll = 0;
         memcpy(out[n].matrix, at + 1, 48);
         for (unsigned c = 0; c < 4; ++c) {
             out[n].matrix[c * 3] *= k * SIGNAL_NEAR; out[n].matrix[c * 3 + 1] *= k * SIGNAL_NEAR;
@@ -262,6 +262,9 @@ int race_tick(const race_input_t *in) {
         .course = race.course, .next_mode = race.phase, .active_mode = race.active_phase };
     nm_reflection_update_t update;
     if (!nm_reflection_step(&reflection, &presentation.reflection_phase, &update)) return 0;
+    /* shortcut: the tunnel's texture swap (Advanced, NM_REFLECTION_TUNNEL/RESTORE) is not drawn; the offsets hold
+     * meanwhile. */
+    if (update.action == NM_REFLECTION_UV) { presentation.reflection_u = update.u_offset; presentation.reflection_v = update.v_offset; }
     if (!nm_race_scene_wrong_way(&race, &contact)) return 0;
     sound(nm_race_sound_rpm(&race_sound, race.shared.flags, race.cars[0].car.filtered_rpm));
     sound(nm_race_sound_slip(&race_sound, race.shared.flags, race.cars[0].car.force.tire_angle[1]));
@@ -301,7 +304,7 @@ static unsigned player_parts(const float view[12], const uint16_t *catalog, unsi
         unsigned entry = catalog_entry(model);
         if (part == NM_PLAYER_PART_GLASS) entry = nm_intro_window_models[0];
         if (entry < catalog_count && catalog[entry] != 0xffff && n < room) {
-            out[n].mesh = catalog[entry]; out[n].light = 0;
+            out[n].mesh = catalog[entry]; out[n].light = 0; out[n].scroll = part == NM_PLAYER_PART_GLASS;
             memcpy(out[n].matrix, matrices[part], 48);
             ++n;
         }
@@ -331,7 +334,7 @@ static unsigned car_parts(const float view[12], float focus, const uint16_t *cat
 #define EMIT(model, mtx) do { \
         const unsigned m_ = (model); \
         if (n < room && m_ < catalog_count && catalog[m_] != 0xffff) { \
-            out[n].mesh = catalog[m_]; out[n].light = 0; memcpy(out[n].matrix, (mtx), 48); ++n; } } while (0)
+            out[n].mesh = catalog[m_]; out[n].light = 0; out[n].scroll = 0; memcpy(out[n].matrix, (mtx), 48); ++n; } } while (0)
     for (unsigned ordinal = 0; ordinal < race.count; ++ordinal) {
         const unsigned i = presentation.detail_order[ordinal];
         const unsigned level = presentation.detail_level[i];
@@ -360,6 +363,7 @@ static unsigned car_parts(const float view[12], float focus, const uint16_t *cat
         const int phase = nm_intro_wheel_phase(drawn, (uint16_t)car->wheel_phase[0]);
         if (phase >= 0) {
             EMIT(nm_intro_window_models[4 - drawn], M);
+            if (n && out[n - 1].mesh == catalog[nm_intro_window_models[4 - drawn]]) out[n - 1].scroll = 1;   /* the reflection */
             EMIT(nm_intro_wheel_phase_models[phase], M);
         }
         if (nm_intro_shadow_select(level, car->boundary.damage.overlay_model, &crash_shadows)) {
@@ -385,6 +389,10 @@ void race_frame(render_frame_t *f, const uint16_t *catalog, unsigned catalog_cou
     f->cells = race.shared.visible_cells;
     f->sky_heading5 = (uint16_t)presentation.heading >> 5;
     f->sky_scroll = presentation.sky_scroll & 1023;
+    /* The heading's offset (reflection.h v_offset) moves the export's first texture coordinate, the speed's phase
+     * (u_offset) the second: the arcade's texture pairs are (V, U). Chosen against arcade frames 3280 and 4080 of
+     * the replayed run (the rear window nearer the arcade's than with the pairs as named, or with no reflection). */
+    f->reflection_s = presentation.reflection_v; f->reflection_t = presentation.reflection_u;
     f->objects = objects;
     f->object_count = car_parts(presentation.view, f->focus, catalog, catalog_count, objects, room);
     f->object_count = signal_parts(f->focus, catalog, catalog_count, objects, f->object_count, room);
