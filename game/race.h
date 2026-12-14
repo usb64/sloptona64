@@ -31,6 +31,8 @@ int race_tick(const race_input_t *in);
 void race_frame(render_frame_t *f, const uint16_t *catalog, unsigned catalog_count, render_object_t *objects,
                 unsigned room);
 void race_status(race_status_t *s);
+/* The player's car body's place in the world (the free camera's pivot); 0 if none. */
+int race_player_point(float p[3]);
 /* At the finish handoff: what the results show. phase 27: a top-three finish (the podium first), 25: the
  * results straight away. rank from 0 (1st), clock the race's time in ticks, best the best lap's. */
 typedef struct {

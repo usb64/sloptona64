@@ -1343,8 +1343,14 @@ void render_begin(const render_frame_t *f) {
         for (int bit = 0; bit < 32; ++bit) {
             const int c = w * 32 + bit;
             if (!(bits >> bit & 1)) continue;
-            if (!cell_load((unsigned)c, frame_count)) continue;
             const unsigned first_chunk = be16(cell_table + 4 * c), chunk_count = be16(cell_table + 4 * c + 2);
+            if (f->frustum_cells) {   /* read from the ROM only what this view shows */
+                unsigned k = first_chunk;
+                float unused;
+                while (k < first_chunk + chunk_count && !chunk_visible(chunk_table + 28 * k, m, f->focus, f->centre_y, &unused)) ++k;
+                if (k == first_chunk + chunk_count) continue;
+            }
+            if (!cell_load((unsigned)c, frame_count)) continue;
             ++cells_drawn;
             for (unsigned k = first_chunk; k < first_chunk + chunk_count; ++k) {
                 const uint8_t *ch = chunk_table + 28 * k;

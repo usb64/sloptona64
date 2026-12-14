@@ -19,6 +19,7 @@ typedef struct {
     float focus;                /* the projection's focus, in the arcade's 496x384 pixels */
     float centre_y;             /* the window's centre row as the arcade has it (270 in the race) */
     const uint32_t *cells;      /* the draw bitmap of the 256 scenery cells (8 words, cell = word*32+bit) */
+    uint8_t frustum_cells;      /* load only the cells with a chunk in view (the free camera names every cell) */
     uint16_t sky_heading5;      /* the sky's horizontal scroll: heading >> 5 (0..2047) */
     uint16_t sky_scroll;        /* the sky's vertical scroll (0..1023) */
     const render_object_t *objects;

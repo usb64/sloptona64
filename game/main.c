@@ -14,6 +14,7 @@
  * Dreamcast port does. GAME_DEMO drives with the throttle held, for emulator
  * runs without input. */
 #include <libdragon.h>
+#include <math.h>
 #include <string.h>
 #include <stdlib.h>
 #include "fpu_ieee.h"
@@ -119,6 +120,10 @@ static void toggle_text(int toggle, char *out, size_t n) {
     snprintf(out, n, "< %s: %s >  (D-pad)", names[toggle], value);
 }
 
+/* The free camera (R in a race): turned about the player's car from the arcade's own camera, which keeps
+ * running under it, so R again returns to it exactly. Presentation only: the race never sees it. */
+static struct { int on; float yaw, pitch, zoom; uint64_t last; } freecam;
+
 /* racing: the race is under way (phase 22, not watched): START pauses (*pause), and the arcade's START (the
  * recovery after a crash, the slot machine's reels; held, the CONDITION panel's zoom) is on D-pad left or right
  * while the report is hidden. Otherwise START is the arcade's, as on the cabinet. */
@@ -146,13 +151,34 @@ static race_input_t read_pad(int *start_latch, int racing, int *pause) {
         if (pressed.d_up) toggle_change(toggle_at, 1);
         if (pressed.d_down) toggle_change(toggle_at, -1);
     }
-    /* Manual: R one gear up, L one down (the D-pad's up and down too while the report is hidden). */
-    r.shift = (int8_t)(pressed.r || (!report_on && pressed.d_up) ? 1 : pressed.l || (!report_on && pressed.d_down) ? -1 : 0);
+    /* Manual: the D-pad's up one gear up, down one down (while the report is hidden: it has the D-pad then). */
+    r.shift = (int8_t)(!report_on && pressed.d_up ? 1 : !report_on && pressed.d_down ? -1 : 0);
+    /* R: the free camera on or off. While on, C-left/C-right turn it about the car, C-up/C-down tilt it, and
+     * with L held C-up/C-down zoom; the C buttons are then not the view buttons. */
+    const uint64_t now = get_ticks();
+    const float dt = freecam.last ? fminf(TIMER_MICROS(now - freecam.last) / 1e6f, 0.1f) : 0.0f;
+    freecam.last = now;
+    if (pressed.r) freecam = (typeof(freecam)){ .on = !freecam.on, .last = now };
+    if (freecam.on) {
+        const float turn = 1.8f * dt, tilt = 1.0f * dt, zoom = 30.0f * dt;   /* radians and units a second */
+        if (in.btn.c_left) freecam.yaw -= turn;
+        if (in.btn.c_right) freecam.yaw += turn;
+        if (in.btn.l) {
+            if (in.btn.c_up) freecam.zoom -= zoom;
+            if (in.btn.c_down) freecam.zoom += zoom;
+        } else {
+            if (in.btn.c_up) freecam.pitch += tilt;
+            if (in.btn.c_down) freecam.pitch -= tilt;
+        }
+        freecam.pitch = fminf(fmaxf(freecam.pitch, -0.1f), 0.9f);   /* from just under the arcade's height to high above */
+        freecam.zoom = fminf(freecam.zoom, 60.0f);
+    }
     /* The view buttons as the arcade holds them (upstream include/race_view.h, 53e120): VR1..VR3 bits 5..7, VR4 bit
      * 16, START bit 4 (held: the views do not change, the CONDITION panel zooms). C-left, C-up, C-right, C-down are
      * VR1..VR4. */
-    r.views = (in.btn.c_left ? 1u << 5 : 0) | (in.btn.c_up ? 1u << 6 : 0) | (in.btn.c_right ? 1u << 7 : 0) |
-              (in.btn.c_down ? 1u << 16 : 0) | (arcade_start_held ? 1u << 4 : 0);
+    r.views = freecam.on ? 0u : (in.btn.c_left ? 1u << 5 : 0) | (in.btn.c_up ? 1u << 6 : 0) | (in.btn.c_right ? 1u << 7 : 0) |
+              (in.btn.c_down ? 1u << 16 : 0);
+    r.views |= arcade_start_held ? 1u << 4 : 0;
 #ifdef GAME_VIEW_TEST
     r.views |= 1u << GAME_VIEW_TEST;   /* checks without a pad: that view button held (5..7: VR1..VR3, 16: VR4) */
 #endif
@@ -300,6 +326,56 @@ static void run_podium(unsigned course, const race_result_t *rr) {
  * its finish handoff (the finish, or the time running out). */
 #define RACE_TAIL_US 6000000
 
+/* The free camera over a race frame: D, the turn (yaw about the view's vertical, then pitch about its
+ * horizontal) about the car's point in view space q, then the zoom along the view axis, applied to the view and
+ * to every object (their matrices are already in view space). Every cell is named; the renderer loads only
+ * those in view. shortcut: the sky turns with the yaw but not the pitch, so it is off at steep tilts; upgrade
+ * by shifting its vertical scroll with the pitch. */
+static void freecam_apply(render_frame_t *f) {
+    static const uint32_t all_cells[8] = { ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u };
+    float p[3];
+    if (!freecam.on || !race_player_point(p)) return;
+    const float *V = f->view;
+    float q[3];
+    for (int a = 0; a < 3; ++a) q[a] = V[a] * p[0] + V[3 + a] * p[1] + V[6 + a] * p[2] + V[9 + a];
+    const float zoom = fmaxf(freecam.zoom, 3.0f - q[2]);   /* never inside the car */
+    /* The turn is about the world's vertical, not the view's (the arcade's camera looks down at the car: turning
+     * about its own y would roll the horizon): the world axis nearest the view's y, in view space. */
+    int up = 0;
+    for (int j = 1; j < 3; ++j) if (fabsf(V[3 * j + 1]) > fabsf(V[3 * up + 1])) up = j;
+    float u[3] = { V[3 * up], V[3 * up + 1], V[3 * up + 2] };
+    const float ul = sqrtf(u[0] * u[0] + u[1] * u[1] + u[2] * u[2]);
+    for (int a = 0; a < 3; ++a) u[a] /= ul;
+    const float c = cosf(freecam.yaw), s = sinf(freecam.yaw), k = 1.0f - c;
+    const float Y[3][3] = {   /* Rodrigues: the turn by yaw about u */
+        { c + u[0] * u[0] * k, u[0] * u[1] * k - u[2] * s, u[0] * u[2] * k + u[1] * s },
+        { u[1] * u[0] * k + u[2] * s, c + u[1] * u[1] * k, u[1] * u[2] * k - u[0] * s },
+        { u[2] * u[0] * k - u[1] * s, u[2] * u[1] * k + u[0] * s, c + u[2] * u[2] * k } };
+    /* Then the tilt about the view's x. Its y points down the screen: a positive pitch (the camera raised)
+     * turns the scene the other way. */
+    const float cp = cosf(-freecam.pitch), sp = sinf(-freecam.pitch);
+    const float X[3][3] = { { 1, 0, 0 }, { 0, cp, -sp }, { 0, sp, cp } };
+    float R[3][3];
+    for (int a = 0; a < 3; ++a)
+        for (int b = 0; b < 3; ++b) R[a][b] = X[a][0] * Y[0][b] + X[a][1] * Y[1][b] + X[a][2] * Y[2][b];
+    float t[3];   /* D(x) = R x + t */
+    for (int a = 0; a < 3; ++a) t[a] = q[a] - (R[a][0] * q[0] + R[a][1] * q[1] + R[a][2] * q[2]) + (a == 2 ? zoom : 0.0f);
+    float *mats[RENDER_MAX_OBJECTS + 1];
+    unsigned n = 0;
+    mats[n++] = f->view;
+    for (unsigned i = 0; i < f->object_count && n < RENDER_MAX_OBJECTS + 1; ++i) mats[n++] = objects[i].matrix;
+    for (unsigned i = 0; i < n; ++i) {
+        float *M = mats[i], out[12];
+        for (int j = 0; j < 4; ++j)
+            for (int a = 0; a < 3; ++a)
+                out[3 * j + a] = R[a][0] * M[3 * j] + R[a][1] * M[3 * j + 1] + R[a][2] * M[3 * j + 2] + (j == 3 ? t[a] : 0.0f);
+        memcpy(M, out, sizeof out);
+    }
+    f->sky_heading5 = (uint16_t)((f->sky_heading5 + (int)(freecam.yaw * 2048.0f / 6.2831853f)) & 2047);
+    f->cells = all_cells;
+    f->frustum_cells = 1;
+}
+
 /* The pause (START during the race): the last tick's frame drawn again, dimmed, with PAUSE in the arcade's
  * characters; no ticks, the sound paused, the rumble off. START again resumes (Z+START still shows the report,
  * which reads only on the next race frame). Returns the time paused, in ticks of get_ticks(). */
@@ -326,6 +402,7 @@ static uint64_t run_pause(void) {
 #endif
         render_frame_t f = { 0 };
         race_frame(&f, catalog, catalog_count, objects, RENDER_MAX_OBJECTS);
+        freecam_apply(&f);
         f.overlay = pause_overlay;
         render_begin(&f);
         attract_layer_pause();   /* direct, as the attract's layer */
@@ -386,6 +463,17 @@ static void run_race(int course, int watch, unsigned transmission) {
         if (simulated >= 1500) break;   /* the flow test: a short race, then the attract again */
 #endif
         race_input_t input = read_pad(&start_latch, !watch && !finished && phase_now == 22, &pause);
+#ifdef GAME_FREECAM_TEST
+#ifndef GAME_FREECAM_PITCH
+#define GAME_FREECAM_PITCH 0.0f
+#endif
+        /* Checks without a pad: the free camera on from tick 450, turned GAME_FREECAM_TEST degrees, tilted GAME_FREECAM_PITCH. */
+        if (!watch && simulated >= 450 && !freecam.on) {
+            freecam = (typeof(freecam)){ .on = 1, .yaw = GAME_FREECAM_TEST * 0.0174533f, .pitch = GAME_FREECAM_PITCH, .zoom = 0.0f };
+            debugf("GAME freecam on\n");
+        }
+        { static unsigned shown; if (freecam.on && ++shown == 15) debugf("GAME freecam shown\n"); }
+#endif
 #ifdef GAME_PAUSE_TEST
         /* Checks without a pad: a pause at tick GAME_PAUSE_TEST of the race under way, 3 s long (run_pause). */
         { static int done; if (!done && !watch && !finished && phase_now == 22 && simulated >= GAME_PAUSE_TEST) done = pause = 1; }
@@ -503,6 +591,7 @@ static void run_race(int course, int watch, unsigned transmission) {
         const uint64_t c2 = get_ticks();
         render_frame_t f = { 0 };
         race_frame(&f, catalog, catalog_count, objects, RENDER_MAX_OBJECTS);
+        freecam_apply(&f);
         sum_list += get_ticks() - c2;
         f.overlay = no_hud ? NULL : hud_overlay;
 #ifdef GAME_NO_HUD
@@ -635,6 +724,7 @@ static void run_race(int course, int watch, unsigned transmission) {
     }
     race_stop();
     game_rumble_stop();
+    freecam.on = 0;
     if (podium) run_podium((unsigned)course, &result);
     results_art_free();
     if (podium || results) {

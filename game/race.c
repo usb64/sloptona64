@@ -330,6 +330,14 @@ void race_frame(render_frame_t *f, const uint16_t *catalog, unsigned catalog_cou
     f->object_count = car_parts(presentation.view, f->focus, catalog, catalog_count, objects, room);
 }
 
+/* The player's car body's place in the world (the free camera turns about it); 0 before a race. */
+int race_player_point(float p[3]) {
+    float body[12];
+    if (!math || !nm_player_part_pose(math, &race.cars[0].car, 0, body)) return 0;
+    p[0] = body[9]; p[1] = body[10]; p[2] = body[11];
+    return 1;
+}
+
 void race_status(race_status_t *s) {
     const nm_player_t *car = &race.cars[0].car;
     s->ticks = race.ticks;
