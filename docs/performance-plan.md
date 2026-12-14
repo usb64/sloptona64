@@ -308,3 +308,28 @@ report (`hardware.md`) are the reference.
 - 3.2: shared meshes and the far cut;
 - 4.1 for scenery;
 - 4.4: the HUD atlas.
+
+## 7. Problems the user reported from the console (December 2026), and how to observe each
+
+Observe first, then fix. The tools:
+- **Frozen frames.** `GAME_FREEZE` / `GAME_COURSE` demo ROMs in ares, with `--shot`.
+- **The arcade's own frame at the same tick.** Upstream `m2segment --dump-frames`.
+- **RDP cost.** `RENDER_RDPLOG` with `tools/scene/rdp_cost.py`.
+- **Timing on the console.** The Z+START report.
+
+Each finding goes in this table before any change.
+
+| # | Problem | Likely cause (to confirm) | How to observe |
+|---|---|---|---|
+| 1 | Cars sink into the road | §1.4: `RENDER_OBJECT_DEPTH` 0.97 scales depth, so far wheels and shadows lose to the road | Freeze the start line (all cars on the grid). Screenshot with z on and with z off: if the cars are whole with z off, it is depth, not the pose. Compare against the arcade's frame. |
+| 2 | Seams in the road | T-junctions from `merge_faces` (`convert_cells.py`), or vertices rounded where cells or chunks meet | Freeze a road view with a sky of one flat colour, so cracks show as dots of that colour. Then: a converter count of T-junction vertices on road batches, and the same frame converted without `merge_faces`. |
+| 3 | Lights over the stands (Beginner) are wrong | Baked specular (`baked_specular`), the side `seen_side` picks, or cutout/translucent faces | Freeze where the stands are in view (the Beginner attract camera reaches them). Compare against the arcade's frame. Name the faces' materials and modes in `cell_materials.txt`. |
+| 4 | Signs and roadside objects flicker | §1.1 depth precision and §1.2 missed decals (coplanar faces drawn as ordinary geometry) | Offline: a converter report of overlapping coplanar non-decal faces per cell, with their size and distance. On the console: does near 4 or 8 in the report stop it? Then the flicker is precision; if not, it is decals. |
+| 5 | Lag while the high scores show | Not known. Candidates: the attract's ranking (one rectangle per run of characters, the hidden-scanline reveal), the results or name screens loading art, or EEPROM access in `game/save.c` | Find which screen (attract ranking, or the end-of-race name entry). Time it in ares with `GAME_ATTRACT_COURSE` and `GAME_RESULTS_TEST`: frame times, rectangles drawn, file and EEPROM reads per frame. |
+| 6 | No engine sound | Not built yet: `game/sound.c` drops the engine and slip commands (`docs/audio.md`, Engine) | Log the dropped commands per race. Plan: a few looping recorded engine notes, with pitch and level from rpm once a frame (cheap). |
+| 7 | Odd lighting on the road (Advanced) | The light side for road normals that point down (`seen_side`), or a textured batch sharing its brightest face's palette (close only for the faces turned the same way) | Freeze at that spot (seen at 5:33 in the video, near the G1 z-fight). Compare against the arcade's frame. Recolour the frame by batch light to see where it changes in steps. |
+| 8 | Broken buildings (Expert) | The far cut, the cells left out by visibility (`.dnv`), the slabs cut for texture coordinates, or faces nearer than the near plane | Freeze where they are visible, then screenshot with the far cut off and with visibility off. Compare against the arcade's frame. |
+| 9 | Opponents should be as detailed as in the intro | The race uses lower levels of detail: `GAME_LOD_LOW` 64, `MID` 150, `TINY` 24, `SKIP` 2.5 (`game/race.c`) | These values can be changed per build (`DEMOFLAGS`). Measure the cars pass at the start line with the default values and with full detail (`-DGAME_LOD_LOW=0 -DGAME_LOD_MID=0 -DGAME_LOD_TINY=0`), in ares and on the console. More detail costs RDP time; buy it back from the scenery work. |
+| 10 | Does sound slow the game? | Its recordings are already pre-recorded (no chip emulation). The cost is the mixer (16 channels at 32 kHz, resampling from 44,643 Hz, decoding the ULC music) and §0's hidden waits (`rspq_highpri_sync` per new effect, the RSP stuck behind the RDP) | Build a ROM with sound off and one with it on, both frozen and with `GAME_SCRIPT` (same frames), and compare frame times. Then, for performance over arcade-exactness: resample at build time to the output rate, music at a lower rate and mono, fewer effect channels, no channel switch per effect. Measure each. |
+
+Order: 10 and 5 (cheap to measure, may free time); 4, 1, 2 (correctness, converter); 3, 7, 8 (against the arcade's frames); 6; then 9, with the time saved.
