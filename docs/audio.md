@@ -42,13 +42,20 @@ Dreamcast port takes its music from vgmrips' logs, about 8 cents flat).
   a loop (kit notes 01, 02, 11, 23 and the crowd `ae2010`): they get a loop
   pass like the music's (to do).
 
-- **Engine** (to do): the ten engine layers (six rpm layers, the nearest
-  opponent on each side, slip, skid) are looping samples whose pitch, level
-  and pan the driver takes from tables in the sound program, indexed by the
-  controller values the game sends every frame (upstream
-  `tools/prepare_sfx.cpp` reads the same tables). On the N64: ten looping
-  channels with frequency and left/right gain looked up from those tables
-  once per frame.
+- **Engine**: the ten engine layers (six rpm layers, the nearest opponent on
+  each side, slip, skid) are looping samples whose pitch, level and pan the
+  driver takes from tables in the sound program, indexed by the controller
+  values the game sends every frame (be17 rpm, be19 slip, be37 skid, be34/be35
+  the opponents). `tools/render_audio/engine_layers` (built by `make game`)
+  finds each layer's sample with upstream's sound sequencer, cuts it from your
+  PCM ROMs and turns the tables into Hz and left/right gains with MAME's
+  MultiPCM curves: `engine.eng`, about 97 KB, held in RAM. Layers played above
+  32 kHz are stored at a half or a quarter of their rate (low-passed), as the
+  mixer's cost grows with the rate (the race fell to 3 fps in ares with them
+  as they were). `game/sound.c` plays them on channels 16..25, set once a
+  frame; a layer at most 1/255 loud is stopped, not mixed. Checked against the
+  board (`render_audio ROM_CACHE DIR --engine RPM`, MAME's MultiPCM): the
+  level within 1 dB at rpm 8 to 127, the spectrum the same below 4 kHz.
 
 The game then plays recordings: one mixer channel each, no per-tick work.
 

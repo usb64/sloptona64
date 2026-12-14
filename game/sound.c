@@ -7,9 +7,11 @@
  *    recording on channels 0-1, looping when the piece loops;
  *  - an effect, announcer phrase or kit note with a recording plays it on a
  *    free pair of channels 2..15 (the oldest one when all are busy);
- *  - commands without a recording do nothing yet: chiefly the engine and
- *    the tyre slip, which the board plays from its tables as continuous
- *    layers (the next audio step). */
+ *  - the engine controllers (be17 rpm, be19 slip, be37 skid, be34/be35 the
+ *    nearest opponents' levels) drive ten looping layers on channels
+ *    16..25, as the board's update_engines does (engine.eng:
+ *    tools/render_audio/engine_layers.cpp); their samples stream from the
+ *    cartridge. */
 #include <libdragon.h>
 #include <string.h>
 #include "sound.h"
@@ -17,6 +19,20 @@
 
 #define MUSIC_CH 0
 #define FX_PAIRS 7
+#define ENGINE_CH (2 + 2 * FX_PAIRS)
+#define ENGINE_LAYERS 10
+
+/* The engine (engine.eng): per layer its sample in the cartridge and its rows of rate and gains. */
+typedef struct { float hz; uint8_t left, right; uint16_t pad; } engine_row_t;
+static struct {
+    waveform_t wave[ENGINE_LAYERS];
+    uint8_t *data;                        /* engine.eng whole (its samples, about 130 KB) */
+    uint32_t at[ENGINE_LAYERS];           /* each layer's sample in it */
+    engine_row_t *row[ENGINE_LAYERS];
+    unsigned rows[ENGINE_LAYERS];
+    uint8_t controls[0x40], playing[ENGINE_LAYERS];
+    int up;
+} engine;
 
 static wav64_t *music;
 static wav64_t *fx[FX_PAIRS];
@@ -29,16 +45,90 @@ static int cmp_u32(const void *a, const void *b) {
     return x < y ? -1 : x > y;
 }
 
+/* The mixer asks for a layer's samples (8-bit signed, looping: wpos is within it): from RAM, as its reads are a few
+ * bytes each, thousands a second (a cartridge DMA each slowed the race to a crawl). */
+static void engine_read(void *ctx, samplebuffer_t *sbuf, int wpos, int wlen, bool seeking) {
+    (void)seeking;
+    const unsigned l = (unsigned)(uintptr_t)ctx;
+    memcpy(samplebuffer_append(sbuf, wlen), engine.data + engine.at[l] + wpos, (size_t)wlen);
+}
+
+static uint32_t be32p(const uint8_t *p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
+
+static void engine_load(void) {
+    int size = 0;
+    engine.data = asset_load("rom:/engine.eng", &size);
+    if (!engine.data) { debugf("SOUND no engine\n"); return; }
+    FILE *f = fmemopen(engine.data, (size_t)size, "rb");
+    uint8_t head[16];
+    if (fread(head, 1, 8, f) != 8 || be32p(head) != 0x454e4731 || be32p(head + 4) != ENGINE_LAYERS) { fclose(f); return; }
+    for (unsigned l = 0; l < ENGINE_LAYERS; ++l) {
+        if (fread(head, 1, 16, f) != 16) { fclose(f); return; }
+        const unsigned rows = (unsigned)head[0] << 8 | head[1];
+        const uint32_t frames = be32p(head + 4), loop = be32p(head + 8);
+        engine.at[l] = be32p(head + 12);
+        engine.rows[l] = rows;
+        engine.row[l] = malloc(rows * sizeof(engine_row_t));
+        uint8_t r[8];
+        float top = 0;
+        for (unsigned i = 0; i < rows; ++i) {
+            if (fread(r, 1, 8, f) != 8) { fclose(f); return; }
+            const uint32_t bits = be32p(r);
+            memcpy(&engine.row[l][i].hz, &bits, 4);
+            engine.row[l][i].left = r[4]; engine.row[l][i].right = r[5];
+            if (engine.row[l][i].hz > top) top = engine.row[l][i].hz;
+        }
+        engine.wave[l] = (waveform_t){ .name = "engine", .bits = 8, .channels = 1, .frequency = engine.row[l][rows - 1].hz,
+                                       .len = (int)frames, .loop_len = (int)(frames - loop), .read = engine_read,
+                                       .ctx = (void *)(uintptr_t)l };
+        mixer_ch_set_limits(ENGINE_CH + l, 8, top, 0);
+    }
+    fclose(f);
+    engine.up = 1;
+    debugf("SOUND engine: %u layers\n", ENGINE_LAYERS);
+}
+
+void sound_engine_off(void) {
+    memset(engine.controls, 0, sizeof engine.controls);
+    for (unsigned l = 0; l < ENGINE_LAYERS; ++l)
+        if (engine.playing[l]) { mixer_ch_stop(ENGINE_CH + l); engine.playing[l] = 0; }
+}
+
+/* update_engines (upstream sfx.c engine_words): each layer's row from the controllers, once a frame. */
+static void engine_update(void) {
+    if (!engine.up) return;
+    const unsigned rpm = engine.controls[0x17] & 127, slip = engine.controls[0x19] & 15, skid = engine.controls[0x37] & 15;
+    for (unsigned l = 0; l < ENGINE_LAYERS; ++l) {
+        unsigned row = rpm, level_row = rpm;
+        if (l == 6) level_row = engine.controls[0x34] & 127;
+        else if (l == 7) level_row = engine.controls[0x35] & 127;
+        else if (l == 8) row = level_row = slip;
+        else if (l == 9) row = level_row = skid;
+        const int ch = ENGINE_CH + (int)l;
+        const engine_row_t *level = &engine.row[l][level_row < engine.rows[l] ? level_row : 0];
+        /* Off, or at most 1/255 on both sides (most rpm layers outside their band, the opponents' with none near):
+         * not mixed at all, as mixing a channel costs the same at any volume. */
+        if (!row || row >= engine.rows[l] || (level->left <= 1 && level->right <= 1)) {
+            if (engine.playing[l]) { mixer_ch_stop(ch); engine.playing[l] = 0; }
+            continue;
+        }
+        if (!engine.playing[l] || !mixer_ch_playing(ch)) { mixer_ch_play(ch, &engine.wave[l]); engine.playing[l] = 1; }
+        mixer_ch_set_freq(ch, engine.row[l][row].hz);
+        mixer_ch_set_vol(ch, level->left / 255.0f, level->right / 255.0f);
+    }
+}
+
 void sound_init(void) {
 #ifdef SOUND_OFF
     debugf("SOUND off\n"); return;   /* no audio at all: to measure what sound costs (GAMEFLAGS=-DSOUND_OFF) */
 #endif
     audio_init(32000, 4);   /* a quarter less to mix than at 44.1 kHz */
-    mixer_init(2 + 2 * FX_PAIRS);
+    mixer_init(ENGINE_CH + ENGINE_LAYERS);
     wav64_init_compression(2);
     /* The recordings are at this rate (tools/soundtest_assets.py resamples them): played as they are. */
     for (int ch = 0; ch < 2 + 2 * FX_PAIRS; ++ch) mixer_ch_set_limits(ch, 16, 32000, 0);
     mixer_set_vol(0.8f);
+    engine_load();
     /* The effects the index lists: sfx/eCCCCCC.wav64, CCCCCC the command. */
     FILE *f = fopen("rom:/index.txt", "r");
     if (!f) { debugf("SOUND no index: silent\n"); return; }
@@ -105,6 +195,12 @@ void sound_command(uint32_t command) {
 #ifdef SOUND_OFF
     (void)command; return;
 #endif
+    if ((command >> 16) == 0xbe) {   /* a controller: the engine's are read once a frame (engine_update) */
+        const unsigned c = command >> 8 & 0xff;
+        if (c < sizeof engine.controls) engine.controls[c] = command & 0xff;
+        if (c == 0x50 && (command & 0xff) != 0x7d && (command & 0xff) != 0x7e) sound_engine_off();   /* be50xx: all, the engine too */
+        if (c != 0x50) return;
+    }
     for (unsigned i = 0; i < sizeof nm_music_map / sizeof nm_music_map[0]; ++i)
         if (nm_music_map[i].command == command) {
             debugf("SOUND %06lx: music t%02u\n", (unsigned long)command, nm_music_map[i].track);
@@ -122,6 +218,7 @@ void sound_command(uint32_t command) {
 
 void sound_update(void) {
 #ifndef SOUND_OFF
+    engine_update();
     mixer_try_play();
 #endif
 }

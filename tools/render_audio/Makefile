@@ -15,6 +15,13 @@ render_audio.o: render_audio.cpp
 	$(CXX) $(CXXFLAGS) -c -o $@ $<
 snd_gen.o: $(SND_GEN)
 	$(CXX) $(CXXFLAGS) -Wno-unused-label -c -o $@ $<
+# engine_layers: the engine's layers and tables (game/sound.c) through upstream's sequencer alone.
+engine_layers: engine_layers.o native_sound_sequencer.o
+	$(CXX) -o $@ $^
+engine_layers.o: engine_layers.cpp
+	$(CXX) $(CXXFLAGS) -DM2_DC_NATIVE_HOST -c -o $@ $<
+native_sound_sequencer.o: $(UP)/src/runtime/native_sound_sequencer.cpp
+	$(CXX) $(CXXFLAGS) -DM2_DC_NATIVE_HOST -c -o $@ $<
 clean:
-	rm -f render_audio *.o
+	rm -f render_audio engine_layers *.o
 .PHONY: clean

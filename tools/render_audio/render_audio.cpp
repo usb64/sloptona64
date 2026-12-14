@@ -5,6 +5,9 @@
 // arcade's own output.
 //
 //   render_audio ROM_CACHE OUT_DIR [--only CMD] [--seconds MAX]
+//   render_audio ROM_CACHE OUT_DIR --engine RPM
+//     the engine layers at rpm controller RPM (slip neutral) for 2 s: OUT_DIR/engine.wav, a check of the
+//     game's own engine (tools/render_audio/engine_layers.cpp, game/sound.c).
 //   render_audio ROM_CACHE OUT_DIR --effects
 //     every effect command once, from the boot state: the sequences
 //     ae 20..22 xx (effects and announcer phrases) and the 128 notes of the
@@ -99,12 +102,25 @@ int main(int argc, char **argv) {
         else if (!std::strcmp(argv[i], "--seconds")) max_seconds = std::atof(argv[++i]);
     }
     bool effects = false;
+    int engine_rpm = -1;   // --engine RPM: the engine's layers at that rpm controller value (be17), 2 s, OUT_DIR/engine.wav
     for (int i = 3; i < argc; ++i) if (!std::strcmp(argv[i], "--effects")) effects = true;
+    for (int i = 3; i + 1 < argc; ++i) if (!std::strcmp(argv[i], "--engine")) engine_rpm = std::atoi(argv[i + 1]);
     const auto program = read_file(cache + "/sound_program.bin");
     const auto pcm1 = read_file(cache + "/pcm1.bin"), pcm2 = read_file(cache + "/pcm2.bin");
     const double rate = double(snd::SoundBoard::kPcmClock) / 224;
     const uint32_t rate_hz = uint32_t(std::lround(rate));
 
+    if (engine_rpm >= 0) {   // a check of game/sound.c's engine (tools/render_audio/engine_layers.cpp) against the board
+        Board b(program, pcm1, pcm2);
+        double fm_peak = 0;
+        boot(b, &fm_peak);
+        const uint8_t on[] = {0xbe, 0x17, uint8_t(engine_rpm), 0xbe, 0x19, 0x08, 0xbe, 0x37, 0x00};
+        b.board.send(on, sizeof on);
+        b.run(0.5, &fm_peak);
+        const std::vector<float> audio = b.run(2.0, &fm_peak);
+        write_wav(out_dir + "/engine.wav", audio, audio.size() / 2, rate_hz);
+        return 0;
+    }
     if (effects) {
         std::FILE *etsv = std::fopen((out_dir + "/effects.tsv").c_str(), "w");
         if (!etsv) { std::perror(out_dir.c_str()); return 2; }

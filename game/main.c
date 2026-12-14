@@ -731,6 +731,7 @@ static void run_race(int course, int watch, unsigned transmission) {
         }
     }
     race_stop();
+    sound_engine_off();
     game_rumble_stop();
     freecam.on = 0;
     if (podium) run_podium((unsigned)course, &result);

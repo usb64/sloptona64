@@ -468,6 +468,12 @@ $(BUILD_DIR)/game.dfs: $(GAME_FS)/title.t2d $(GAME_FS)/select.t2d $(GAME_FS)/res
     $(GAME_FS)/name.t2d $(GAME_FS)/selcars.act $(GAME_FS)/finish.t2d
 $(BUILD_DIR)/game.dfs: N64_MKDFS_ROOT = $(GAME_FS)
 # The recordings of the sound test (`make soundtest`), linked in.
+# The engine's ten looping layers and their tables (game/sound.c), through upstream's sound sequencer.
+tools/render_audio/engine_layers: tools/render_audio/engine_layers.cpp
+	$(MAKE) -C tools/render_audio engine_layers
+$(GAME_FS)/engine.eng: tools/render_audio/engine_layers
+	@mkdir -p $(GAME_FS)
+	tools/render_audio/engine_layers $(M2IMAGES) $@
 $(GAME_FS)/index.txt: $(SOUNDTEST_FS)/index.txt
 	@mkdir -p $(GAME_FS)
 	rm -rf $(GAME_FS)/music $(GAME_FS)/sfx
@@ -495,7 +501,7 @@ endif
 $(GAME_FS)/hud/hud.dp: $(HUD_ART)/hud/hud.dp
 	@mkdir -p $(GAME_FS)/hud
 	cp $(HUD_ART)/hud/* $(GAME_FS)/hud/
-$(BUILD_DIR)/game.dfs: $(GAME_FS)/cars.act $(GAME_FS)/drive.dnd $(GAME_FS)/course0.scn $(GAME_FS)/index.txt $(GAME_FS)/hud/hud.dp
+$(BUILD_DIR)/game.dfs: $(GAME_FS)/cars.act $(GAME_FS)/drive.dnd $(GAME_FS)/course0.scn $(GAME_FS)/index.txt $(GAME_FS)/engine.eng $(GAME_FS)/hud/hud.dp
 GAME_GEN := $(BUILD_DIR)/game/gen
 $(GAME_GEN)/player_wheels.h: tools/native/player_wheels.py
 	@mkdir -p $(dir $@)
