@@ -422,6 +422,9 @@ static void run_race(int course, int watch, unsigned transmission) {
         snprintf(sky, sizeof sky, "rom:/sky%d.sky", course);
         render_course(scene, sky);
         options.pass_timing = (uint8_t)(report_on && !no_pass_timing);
+#ifdef GAME_NO_ZBUF
+        options.no_zbuf = 1;   /* checks without a pad: the report's z-buffer toggle off (cars sinking: depth or pose?) */
+#endif
         render_set_options(&options);
     }
     if (!race_start("rom:", course, transmission)) {
