@@ -891,6 +891,121 @@ static int run_warning(void) {
 static int run_warning(void) { return 0; }
 #endif
 
+#ifdef GAME_BENCH
+/* The benchmark (plan #23): the same frames under each speed option, one table, one photo. The race is stopped at
+ * fixed ticks (Beginner: the arcade's own run replayed; Expert and Advanced: the player held still on the grid, or
+ * accelerating straight on) and its frame drawn BENCH_FRAMES times per option, after BENCH_WARM unmeasured ones
+ * (cells loaded, blocks recorded). frame: the time between frames; CPU: the frame's list and submission without
+ * waits; RDP: busy (its counters, summed every frame: 24 bits at 62.5 MHz wrap after 268 ms). */
+enum { BENCH_FRAMES = 30, BENCH_WARM = 8 };
+static const struct { int course, script, accel; uint32_t tick; } bench_stops[] = {
+    { 0, 1, 0, 120 }, { 0, 1, 0, 1500 }, { 1, 0, 0, 120 }, { 1, 0, 1, 700 }, { 2, 0, 0, 120 },
+};
+static const char *const bench_stop_names[] = { "Bgrd", "Blap", "Egrd", "E700", "Agrd" };
+#define BENCH_STOPS (sizeof bench_stops / sizeof bench_stops[0])
+static const char *const bench_names[] = { "base", "cull all", "car cull", "half scr", "no tex", "no cars", "far 400" };
+#define BENCH_OPTS (sizeof bench_names / sizeof bench_names[0])
+static render_options_t bench_option(unsigned i) {
+    render_options_t o = { 0 };
+    switch (i) {
+    case 1: o.cull_scenery = 1; o.cull = 1; break;   /* #24 at most */
+    case 2: o.cull = 1; break;
+    case 3: o.half_screen = 1; break;                /* #25: half the pixels */
+    case 4: o.no_textures = 1; break;
+    case 5: o.no_objects = 1; break;                 /* #28 at most */
+    case 6: o.far = 400.0f; break;
+    }
+    return o;
+}
+static float bench_ms[BENCH_STOPS][BENCH_OPTS][3];   /* frame, RDP, CPU */
+
+static void bench_measure(unsigned stop) {
+    for (unsigned i = 0; i < BENCH_OPTS; ++i) {
+        const render_options_t o = bench_option(i);
+        render_set_options(&o);
+        uint64_t t0 = 0, cpu = 0, rdp = 0;
+        uint32_t c[4];
+        for (unsigned n = 0; n < BENCH_WARM + BENCH_FRAMES; ++n) {
+            const uint64_t a = get_ticks();
+            render_frame_t f = { 0 };
+            race_frame(&f, catalog, catalog_count, objects, RENDER_MAX_OBJECTS);
+            render_begin(&f);
+            render_counts_t rc;
+            render_counts(&rc);
+            cpu += get_ticks() - a - rc.wait_ticks;
+            render_end();
+            rdp_counters(c);
+            rdp += c[1];
+            if (n + 1 == BENCH_WARM) { t0 = get_ticks(); cpu = rdp = 0; }
+        }
+        rspq_wait();
+        bench_ms[stop][i][0] = TIMER_MICROS(get_ticks() - t0) / 1000.0f / BENCH_FRAMES;
+        bench_ms[stop][i][1] = rdp / 62.5e3f / BENCH_FRAMES;
+        bench_ms[stop][i][2] = TIMER_MICROS(cpu) / 1000.0f / BENCH_FRAMES;
+        debugf("BENCH %s %s: frame %.1f ms, RDP %.1f, CPU %.1f\n", bench_stop_names[stop], bench_names[i],
+               bench_ms[stop][i][0], bench_ms[stop][i][1], bench_ms[stop][i][2]);
+    }
+    render_set_options(&options);
+}
+
+static void run_bench(void) {
+    debugf("BENCH start\n");
+    render_actors("rom:/cars.act");
+    int course = -1;
+    uint32_t ticked = 0;
+    for (unsigned s = 0; s < BENCH_STOPS; ++s) {
+        if (bench_stops[s].course != course) {
+            course = bench_stops[s].course;
+            char scene[32], sky[32];
+            snprintf(scene, sizeof scene, "rom:/course%d.scn", course);
+            snprintf(sky, sizeof sky, "rom:/sky%d.sky", course);
+            render_course(scene, sky);
+            if (!race_start("rom:", (unsigned)course, 0)) { debugf("BENCH race start failed\n"); return; }
+            ticked = 0;
+        }
+        for (; ticked < bench_stops[s].tick; ++ticked) {
+            race_input_t in = { .scripted = 1, .accel = bench_stops[s].accel ? 255 : 0 };
+            if (bench_stops[s].script && ticked < NM_RACE_SCRIPT_TICKS) {
+                const nm_race_script_tick_t *t = &nm_race_script[ticked];
+                in.decoded_steer = t->steer; in.accel = t->accel; in.brake = t->brake;
+                in.edges = t->edges; in.start = (uint8_t)(t->edges >> 2 & 1);
+            }
+            race_tick(&in);
+            uint32_t commands[48];
+            while (race_sound_commands(commands, 48)) { }   /* no sound: only the drawing is measured */
+        }
+        bench_measure(s);
+    }
+    race_stop();
+    debugf("BENCH done\n");
+    /* The table, for one photo: per option and stop, frame / RDP busy / CPU, in ms. */
+    for (;;) {
+        render_begin_2d();
+        rdpq_set_mode_fill(RGBA32(0, 0, 32, 255));
+        rdpq_fill_rectangle(0, 0, 320, 240);
+        rdpq_set_mode_standard();
+        static const char *const what[3] = { "frame ms", "RDP busy ms", "CPU ms" };
+        char line[48];
+        int y = 32;   /* baselines: inside the title-safe area with the glyphs above them */
+        for (int k = 0; k < 3; ++k) {
+            int at = snprintf(line, sizeof line, "%-11s", what[k]);
+            for (unsigned s = 0; s < BENCH_STOPS; ++s) at += snprintf(line + at, sizeof line - at, "%5s", bench_stop_names[s]);
+            rdpq_text_print(NULL, 1, 24, y, line); y += 8;
+            for (unsigned i = 0; i < BENCH_OPTS; ++i) {
+                at = snprintf(line, sizeof line, "%-11s", bench_names[i]);
+                for (unsigned s = 0; s < BENCH_STOPS; ++s) {
+                    const float v = bench_ms[s][i][k];   /* 36 columns of the debug font's 6 pixels */
+                    at += snprintf(line + at, sizeof line - at, v < 99.95f ? "%5.1f" : "%5.0f", v);
+                }
+                rdpq_text_print(NULL, 1, 24, y, line); y += 8;
+            }
+            y += 4;
+        }
+        render_end();
+    }
+}
+#endif
+
 int main(void) {
     stack_paint();
     debug_init_isviewer();
@@ -905,6 +1020,9 @@ int main(void) {
     if (!hud_load("rom:/")) debugf("GAME no HUD art\n");
     save_load();
     if (!screen2d_load(&finish_art, "rom:/finish.t2d")) debugf("GAME no GOAL art\n");
+#ifdef GAME_BENCH
+    run_bench();
+#endif
 #ifdef GAME_COURSE
 #ifdef GAME_SCRIPT
     for (;;) run_race(GAME_COURSE, 1, 0);

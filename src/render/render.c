@@ -563,7 +563,7 @@ static rspq_block_t *record_cell(uint32_t first, uint32_t count, const uint8_t *
         const batch_rec_t b = batch_at(i);
         const unsigned quads = far ? b.far : b.tris;
         if (!quads) continue;
-        const int cull = outer_flags | ((b.flags & BATCH_ONE_SIDED) ? SCENERY_CULL : 0);
+        const int cull = outer_flags | ((b.flags & BATCH_ONE_SIDED) || opt.cull_scenery ? SCENERY_CULL : 0);
         if (cull != extra_drawflags) {   /* the draw flags again with the next material or set */
             extra_drawflags = cull;
             if (st.mode == 3) t3d_state_set_alpha_to_tile(false);
@@ -1487,7 +1487,8 @@ void render_set_options(const render_options_t *o) {
     /* The z-buffer and the filter are in the recorded blocks: those go, to be
      * recorded again as they are next drawn. */
     const int rerecord = o->no_zbuf != opt.no_zbuf || o->point_filter != opt.point_filter ||
-                         o->no_textures != opt.no_textures || o->cull != opt.cull;
+                         o->no_textures != opt.no_textures || o->cull != opt.cull ||
+                         o->cull_scenery != opt.cull_scenery;
     opt = *o;
     opt_near = o->near > 0 ? o->near : RENDER_NEAR;
     opt_far = o->far > 0 ? o->far : 800.0f;

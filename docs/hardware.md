@@ -72,6 +72,29 @@ own), car culling (ON: the cars' faces turned away from the
 camera are not drawn). A photo of the report with a setting
 changed shows what that cost is.
 
+## 4. The benchmark: every speed option in one photo
+
+`make game REGION=USA GAMEFLAGS=-DGAME_BENCH` builds a ROM that boots
+straight into the benchmark (no pad needed, about two minutes on a console).
+It stops the race at five places: Beginner's grid and mid-lap (the arcade's
+own run, replayed), Expert's grid and tick 700 (the bridge and its buildings),
+Advanced's grid. At each it draws the same frame 30 times under each option
+and ends on one table, three blocks of option by place:
+
+| block | what |
+|---|---|
+| frame ms | time from one frame to the next |
+| RDP busy ms | the RDP's busy counter (0 in ares, which does not model it) |
+| CPU ms | building and submitting the frame, its waits left out |
+
+The options: base (the game as it is), cull all (every scenery face and the
+cars' faces culled from behind: the most hidden faces could save, though the
+picture loses two-sided faces), car cull, half scr (half the pixels: what a
+lower 3D resolution could save), no tex, no cars (what simpler cars could save
+at most), far 400 (half the draw distance). Where frame ms is well above both
+RDP and CPU, the two are waiting for each other: running them side by side
+(plan #27) would gain that gap. **One photo of the table** is all it needs.
+
 ## What to report
 
 A phone photo of each test's final screen, and for the game:
