@@ -20,6 +20,7 @@
 #include "render.h"
 #include "race.h"
 #include "sound.h"
+#include "rumble.h"
 #include "cinematic.h"
 #include "attract_layer.h"
 #include "title_screen.h"
@@ -430,7 +431,11 @@ static void run_race(int course, int watch, unsigned transmission) {
         {
             const uint64_t a0 = get_ticks();
             uint32_t commands[48];
-            for (unsigned i = 0, n = race_sound_commands(commands, 48); i < n; ++i) sound_command(commands[i]);
+            for (unsigned i = 0, n = race_sound_commands(commands, 48); i < n; ++i) {
+                sound_command(commands[i]);
+                if (!watch) game_rumble_command(commands[i]);   /* the player's hits (watching: nobody holds the pad) */
+            }
+            game_rumble_update();
             sound_update();
             sum_sound += get_ticks() - a0;
         }
@@ -576,6 +581,7 @@ static void run_race(int course, int watch, unsigned transmission) {
         }
     }
     race_stop();
+    game_rumble_stop();
     if (podium) run_podium((unsigned)course, &result);
     results_art_free();
     if (podium || results) {
