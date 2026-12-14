@@ -4,15 +4,15 @@
  * screen of 496 x 384 pixels, and its hidden scanlines). The arcade here is set to free play, as START is the coin
  * on the N64: the footer reads FREEPLAY and the blinking line PUSH START BUTTON (the arcade's own strings) in place
  * of the factory CREDIT 0/3 and INSERT COIN(S). Drawn as runs of characters that follow each other in the atlas, each
- * one rectangle scaled to the N64's screen (bilinear). */
+ * one rectangle copied 1:1 from the atlas stored at half size (4x4 a character: tools/scene/convert_attract_2d.py),
+ * so the whole 496x384 layer is 248x192 at (LAYER_X, LAYER_Y): whole pixels, inside the title-safe area. */
 #include <libdragon.h>
 #include <string.h>
 #include "attract_layer.h"
 #include "screen2d.h"
 #include "attract_2d.h"         /* upstream's include/attract_2d.h (with the generated attract_2d_data.h) */
 
-#define K (320.0f / 496.0f)
-#define CROP ((384.0f * K - 240.0f) / 2.0f)
+enum { CELL = 4, LAYER_X = (320 - 62 * CELL) / 2, LAYER_Y = (240 - 48 * CELL) / 2 };
 
 static nm_a2d_t layer;
 static screen2d_t atlas;
@@ -72,7 +72,7 @@ void attract_layer_text(const char *word, unsigned row) {
 static void draw_layer(const nm_a2d_t *l) {
     const screen2d_part_t *p = screen2d_part(&atlas, 0);
     if (!p) return;
-    /* The ranking is hundreds of runs: each atlas row of 32 tiles (256x8 RGBA16, all of TMEM) is loaded once and
+    /* The ranking is hundreds of runs: each atlas row of 32 tiles (128x4 RGBA16) is loaded once and
      * all its runs drawn from it, not one load per run (a blit each: the high scores' lag). */
     static run_t runs[48 * 62 + 62];   /* one tile a run at worst; two pieces only in the row the hidden lines sit inside */
     static uint8_t used[256];
@@ -105,26 +105,24 @@ static void draw_layer(const nm_a2d_t *l) {
         }
     }
     if (!count) return;
-    rdpq_set_mode_standard();
-    rdpq_mode_filter(FILTER_BILINEAR);
-    rdpq_mode_alphacompare(1);
-    const unsigned strips = (unsigned)p->image.height / 8u;
+    rdpq_set_mode_copy(true);
+    const unsigned strips = (unsigned)p->image.height / CELL, pitch = (unsigned)p->image.width * 2;
     for (unsigned strip = 0; strip < strips && strip < 256; ++strip) {
         if (!used[strip]) continue;
         used[strip] = 0;
-        rdpq_tex_upload_sub(TILE0, &p->image, NULL, 0, (int)strip * 8, 256, (int)strip * 8 + 8);   /* at TMEM 0 */
+        rdpq_tex_upload_sub(TILE0, &p->image, NULL, 0, (int)strip * CELL, p->image.width, (int)(strip + 1) * CELL);
         unsigned next = 0;   /* tiles 1..7 in turn: rewriting the tile the last rectangle used costs a sync */
         for (unsigned i = 0; i < count; ++i) {
             const run_t *r = &runs[i];
             if (r->slot / 32u != strip) continue;
+            /* The run's arcade rows [t0, t0 + h) of 8 as rows of its 4. */
+            const unsigned t0 = r->t0 / 2u, t1 = (r->t0 + r->h + 1u) / 2u;
+            if (t1 <= t0) continue;
             const rdpq_tile_t tile = (rdpq_tile_t)(TILE1 + next); next = (next + 1) % 7u;
-            /* Its own tile over its texels in the strip, clamped: bilinear filtering would otherwise blend in the
-             * neighbouring tiles' edges, as a blit of the run alone never did. */
-            rdpq_set_tile(tile, FMT_RGBA16, (int)(r->slot % 32u) * 16 + r->t0 * 512, 512,
-                          &(rdpq_tileparms_t){ .s.clamp = true, .t.clamp = true });
-            rdpq_set_tile_size(tile, 0, 0, r->n * 8, r->h);
-            const float x = r->col * 8 * K, y = (r->row * 8 + r->t0) * K - CROP;
-            rdpq_texture_rectangle_scaled(tile, x, y, x + r->n * 8 * K, y + r->h * K, 0, 0, r->n * 8, r->h);
+            rdpq_set_tile(tile, FMT_RGBA16, (int)((r->slot % 32u) * CELL * 2 + t0 * pitch), (int)pitch, NULL);
+            rdpq_set_tile_size(tile, 0, 0, r->n * CELL, (int)(t1 - t0));
+            const int x = LAYER_X + r->col * CELL, y = LAYER_Y + r->row * CELL + (int)t0;
+            rdpq_texture_rectangle(tile, x, y, x + r->n * CELL, y + (int)(t1 - t0), 0, 0);
         }
     }
 }

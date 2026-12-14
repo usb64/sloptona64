@@ -6,7 +6,7 @@
  * The sheets are the Dreamcast's twiddled 4-bit textures; they are untwiddled
  * into linear CI4 at load with upstream's own texel function. Each sprite is
  * a texture rectangle drawn from a copy reduced to its size on screen
- * (small_sprite), in the title-safe area (hud_place); turned ones (the map
+ * (small_sprite), 1:1 on whole pixels, in the title-safe area (hud_place); turned ones (the map
  * markers, the needle) two triangles from the sheet, point sampled, with the
  * palette bank of its sheet. Not yet: the CONDITION panel's translucent
  * background. */
@@ -73,6 +73,12 @@ void hud_race_tick(const nm_race_scene_t *race, uint32_t views_held) {
     nm_hud_observe(race, &hud_race, &hud_cars);
     hud_race.held = views_held;
     nm_hud_tick(&hud, &hud_race, &hud_cars);
+#if GAME_COUNTRY == 0
+    /* b1e4, USA (53e59a == 0): mph, the car's speed (+34) x 230.4 (28b5740) / 1.6, rounded; its unit is the
+     * SPEED_UNIT art (tools/native/prepare_hud_region.py). Upstream's hud.h has km/h only. */
+    if (hud.speed_drawn)
+        nm_hud_number((uint32_t)lrintf(race->cars[0].car.boundary.speed * 230.4f / 1.6f), hud.speed, 3);
+#endif
 }
 
 static void hud_sincos(uint16_t angle, float *sine, float *cosine) {
@@ -80,19 +86,16 @@ static void hud_sincos(uint16_t angle, float *sine, float *cosine) {
     *sine = sinf(a); *cosine = cosf(a);
 }
 
-/* Where the HUD goes: the arcade's 496x384 layout scaled by 320/496 (the
- * scenery's scale), its elements' centres placed in the title-safe area so
- * nothing sits in a CRT's overscan. Each element keeps its size. */
-#define HUD_K (320.0f / 496.0f)
-enum { SAFE_X0 = 16, SAFE_X1 = 304, SAFE_Y0 = 12, SAFE_Y1 = 228 };
+/* Where the HUD goes: the arcade's whole 496x384 layout scaled by one factor and moved so that everything it ever
+ * draws (arcade x 24..487: the lap times' rows to the count's last digit; y 8..294: the timer to the map's foot)
+ * lies in the title-safe area: nothing in a CRT's overscan, and the elements keep their sizes and spacing. */
+enum { SAFE_X0 = 16, SAFE_X1 = 304, SAFE_Y0 = 12, SAFE_Y1 = 228, HUD_X0 = 24, HUD_X1 = 487, HUD_Y0 = 8 };
+#define HUD_K ((float)(SAFE_X1 - SAFE_X0) / (HUD_X1 - HUD_X0))
 
 static void hud_place(const nm_hud_quad_t *q, float out[4][2]) {
-    float cx = 0, cy = 0;
-    for (int c = 0; c < 4; ++c) { cx += q->xy[c][0] * 0.25f; cy += q->xy[c][1] * 0.25f; }
-    const float px = SAFE_X0 + cx * (SAFE_X1 - SAFE_X0) / 496.0f, py = SAFE_Y0 + cy * (SAFE_Y1 - SAFE_Y0) / 384.0f;
     for (int c = 0; c < 4; ++c) {
-        out[c][0] = px + (q->xy[c][0] - cx) * HUD_K;
-        out[c][1] = py + (q->xy[c][1] - cy) * HUD_K;
+        out[c][0] = SAFE_X0 + (q->xy[c][0] - HUD_X0) * HUD_K;
+        out[c][1] = SAFE_Y0 + (q->xy[c][1] - HUD_Y0) * HUD_K;
     }
 }
 
@@ -155,8 +158,15 @@ void hud_draw(void) {
             /* Corners 0 and 3 are opposite (bit 1: width, bit 0: height). The reduced sprite, about 1:1,
              * in bands of rows that fit TMEM. */
             if (tlut_mode != 0) { rdpq_mode_tlut(TLUT_NONE); tlut_mode = 0; }
-            const float s0 = (q->uv[0][0] * sw - p->u) / p->width * sm->width, t0 = (q->uv[0][1] * sh - p->v) / p->height * sm->height;
-            const float s1 = (q->uv[3][0] * sw - p->u) / p->width * sm->width, t1 = (q->uv[3][1] * sh - p->v) / p->height * sm->height;
+            float s0 = (q->uv[0][0] * sw - p->u) / p->width * sm->width, t0 = (q->uv[0][1] * sh - p->v) / p->height * sm->height;
+            float s1 = (q->uv[3][0] * sw - p->u) / p->width * sm->width, t1 = (q->uv[3][1] * sh - p->v) / p->height * sm->height;
+            if (fabsf(fabsf(xy[3][0] - xy[0][0]) - fabsf(s1 - s0)) < 1.0f && fabsf(fabsf(xy[3][1] - xy[0][1]) - fabsf(t1 - t0)) < 1.0f) {
+                /* At its own size (all but the stretched panel): whole texels on whole pixels, 1:1. */
+                s0 = roundf(s0); s1 = roundf(s1); t0 = roundf(t0); t1 = roundf(t1);
+                xy[0][0] = roundf(xy[0][0]); xy[0][1] = roundf(xy[0][1]);
+                xy[3][0] = xy[0][0] + copysignf(fabsf(s1 - s0), xy[3][0] - xy[0][0]);
+                xy[3][1] = xy[0][1] + copysignf(fabsf(t1 - t0), xy[3][1] - xy[0][1]);
+            }
             const unsigned pitch = (sm->width * 2 + 7) & ~7u, rows = 4096 / pitch;
             for (unsigned r = 0; r < sm->height; r += rows) {
                 const unsigned n = sm->height - r < rows ? sm->height - r : rows;

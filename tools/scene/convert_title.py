@@ -11,8 +11,10 @@ the logo's slide-in (upstream's tools/prepare_scene.py, title_motion).
 As upstream's title (code/render/ui/title_render.c, include/title.h), four
 parts: the background (layer 2), the logo (layer 0's upper 304 rows, moved
 by the motion curve), the INSERT COIN prompt (blinking) and the footer. Each
-is reduced to the N64's scale (320/496, the middle 240 of the 384 rows
-kept, as the scenery is) by area, to RGBA5551, and drawn 1:1.
+is reduced by area to RGBA5551, by FG into the title-safe area
+(16..304 x 12..228), whole, so nothing is in a CRT's overscan, and drawn 1:1
+(game/title_screen.c moves the logo by FG); the background is filled out to
+the screen's edges (in the overscan) from its own bands.
 
 Output, big-endian: "T2D1", part count, motion count, 2 bytes padding; per
 part: role, 1 byte padding, x, y (int16, N64 pixels), width, height, offset
@@ -28,6 +30,8 @@ from PIL import Image
 
 K = 320.0 / 496.0
 CROP = (384 * K - 240) / 2
+FG = 216.0 / 384           # the arcade's 496x384 into the 288x216 title-safe box
+FG_X, FG_Y = 16 + (288 - round(496 * FG)) // 2, 12
 
 # (role, layer, opaque, source x, y, width, height); upstream's title roles
 PARTS = [(0, 2, 1, 0, 0, 496, 384),
@@ -94,8 +98,20 @@ def main():
             name = "layer_%d_%s.tga" % (layer, "opaque" if opaque else "alpha")
             layers[key] = np.asarray(Image.open(os.path.join(src, name)).convert("RGBA"))
         part = layers[key][sy:sy + h, sx:sx + w]
-        small = reduce(part, opaque)
-        x, y = int(round(sx * K)), int(round(sy * K - CROP))
+        small = reduce(part, opaque, (round(w * FG), round(h * FG)))
+        x, y = int(round(FG_X + sx * FG)), int(round(FG_Y + sy * FG))
+        if opaque:   # the background (the logo's shadow is in it) to the screen's edges: its bands continued
+            # above and below (mirrored), each row's own commonest colour at its sides (no cut shadow letters)
+            small = np.pad(small, ((y, 240 - y - small.shape[0]), (0, 0)), mode="symmetric")
+            sides = np.array([np.bincount(row).argmax() for row in small], np.uint16)
+            for i in range(1, len(sides)):   # the shadow's rows (mid grey) inside the panel: the panel's colour
+                c = int(sides[i]) >> 1
+                if c >> 10 == (c >> 5) & 31 == c & 31 and 8 <= c & 31 <= 28:
+                    sides[i] = sides[i - 1]
+            sides = sides[:, None]
+            small = np.hstack([np.repeat(sides, x, 1), small, np.repeat(sides, 320 - x - small.shape[1], 1)])
+            x = y = 0
+        small = np.pad(small, ((0, 0), (0, (-small.shape[1]) % 4)))   # 8-byte rows for the RDP, transparent
         records.append((role, x, y, small.shape[1], small.shape[0], len(pixels)))
         pixels += small.astype(">u2").tobytes()
     size = write_t2d(out, records, motion, pixels)

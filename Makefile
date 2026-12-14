@@ -173,8 +173,6 @@ EXPORT := build/romdata/export
 # (`make game REGION=USA`). It picks the select screens' art (captured from runs with that setting in the
 # board's EEPROM: upstream's tools/settings_eeprom.py, m2segment --nvram), the attract demo's text and the
 # race's two country voices. USA and EXPORT differ only in what this port does not draw yet (mph).
-# shortcut: the HUD keeps JPN's art (the wrong-way message, the CONDITION label) and km/h; upgrade in
-# upstream's prepare_hud.py, which reads the JPN entries of the program's tables.
 REGION ?= JPN
 REGION_COUNTRY_USA := 0
 REGION_COUNTRY_JPN := 1
@@ -460,17 +458,35 @@ $(GAME_FS)/index.txt: $(SOUNDTEST_FS)/index.txt
 	rm -rf $(GAME_FS)/music $(GAME_FS)/sfx
 	cp -al $(SOUNDTEST_FS)/music $(SOUNDTEST_FS)/sfx $(GAME_FS)/
 	cp $(SOUNDTEST_FS)/index.txt $@
-# The HUD art (upstream's tools/prepare_hud.py: docs/building.md).
-$(GAME_FS)/hud/hud.dp: $(NATIVE)/hud/hud/hud.dp
+# The HUD art (upstream's tools/prepare_hud.py: docs/building.md). USA and EXPORT: the same with the program's
+# entries for that country (tools/native/prepare_hud_region.py: TRAFFIC, REVERSE, and USA's mph), from a race traced
+# with its EEPROM (the layer the tool checks the art against shows that country's) and JPN's map traces.
+ifeq ($(REGION),JPN)
+HUD_ART := $(NATIVE)/hud
+else
+HUD_ART := $(EXPORT)/$(REGION)/hud
+$(EXPORT)/$(REGION)/hud-trace/hud.trace: $(REGION_NVRAM)
+	rm -rf $(dir $@)
+	$(M2SEGMENT) $(M2IMAGES) 13300 $(M2REGION) --inputs $(CURDIR)/$(DN)/recipes/inputs/inputs-finish-fast.txt \
+	    --trace-hud $(CURDIR)/$(dir $@) 250 > $(EXPORT)/$(REGION)/hud-trace.log
+$(HUD_ART)/hud/hud.dp: tools/native/prepare_hud_region.py $(EXPORT)/$(REGION)/hud-trace/hud.trace
+	rm -rf $(HUD_ART)
+	python3 -I tools/native/prepare_hud_region.py $(COUNTRY) $(M2IMAGES) $(EXPORT)/$(REGION)/hud-trace $(HUD_ART) \
+	    --course-map 2 $(EXPORT)/hud-trace2 --course-map 1 $(EXPORT)/hud-trace1 --second-marker 1 $(EXPORT)/hud-trace-lead \
+	    --first-bank 60 --max-banks 4 > $(EXPORT)/$(REGION)/hud.log
+$(HUD_ART)/hud_data.h: $(HUD_ART)/hud/hud.dp
+$(BUILD_DIR)/game/hud.o $(BUILD_DIR)/game/race.o: $(HUD_ART)/hud_data.h
+endif
+$(GAME_FS)/hud/hud.dp: $(HUD_ART)/hud/hud.dp
 	@mkdir -p $(GAME_FS)/hud
-	cp $(NATIVE)/hud/hud/* $(GAME_FS)/hud/
+	cp $(HUD_ART)/hud/* $(GAME_FS)/hud/
 $(BUILD_DIR)/game.dfs: $(GAME_FS)/cars.act $(GAME_FS)/drive.dnd $(GAME_FS)/course0.scn $(GAME_FS)/index.txt $(GAME_FS)/hud/hud.dp
 GAME_GEN := $(BUILD_DIR)/game/gen
 $(GAME_GEN)/player_wheels.h: tools/native/player_wheels.py
 	@mkdir -p $(dir $@)
 	python3 -I tools/native/player_wheels.py $(M2IMAGES)/program.bin $@
 $(BUILD_DIR)/game/race.o: $(GAME_GEN)/player_wheels.h
-GAME_CFLAGS := -Isrc/render -Isrc/platform -I$(GAME_GEN) -I$(NATIVE)/hud -I$(NATIVE)/headers/script-fast \
+GAME_CFLAGS := -Isrc/render -Isrc/platform -I$(GAME_GEN) -I$(HUD_ART) -I$(NATIVE)/headers/script-fast \
     -I$(NATIVE)/headers/result-data -I$(NATIVE)/headers/name -I$(NATIVE)/headers/name-layout \
     -I$(NATIVE)/headers/attract-2d $(NATIVE_CFLAGS) -DGAME_COUNTRY=$(COUNTRY)
 $(BUILD_DIR)/game/attract_layer.o $(BUILD_DIR)/game/race.o: $(REGION_STAMP)

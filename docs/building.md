@@ -126,6 +126,14 @@ Advanced and Expert time-outs and the Expert finish; the recipe's `trace_hud*`
 steps), written to `build/romdata/native/hud`. Its sheets and palette match
 upstream's `recipes/expected.sha256`.
 
+That art is the JPN board's. `make game REGION=USA` (or `EXPORT`) makes its own
+in `build/romdata/export/REGION/hud`: a fifth HUD trace of the fast race with
+that country's EEPROM, then `tools/native/prepare_hud_region.py`, upstream's
+tool with the program's entries for that country (the TRAFFIC label, the
+REVERSE message, and for USA the mph unit; `game/hud.c` shows the speed in mph).
+It reuses the other three traces, so run the recipe's steps first. The packing
+takes about twenty minutes.
+
 ### Advanced and Expert
 
 Their packs are made the same way, with the course number (2: Advanced, 1:

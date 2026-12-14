@@ -7,7 +7,8 @@ Runs upstream's tools/prepare_attract_2d.py (the characters every writer of incl
 layer, their colours from the board's final pens of an attract frame: PENS, `m2segment --dump-2d`'s pens_N.bin)
 into WORK_DIR and OUT_HEADER (attract_2d_data.h: the atlas keys, the blocks, the program's tables and strings).
 Its atlas is a twiddled Dreamcast texture; OUT.t2d (T2D1, tools/scene/convert_title.py) holds it as one linear
-RGBA5551 part (role 0), slot i being the 8x8 tile (i % 32, i / 32), as upstream draws it.
+RGBA5551 part (role 0) at half size, slot i being the 4x4 tile (i % 32, i / 32): each 8x8 character area-reduced
+2:1, so the whole layer is drawn 1:1 as 248x192, inside the N64's title-safe area (game/attract_layer.c).
 ROM-derived: keep under build/.
 """
 import os
@@ -23,7 +24,7 @@ UPSTREAM_TOOLS = os.path.join(HERE, '..', '..', 'extern', 'daytona-arcade-recomp
                               'tools')
 sys.path.insert(0, HERE)
 sys.path.insert(1, UPSTREAM_TOOLS)
-from convert_title import write_t2d  # noqa: E402
+from convert_title import reduce, write_t2d  # noqa: E402
 from prepare_material_crops import block_index  # noqa: E402
 
 
@@ -47,8 +48,11 @@ def main():
             v = struct.unpack_from('<H', texels, 2 * block_index(x, y, width, height))[0]
             # ARGB1555 -> RGBA5551
             image[y, x] = ((v >> 10) & 31) << 11 | ((v >> 5) & 31) << 6 | (v & 31) << 1 | (v >> 15)
-    write_t2d(out, [(0, 0, 0, width, height, 0)], [], image.astype('>u2').tobytes())
-    print('attract 2D: atlas %dx%d' % (width, height))
+    rgba = np.stack([(image >> 11 & 31) << 3, (image >> 6 & 31) << 3, (image >> 1 & 31) << 3, (image & 1) * 255],
+                    axis=2).astype(np.uint8)
+    half = reduce(rgba, False, (width // 2, height // 2))   # 8-aligned tiles: no tile bleeds into another
+    write_t2d(out, [(0, 0, 0, width // 2, height // 2, 0)], [], half.astype('>u2').tobytes())
+    print('attract 2D: atlas %dx%d, stored %dx%d' % (width, height, width // 2, height // 2))
 
 
 if __name__ == '__main__':
