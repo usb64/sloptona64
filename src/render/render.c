@@ -30,8 +30,10 @@ typedef struct { uint8_t kind, luma; uint16_t material, verts, tris; uint32_t ve
 enum { MAT_TEXTURED = 1, MAT_CUTOUT = 2, MAT_WRAP_S = 4, MAT_WRAP_T = 8, MAT_MIRROR_S = 16, MAT_MIRROR_T = 32 };
 /* Batch kinds (convert_cells.py): static, and static decals (faces on other
  * faces: drawn after their chunk's other batches, in decal depth mode); 1 was
- * the specular faces lit per frame, now baked. */
-enum { KIND_STATIC = 0, KIND_DECAL = 2, KIND_SET = 3, KIND_SET_DECAL = 4 };
+ * the specular faces lit per frame, now baked; glass (the arcade's half-coverage
+ * faces, untextured, alpha 0x80 in their vertices): last in their chunk, blended
+ * by that alpha, depth tested but not written. */
+enum { KIND_STATIC = 0, KIND_DECAL = 2, KIND_SET = 3, KIND_SET_DECAL = 4, KIND_GLASS = 5 };
 /* Texture sets (kinds 3, 4): the batch's material field names a set, up to 7
  * materials whose textures share TMEM (each its own tile and palette); the
  * vertices' alpha names the tile (tiny3d's alpha-to-tile). */
@@ -548,11 +550,21 @@ static rspq_block_t *record_cell(uint32_t first, uint32_t count, const uint8_t *
     rdpq_mode_alphacompare(1);
     rdpq_mode_end();
     draw_state_t st = DRAW_STATE_INIT;
-    int in_decal = 0;
+    int in_decal = 0, in_glass = 0;
     for (uint32_t i = first; i < first + count; ++i) {
         const batch_rec_t b = batch_at(i);
         const unsigned quads = far ? b.far : b.tris;
         if (!quads) continue;
+        /* shortcut: glass is drawn with its chunk, so scenery in a later chunk behind it covers it; a glass pass
+         * after all the cells if that shows on the console. */
+        if (b.kind == KIND_GLASS && !in_glass) {
+            rdpq_mode_begin();
+            rdpq_mode_zbuf(!opt.no_zbuf, false);
+            rdpq_mode_zmode(ZMODE_STANDARD);
+            rdpq_mode_blender(RDPQ_BLENDER_MULTIPLY);
+            rdpq_mode_end();
+            in_glass = 1; in_decal = 0;
+        }
         /* A chunk's decals come after its other batches (convert_cells.py sorts by kind). */
         if (KIND_IS_DECAL(b.kind) && !in_decal) {
             rdpq_mode_begin();
@@ -579,10 +591,11 @@ static rspq_block_t *record_cell(uint32_t first, uint32_t count, const uint8_t *
             draw_batch(&st, i, static_palettes + place[i] * 16, static_palettes_end, verts + (b.vert_off - lo), 1, quads);
         else draw_batch(&st, i, NULL, NULL, verts + (b.vert_off - lo), 0, quads);
     }
-    if (in_decal) {
+    if (in_decal || in_glass) {
         rdpq_mode_begin();
         rdpq_mode_zbuf(!opt.no_zbuf, !opt.no_zbuf);
         rdpq_mode_zmode(ZMODE_STANDARD);
+        if (in_glass) rdpq_mode_blender(0);
         rdpq_mode_end();
     }
     if (st.mode == 3) t3d_state_set_alpha_to_tile(false);   /* the cars' vertices' alpha is not a tile */

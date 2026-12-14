@@ -52,7 +52,7 @@ materials, batches, a 256-entry cell table (first chunk, chunks), the chunks
 count, then 7 x (material, top luma)), each chunk's origin (3 int32, in the file's
 units: its vertices are stored relative to it). A batch's kind: 0 static (1, once
 the specular faces lit per frame, is no longer made), 2 static decal, 3 static texture set, 4 decal texture set (material field:
-the set). A batch record's triangle field counts its quads: its vertices are
+the set), 5 glass (the arcade's half-coverage faces: drawn last in their chunk, half blended, depth not written). A batch record's triangle field counts its quads: its vertices are
 four per quad (tiny3d's unindexed quads, one command per vertex load).
 Every output is ROM-derived: build/ only.
 """
@@ -401,6 +401,75 @@ def merge_faces(flist, textured, limit=512 * 8):
     return faces
 
 
+def weld_t_junctions(faces, tol=0.01, grid=8.0, flat=0.9):
+    """Insert into each face's edges the vertices of other faces that lie inside them (T-junctions: the arcade's
+    data has thousands, and split_long adds more). On the N64 the two sides of such an edge are rasterised
+    differently and leave hairline cracks (the road's seams); with the vertex in both, they match. Texture
+    coordinates are interpolated along the edge; the polygon stays convex and planar, and emit draws it as a fan,
+    started at the corner whose edges carry the fewest new vertices (no zero-area fan triangles there).
+    Only faces within about 25 degrees of level (|normal y| >= flat: the road, the ground) are given vertices:
+    welding every face costs 30% more triangles, and the seams the eye catches are on the road.
+    Returns the number of vertices inserted."""
+    cells = {}
+    for i, fc in enumerate(faces):
+        for v in fc["v"]:
+            key = (int(v[0] // grid), int(v[1] // grid), int(v[2] // grid))
+            cells.setdefault(key, []).append((i, v[:3]))
+    inserted = 0
+    for i, fc in enumerate(faces):
+        if abs(float(fc["n"][1])) < flat:
+            continue
+        poly = fc["v"]
+        out, extra = [], []
+        for k in range(len(poly)):
+            a, b = np.array(poly[k][:3]), np.array(poly[(k + 1) % len(poly)][:3])
+            d = b - a
+            length = float(np.linalg.norm(d))
+            on_edge = {}
+            if length > tol:
+                lo, hi = np.minimum(a, b) - tol, np.maximum(a, b) + tol
+                seen = set()
+                for key in _grid_keys(a, b, grid):
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    for j, p in cells.get(key, ()):
+                        if j == i or not (lo <= p).all() or not (p <= hi).all():
+                            continue
+                        w = np.array(p) - a
+                        t = float(w @ d) / (length * length)
+                        if t * length < tol or (1.0 - t) * length < tol or np.linalg.norm(w - d * t) >= tol:
+                            continue
+                        on_edge.setdefault(round(t, 6), t)
+            out.append(poly[k])
+            new = sorted(on_edge.values())
+            extra.append(len(new))
+            for t in new:
+                va, vb = poly[k], poly[(k + 1) % len(poly)]
+                out.append(tuple(va[c] + (vb[c] - va[c]) * t for c in range(5)))
+            inserted += len(new)
+        if len(out) == len(poly):
+            continue
+        # The fan's start: the original corner whose two edges gained the fewest vertices.
+        corners = [n for n, v in enumerate(out) if v in poly]
+        best = min(range(len(poly)), key=lambda k: extra[k] + extra[k - 1])
+        start = corners[best]
+        fc["v"] = out[start:] + out[:start]
+    return inserted
+
+
+def _grid_keys(a, b, grid):
+    """The grid cells along segment a-b, and their neighbours."""
+    steps = int(float(np.linalg.norm(b - a)) / (grid / 2)) + 1
+    for s in range(steps + 1):
+        q = a + (b - a) * (s / steps)
+        base = (int(q[0] // grid), int(q[1] // grid), int(q[2] // grid))
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for dz in (-1, 0, 1):
+                    yield (base[0] + dx, base[1] + dy, base[2] + dz)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("cells")
@@ -460,9 +529,10 @@ def main():
     skipped = 0
     for fc in faces:
         h = fc["h"]
-        if h[0] & 0x8000 or (h[0] & 0x4000 and h not in texture_files):
-            skipped += 1      # screen-space checker panels: later
+        if (h[0] & 0xC000) == 0xC000 or (h[0] & 0x4000 and h not in texture_files):
+            skipped += 1      # textured half-coverage panels (none in the three courses): later
             continue
+        glass = bool(h[0] & 0x8000)   # the arcade's screen-door half coverage: the stands' windows
         mi = material(h)
         dotl = float(fc["n"] @ RACE_LIGHT)
         side = seen_side(fc, eyes)
@@ -470,7 +540,7 @@ def main():
         if (fc["mode"] & 1) and fc["spec_control"] and fc["spec_scale"]:
             base += baked_specular(fc, dotl, eyes, axes)
         fc["luma"] = int(max(0, min(255, base)))
-        batches.setdefault((fc["unit"], 2 if fc["decal"] else 0, mi), []).append(fc)
+        batches.setdefault((fc["unit"], 5 if glass else 2 if fc["decal"] else 0, mi), []).append(fc)
 
     # Lossless simplification per batch (merge_faces): same material, kind and light.
     before = sum(len(fl) for fl in batches.values())
@@ -480,6 +550,9 @@ def main():
     print("merged: faces %d -> %d, triangles %d -> %d" % (before, sum(len(fl) for fl in batches.values()), tris_before,
           sum(len(fc["v"]) - 2 for fl in batches.values() for fc in fl)))
     faces = [fc for fl in batches.values() for fc in fl]
+    tris = sum(len(fc["v"]) - 2 for fc in faces)
+    welded = weld_t_junctions(faces)
+    print("welded: %d T-junction vertices, triangles %d -> %d" % (welded, tris, sum(len(fc["v"]) - 2 for fc in faces)))
     for fc in faces:
         p = np.array([v[:3] for v in fc["v"]])
         fc["size"] = max(float(np.linalg.norm(p[(k + 1) % len(p)] - p[k])) for k in range(len(p)))
@@ -523,8 +596,14 @@ def main():
             # Quads of four consecutive vertices, drawn by tiny3d in one command
             # per vertex load (t3d_quad_draw_unindexed: triangles 0,1,2 and
             # 3,2,1): a quad face as v0 v1 v3 v2, a triangle as v0 v1 v2 v2, a
-            # larger (clipped) polygon as a fan of such triangles.
-            order = [[0, 1, 3, 2]] if n == 4 else [[0, k, k + 1, k + 1] for k in range(1, n - 1)]
+            # larger polygon (clipped, or welded) as its fan from v0 two triangles a quad: vk vk+1 v0 vk+2 is
+            # (vk, vk+1, v0) and (vk+2, v0, vk+1), both turning as the polygon does; a last odd one alone.
+            if n == 4:
+                order = [[0, 1, 3, 2]]
+            else:
+                order = [[k, k + 1, 0, k + 2] for k in range(1, n - 2, 2)]
+                if (n - 2) % 2:
+                    order.append([0, n - 2, n - 1, n - 1])
             if len(chunk_v) + 4 * len(order) > MAX_BATCH_VERTICES:
                 flush()
             us = [v[3] / 8.0 for v in fc["v"]]; vs = [v[4] / 8.0 for v in fc["v"]]
@@ -542,7 +621,7 @@ def main():
             else:
                 l = fc["luma"] >> 2
                 r = m["ramps"]
-                rgba = r[l] << 24 | r[64 + l] << 16 | r[128 + l] << 8 | 0xFF
+                rgba = r[l] << 24 | r[64 + l] << 16 | r[128 + l] << 8 | (0x80 if kind == 5 else 0xFF)
             ox, oy, oz = unit_origin[cell]
             points = [(int(round(x * scale)) - ox, int(round(y * scale)) - oy, int(round(z * scale)) - oz,
                        int(round(u * 32)), int(round(v * 32)), rgba)
