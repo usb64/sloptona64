@@ -155,7 +155,7 @@ cd extern/daytona-arcade-recomp && X=../../build/romdata/export && ./build-clang
 ```
 
 ```bash
-cd extern/daytona-arcade-recomp/platform/dreamcast-native && N=../../../../build/romdata/native && H=$N/headers && gcc -std=gnu11 -O2 -fno-fast-math -ffp-contract=off -Iinclude -Icode -I$H/intro -I$H/podium-data -I$H/race-start-data -I$H/record-data -I$H/intent-data -I$H/result-data -I$H/name -o /tmp/trace_race_native tests/trace_race_native.c code/drive.c code/contact.c code/road.c code/path.c code/visibility.c code/meshpack.c code/render/scene/damage_bodies.c code/props.c code/props_scene.c code/expert_actors.c -lm && mkdir -p $H/script-fast && /tmp/trace_race_native $N/packs ../../../../build/romdata/export/race.trace /dev/null 5 14000 production --script-header $H/script-fast/race_script_data.h
+cd extern/daytona-arcade-recomp/platform/dreamcast-native && N=../../../../build/romdata/native && H=$N/headers && gcc -std=gnu11 -O2 -fno-fast-math -ffp-contract=off -Iinclude -Icode -I$H/intro -I$H/podium-data -I$H/race-start-data -I$H/record-data -I$H/intent-data -I$H/result-data -I$H/name -o /tmp/trace_race_native tests/trace_race_native.c code/drive.c code/contact.c code/road.c code/path.c code/visibility.c code/meshpack.c code/render/scene/damage_bodies.c code/props.c code/props_scene.c code/expert_actors.c -lm && mkdir -p $H/script-fast && rm -f /tmp/race-check.out $H/script-fast/race_script_data.h && /tmp/trace_race_native $N/packs ../../../../build/romdata/export/race.trace /tmp/race-check.out 5 14000 production --script-header $H/script-fast/race_script_data.h
 ```
 
 ### Attract, title and select
