@@ -31,7 +31,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(1, os.path.join(HERE, '..', '..', 'extern', 'daytona-arcade-recomp', 'platform', 'dreamcast-native',
                                 'tools'))
-from convert_title import CROP, K, reduce, write_t2d  # noqa: E402
+from convert_title import CROP, FG, FG_X, FG_Y, K, fit_screen, reduce, write_t2d  # noqa: E402
 import prepare_podium_screen as podium  # noqa: E402
 from prepare_result_labels import extract  # noqa: E402
 
@@ -44,8 +44,12 @@ def rgba_of(w, h, pixels):
 
 
 class Out:
-    def __init__(self):
+    def __init__(self, fit=False):
+        """fit: the art fitted whole into the title-safe area as the title is (FG), not at the race's scale and crop."""
         self.records, self.pixels = [], b''
+        self.k = FG if fit else K
+        self.x0, self.y0 = (FG_X, FG_Y) if fit else (0, -CROP)
+        self.fit = fit
 
     def raw(self, role, x, y, img):
         pad = (-img.shape[1]) % 4
@@ -56,8 +60,12 @@ class Out:
 
     def screen(self, role, sx, sy, rgba, opaque=False):
         """Placed on the screen at arcade (sx, sy), clipped to it."""
-        img = reduce(rgba, opaque)
-        x, y = int(round(sx * K)), int(round(sy * K - CROP))
+        h, w = rgba.shape[:2]
+        if self.fit and opaque and (sx, sy, w, h) == (0, 0, 496, 384):
+            self.raw(role, 0, 0, fit_screen(rgba))
+            return
+        img = reduce(rgba, opaque, (max(1, round(w * self.k)), max(1, round(h * self.k))))
+        x, y = int(round(self.x0 + sx * self.k)), int(round(self.y0 + sy * self.k))
         top, left = max(0, -y), max(0, -x)
         bottom, right = min(img.shape[0], 240 - y), min(img.shape[1], 320 - x)
         if bottom > top and right > left:
@@ -69,8 +77,8 @@ class Out:
         if not len(ink[0]):
             return
         y0, y1, x0, x1 = ink[0].min(), ink[0].max() + 1, ink[1].min(), ink[1].max() + 1
-        img = reduce(rgba[y0:y1, x0:x1], False)
-        self.raw(role, int(round(x0 * K)), int(round(y0 * K)), img)
+        img = reduce(rgba[y0:y1, x0:x1], False, (max(1, round((x1 - x0) * self.k)), max(1, round((y1 - y0) * self.k))))
+        self.raw(role, int(round(x0 * self.k)), int(round(y0 * self.k)), img)
 
 
 def letter_textures(models_dir, order):

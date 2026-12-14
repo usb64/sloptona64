@@ -46,7 +46,7 @@ def labels(images, post, out_path):
             sys.exit('name label %s: unresolved art' % name)
         return rgba_of(a['width'], a['height'], [cols[p] | 0xff000000 if p else 0 for p in a['pens']])
 
-    out = Out()
+    out = Out(fit=True)   # inside the title-safe area (game/name_screen.c places it with RENDER_FIT)
     foreground = []
     for i, (name, destination) in enumerate(zip(meta['fixed'], meta['tilemap_destinations'])):
         priorities = {int(bool(t & 0x8000)) for t in assets[name]['tiles']}

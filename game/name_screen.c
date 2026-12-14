@@ -20,8 +20,6 @@
 #include "result_actor.h"       /* nm_result_time_glyphs */
 
 #define TICK_HZ 57.5242
-#define K (320.0f / 496.0f)
-#define CROP ((384.0f * K - 240.0f) / 2.0f)
 
 /* Upstream include/race.h's phases 29/30 (its name clashes with game/race.h), as it is there: the name entry's
  * 1920 ticks; a negative timer returns to the attract, zero only stops the name actor. */
@@ -145,8 +143,8 @@ static void draw_model(unsigned binding, const float m[12]) {
         const uint32_t argb = nm_name_colors[material_of[material(face)]][0][((unsigned)lum & 255) >> 2];
         rdpq_set_prim_color(RGBA32(argb >> 16 & 255, argb >> 8 & 255, argb & 255, 255));
         for (unsigned k = 0; k < face->count; ++k) {
-            s[k][0] = (248.0f + 280.0f * p[k][0] / p[k][2]) * K;
-            s[k][1] = (208.0f - 280.0f * p[k][1] / p[k][2]) * K - CROP;
+            s[k][0] = RENDER_FIT_X + (248.0f + 280.0f * p[k][0] / p[k][2]) * RENDER_FIT;
+            s[k][1] = RENDER_FIT_Y + (208.0f - 280.0f * p[k][1] / p[k][2]) * RENDER_FIT;
         }
         rdpq_triangle(&TRIFMT_FILL, s[0], s[1], s[2]);
         if (face->count == 4) rdpq_triangle(&TRIFMT_FILL, s[0], s[2], s[3]);
@@ -162,8 +160,9 @@ static uint16_t completion_tick;
 static uint32_t frame;
 static const race_record_result_t *rec;
 
-static int n64x(float a) { return (int)lrintf(a * K); }
-static int n64y(float a) { return (int)lrintf(a * K - CROP); }
+/* Arcade pixels to the screen as the art is fitted (RENDER_FIT, tools/scene/convert_name.py). */
+static int n64x(float a) { return RENDER_FIT_X + (int)lrintf(a * RENDER_FIT); }
+static int n64y(float a) { return RENDER_FIT_Y + (int)lrintf(a * RENDER_FIT); }
 
 static void draw_static(int foreground) {
     rdpq_set_mode_copy(true);
