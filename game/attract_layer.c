@@ -57,13 +57,25 @@ static void run(const screen2d_part_t *p, unsigned slot, unsigned n, unsigned co
         .scale_x = K, .scale_y = K });
 }
 
-void attract_layer_draw(void) {
+static void draw_layer(const nm_a2d_t *l);
+void attract_layer_draw(void) { draw_layer(&layer); }
+
+/* The pause screen's word in the arcade's own characters (its font, as the footer's), about the screen's
+ * middle; written once. */
+void attract_layer_pause(void) {
+    static nm_a2d_t pause;
+    static int written;
+    if (!written++) nm_a2d_string(&pause, "PAUSE", 0x1000000u + 2u * 26u + 128u * 22u);
+    draw_layer(&pause);
+}
+
+static void draw_layer(const nm_a2d_t *l) {
     const screen2d_part_t *p = screen2d_part(&atlas, 0);
     if (!p) return;
     rdpq_set_mode_standard();
     rdpq_mode_filter(FILTER_BILINEAR);
     rdpq_mode_alphacompare(1);
-    const unsigned hidden_first = layer.hidden_first, hidden_end = layer.hidden_end;
+    const unsigned hidden_first = l->hidden_first, hidden_end = l->hidden_end;
     for (unsigned row = 0; row < 48; ++row) {
         /* The line table's hidden scanlines (the ranking's reveal): the row's visible pieces. */
         unsigned pieces[2][2], npieces = 0;
@@ -77,11 +89,11 @@ void attract_layer_draw(void) {
         if (!npieces) continue;
         unsigned col = 0;
         while (col < 62) {
-            const int slot = nm_a2d_slot(layer.tiles[row * 64 + col]);
+            const int slot = nm_a2d_slot(l->tiles[row * 64 + col]);
             if (slot < 0) { ++col; continue; }
             unsigned n = 1;
             while (col + n < 62 && (unsigned)slot % 32u + n < 32u &&
-                   nm_a2d_slot(layer.tiles[row * 64 + col + n]) == slot + (int)n) ++n;
+                   nm_a2d_slot(l->tiles[row * 64 + col + n]) == slot + (int)n) ++n;
             for (unsigned k = 0; k < npieces; ++k) run(p, (unsigned)slot, n, col, row, pieces[k][0], pieces[k][1]);
             col += n;
         }

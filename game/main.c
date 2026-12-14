@@ -119,7 +119,10 @@ static void toggle_text(int toggle, char *out, size_t n) {
     snprintf(out, n, "< %s: %s >  (D-pad)", names[toggle], value);
 }
 
-static race_input_t read_pad(int *start_latch) {
+/* racing: the race is under way (phase 22, not watched): START pauses (*pause), and the arcade's START (the
+ * recovery after a crash, the slot machine's reels; held, the CONDITION panel's zoom) is on D-pad left or right
+ * while the report is hidden. Otherwise START is the arcade's, as on the cabinet. */
+static race_input_t read_pad(int *start_latch, int racing, int *pause) {
     joypad_poll();
     const joypad_inputs_t in = joypad_get_inputs(JOYPAD_PORT_1);
     const joypad_buttons_t pressed = joypad_get_buttons_pressed(JOYPAD_PORT_1);
@@ -134,7 +137,9 @@ static race_input_t read_pad(int *start_latch) {
         options.pass_timing = (uint8_t)(report_on && !no_pass_timing);
         render_set_options(&options);
     }
-    else if (pressed.start) *start_latch = 1;
+    else if (pressed.start) { if (racing) *pause = 1; else *start_latch = 1; }
+    if (racing && !report_on && (pressed.d_left || pressed.d_right)) *start_latch = 1;
+    const int arcade_start_held = racing ? !report_on && (in.btn.d_left || in.btn.d_right) : in.btn.start;
     if (report_on) {
         if (pressed.d_left) { toggle_at = (toggle_at + TOGGLES - 1) % TOGGLES; report_dirty = 1; }
         if (pressed.d_right) { toggle_at = (toggle_at + 1) % TOGGLES; report_dirty = 1; }
@@ -147,7 +152,7 @@ static race_input_t read_pad(int *start_latch) {
      * 16, START bit 4 (held: the views do not change, the CONDITION panel zooms). C-left, C-up, C-right, C-down are
      * VR1..VR4. */
     r.views = (in.btn.c_left ? 1u << 5 : 0) | (in.btn.c_up ? 1u << 6 : 0) | (in.btn.c_right ? 1u << 7 : 0) |
-              (in.btn.c_down ? 1u << 16 : 0) | (in.btn.start ? 1u << 4 : 0);
+              (in.btn.c_down ? 1u << 16 : 0) | (arcade_start_held ? 1u << 4 : 0);
 #ifdef GAME_VIEW_TEST
     r.views |= 1u << GAME_VIEW_TEST;   /* checks without a pad: that view button held (5..7: VR1..VR3, 16: VR4) */
 #endif
@@ -294,6 +299,42 @@ static void run_podium(unsigned course, const race_result_t *rr) {
 /* One race on `course` (watch: the arcade's own run, replayed), from its start to a few seconds after
  * its finish handoff (the finish, or the time running out). */
 #define RACE_TAIL_US 6000000
+
+/* The pause (START during the race): the last tick's frame drawn again, dimmed, with PAUSE in the arcade's
+ * characters; no ticks, the sound paused, the rumble off. START again resumes (Z+START still shows the report,
+ * which reads only on the next race frame). Returns the time paused, in ticks of get_ticks(). */
+static void pause_overlay(void *arg) {
+    (void)arg;
+    rdpq_set_mode_standard();
+    rdpq_mode_combiner(RDPQ_COMBINER_FLAT);
+    rdpq_mode_blender(RDPQ_BLENDER_MULTIPLY);
+    rdpq_set_prim_color(RGBA32(0, 0, 0, 144));
+    rdpq_fill_rectangle(0, 0, display_get_width(), display_get_height());
+}
+static uint64_t run_pause(void) {
+    const uint64_t t0 = get_ticks();
+    debugf("GAME paused\n");
+    game_rumble_stop();
+    audio_pause(true);
+    for (;;) {
+        joypad_poll();
+        const joypad_buttons_t pressed = joypad_get_buttons_pressed(JOYPAD_PORT_1);
+        if (pressed.start && !joypad_get_buttons_held(JOYPAD_PORT_1).z) break;
+#ifdef GAME_PAUSE_TEST
+        if (TIMER_MICROS(get_ticks() - t0) > 3000000) break;
+        { static unsigned shown; if (++shown == 10) debugf("GAME pause shown\n"); }
+#endif
+        render_frame_t f = { 0 };
+        race_frame(&f, catalog, catalog_count, objects, RENDER_MAX_OBJECTS);
+        f.overlay = pause_overlay;
+        render_begin(&f);
+        attract_layer_pause();   /* direct, as the attract's layer */
+        render_end();
+    }
+    audio_pause(false);
+    debugf("GAME resumed\n");
+    return get_ticks() - t0;
+}
 static void run_race(int course, int watch, unsigned transmission) {
     render_actors("rom:/cars.act");
     {
@@ -317,7 +358,7 @@ static void run_race(int course, int watch, unsigned transmission) {
 #ifdef GAME_SAMPLE
     sampler_start();
 #endif
-    const uint64_t start = get_ticks();
+    uint64_t start = get_ticks();
     uint64_t ticks_done = 0, window_start = start;
     unsigned frames __attribute__((unused)) = 0, window_frames = 0;
     report_t report = { 0 };
@@ -327,7 +368,8 @@ static void run_race(int course, int watch, unsigned transmission) {
     uint32_t rdp_now[4];
     unsigned sum_skipped = 0;
     rdp_counters(rdp_now);
-    int start_latch = 0, finished = 0;
+    int start_latch = 0, finished = 0, pause = 0;
+    unsigned phase_now = 0;   /* the race's phase after the last frame: 22 while it is under way */
     uint64_t finished_at = 0;
     /* After the finish: the podium (after this loop) or the results over the race (in it). */
     race_result_t result = { 0 };
@@ -343,7 +385,17 @@ static void run_race(int course, int watch, unsigned transmission) {
 #ifdef GAME_FLOW_TEST
         if (simulated >= 1500) break;   /* the flow test: a short race, then the attract again */
 #endif
-        race_input_t input = read_pad(&start_latch);
+        race_input_t input = read_pad(&start_latch, !watch && !finished && phase_now == 22, &pause);
+#ifdef GAME_PAUSE_TEST
+        /* Checks without a pad: a pause at tick GAME_PAUSE_TEST of the race under way, 3 s long (run_pause). */
+        { static int done; if (!done && !watch && !finished && phase_now == 22 && simulated >= GAME_PAUSE_TEST) done = pause = 1; }
+#endif
+        if (pause) {
+            pause = 0;
+            const uint64_t paused = run_pause();
+            start += paused; window_start += paused; frame_start += paused;   /* no ticks due for the pause */
+            continue;
+        }
         const uint64_t c0 = get_ticks();
         /* The ticks due by now, at most 4 a frame. */
         uint64_t due = (uint64_t)(TIMER_MICROS(get_ticks() - start) * TICK_HZ / 1e6);
@@ -493,6 +545,7 @@ static void run_race(int course, int watch, unsigned transmission) {
 #endif
         race_status_t s;
         race_status(&s);
+        phase_now = s.phase;
         report.cells_drawn = render_cells_drawn();
         const uint64_t r0 = get_ticks();
         overlay(&report);

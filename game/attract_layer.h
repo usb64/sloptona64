@@ -13,4 +13,6 @@ void attract_layer_begin(unsigned course, const nm_race_record_t *records);
 void attract_layer_tick(unsigned phase, uint32_t counter, int last);
 /* The layer over the attached frame. */
 void attract_layer_draw(void);
+/* The pause screen's PAUSE, over the attached frame. */
+void attract_layer_pause(void);
 #endif
