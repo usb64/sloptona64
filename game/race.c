@@ -287,9 +287,17 @@ static unsigned catalog_entry(uint32_t address) {
     return UINT32_MAX;
 }
 
+/* The damaged bodies crash_model[transmission][d] (word 235b5c+4v+8d): the automatic ones are in the race-car
+ * export, the manual ones made from them (tools/scene/convert_start.py manual_crash_bodies). */
+static const uint32_t crash_bodies[2][16] = {
+    {0x8e9f30,0x8df664,0x8de853,0x8e1286,0x8dda42,0x8e2ea8,0x8e4aca,0x8e830e,
+     0x8dcc31,0x8e3cb9,0x8e2097,0x8e74fd,0x8e0475,0x8e66ec,0x8e58db,0x8e911f},
+    {0x8f8040,0x8ed774,0x8ec963,0x8ef396,0x8ebb52,0x8f0fb8,0x8f2bda,0x8f641e,
+     0x8ead41,0x8f1dc9,0x8f01a7,0x8f560d,0x8ee585,0x8f47fc,0x8f39eb,0x8f722f}};
+
 /* The player's car as render/scene/practice.c draws it (nm_practice_render_player_car): its own part list
- * (player_parts.h) for the view's show bits. Not yet: the damaged bodies and hoods (car-damage.dnb), the glass's
- * own RAM model (the opponents' is drawn) and the pit crew's wheels off. */
+ * (player_parts.h) for the view's show bits, the body and hood the damage word picks (nm_player_damage_body,
+ * nm_player_hood). Not yet: the glass's own RAM model (the opponents' is drawn) and the pit crew's wheels off. */
 static unsigned player_parts(const float view[12], const uint16_t *catalog, unsigned catalog_count,
                              render_object_t *out, unsigned n, unsigned room) {
     const nm_player_t *car = &race.cars[0].car;
@@ -300,7 +308,13 @@ static unsigned player_parts(const float view[12], const uint16_t *catalog, unsi
     for (unsigned part = 0; part < NM_PLAYER_PARTS; ++part) {
         if (!(mask & (1u << part))) continue;
         uint32_t model = nm_player_part_model(part, transmission);
-        if (part == NM_PLAYER_PART_BODY && (show & NM_PLAYER_SHOW_HOOD)) model = nm_player_hood_models[0];
+        if (part == NM_PLAYER_PART_BODY) {
+            const uint32_t damage = car->boundary.damage.damage;
+            const int body = nm_player_damage_body(damage);
+            if (show & NM_PLAYER_SHOW_HOOD)
+                model = (transmission ? nm_player_manual_hood_models : nm_player_hood_models)[nm_player_hood(damage)];
+            else if (body >= 0) model = crash_bodies[transmission != 0][body];
+        }
         unsigned entry = catalog_entry(model);
         if (part == NM_PLAYER_PART_GLASS) entry = nm_intro_window_models[0];
         if (entry < catalog_count && catalog[entry] != 0xffff && n < room) {

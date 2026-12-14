@@ -67,6 +67,42 @@ def merge(racecars, models, trace, out):
                         os.path.join(out, "mesh_%d.txt" % (first_mesh + model)))
             inst.write("%d %d\n" % (first_mesh + model, SIGNAL[model]))
     print("signal: %d meshes after the %d of %s" % (len(SIGNAL), first_mesh, racecars))
+    manual_crash_bodies(out, first_mesh + len(SIGNAL))
+
+
+# The manual car's damaged bodies crash_model[1][d] (player_parts.h), absent from the race-car export: the
+# automatic ones crash_model[0][d] with the manual body's texture words, face by face (the same 325 faces in the
+# same order: render/scene/practice.c draws car-damage.dnb's automatic variants in the manual body's face order).
+CRASH_BODIES = [(0x8e9f30, 0x8f8040), (0x8df664, 0x8ed774), (0x8de853, 0x8ec963), (0x8e1286, 0x8ef396),
+                (0x8dda42, 0x8ebb52), (0x8e2ea8, 0x8f0fb8), (0x8e4aca, 0x8f2bda), (0x8e830e, 0x8f641e),
+                (0x8dcc31, 0x8ead41), (0x8e3cb9, 0x8f1dc9), (0x8e2097, 0x8f01a7), (0x8e74fd, 0x8f560d),
+                (0x8e0475, 0x8ee585), (0x8e66ec, 0x8f47fc), (0x8e58db, 0x8f39eb), (0x8e911f, 0x8f722f)]
+AUTO_BODY, MANUAL_BODY = 0x95ff9d, 0x960dae
+
+
+def manual_crash_bodies(out, first_mesh):
+    mesh = {int(p[1]): int(p[0]) for p in rows(os.path.join(out, "instances.txt"))}
+    def lines(address):
+        with open(os.path.join(out, "mesh_%d.txt" % mesh[address])) as f:
+            return f.read().splitlines()
+    def faces(text):
+        return [l.split() for l in text if l.startswith("face ")]
+    auto, manual = faces(lines(AUTO_BODY)), faces(lines(MANUAL_BODY))
+    assert len(auto) == len(manual)
+    with open(os.path.join(out, "instances.txt"), "a") as inst:
+        for i, (crash, manual_crash) in enumerate(CRASH_BODIES):
+            text, k = lines(crash), 0
+            for j, l in enumerate(text):
+                if l.startswith("face "):
+                    p = l.split()
+                    assert p[3:7] == auto[k][3:7], "crash body %x face %d: not the clean body's texture" % (crash, k)
+                    text[j] = " ".join(p[:3] + manual[k][3:7] + p[7:])
+                    k += 1
+            assert k == len(manual)
+            with open(os.path.join(out, "mesh_%d.txt" % (first_mesh + i)), "w") as f:
+                f.write("\n".join(text) + "\n")
+            inst.write("%d %d\n" % (first_mesh + i, manual_crash))
+    print("manual crash bodies: %d meshes after the %d" % (len(CRASH_BODIES), first_mesh))
 
 
 def table(trace, race_trace, out):
