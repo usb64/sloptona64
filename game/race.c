@@ -16,6 +16,7 @@
 #include "visibility.h"
 #include "pose.h"
 #include "player_parts.h"
+#include "pit_crew.h"
 #include "race_camera.h"
 #include "course_assets.h"
 #include "settings.h"
@@ -129,6 +130,7 @@ static unsigned world_value(unsigned kind, unsigned cell) {
  * PLACED one with the view times its placement, times the turn about z of 256 x the cell's near ticks (SPIN). */
 static unsigned world_parts(const uint32_t *cells, const uint16_t *catalog, unsigned catalog_count,
                             render_object_t *out, unsigned n, unsigned room) {
+    if (race.shared.pit.suspended) return n;   /* the pit suspends the world actors' rows (practice.c) */
     const uint8_t *at = world_data + 8;
     for (unsigned i = 0; i < world_rows; ++i) {
         const unsigned kind = at[0], cell = at[1];
@@ -461,6 +463,30 @@ static unsigned car_parts(const float view[12], float focus, const uint16_t *cat
     return n;
 }
 
+/* The pit crew's figures and held items on the ticks its rows draw (render/scene/practice.c: pit_crew.h's draws,
+ * view space, after the cars), each model from the catalogue; a manual twin missing there draws as the automatic
+ * crew's part, as upstream binds it (practice_crew_binding). */
+static nm_pit_crew_draw_t crew_draws[NM_PIT_CREW_DRAWS_MAX];
+static unsigned crew_parts(const uint16_t *catalog, unsigned catalog_count, render_object_t *out, unsigned n,
+                           unsigned room) {
+    unsigned count = 0;
+    if (!race.shared.pit_data || !race.shared.pit.crew_drawn ||
+        !nm_pit_crew_draws(math, race.shared.pit_data, &race.shared.pit, presentation.view, presentation.heading,
+                           crew_draws, &count)) return n;
+    const nm_pit_crew_art_t *art = race.shared.pit_data->art;
+    for (unsigned i = 0; i < count && n < room; ++i) {
+        unsigned entry = catalog_entry(crew_draws[i].model);
+        for (unsigned set = 0; entry == UINT32_MAX && art && set < art->set_count && set < NM_PIT_CREW_SETS; ++set)
+            for (unsigned k = 0; k < NM_PIT_CREW_PARTS; ++k)
+                if (art->sets[set].models[1][k] == crew_draws[i].model) { entry = catalog_entry(art->sets[set].models[0][k]); break; }
+        if (entry >= catalog_count || catalog[entry] == 0xffff) continue;
+        out[n].mesh = catalog[entry]; out[n].light = 0; out[n].scroll = 0;
+        memcpy(out[n].matrix, crew_draws[i].matrix, 48);
+        ++n;
+    }
+    return n;
+}
+
 void race_frame(render_frame_t *f, const uint16_t *catalog, unsigned catalog_count, render_object_t *objects,
                 unsigned room) {
     memcpy(f->view, presentation.view, sizeof f->view);
@@ -482,6 +508,7 @@ void race_frame(render_frame_t *f, const uint16_t *catalog, unsigned catalog_cou
     f->object_count = car_parts(presentation.view, f->focus, catalog, catalog_count, objects, room);
     f->object_count = signal_parts(f->focus, catalog, catalog_count, objects, f->object_count, room);
     f->object_count = world_parts(f->cells, catalog, catalog_count, objects, f->object_count, room);
+    f->object_count = crew_parts(catalog, catalog_count, objects, f->object_count, room);
 }
 
 /* The player's car body's place in the world (the free camera turns about it); 0 before a race. */
