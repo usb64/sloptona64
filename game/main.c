@@ -904,7 +904,7 @@ static const struct { int course, script, accel; uint32_t tick; } bench_stops[] 
 };
 static const char *const bench_stop_names[] = { "Bgrd", "Blap", "Egrd", "E700", "Agrd" };
 #define BENCH_STOPS (sizeof bench_stops / sizeof bench_stops[0])
-static const char *const bench_names[] = { "base", "cull all", "car cull", "half scr", "no tex", "no cars", "far 400" };
+static const char *const bench_names[] = { "base", "cull all", "car cull", "half scr", "no world", "no objs", "far 400" };
 #define BENCH_OPTS (sizeof bench_names / sizeof bench_names[0])
 static render_options_t bench_option(unsigned i) {
     render_options_t o = { 0 };
@@ -912,8 +912,8 @@ static render_options_t bench_option(unsigned i) {
     case 1: o.cull_scenery = 1; o.cull = 1; break;   /* #24 at most */
     case 2: o.cull = 1; break;
     case 3: o.half_screen = 1; break;                /* #25: half the pixels */
-    case 4: o.no_textures = 1; break;
-    case 5: o.no_objects = 1; break;                 /* #28 at most */
+    case 4: break;                                   /* race_set_world(0): the course's objects and crew (#20, #11) */
+    case 5: o.no_objects = 1; break;                 /* every object: #28 at most */
     case 6: o.far = 400.0f; break;
     }
     return o;
@@ -924,6 +924,7 @@ static void bench_measure(unsigned stop) {
     for (unsigned i = 0; i < BENCH_OPTS; ++i) {
         const render_options_t o = bench_option(i);
         render_set_options(&o);
+        race_set_world(i != 4);
         uint64_t t0 = 0, cpu = 0, rdp = 0;
         uint32_t c[4];
         for (unsigned n = 0; n < BENCH_WARM + BENCH_FRAMES; ++n) {
@@ -946,6 +947,7 @@ static void bench_measure(unsigned stop) {
         debugf("BENCH %s %s: frame %.1f ms, RDP %.1f, CPU %.1f\n", bench_stop_names[stop], bench_names[i],
                bench_ms[stop][i][0], bench_ms[stop][i][1], bench_ms[stop][i][2]);
     }
+    race_set_world(1);
     render_set_options(&options);
 }
 

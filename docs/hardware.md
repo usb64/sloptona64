@@ -90,8 +90,9 @@ and ends on one table, three blocks of option by place:
 The options: base (the game as it is), cull all (every scenery face and the
 cars' faces culled from behind: the most hidden faces could save, though the
 picture loses two-sided faces), car cull, half scr (half the pixels: what a
-lower 3D resolution could save), no tex, no cars (what simpler cars could save
-at most), far 400 (half the draw distance). Where frame ms is well above both
+lower 3D resolution could save), no world (the course's chosen objects and the pit
+crew left out: what plan #20 and #11 cost), no objs (every object left out: what
+simpler cars could save at most), far 400 (half the draw distance). Where frame ms is well above both
 RDP and CPU, the two are waiting for each other: running them side by side
 (plan #27) would gain that gap. **One photo of the table** is all it needs.
 

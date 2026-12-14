@@ -97,6 +97,8 @@ static unsigned catalog_entry(uint32_t address);
 enum { WORLD_PLACED = 0x200, WORLD_SPIN = 0x400, WORLD_MESHES = 0x800 };
 static uint8_t *world_data;
 static unsigned world_rows;
+static int world_on = 1;
+void race_set_world(int on) { world_on = on; }
 
 static void world_load(unsigned course) {
     char name[24];
@@ -130,7 +132,7 @@ static unsigned world_value(unsigned kind, unsigned cell) {
  * PLACED one with the view times its placement, times the turn about z of 256 x the cell's near ticks (SPIN). */
 static unsigned world_parts(const uint32_t *cells, const uint16_t *catalog, unsigned catalog_count,
                             render_object_t *out, unsigned n, unsigned room) {
-    if (race.shared.pit.suspended) return n;   /* the pit suspends the world actors' rows (practice.c) */
+    if (!world_on || race.shared.pit.suspended) return n;   /* the pit suspends the world actors' rows (practice.c) */
     const uint8_t *at = world_data + 8;
     for (unsigned i = 0; i < world_rows; ++i) {
         const unsigned kind = at[0], cell = at[1];
@@ -470,7 +472,7 @@ static nm_pit_crew_draw_t crew_draws[NM_PIT_CREW_DRAWS_MAX];
 static unsigned crew_parts(const uint16_t *catalog, unsigned catalog_count, render_object_t *out, unsigned n,
                            unsigned room) {
     unsigned count = 0;
-    if (!race.shared.pit_data || !race.shared.pit.crew_drawn ||
+    if (!world_on || !race.shared.pit_data || !race.shared.pit.crew_drawn ||
         !nm_pit_crew_draws(math, race.shared.pit_data, &race.shared.pit, presentation.view, presentation.heading,
                            crew_draws, &count)) return n;
     const nm_pit_crew_art_t *art = race.shared.pit_data->art;
