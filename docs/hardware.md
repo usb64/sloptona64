@@ -37,7 +37,7 @@ down shift (manual), C-left, C-up, C-right, C-down are the views VR1..VR4 (held
 as the arcade's buttons). Once the race is under way START pauses (START
 resumes) and the arcade's START (the recovery, the slot machine; held, the
 CONDITION panel's zoom) is on D-pad left or right. R turns the free camera on
-or off: C-left/C-right turn it about the car, C-up/C-down tilt it, L with
+or off (FREE CAMERA ON or OFF shows briefly): C-left/C-right turn it about the car, C-up/C-down tilt it, L with
 C-up/C-down zooms. A Rumble Pak in controller 1 rumbles with the crashes, wall
 hits and rubs and the skids. After it: the podium (top three),
 the results, and with a top-six time the name entry (the stick picks a letter,

@@ -122,7 +122,7 @@ static void toggle_text(int toggle, char *out, size_t n) {
 
 /* The free camera (R in a race): turned about the player's car from the arcade's own camera, which keeps
  * running under it, so R again returns to it exactly. Presentation only: the race never sees it. */
-static struct { int on; float yaw, pitch, zoom; uint64_t last; } freecam;
+static struct { int on; float yaw, pitch, zoom; uint64_t last, note; } freecam;
 
 /* racing: the race is under way (phase 22, not watched): START pauses (*pause), and the arcade's START (the
  * recovery after a crash, the slot machine's reels; held, the CONDITION panel's zoom) is on D-pad left or right
@@ -158,7 +158,7 @@ static race_input_t read_pad(int *start_latch, int racing, int *pause) {
     const uint64_t now = get_ticks();
     const float dt = freecam.last ? fminf(TIMER_MICROS(now - freecam.last) / 1e6f, 0.1f) : 0.0f;
     freecam.last = now;
-    if (pressed.r) freecam = (typeof(freecam)){ .on = !freecam.on, .last = now };
+    if (pressed.r) freecam = (typeof(freecam)){ .on = !freecam.on, .last = now, .note = now };   /* note: shown 1.5 s */
     if (freecam.on) {
         const float turn = 1.8f * dt, tilt = 1.0f * dt, zoom = 30.0f * dt;   /* radians and units a second */
         if (in.btn.c_left) freecam.yaw -= turn;
@@ -201,6 +201,8 @@ static void hud_overlay(void *arg) {
             if (letter) quad3d_draw(&letter->image, poses[part], 248.0f, 512.0f - centre_y, 255);
         }
     }
+    if (freecam.note && TIMER_MICROS(get_ticks() - freecam.note) < 1500000)
+        attract_layer_text(freecam.on ? "FREE CAMERA ON" : "FREE CAMERA OFF", 16);   /* under the HUD, clear of the car */
 }
 
 /* The frame's numbers, averaged over the last two seconds (main). */
@@ -405,7 +407,7 @@ static uint64_t run_pause(void) {
         freecam_apply(&f);
         f.overlay = pause_overlay;
         render_begin(&f);
-        attract_layer_pause();   /* direct, as the attract's layer */
+        attract_layer_text("PAUSE", 22);   /* direct, as the attract's layer */
         render_end();
     }
     audio_pause(false);
@@ -469,7 +471,7 @@ static void run_race(int course, int watch, unsigned transmission) {
 #endif
         /* Checks without a pad: the free camera on from tick 450, turned GAME_FREECAM_TEST degrees, tilted GAME_FREECAM_PITCH. */
         if (!watch && simulated >= 450 && !freecam.on) {
-            freecam = (typeof(freecam)){ .on = 1, .yaw = GAME_FREECAM_TEST * 0.0174533f, .pitch = GAME_FREECAM_PITCH, .zoom = 0.0f };
+            freecam = (typeof(freecam)){ .on = 1, .yaw = GAME_FREECAM_TEST * 0.0174533f, .pitch = GAME_FREECAM_PITCH, .zoom = 0.0f, .note = get_ticks() };
             debugf("GAME freecam on\n");
         }
         { static unsigned shown; if (freecam.on && ++shown == 15) debugf("GAME freecam shown\n"); }

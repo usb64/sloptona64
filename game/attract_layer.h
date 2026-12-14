@@ -13,6 +13,7 @@ void attract_layer_begin(unsigned course, const nm_race_record_t *records);
 void attract_layer_tick(unsigned phase, uint32_t counter, int last);
 /* The layer over the attached frame. */
 void attract_layer_draw(void);
-/* The pause screen's PAUSE, over the attached frame. */
-void attract_layer_pause(void);
+/* A word (at most 31 characters, the arcade's font) centred at character row `row`, over the attached frame: the
+ * pause screen's PAUSE, the free camera's note. */
+void attract_layer_text(const char *word, unsigned row);
 #endif

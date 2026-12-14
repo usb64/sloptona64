@@ -60,13 +60,17 @@ static void run(const screen2d_part_t *p, unsigned slot, unsigned n, unsigned co
 static void draw_layer(const nm_a2d_t *l);
 void attract_layer_draw(void) { draw_layer(&layer); }
 
-/* The pause screen's word in the arcade's own characters (its font, as the footer's), about the screen's
- * middle; written once. */
-void attract_layer_pause(void) {
-    static nm_a2d_t pause;
-    static int written;
-    if (!written++) nm_a2d_string(&pause, "PAUSE", 0x1000000u + 2u * 26u + 128u * 22u);
-    draw_layer(&pause);
+/* A word in the arcade's own characters (its font, as the footer's), centred across the screen at character row
+ * `row` (each 3 rows tall; PAUSE at 22 is about the middle); the layer is rewritten only when the word changes. */
+void attract_layer_text(const char *word, unsigned row) {
+    static nm_a2d_t text;
+    static const char *written;
+    if (word != written) {
+        memset(&text, 0, sizeof text);
+        nm_a2d_string(&text, word, 0x1000000u + 2u * (31u - (unsigned)strlen(word)) + 128u * row);
+        written = word;
+    }
+    draw_layer(&text);
 }
 
 static void draw_layer(const nm_a2d_t *l) {
