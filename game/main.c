@@ -784,8 +784,27 @@ static int run_attract(void) {
     for (;;) {
         if (start_pressed()) { started = 1; break; }
         const uint32_t frames = cinematic_frames();
-        const uint32_t index = (uint32_t)(TIMER_MICROS(get_ticks() - start) * TICK_HZ / 1e6);
+        uint32_t index = (uint32_t)(TIMER_MICROS(get_ticks() - start) * TICK_HZ / 1e6);
+#ifdef GAME_ATTRACT_SWEEP
+        /* screenshots: every GAME_ATTRACT_SWEEP-th frame of the cinematic from GAME_ATTRACT_SWEEP_FROM, each held
+         * 2 s (tools/run-ares.sh --shots) */
+#ifndef GAME_ATTRACT_SWEEP_FROM
+#define GAME_ATTRACT_SWEEP_FROM 0
+#endif
+        index = GAME_ATTRACT_SWEEP_FROM + (uint32_t)(TIMER_MICROS(get_ticks() - start) / 2000000) * GAME_ATTRACT_SWEEP;
+        {
+            static uint32_t shown = ~0u;
+            if (index != shown && index < frames) { shown = index; debugf("GAME attract hold %lu\n", (unsigned long)index); }
+        }
+#endif
         if (index >= frames) break;
+#ifdef GAME_ATTRACT_HOLD
+        if (index >= GAME_ATTRACT_HOLD) {   /* screenshots: the cinematic held on one frame */
+            static int said;
+            if (!said++) debugf("GAME attract hold %u\n", (unsigned)GAME_ATTRACT_HOLD);
+            index = GAME_ATTRACT_HOLD;
+        }
+#endif
 #ifdef GAME_ATTRACT_START
         if (index >= GAME_ATTRACT_START) { debugf("GAME attract: START at frame %lu\n", (unsigned long)index); started = 1; break; }
 #endif

@@ -25,7 +25,13 @@
 typedef struct { uint16_t w, h, flags; const uint8_t *ramps, *texels; rspq_block_t *tex; } mat_rec_t;
 /* A batch (convert_cells.py, SCNA): `tris` counts its quads, `far` those drawn when its chunk is far away (its
  * larger faces come first). */
-typedef struct { uint8_t kind, luma; uint16_t material, verts, tris; uint32_t vert_off; uint16_t far; } batch_rec_t;
+typedef struct { uint8_t kind, luma; uint16_t material, verts, tris; uint32_t vert_off; uint16_t far, flags; } batch_rec_t;
+/* Batch flags (convert_cells.py): one-sided faces, wound so that their normal faces the viewer, culled from behind as
+ * the arcade's geometry board culls a face without attribute bit 17 (upstream src/runtime/geo.cpp check_culling). */
+enum { BATCH_ONE_SIDED = 1 };
+#ifndef SCENERY_CULL
+#define SCENERY_CULL T3D_FLAG_CULL_BACK
+#endif
 
 enum { MAT_TEXTURED = 1, MAT_CUTOUT = 2, MAT_WRAP_S = 4, MAT_WRAP_T = 8, MAT_MIRROR_S = 16, MAT_MIRROR_T = 32 };
 /* Batch kinds (convert_cells.py): static, and static decals (faces on other
@@ -84,7 +90,7 @@ static mat_rec_t mat_at(uint32_t i) {
 }
 static batch_rec_t batch_at(uint32_t i) {
     const uint8_t *p = batch_table + i * 16;
-    return (batch_rec_t){ p[0], p[1], be16(p + 2), be16(p + 4), be16(p + 6), be32(p + 8), be16(p + 12) };
+    return (batch_rec_t){ p[0], p[1], be16(p + 2), be16(p + 4), be16(p + 6), be32(p + 8), be16(p + 12), be16(p + 14) };
 }
 
 /* The scene file stays open: its vertex section, in cell order after the
@@ -552,10 +558,17 @@ static rspq_block_t *record_cell(uint32_t first, uint32_t count, const uint8_t *
     rdpq_mode_end();
     draw_state_t st = DRAW_STATE_INIT;
     int in_decal = 0, in_glass = 0;
+    const int outer_flags = extra_drawflags;
     for (uint32_t i = first; i < first + count; ++i) {
         const batch_rec_t b = batch_at(i);
         const unsigned quads = far ? b.far : b.tris;
         if (!quads) continue;
+        const int cull = outer_flags | ((b.flags & BATCH_ONE_SIDED) ? SCENERY_CULL : 0);
+        if (cull != extra_drawflags) {   /* the draw flags again with the next material or set */
+            extra_drawflags = cull;
+            if (st.mode == 3) t3d_state_set_alpha_to_tile(false);
+            st.mode = -1;
+        }
         /* shortcut: glass is drawn with its chunk, so scenery in a later chunk behind it covers it; a glass pass
          * after all the cells if that shows on the console. */
         if (b.kind == KIND_GLASS && !in_glass) {
@@ -600,6 +613,10 @@ static rspq_block_t *record_cell(uint32_t first, uint32_t count, const uint8_t *
         rdpq_mode_end();
     }
     if (st.mode == 3) t3d_state_set_alpha_to_tile(false);   /* the cars' vertices' alpha is not a tile */
+    if (extra_drawflags != outer_flags) {   /* no culling left on for what is drawn after the block */
+        extra_drawflags = outer_flags;
+        t3d_state_set_drawflags(outer_flags | (opt.no_zbuf ? 0 : T3D_FLAG_DEPTH) | T3D_FLAG_SHADED);
+    }
     return rspq_block_end();
 }
 

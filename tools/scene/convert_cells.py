@@ -55,7 +55,8 @@ count, then 7 x (material, top luma)), each chunk's origin (3 int32, in the file
 units: its vertices are stored relative to it). A batch's kind: 0 static (1, once
 the specular faces lit per frame, is no longer made), 2 static decal, 3 static texture set, 4 decal texture set (material field:
 the set), 5 glass (the arcade's half-coverage faces: drawn last in their chunk, half blended, depth not written). A batch record's triangle field counts its quads: its vertices are
-four per quad (tiny3d's unindexed quads, one command per vertex load).
+four per quad (tiny3d's unindexed quads, one command per vertex load); its last halfword is 1 for one-sided faces
+(the arcade's attribute bit 17 clear: culled from behind, wound so that their normal faces the viewer).
 Every output is ROM-derived: build/ only.
 """
 import argparse
@@ -103,7 +104,7 @@ def mesh_faces(path, cell, mesh):
         if p[0] == "mode":
             mode = int(p[1])
         elif p[0] == "face":
-            cur = {"cell": cell, "mesh": mesh, "mode": mode, "h": tuple(map(int, p[3:7])),
+            cur = {"cell": cell, "mesh": mesh, "mode": mode, "attr": int(p[2]), "h": tuple(map(int, p[3:7])),
                    "n": np.array(list(map(float, p[7:10]))), "diffuse": int(p[10]), "ambient": int(p[11]),
                    "spec_control": int(p[12]), "spec_scale": int(p[13]), "v": []}
             faces.append(cur)
@@ -611,7 +612,14 @@ def main():
         if (fc["mode"] & 1) and fc["spec_control"] and fc["spec_scale"]:
             base += baked_specular(fc, dotl, eyes, axes)
         fc["luma"] = int(max(0, min(255, base)))
-        batches.setdefault((fc["unit"], 5 if glass else 2 if fc["decal"] else 0, mi), []).append(fc)
+        # One-sided (attribute bit 17 clear): the arcade culls it from behind (upstream geo.cpp check_culling), by
+        # its normal; wound here so that the N64's winding test agrees (src/render/render.c BATCH_ONE_SIDED).
+        one = 0 if fc["attr"] & 0x20000 else 1
+        if one:
+            q = np.array([v[:3] for v in fc["v"]])
+            if np.cross(q - q[0], np.roll(q, -1, axis=0) - q[0]).sum(axis=0) @ fc["n"] < 0:
+                fc["v"] = fc["v"][::-1]
+        batches.setdefault((fc["unit"], 5 if glass else 2 if fc["decal"] else 0, mi, one), []).append(fc)
 
     # Lossless simplification per batch (merge_faces): same material, kind and light.
     before = sum(len(fl) for fl in batches.values())
@@ -648,7 +656,7 @@ def main():
     out_batches = []
     texture_sets = []     # per set: [(material, top luma)], its tile = the member's index
 
-    def emit(cell, kind, mi, light, faces_of):
+    def emit(cell, kind, mi, light, faces_of, one):
         """faces_of: (face, material, top, tile) in drawing order; batches of
         up to MAX_BATCH_VERTICES vertices (quads of 4). The faces at least
         FAR_SIZE long come first, so a batch's first `far` quads are what is
@@ -658,7 +666,7 @@ def main():
 
         def flush():
             if chunk_v:
-                out_batches.append((cell, kind, mi, light, list(chunk_v), len(chunk_v) // 4, far[0]))
+                out_batches.append((cell, kind, mi, light, list(chunk_v), len(chunk_v) // 4, far[0], one))
             chunk_v.clear()
             far[0] = 0
         faces_of = [e for e in faces_of if e[0]["size"] >= FAR_SIZE] + [e for e in faces_of if e[0]["size"] < FAR_SIZE]
@@ -716,15 +724,15 @@ def main():
     # once a material: every load stalls the RDP's pipeline.
     groups = {}
     for key, flist in batches.items():
-        groups.setdefault((key[0], key[1]), []).append((key[2], flist))
-    for (cell, kind) in sorted(groups):
-        members = groups[(cell, kind)]
+        groups.setdefault((key[0], key[1], key[3]), []).append((key[2], flist))
+    for (cell, kind, one) in sorted(groups):
+        members = groups[(cell, kind, one)]
         solid = sorted((mi, fl) for mi, fl in members if not materials[mi]["textured"])
         textured = sorted(((mi, fl) for mi, fl in members if materials[mi]["textured"]),
                           key=lambda e: (texture_files[materials[e[0]]["h"]][0], e[0]))
         for mi, flist in solid:
             emit(cell, kind, mi, (1, 0.0, 0.0, 0.0, 0, 0, 0, 0, 0.0, 0.0, 0.0),
-                 [(fc, mi, 1, 0) for fc in flist])
+                 [(fc, mi, 1, 0) for fc in flist], one)
         sets, cur, used, texels_in = [], [], 0, {}
         for mi, flist in textured:
             m = materials[mi]
@@ -746,7 +754,7 @@ def main():
                 entries.append((mi, top))
                 faces_of += [(fc, mi, top, tile) for fc in flist]
             texture_sets.append(entries)
-            emit(cell, 3 if kind == 0 else 4, si, (0, 0.0, 0.0, 0.0, 0, 0, 0, 0, 0.0, 0.0, 0.0), faces_of)
+            emit(cell, 3 if kind == 0 else 4, si, (0, 0.0, 0.0, 0.0, 0, 0, 0, 0, 0.0, 0.0, 0.0), faces_of, one)
 
     blob = bytearray()
 
@@ -775,7 +783,7 @@ def main():
                 | (16 if h0 & 0x100 else 0) | (32 if h0 & 0x200 else 0)
         mat_records.append(struct.pack(">HHHHII", w, hh, flags, 0, ramp_off, texel_off))
     batch_records = []
-    for cell, kind, mi, light, verts, quads, far in out_batches:
+    for cell, kind, mi, light, verts, quads, far, one in out_batches:
         align(16)
         vert_off = len(blob)
         if len(verts) % 2:
@@ -783,7 +791,7 @@ def main():
         for a, b in zip(verts[0::2], verts[1::2]):
             blob += struct.pack(">hhhHhhhHII", a[0], a[1], a[2], 0, b[0], b[1], b[2], 0, a[5], b[5])
             blob += struct.pack(">hhhh", a[3], a[4], b[3], b[4])
-        batch_records.append(struct.pack(">BBHHHIHH", kind, light[0], mi, len(verts), quads, vert_off, far, 0))
+        batch_records.append(struct.pack(">BBHHHIHH", kind, light[0], mi, len(verts), quads, vert_off, far, one))
     # Chunks in unit order; per chunk its batches and the box of their faces.
     units = sorted({b[0] for b in out_batches})
     unit_box = {}

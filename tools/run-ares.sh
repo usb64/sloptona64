@@ -3,7 +3,9 @@
 # through the IS-Viewer channel (libdragon's debugf/printf with
 # debug_init_isviewer), and stop when a marker line appears or on timeout.
 #
-#   tools/run-ares.sh ROM [--timeout SECONDS] [--until TEXT] [--shot FILE.png]
+#   tools/run-ares.sh ROM [--timeout SECONDS] [--until TEXT] [--shot FILE.png] [--shots TEXT PREFIX]
+# --shots: a screenshot PREFIX-WORD.png after every new log line holding TEXT (WORD: the line's last
+# word; ARES_SHOT_DELAY seconds after the line), until --until TEXT or the timeout.
 #
 # Exit status: 0 when TEXT was seen (or no --until given and ares ran until the
 # timeout), 1 when --until TEXT was not seen, 2 on usage errors.
@@ -18,12 +20,13 @@
 # rename needs ARES_SETTINGS="General/HomebrewMode=true Audio/Driver=None".
 # ares refuses names it does not know, so both cannot be passed at once.
 set -u
-rom=""; timeout=60; until=""; shot=""
+rom=""; timeout=60; until=""; shot=""; each=""; prefix=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --timeout) timeout="$2"; shift 2 ;;
     --until) until="$2"; shift 2 ;;
     --shot) shot="$2"; shift 2 ;;
+    --shots) each="$2"; prefix="$3"; shift 3 ;;
     -*) echo "unknown option $1" >&2; exit 2 ;;
     *) rom="$1"; shift ;;
   esac
@@ -54,6 +57,14 @@ found=1
 deadline=$((SECONDS + timeout))
 while [ $SECONDS -lt $deadline ] && kill -0 "$ares_pid" 2>/dev/null; do
   if [ -n "$until" ] && grep -aqF -- "$until" "$log"; then found=0; sleep 0.5; break; fi
+  if [ -n "$each" ]; then
+    lines=$(grep -aF -- "$each" "$log")
+    if [ -n "$lines" ] && [ "$lines" != "${seen:-}" ]; then
+      seen="$lines"
+      sleep "${ARES_SHOT_DELAY:-0}"
+      DISPLAY="$display" import -window root "$prefix-$(printf '%s\n' "$lines" | tail -1 | awk '{print $NF}').png" 2>/dev/null
+    fi
+  fi
   sleep 0.25
 done
 [ -z "$until" ] && found=0
