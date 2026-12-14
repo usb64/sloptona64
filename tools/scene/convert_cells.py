@@ -70,6 +70,7 @@ MAX_BATCH_VERTICES = 64
 # FAR_DISTANCE (the arcade's focus of about 280 at the N64's scale); a chunk whose nearest point is farther
 # is drawn without them (src/render/render.c, each batch's first `far` quads).
 FAR_DISTANCE = 200.0
+MAX_SCALE = 2   # the vertices' units at most: half an arcade unit (see unit_origin in main)
 FAR_SIZE = FAR_DISTANCE * 2.0 / (280.0 * 320.0 / 496.0)
 CHUNKS = 1   # chunks per cell along x and z (1: per-batch RDP cost outweighs finer culling)
 GAMMA = [int(max((i - 64) * 255 / 191, 0)) for i in range(256)]
@@ -401,75 +402,6 @@ def merge_faces(flist, textured, limit=512 * 8):
     return faces
 
 
-def weld_t_junctions(faces, tol=0.01, grid=8.0, flat=0.9):
-    """Insert into each face's edges the vertices of other faces that lie inside them (T-junctions: the arcade's
-    data has thousands, and split_long adds more). On the N64 the two sides of such an edge are rasterised
-    differently and leave hairline cracks (the road's seams); with the vertex in both, they match. Texture
-    coordinates are interpolated along the edge; the polygon stays convex and planar, and emit draws it as a fan,
-    started at the corner whose edges carry the fewest new vertices (no zero-area fan triangles there).
-    Only faces within about 25 degrees of level (|normal y| >= flat: the road, the ground) are given vertices:
-    welding every face costs 30% more triangles, and the seams the eye catches are on the road.
-    Returns the number of vertices inserted."""
-    cells = {}
-    for i, fc in enumerate(faces):
-        for v in fc["v"]:
-            key = (int(v[0] // grid), int(v[1] // grid), int(v[2] // grid))
-            cells.setdefault(key, []).append((i, v[:3]))
-    inserted = 0
-    for i, fc in enumerate(faces):
-        if abs(float(fc["n"][1])) < flat:
-            continue
-        poly = fc["v"]
-        out, extra = [], []
-        for k in range(len(poly)):
-            a, b = np.array(poly[k][:3]), np.array(poly[(k + 1) % len(poly)][:3])
-            d = b - a
-            length = float(np.linalg.norm(d))
-            on_edge = {}
-            if length > tol:
-                lo, hi = np.minimum(a, b) - tol, np.maximum(a, b) + tol
-                seen = set()
-                for key in _grid_keys(a, b, grid):
-                    if key in seen:
-                        continue
-                    seen.add(key)
-                    for j, p in cells.get(key, ()):
-                        if j == i or not (lo <= p).all() or not (p <= hi).all():
-                            continue
-                        w = np.array(p) - a
-                        t = float(w @ d) / (length * length)
-                        if t * length < tol or (1.0 - t) * length < tol or np.linalg.norm(w - d * t) >= tol:
-                            continue
-                        on_edge.setdefault(round(t, 6), t)
-            out.append(poly[k])
-            new = sorted(on_edge.values())
-            extra.append(len(new))
-            for t in new:
-                va, vb = poly[k], poly[(k + 1) % len(poly)]
-                out.append(tuple(va[c] + (vb[c] - va[c]) * t for c in range(5)))
-            inserted += len(new)
-        if len(out) == len(poly):
-            continue
-        # The fan's start: the original corner whose two edges gained the fewest vertices.
-        corners = [n for n, v in enumerate(out) if v in poly]
-        best = min(range(len(poly)), key=lambda k: extra[k] + extra[k - 1])
-        start = corners[best]
-        fc["v"] = out[start:] + out[:start]
-    return inserted
-
-
-def _grid_keys(a, b, grid):
-    """The grid cells along segment a-b, and their neighbours."""
-    steps = int(float(np.linalg.norm(b - a)) / (grid / 2)) + 1
-    for s in range(steps + 1):
-        q = a + (b - a) * (s / steps)
-        base = (int(q[0] // grid), int(q[1] // grid), int(q[2] // grid))
-        for dx in (-1, 0, 1):
-            for dy in (-1, 0, 1):
-                for dz in (-1, 0, 1):
-                    yield (base[0] + dx, base[1] + dy, base[2] + dz)
-
-
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("cells")
@@ -550,9 +482,6 @@ def main():
     print("merged: faces %d -> %d, triangles %d -> %d" % (before, sum(len(fl) for fl in batches.values()), tris_before,
           sum(len(fc["v"]) - 2 for fl in batches.values() for fc in fl)))
     faces = [fc for fl in batches.values() for fc in fl]
-    tris = sum(len(fc["v"]) - 2 for fc in faces)
-    welded = weld_t_junctions(faces)
-    print("welded: %d T-junction vertices, triangles %d -> %d" % (welded, tris, sum(len(fc["v"]) - 2 for fc in faces)))
     for fc in faces:
         p = np.array([v[:3] for v in fc["v"]])
         fc["size"] = max(float(np.linalg.norm(p[(k + 1) % len(p)] - p[k])) for k in range(len(p)))
@@ -560,7 +489,11 @@ def main():
     # Each chunk's vertices are stored relative to its own origin (the centre of its box, in the file's
     # units): the N64's RSP transforms 16-bit positions through 16.16 fixed-point matrices, whose rounding
     # grows with the positions' size and moved with the camera (polygons wobbling); small positions and a
-    # camera-relative matrix per chunk (src/render/render.c) keep it under a pixel.
+    # camera-relative matrix per chunk (src/render/render.c) keep it under a pixel. The vertices' scale is that
+    # rounding's other factor: each chunk's matrix error is multiplied by its positions in scaled units, and differs
+    # from chunk to chunk, so at 64 a vertex two chunks share landed apart in each (cracks along chunk borders: the
+    # road's seams, checked in ares at Beginner's first turn). MAX_SCALE 2 (half a unit) closes them; 1 coarsens
+    # the shapes visibly.
     unit_extent = {}
     for fc in faces:
         v = np.array([p[:3] for p in fc["v"]])
@@ -568,7 +501,7 @@ def main():
         unit_extent[fc["unit"]] = (np.minimum(lo, v.min(axis=0)), np.maximum(hi, v.max(axis=0)))
     extent = max(float(np.abs(hi - lo).max()) / 2 + 1.0 for lo, hi in unit_extent.values())
     scale = 1
-    while extent * scale * 2 < 30000 and scale < 64:
+    while extent * scale * 2 < 30000 and scale < MAX_SCALE:
         scale *= 2
     unit_origin = {u: tuple(int(round(float(c) * scale)) for c in (lo + hi) / 2)
                    for u, (lo, hi) in unit_extent.items()}
@@ -596,7 +529,7 @@ def main():
             # Quads of four consecutive vertices, drawn by tiny3d in one command
             # per vertex load (t3d_quad_draw_unindexed: triangles 0,1,2 and
             # 3,2,1): a quad face as v0 v1 v3 v2, a triangle as v0 v1 v2 v2, a
-            # larger polygon (clipped, or welded) as its fan from v0 two triangles a quad: vk vk+1 v0 vk+2 is
+            # larger polygon (clipped) as its fan from v0 two triangles a quad: vk vk+1 v0 vk+2 is
             # (vk, vk+1, v0) and (vk+2, v0, vk+1), both turning as the polygon does; a last odd one alone.
             if n == 4:
                 order = [[0, 1, 3, 2]]

@@ -1387,7 +1387,11 @@ void render_begin(const render_frame_t *f) {
     for (unsigned i = 0; i < ordered; ++i) {
         const unsigned k = chunk_order[i].chunk;
         t3d_matrix_push(&chunk_mats[slot * nchunk + k]);
+#ifdef RENDER_NO_FAR_CUT
+        rspq_block_run(chunks[k]);   /* checks: every chunk with all its faces, at any distance */
+#else
         rspq_block_run(chunk_order[i].nearest > FAR_DISTANCE ? chunks_far[k] : chunks[k]);
+#endif
         t3d_matrix_pop(1);
     }
     PASS_MARK(2);

@@ -425,6 +425,9 @@ static void run_race(int course, int watch, unsigned transmission) {
 #ifdef GAME_NO_ZBUF
         options.no_zbuf = 1;   /* checks without a pad: the report's z-buffer toggle off (cars sinking: depth or pose?) */
 #endif
+#ifdef GAME_NO_SKY
+        options.no_sky = 1;    /* checks without a pad: no sky, so cracks in the scenery show the clear colour (seams) */
+#endif
         render_set_options(&options);
     }
     if (!race_start("rom:", course, transmission)) {
