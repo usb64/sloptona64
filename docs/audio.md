@@ -53,7 +53,11 @@ Dreamcast port takes its music from vgmrips' logs, about 8 cents flat).
   32 kHz are stored at a half or a quarter of their rate (low-passed), as the
   mixer's cost grows with the rate (the race fell to 3 fps in ares with them
   as they were). `game/sound.c` plays them on channels 16..25, set once a
-  frame; a layer at most 1/255 loud is stopped, not mixed. Checked against the
+  frame; a layer at most 1/255 loud is stopped, not mixed. They play resident
+  (`waveform_t.mem`): the RSP reads `engine.eng` from RAM itself. Streamed, each
+  layer made the CPU step in at every mixing round, and the mixer's CPU side was
+  26% of the race's CPU time in ares; resident, 9% (the same samples:
+  `GAMEFLAGS=-DSOUND_ENGINE_CHECK` mixes each layer both ways and compares). Checked against the
   board (`render_audio ROM_CACHE DIR --engine RPM`, MAME's MultiPCM): the
   level within 1 dB at rpm 8 to 127, the spectrum the same below 4 kHz.
 

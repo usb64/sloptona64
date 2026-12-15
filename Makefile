@@ -520,10 +520,18 @@ GAME_OBJS := $(BUILD_DIR)/game/race.o $(BUILD_DIR)/game/sound.o $(BUILD_DIR)/gam
     $(BUILD_DIR)/game/cinematic.o $(BUILD_DIR)/game/title_screen.o \
     $(BUILD_DIR)/game/screen2d.o $(BUILD_DIR)/game/select_screen.o $(BUILD_DIR)/game/results_screen.o \
     $(BUILD_DIR)/game/name_screen.o $(BUILD_DIR)/native/gameplay/name_scene.o $(BUILD_DIR)/game/save.o \
-    $(BUILD_DIR)/game/quad3d.o $(BUILD_DIR)/game/attract_layer.o $(BUILD_DIR)/game/rumble.o
+    $(BUILD_DIR)/game/quad3d.o $(BUILD_DIR)/game/attract_layer.o $(BUILD_DIR)/game/rumble.o \
+    $(BUILD_DIR)/game/sampler.o
 $(BUILD_DIR)/sloptona64.elf: $(BUILD_DIR)/game/main.o $(GAME_OBJS) $(RENDER_OBJS) \
     $(RACE_OBJS) $(BUILD_DIR)/src/platform/fpu_ieee.o $(BUILD_DIR)/libsoftfloat.a
 sloptona64.z64: $(BUILD_DIR)/game.dfs
+# The sampling profiler's function table (game/sampler.c): the ELF's functions by address, packed into the ROM.
+$(BUILD_DIR)/%.elf.fns: $(BUILD_DIR)/%.elf
+	$(N64_GCCPREFIX_TRIPLET)nm -n --defined-only $< | awk '$$2 ~ /^[tTW]$$/ { print $$1, $$3 }' > $@
+sloptona64.z64: $(BUILD_DIR)/sloptona64.elf.fns
+sloptona64.z64: N64_TOOLFILES += $(BUILD_DIR)/sloptona64.elf.fns
+sloptona64-demo.z64: $(BUILD_DIR)/sloptona64-demo.elf.fns
+sloptona64-demo.z64: N64_TOOLFILES += $(BUILD_DIR)/sloptona64-demo.elf.fns
 sloptona64.z64: N64_ROM_TITLE = "Daytona USA 64"
 sloptona64.z64: N64_ROM_SAVETYPE = eeprom16k
 game: sloptona64.z64
@@ -532,7 +540,7 @@ game: sloptona64.z64
 $(BUILD_DIR)/game-demo/main.o: game/main.c
 	@mkdir -p $(dir $@)
 	$(CC) -c $(CFLAGS) $(GAME_CFLAGS) -DGAME_DEMO $(DEMOFLAGS) -o $@ $<
-$(BUILD_DIR)/sloptona64-demo.elf: $(BUILD_DIR)/game-demo/main.o $(GAME_OBJS) $(BUILD_DIR)/game/sampler.o $(RENDER_OBJS) \
+$(BUILD_DIR)/sloptona64-demo.elf: $(BUILD_DIR)/game-demo/main.o $(GAME_OBJS) $(RENDER_OBJS) \
     $(RACE_OBJS) $(BUILD_DIR)/src/platform/fpu_ieee.o $(BUILD_DIR)/libsoftfloat.a
 sloptona64-demo.z64: $(BUILD_DIR)/game.dfs
 sloptona64-demo.z64: N64_ROM_TITLE = "Daytona USA 64"

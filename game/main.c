@@ -260,6 +260,14 @@ static void report_print(const report_t *r) {
     rdpq_attach_clear(&report_surface, NULL);
     char line[64];
     int y = 10;
+#ifdef GAME_SAMPLE
+    {   /* once the profile is taken it is the report */
+        char lines[12][SAMPLER_LINE];
+        const unsigned n = sampler_lines(lines, 12);
+        for (unsigned i = 0; i < n; ++i, y += 11) rdpq_text_print(NULL, 1, 4, y, lines[i]);
+        if (n) { rdpq_detach(); report_dirty = 0; return; }
+    }
+#endif
 #define LINE(...) do { snprintf(line, sizeof line, __VA_ARGS__); rdpq_text_print(NULL, 1, 4, y, line); y += 11; } while (0)
     LINE("frame %.1f ms (worst %.1f), %.0f fps", r->frame_ms, r->worst_ms, r->fps);
     LINE("CPU: sim %.1f, draw %.1f, waiting %.1f ms", r->sim_ms, r->draw_ms, r->wait_ms);
@@ -524,13 +532,13 @@ static void run_race(int course, int watch, unsigned transmission) {
                 input.scripted = 1; input.decoded_steer = t->steer; input.accel = t->accel; input.brake = t->brake;
                 input.edges = t->edges; input.start = (uint8_t)(t->edges >> 2 & 1);
             }
-#ifdef GAME_SAMPLE
-            sampler_active = 1;
+#if defined(GAME_SAMPLE) && !defined(GAME_SAMPLE_ALL)
+            sampler_active = 1;   /* the simulation alone (GAME_SAMPLE_ALL: the whole race from the green light) */
 #endif
             const int r = race_tick(&input);
             input.shift = 0;   /* a press shifts once, on the frame's first tick */
             ++simulated;
-#ifdef GAME_SAMPLE
+#if defined(GAME_SAMPLE) && !defined(GAME_SAMPLE_ALL)
             sampler_active = 0;
 #endif
             if (r == 2) { finished = 1; debugf("GAME finish handoff at tick %llu\n", (unsigned long long)ticks_done); }
@@ -665,7 +673,10 @@ static void run_race(int course, int watch, unsigned transmission) {
             frame_start = now;
         }
 #ifdef GAME_SAMPLE
-        if (ticks_done >= GAME_SAMPLE) { static int dumped; if (!dumped++) { sampler_dump(); debugf("SAMPLER END\n"); } }
+#ifdef GAME_SAMPLE_ALL
+        { static int on; if (!on && phase_now == 22) on = sampler_active = 1; }
+#endif
+        if (ticks_done >= GAME_SAMPLE) { static int dumped; if (!dumped++) { sampler_dump(); debugf("SAMPLER END\n"); report_on = report_dirty = 1; } }
 #endif
         if (TIMER_MICROS(get_ticks() - window_start) >= 2000000) {
             const float window_s = TIMER_MICROS(get_ticks() - window_start) / 1e6f;

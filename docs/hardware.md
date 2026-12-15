@@ -97,6 +97,16 @@ simpler cars could save at most). Where frame ms is well above both
 RDP and CPU, the two are waiting for each other (plan #27): wait ms says how much
 of it the CPU spends waiting. **One photo of the table** is all it needs.
 
+## 5. The CPU profile: where the frame's time goes, in one photo
+
+`make game REGION=USA GAMEFLAGS="-DGAME_SAMPLE=2300 -DGAME_SAMPLE_ALL"`
+builds the game with a sampling profiler (`game/sampler.c`). From the green
+light it notes where the CPU is every 100 us; at tick 2300 (about 40 s into
+the race) it groups those notes by function and the report comes up with the
+busiest functions and their share of the time (an inlined function counts as
+its caller's). Drive normally until it appears. **One photo of that screen.**
+Waits show as the functions that wait (a framebuffer, the RSP, the RDP).
+
 ## What to report
 
 A phone photo of each test's final screen, and for the game:

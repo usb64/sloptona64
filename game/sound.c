@@ -13,6 +13,7 @@
  *    tools/render_audio/engine_layers.cpp); their samples stream from the
  *    cartridge. */
 #include <libdragon.h>
+#include <stdlib.h>
 #include <string.h>
 #include "sound.h"
 #include "audio/music_map.h"
@@ -46,7 +47,9 @@ static int cmp_u32(const void *a, const void *b) {
 }
 
 /* The mixer asks for a layer's samples (8-bit signed, looping: wpos is within it): from RAM, as its reads are a few
- * bytes each, thousands a second (a cartridge DMA each slowed the race to a crawl). */
+ * bytes each, thousands a second (a cartridge DMA each slowed the race to a crawl). Only for the check below: the
+ * layers play resident (waveform_t.mem: the RSP reads engine.data itself, without the CPU's work per mixing round
+ * that a streamed channel costs). */
 static void engine_read(void *ctx, samplebuffer_t *sbuf, int wpos, int wlen, bool seeking) {
     (void)seeking;
     const unsigned l = (unsigned)(uintptr_t)ctx;
@@ -80,11 +83,31 @@ static void engine_load(void) {
         }
         engine.wave[l] = (waveform_t){ .name = "engine", .bits = 8, .channels = 1, .frequency = engine.row[l][rows - 1].hz,
                                        .len = (int)frames, .loop_len = (int)(frames - loop), .read = engine_read,
-                                       .ctx = (void *)(uintptr_t)l };
+                                       .ctx = (void *)(uintptr_t)l, .mem = engine.data + engine.at[l] };
         mixer_ch_set_limits(ENGINE_CH + l, 8, top, 0);
     }
     fclose(f);
+    data_cache_hit_writeback(engine.data, (unsigned long)size);   /* the RSP reads the samples from RDRAM */
     engine.up = 1;
+#ifdef SOUND_ENGINE_CHECK
+    /* Each layer mixed streamed, then resident, from a fresh start at its middle row: the same samples. */
+    static int16_t a[2 * 2048] __attribute__((aligned(16))), b[2 * 2048] __attribute__((aligned(16)));
+    for (unsigned k = 0; k < 2 * ENGINE_LAYERS; ++k) {   /* twice: the mixer's first round after mixer_init differs */
+        const unsigned l = k % ENGINE_LAYERS;
+        int worst = 0;
+        for (int pass = 0; pass < 2; ++pass) {
+            waveform_t w = engine.wave[l];
+            if (!pass) w.mem = NULL;
+            mixer_ch_play(ENGINE_CH, &w);
+            mixer_ch_set_freq(ENGINE_CH, engine.row[l][engine.rows[l] / 2].hz);
+            mixer_ch_set_vol(ENGINE_CH, 1.0f, 1.0f);
+            mixer_poll(pass ? b : a, 2048);
+            mixer_ch_stop(ENGINE_CH);
+        }
+        for (unsigned i = 0; i < 2 * 2048; ++i) { const int d = abs(a[i] - b[i]); if (d > worst) worst = d; }
+        debugf("SOUND engine check: layer %u at %.0f Hz, worst difference %d\n", l, (double)engine.row[l][engine.rows[l] / 2].hz, worst);
+    }
+#endif
     debugf("SOUND engine: %u layers\n", ENGINE_LAYERS);
 }
 
