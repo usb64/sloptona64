@@ -60,7 +60,12 @@ int hud_load(const char *root) {
     return 1;
 }
 
+static const surface_t *small_sprite(unsigned sprite);
+
 void hud_race_start(const nm_race_scene_t *race, const nm_drive_params_t *math, unsigned course, unsigned manual) {
+    /* Every reduced sprite now (115 KiB in all), not the first time each shows: building one mid-race cost
+     * a frame up to 10 ms (a digit or a message appearing). */
+    if (loaded) for (unsigned i = 0; i < NM_HUD_SPRITE_COUNT; ++i) small_sprite(i);
     memset(&hud_cars, 0, sizeof hud_cars);
     hud_cars.math = math;
     hud_cars.manual = (uint8_t)manual;
