@@ -30,7 +30,8 @@ the offset of the vertex section; material records (as convert_cells.py), mesh r
 (first batch, batches, first face, faces, vertex offset, vertices, scale
 shift), batch records (material, top bit set for decals: faces on an earlier
 face, drawn after the rest in decal depth mode; bit 14 for one-sided faces, culled from behind; first vertex, vertices, triangles,
-triangle offset, first face, faces), face records (16 bytes: the normal in
+triangle offset, first face, faces; material flag 64: glass, the arcade's screen-checker faces, drawn last in
+the mesh at half alpha without writing depth), face records (16 bytes: the normal in
 1/127, the centre in the mesh's units, diffuse, ambient, specular control and
 scale, first vertex, vertices); padding to 16; blob; the vertex section
 (read from the ROM a mesh at a time when first drawn: each draw has its own
@@ -261,10 +262,10 @@ def main():
     materials, material_index = [], {}
 
     def material(h):
-        key = h if h[0] & 0x4000 else (0,) + h[1:]
+        key = h if h[0] & 0x4000 else (h[0] & 0x8000,) + h[1:]   # untextured: the colour, and glass or not
         if key in material_index:
             return material_index[key]
-        m = {"h": h, "textured": bool(h[0] & 0x4000), "ramps": tables.ramps(h)}
+        m = {"h": h, "textured": bool(h[0] & 0x4000), "ramps": tables.ramps(h), "glass": bool(h[0] & 0x8000)}
         if m["textured"]:
             if h == TUNNEL:
                 idx = tunnel_indices(args.tunnel, h)
@@ -292,8 +293,8 @@ def main():
         faces = []
         for fc in load_mesh(os.path.join(args.objects, "mesh_%d.txt" % source_mesh)):
             h = fc["h"]
-            if h[0] & 0x8000 or (h[0] & 0x4000 and h not in texture_files):
-                skipped += 1  # checker (translucent) faces: later
+            if h[0] & 0x4000 and h not in texture_files:
+                skipped += 1
                 continue
             faces.extend(cc.split_long(fc))
         if not faces:
@@ -314,7 +315,8 @@ def main():
                 by_material.setdefault((is_decal, material(fc["h"]), 0 if fc["attr"] & 0x20000 else 1), []).append(fc)
             verts = []      # (x, y, z, u, v) in output units
             mesh_batches, mesh_faces = [], []
-            for (is_decal, mi, one), flist in sorted(by_material.items()):
+                # glass last: drawn over what the mesh has drawn behind it
+            for (is_decal, mi, one), flist in sorted(by_material.items(), key=lambda kv: (materials[kv[0][1]]["glass"], kv[0])):
                 m = materials[mi]
                 chunk = []
 
@@ -397,6 +399,7 @@ def main():
             h0 = m["h"][0]
             flags = 1 | (2 if m["cutout"] else 0) | (4 if h0 & 0x40 else 0) | (8 if h0 & 0x80 else 0) \
                 | (16 if h0 & 0x100 else 0) | (32 if h0 & 0x200 else 0)
+        flags |= 64 if m["glass"] else 0
         mat_records.append(struct.pack(">HHHHII", w, hh, flags, shifts, ramp_off, texel_off))
 
     header_size = 24
@@ -417,7 +420,7 @@ def main():
             out.write(struct.pack(">%dI" % len(catalog), *addresses))
             out.write(struct.pack(">%dH" % len(catalog), *(mesh_number.get(m, 0xFFFF) for m in catalog)))
             out.write(struct.pack(">I", len(twins)) + b"".join(struct.pack(">HH", *t) for t in twins))
-        print("catalogue: %d instances, %d meshes, %d materials, %d batches, %d faces (skipped %d checker), %d KiB"
+        print("catalogue: %d instances, %d meshes, %d materials, %d batches, %d faces (skipped %d without a texture), %d KiB"
               % (len(catalog), len(meshes), len(materials), len(batches), len(face_records), skipped,
                  (len(table) + pad + len(blob)) // 1024))
         return
@@ -457,7 +460,7 @@ def main():
         out.write(body)
     per = [len(o) for o in per_frame]
     print("left out, as the cells have them: %s" % " ".join("%x" % a for a in duplicates))
-    print("actors: %d meshes, %d materials, %d batches, %d faces (skipped %d checker), %d KiB; "
+    print("actors: %d meshes, %d materials, %d batches, %d faces (skipped %d without a texture), %d KiB; "
           "frames %d, objects per frame up to %d, %d KiB"
           % (len(meshes), len(materials), len(batches), len(face_records), skipped,
              (len(table) + pad + len(blob)) // 1024, count, max(per), (16 + len(body)) // 1024))

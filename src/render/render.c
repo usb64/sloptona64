@@ -33,7 +33,8 @@ enum { BATCH_ONE_SIDED = 1 };
 #define SCENERY_CULL T3D_FLAG_CULL_BACK
 #endif
 
-enum { MAT_TEXTURED = 1, MAT_CUTOUT = 2, MAT_WRAP_S = 4, MAT_WRAP_T = 8, MAT_MIRROR_S = 16, MAT_MIRROR_T = 32 };
+enum { MAT_TEXTURED = 1, MAT_CUTOUT = 2, MAT_WRAP_S = 4, MAT_WRAP_T = 8, MAT_MIRROR_S = 16, MAT_MIRROR_T = 32,
+       MAT_GLASS = 64 /* the actors' screen-checker faces: half alpha, depth not written */ };
 /* Batch kinds (convert_cells.py): static, and static decals (faces on other
  * faces: drawn after their chunk's other batches, in decal depth mode); 1 was
  * the specular faces lit per frame, now baked; glass (the arcade's half-coverage
@@ -792,7 +793,7 @@ static rspq_block_t *record_instance(unsigned mi, const uint8_t *verts, const ui
     rdpq_mode_alphacompare(1);
     rdpq_mode_end();
     draw_state_t st = DRAW_STATE_INIT;
-    int in_decal = 0;
+    int in_decal = 0, in_glass = 0;
     /* Every face of the actors winds the same way about its normal (checked over the catalogue's 29637), so
      * the side facing away can be culled: tiny3d's "front" under this projection (in ares, CULL_BACK leaves
      * the cars' insides and CULL_FRONT the picture as it was). One-sided batches (bit 14) always, as the arcade
@@ -818,6 +819,15 @@ static rspq_block_t *record_instance(unsigned mi, const uint8_t *verts, const ui
             rdpq_mode_end();
             in_decal = decal;
         }
+        /* Glass (the arcade draws it on every other pixel) last in the mesh: half blended over what is drawn,
+         * depth compared but not written, as the scenery's (draw_chunk). Its vertices carry alpha 0x80. */
+        if ((mt.flags & MAT_GLASS) && !in_glass) {
+            rdpq_mode_begin();
+            rdpq_mode_zbuf(!opt.no_zbuf, false);
+            rdpq_mode_blender(RDPQ_BLENDER_MULTIPLY);
+            rdpq_mode_end();
+            in_glass = 1;
+        }
         use_material(&st, &mt, 1, pal, pals + npal * 16);
         if (mt.flags & MAT_TEXTURED) pal += 16;
         t3d_vert_load((const T3DVertPacked *)(verts + b.first_vert * 16), 0, b.nverts);
@@ -826,10 +836,11 @@ static rspq_block_t *record_instance(unsigned mi, const uint8_t *verts, const ui
         block_cap();
         t3d_tri_sync();
     }
-    if (in_decal) {
+    if (in_decal || in_glass) {
         rdpq_mode_begin();
         rdpq_mode_zbuf(!opt.no_zbuf, !opt.no_zbuf);
         rdpq_mode_zmode(ZMODE_STANDARD);
+        if (in_glass) rdpq_mode_blender(0);
         rdpq_mode_end();
     }
     extra_drawflags = 0;
@@ -1054,6 +1065,7 @@ static void prepare_objects(const render_object_t *objects, unsigned count, cons
             const abatch_t b = abatch_at(mesh.first_batch + bi);
             const mat_rec_t mt = mat_read(act.mats, act.data, b.material & 0x3fff);
             const unsigned f0 = b.first_face - mesh.first_face;
+            const uint32_t alpha = mt.flags & MAT_GLASS ? 0x80 : 0xff;
             if (mt.flags & MAT_TEXTURED) {
                 unsigned top = 1;
                 for (unsigned fi = f0; fi < f0 + b.nface; ++fi) if (act.lumas[fi] > top) top = act.lumas[fi];
@@ -1062,11 +1074,11 @@ static void prepare_objects(const render_object_t *objects, unsigned count, cons
                 const unsigned scale = (255u << 16) / top;
                 for (unsigned fi = f0; fi < f0 + b.nface; ++fi) {
                     const uint32_t g = (act.lumas[fi] * scale) >> 16;
-                    colour_face(verts, &faces[fi], g << 24 | g << 16 | g << 8 | 0xff);
+                    colour_face(verts, &faces[fi], g << 24 | g << 16 | g << 8 | alpha);
                 }
             } else {
                 for (unsigned fi = f0; fi < f0 + b.nface; ++fi)
-                    colour_face(verts, &faces[fi], solid_rgba(&mt, act.lumas[fi]));
+                    colour_face(verts, &faces[fi], (solid_rgba(&mt, act.lumas[fi]) & ~0xffu) | alpha);
             }
         }
         if (scroll) {
