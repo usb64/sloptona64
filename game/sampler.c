@@ -111,11 +111,8 @@ void sampler_dump(void) {
     debugf("SAMPLER samples=%lu outside=%lu\n", (unsigned long)samples, (unsigned long)outside);
     for (unsigned i = 0; i < CALLERS; ++i)
         if (caller_n[i] * 500u >= samples) debugf("SAMPLER caller %08lx %lu\n", (unsigned long)caller_at[i], (unsigned long)caller_n[i]);
-    for (unsigned rank = 0; rank < 60; ++rank) {
-        unsigned best = 0;
-        for (unsigned i = 1; i < BUCKETS; ++i) if (counts[i] > counts[best]) best = i;
-        if (!counts[best]) break;
-        debugf("SAMPLE %08lx %lu\n", (unsigned long)(0x80000000u + (best << BUCKET_SHIFT)), (unsigned long)counts[best]);
-        counts[best] = 0;
-    }
+    /* Every bucket, in address order: tools/native/sampler_tree.sh credits each function of a bucket's inline
+     * chain (addr2line -i), for the inlined functions' inclusive time. */
+    for (unsigned i = 0; i < BUCKETS; ++i)
+        if (counts[i]) debugf("SAMPLE %08lx %lu\n", (unsigned long)(0x80000000u + (i << BUCKET_SHIFT)), (unsigned long)counts[i]);
 }
