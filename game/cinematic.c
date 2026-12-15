@@ -104,6 +104,7 @@ void cinematic_frame(uint32_t index, render_frame_t *f, render_object_t *objects
     for (unsigned k = 0; k < slots; ++k) {
         objects[k].mesh = slot[k].mesh;
         objects[k].light = 0;
+        objects[k].anim = 0;
         objects[k].scroll = 0;   /* shortcut: the attract's windows keep their base reflection; the trace has no offsets */
         const float unit = 1.0f / (float)(1u << slot[k].exp);
         for (int i = 0; i < 9; ++i) objects[k].matrix[i] = slot[k].v[i] * unit;

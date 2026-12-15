@@ -49,6 +49,14 @@ pairs (mesh, twin; halfwords): with --tunnel VIDEO2, each mesh with the
 windows' texture is written twice, the twin with Advanced's tunnel texture
 (the race swaps them while the player is in a tunnel).
 
+OUT.anm (beside OUT.act), big-endian: "ANM1", the count of animated meshes (CATALOG's mesh_N.anim:
+tools/scene/world_clock.py); per mesh (16 bytes) its mesh number, frames, points, texture coordinate sets (0:
+they do not change), batches, flags (1: the batches' materials change), the offset of its data: each vertex's
+point (halfwords), with sets each vertex's set, then per frame the points (3 halfwords, output units), the sets
+(2 halfwords), with flag 1 each batch's material, padding to 4, each face's normal (3 bytes, times 127), light on
+its lit side (a byte: the race light, no specular) and normal . centre (a float); the maps and each frame are
+padded to 8.
+
 OUT.afr (read in order, frame after frame), big-endian: "AFR3", frames, first
 frame, the most objects of any frame; per frame its object count (halfword) and
 per object the mesh (halfword; top bit: a delta from the same slot of the frame
@@ -61,6 +69,7 @@ Every output is ROM-derived: build/ only.
 """
 import argparse
 import glob
+import json
 import os
 import struct
 import sys
@@ -278,6 +287,69 @@ def main():
         materials.append(m)
         return material_index[key]
 
+    missing_frames = set()
+
+    def frame_material(h, base):
+        """The material of an animated face's header in a frame (its first frame's when that texture is missing)."""
+        h = tuple(h)
+        if h[0] & 0x4000 and h not in texture_files:
+            missing_frames.add(h)
+            h = base
+        return material(h)
+
+    def corners(m, vs, scale):
+        """A face's corners in output units: positions, and texture coordinates in the material's reduced texels
+        (moved by whole textures to start near 0)."""
+        us = [v[3] / 8.0 for v in vs]; ws = [v[4] / 8.0 for v in vs]
+        if m["textured"]:
+            w, hh = m["small"].shape[1], m["small"].shape[0]
+            us = [u / m["sx"] for u in us]; ws = [v / m["sy"] for v in ws]
+            du = np.floor(min(us) / w) * w; dv = np.floor(min(ws) / hh) * hh
+            us = [u - du for u in us]; ws = [v - dv for v in ws]
+        return [(int(round(v[0] * scale)), int(round(v[1] * scale)), int(round(v[2] * scale)),
+                 int(round(u * 32)), int(round(t * 32))) for v, u, t in zip(vs, us, ws)]
+
+    def anim_faces(fc, anim):
+        """Per frame a face's record: its normal (times 127), its light on the lit side (the race light, no specular)
+        and normal . centre: the renderer's side test then needs no lighting."""
+        out = []
+        for fr in anim:
+            _, normal, corners_k = fr[fc["track"]]
+            n = [int(round(max(-1.0, min(1.0, c)) * 127)) for c in normal]
+            unit = np.array(n, float) / 127.0
+            lit = abs(float(unit @ cc.RACE_LIGHT)) * fc["diffuse"] + fc["ambient"]
+            centre = np.mean([c[:3] for c in corners_k], axis=0)
+            out.append(struct.pack(">3bBf", *n, int(max(0, min(255, lit))), float(unit @ centre)))
+        return out
+
+    def anim_record(vsrc, tracks, frames, faces):
+        """An animated mesh's frames: its points (vertices that move alike) and texture coordinates (likewise),
+        each vertex's point and coordinate set, per frame their values and each batch's material."""
+        points, uvs = {}, {}
+        vmap = [points.setdefault(tuple(c[:3] for c in v), len(points)) for v in vsrc]
+        umap = [uvs.setdefault(tuple(c[3:] for c in v), len(uvs)) for v in vsrc]
+        moving_uv = any(len(set(t)) > 1 for t in uvs)
+        changing = any(len(set(t)) > 1 for t in tracks)
+        assert len(points) < 0x10000 and len(uvs) < 0x10000
+        data = struct.pack(">%dH" % len(vmap), *vmap)
+        if moving_uv:
+            data += struct.pack(">%dH" % len(umap), *umap)
+        data += bytes((-len(data)) % 8)
+        for k in range(frames):
+            for p in points:
+                data += struct.pack(">3h", *p[k])
+            if moving_uv:
+                for t in uvs:
+                    data += struct.pack(">2h", *t[k])
+            if changing:
+                data += struct.pack(">%dH" % len(tracks), *(t[k] for t in tracks))
+            if len(data) % 4:
+                data += bytes(4 - len(data) % 4)
+            data += b"".join(f[k] for f in faces)
+            data += bytes((-len(data)) % 8)   # a frame on 8 bytes: the renderer DMAs it into an aligned buffer
+        return dict(frames=frames, points=len(points), uvs=len(uvs) if moving_uv else 0, batches=len(tracks),
+                    flags=1 if changing else 0, data=data)
+
     blob = bytearray()
     vertex_blob = bytearray()   # last in the file: the N64 reads it from the ROM as it needs it
 
@@ -289,14 +361,21 @@ def main():
     mesh_number = {}
     twins = []      # (mesh, its twin with the windows' tunnel texture)
     skipped = 0
+    anims = []      # the animated meshes' frames (world_clock.py): (mesh number, frames record)
     for source_mesh in sorted(used, key=used.get):
         faces = []
-        for fc in load_mesh(os.path.join(args.objects, "mesh_%d.txt" % source_mesh)):
+        anim_path = os.path.join(args.objects, "mesh_%d.anim" % source_mesh)
+        anim = json.load(open(anim_path)) if not args.trace and os.path.exists(anim_path) else None
+        for fi, fc in enumerate(load_mesh(os.path.join(args.objects, "mesh_%d.txt" % source_mesh))):
             h = fc["h"]
             if h[0] & 0x4000 and h not in texture_files:
                 skipped += 1
                 continue
-            faces.extend(cc.split_long(fc))
+            pieces = cc.split_long(fc)
+            if anim is not None:
+                assert len(pieces) == 1, "an animated face split by its texture coordinates"
+                pieces = [dict(fc, track=fi)]
+            faces.extend(pieces)
         if not faces:
             continue
         variants = [faces]
@@ -304,6 +383,8 @@ def main():
             variants.append([dict(fc, h=TUNNEL) if fc["h"] == WINDOW else fc for fc in faces])
         for variant, faces in enumerate(variants):
             extent = max(abs(c) for fc in faces for v in fc["v"] for c in v[:3])
+            if anim is not None:   # every frame within the 16 bits
+                extent = max(extent, max(abs(c) for fr in anim for f in fr for v in f[2] for c in v[:3]))
             shift = 0
             while extent * (1 << (shift + 1)) < 30000 and shift < 6:  # tiny3d matrices are 16.16
                 shift += 1
@@ -311,12 +392,16 @@ def main():
             decal = decals(faces)
             by_material = {}
             for fc, is_decal in zip(faces, decal):
+                # each frame's material of an animated face (a texture or its lumas change): a batch keeps one a frame
+                track = None if anim is None else tuple(frame_material(fr[fc["track"]][0], fc["h"]) for fr in anim)
                 # one-sided (attribute bit 17 clear): culled from behind, as the arcade does (upstream geo.cpp check_culling)
-                by_material.setdefault((is_decal, material(fc["h"]), 0 if fc["attr"] & 0x20000 else 1), []).append(fc)
+                by_material.setdefault((is_decal, material(fc["h"]), 0 if fc["attr"] & 0x20000 else 1, track), []).append(fc)
             verts = []      # (x, y, z, u, v) in output units
+            vsrc = []       # an animated mesh's: each vertex's (face, corner) and its frames' (x, y, z, u, v)
+            fsrc = []       # an animated mesh's: each face record's source face
             mesh_batches, mesh_faces = [], []
                 # glass last: drawn over what the mesh has drawn behind it
-            for (is_decal, mi, one), flist in sorted(by_material.items(), key=lambda kv: (materials[kv[0][1]]["glass"], kv[0])):
+            for (is_decal, mi, one, track), flist in sorted(by_material.items(), key=lambda kv: (materials[kv[0][1]]["glass"], kv[0])):
                 m = materials[mi]
                 chunk = []
 
@@ -325,29 +410,29 @@ def main():
                         return
                     if len(verts) % 2:
                         verts.append(verts[-1])
+                        if anim is not None:
+                            vsrc.append(vsrc[-1])
                     start, tris, face_first = len(verts), [], len(face_records) + len(mesh_faces)
                     for fc in chunk:
                         base = len(verts) - start
-                        us = [v[3] / 8.0 for v in fc["v"]]; vs = [v[4] / 8.0 for v in fc["v"]]
-                        if m["textured"]:
-                            w, hh = m["small"].shape[1], m["small"].shape[0]
-                            us = [u / m["sx"] for u in us]; vs = [v / m["sy"] for v in vs]
-                            du = np.floor(min(us) / w) * w; dv = np.floor(min(vs) / hh) * hh
-                            us = [u - du for u in us]; vs = [v - dv for v in vs]
-                        for (x, y, z, _, _), u, v in zip(fc["v"], us, vs):
-                            verts.append((int(round(x * scale)), int(round(y * scale)), int(round(z * scale)),
-                                          int(round(u * 32)), int(round(v * 32))))
+                        for c, (x, y, z, u, v) in enumerate(corners(m, fc["v"], scale)):
+                            verts.append((x, y, z, u, v))
+                            if anim is not None:
+                                vsrc.append(tuple(corners(materials[track[k]], fr[fc["track"]][2], scale)[c]
+                                                  for k, fr in enumerate(anim)))
                         n = len(fc["v"])
                         for k in range(1, n - 1):
                             tris.append((base, base + k, base + k + 1))
                         centre = np.mean([v[:3] for v in fc["v"]], axis=0)
+                        if anim is not None:
+                            fsrc.append(fc)
                         mesh_faces.append(struct.pack(">3b3hBBBBHB",
                                                       *(int(round(max(-1.0, min(1.0, c)) * 127)) for c in fc["n"]),
                                                       *(int(round(c * scale)) for c in centre), fc["diffuse"], fc["ambient"],
                                                       fc["spec_control"] if fc["mode"] & 1 else 0, fc["spec_scale"],
                                                       start + base, n))
                     mesh_batches.append((is_decal, mi, one, start, len(verts) - start, tris, face_first,
-                                         len(face_records) + len(mesh_faces) - face_first))
+                                         len(face_records) + len(mesh_faces) - face_first, track))
                     chunk.clear()
                 used_verts = 0
                 for fc in flist:
@@ -357,12 +442,14 @@ def main():
                 flush()
             if len(verts) % 2:
                 verts.append(verts[-1])
+                if anim is not None:
+                    vsrc.append(vsrc[-1])
             vert_off = len(vertex_blob)
             for a, b in zip(verts[0::2], verts[1::2]):
                 vertex_blob += struct.pack(">hhhHhhhHII", a[0], a[1], a[2], 0, b[0], b[1], b[2], 0, 0xFFFFFFFF, 0xFFFFFFFF)
                 vertex_blob += struct.pack(">hhhh", a[3], a[4], b[3], b[4])
             first_batch = len(batches)
-            for is_decal, mi, one, start, nverts, tris, face_first, nfaces in mesh_batches:
+            for is_decal, mi, one, start, nverts, tris, face_first, nfaces, _ in mesh_batches:
                 tri_off = len(blob)
                 for t in tris:
                     blob += bytes(t)
@@ -373,21 +460,27 @@ def main():
                 twins.append((mesh_number[source_mesh], len(meshes)))
             else:
                 mesh_number[source_mesh] = len(meshes)
+            if anim is not None:
+                anims.append((len(meshes), anim_record(vsrc, [b[8] for b in mesh_batches], len(anim),
+                                                       [anim_faces(fc, anim) for fc in fsrc])))
             meshes.append(struct.pack(">HHHHIHH", first_batch, len(mesh_batches), len(face_records), len(mesh_faces),
                                       vert_off, len(verts), shift))
             face_records.extend(mesh_faces)
 
     mat_records = []
     texel_cache = {}
+    colour_cache = {}   # equal colours (ramps and lumas) once: the animations' frames repeat them
     for m in materials:
-        align(8)
-        ramp_off = len(blob)
-        blob += m["ramps"]
+        colours = m["ramps"] + (m["lumas"] if m["textured"] else b"")
+        if colours not in colour_cache:
+            align(8)
+            colour_cache[colours] = len(blob)
+            blob += colours
+        ramp_off = colour_cache[colours]
         texel_off, w, hh, flags, shifts = 0, 0, 0, 0, 0
         if m["textured"]:
             # the reduction (log2 sx, sy): the renderer turns arcade texture offsets (the windows' reflection) into these
             shifts = (int(m["sx"]).bit_length() - 1) << 8 | (int(m["sy"]).bit_length() - 1)
-            blob += m["lumas"]
             small = m["small"]
             w, hh = small.shape[1], small.shape[0]
             texels = bytes((int(small[y, x]) << 4) | int(small[y, x + 1]) for y in range(hh) for x in range(0, w, 2))
@@ -420,6 +513,18 @@ def main():
             out.write(struct.pack(">%dI" % len(catalog), *addresses))
             out.write(struct.pack(">%dH" % len(catalog), *(mesh_number.get(m, 0xFFFF) for m in catalog)))
             out.write(struct.pack(">I", len(twins)) + b"".join(struct.pack(">HH", *t) for t in twins))
+        # The animated meshes' frames, read from the ROM a frame at a time (OUT.anm, beside OUT.act).
+        with open(os.path.splitext(args.output)[0] + ".anm", "wb") as out:
+            at = 8 + 16 * len(anims)
+            records, body = b"", b""
+            for mesh, a in anims:
+                body += bytes((-(at + len(body))) % 8)
+                records += struct.pack(">6HI", mesh, a["frames"], a["points"], a["uvs"], a["batches"], a["flags"],
+                                       at + len(body))
+                body += a["data"]
+            out.write(struct.pack(">4sI", b"ANM1", len(anims)) + records + body)
+        if missing_frames:
+            print("animated faces: %d frame headers without a texture (drawn with their first frame's)" % len(missing_frames))
         print("catalogue: %d instances, %d meshes, %d materials, %d batches, %d faces (skipped %d without a texture), %d KiB"
               % (len(catalog), len(meshes), len(materials), len(batches), len(face_records), skipped,
                  (len(table) + pad + len(blob)) // 1024))

@@ -694,6 +694,14 @@ static struct {
     uint16_t *pals;             /* ACT_RING x max_batches palettes */
     T3DMat4FP *matrices;        /* ACT_RING x max_objects */
     uint8_t *lumas;             /* scratch: a mesh's face lights */
+    /* The animated meshes (convert_actors.py's OUT.anm: the frame-counter animations): their records, their
+     * vertices' points and texture coordinate sets, their faces' sides; a frame is read from the ROM when drawn. */
+    FILE *anim_file;
+    pi_addr_t anim_rom;         /* the file's body in the ROM: a frame is a DMA (fseek and fread cost 2 ms) */
+    uint32_t nanim;
+    struct anim { uint16_t mesh, frames, points, uvs, batches, flags; uint32_t data; uint16_t *map; } *anim;
+    uint16_t *anim_of;          /* per mesh: its animation, 0xffff none */
+    uint8_t *anim_frame;        /* scratch: one frame's data */
 } act;
 
 static amesh_t amesh_at(uint32_t i) {
@@ -703,6 +711,82 @@ static amesh_t amesh_at(uint32_t i) {
 static abatch_t abatch_at(uint32_t i) {
     const uint8_t *p = act.batches + i * 16;
     return (abatch_t){ be16(p), be16(p + 2), be16(p + 4), be16(p + 6), be32(p + 8), be16(p + 12), be16(p + 14) };
+}
+
+static uint32_t anim_head_size(const struct anim *a) {   /* a frame's points, sets and materials, padded to 4 */
+    return (6u * a->points + 4u * a->uvs + ((a->flags & 1) ? 2u * a->batches : 0u) + 3u) & ~3u;
+}
+static uint32_t anim_frame_size(const struct anim *a) {   /* on 8 bytes: the DMA's ROM and RAM ends then agree */
+    return (anim_head_size(a) + 8u * amesh_at(a->mesh).nface + 7u) & ~7u;
+}
+static uint32_t anim_maps_size(const struct anim *a) {
+    return ((uint32_t)amesh_at(a->mesh).nverts * 2u * (a->uvs ? 2u : 1u) + 7u) & ~7u;
+}
+
+static void load_anims(const char *mesh_name) {
+    char name[64];
+    const size_t len = strlen(mesh_name);
+    if (len < 4 || len >= sizeof name) return;
+    memcpy(name, mesh_name, len - 4); strcpy(name + len - 4, ".anm");
+    if (!(act.anim_file = fopen(name, "rb"))) return;
+    act.anim_rom = dfs_rom_addr(strncmp(name, "rom:/", 5) ? name : name + 5);
+    assertf(act.anim_rom, "%s: no ROM address", name);
+    uint8_t h[8];
+    fread(h, 1, 8, act.anim_file);
+    assertf(!memcmp(h, "ANM1", 4), "%s: not an animation file", name);
+    act.nanim = be32(h + 4);
+    act.anim = calloc(act.nanim, sizeof *act.anim);
+    act.anim_of = malloc(act.nmesh * 2);
+    memset(act.anim_of, 0xff, act.nmesh * 2);
+    uint32_t most = 0;
+    for (uint32_t i = 0; i < act.nanim; ++i) {
+        uint8_t r[16];
+        fseek(act.anim_file, 8 + 16 * i, SEEK_SET);
+        fread(r, 1, 16, act.anim_file);
+        struct anim *a = &act.anim[i];
+        *a = (struct anim){ be16(r), be16(r + 2), be16(r + 4), be16(r + 6), be16(r + 8), be16(r + 10), be32(r + 12), NULL };
+        if (a->mesh >= act.nmesh) continue;
+        a->map = malloc(anim_maps_size(a));
+        fseek(act.anim_file, a->data, SEEK_SET);
+        fread(a->map, 1, anim_maps_size(a), act.anim_file);
+        act.anim_of[a->mesh] = (uint16_t)i;
+        if (anim_frame_size(a) > most) most = anim_frame_size(a);
+    }
+    /* Whole cache lines: the DMA invalidates the lines it lands in, which must hold nothing else. */
+    act.anim_frame = memalign(16, (most + 31) & ~15u);
+}
+
+/* Frame f of an animated mesh into a vertex buffer and the mesh's faces: positions, texture coordinates, and each
+ * face's normal, normal . centre and light on its lit side (in `pad`: the build's, for anim_luma); the batches'
+ * materials of that frame (NULL: the batches' own). */
+static const uint16_t *anim_apply(const struct anim *a, const amesh_t *mesh, uint8_t *verts, unsigned f) {
+    /* dma_read leaves the cache alone: no dirty line may be written over the frame, no stale one read for it. */
+    const uint32_t lines = (anim_frame_size(a) + 15u) & ~15u;
+    data_cache_hit_writeback_invalidate(act.anim_frame, lines);
+    dma_read(act.anim_frame, act.anim_rom + a->data + anim_maps_size(a) + f * anim_frame_size(a), anim_frame_size(a));
+    data_cache_hit_invalidate(act.anim_frame, lines);
+    const uint8_t *points = act.anim_frame, *uvs = points + 6u * a->points;
+    for (unsigned v = 0; v < mesh->nverts; ++v) {
+        memcpy(verts + (v >> 1) * 32 + 8 * (v & 1), points + 6u * a->map[v], 6);
+        if (a->uvs) memcpy(verts + (v >> 1) * 32 + 24 + 4 * (v & 1), uvs + 4u * a->map[mesh->nverts + v], 4);
+    }
+    const uint8_t *rec = act.anim_frame + anim_head_size(a);
+    for (unsigned fi = 0; fi < mesh->nface; ++fi, rec += 8) {
+        aface_t *fc = &act.faces[mesh->first_face + fi];
+        fc->n[0] = (int8_t)rec[0]; fc->n[1] = (int8_t)rec[1]; fc->n[2] = (int8_t)rec[2];
+        fc->pad = rec[3];
+        memcpy(&fc->nc, rec + 4, 4);
+    }
+    return (a->flags & 1) ? (const uint16_t *)(uvs + 4u * a->uvs) : NULL;
+}
+
+/* An animated face's light (face_luma without specular): its lit side's, from the build, or its ambient when the
+ * light and the eye are on opposite sides of it. */
+static inline unsigned anim_luma(const aface_t *f, const float Lo[3], const float To[3]) {
+    const float n0 = f->n[0], n1 = f->n[1], n2 = f->n[2];
+    const float dotl = n0 * Lo[0] + n1 * Lo[1] + n2 * Lo[2];
+    const float dotp = f->nc + n0 * To[0] + n1 * To[1] + n2 * To[2];
+    return dotl * dotp < 0 ? f->ambient : f->pad;
 }
 
 static void load_actors(const char *mesh_name) {
@@ -762,6 +846,7 @@ static void load_actors(const char *mesh_name) {
     act.pals = NULL;   /* palettes live with each instance (instance_get) */
     act.matrices = malloc_uncached_aligned(16, ACT_RING * act.max_objects * sizeof(T3DMat4FP) + 16);
     act.lumas = malloc(most_faces + 1);
+    load_anims(mesh_name);
 }
 
 /* The `draw`th draw of a mesh in a frame (NULL: no memory for it): its own vertex copies and palettes,
@@ -776,6 +861,8 @@ struct instance {
     float lit[ACT_VERT_RING][6];    /* the light and depth axis (object space) each buffer was coloured with */
     uint16_t uv[ACT_VERT_RING][2];  /* the reflection offset each buffer's texture coordinates hold (scroll) */
     uint8_t coloured[ACT_VERT_RING];
+    uint8_t frame[ACT_VERT_RING];   /* an animated mesh's frame each buffer holds */
+    uint16_t *mats[ACT_VERT_RING];  /* an animated mesh whose materials change: those each block was recorded with */
 };
 /* The instances' memory: past ACT_BUDGET, those of meshes not drawn in the last two frames go first (the attract
  * draws hundreds of meshes, some of hundreds of vertices, in a few seconds). */
@@ -783,7 +870,8 @@ enum { ACT_BUDGET = 1280 * 1024 };
 static uint32_t act_bytes;
 static void instances_evict_idle(uint32_t frame, uint32_t idle);
 
-static rspq_block_t *record_instance(unsigned mi, const uint8_t *verts, const uint16_t *pals, unsigned npal) {
+static rspq_block_t *record_instance(unsigned mi, const uint8_t *verts, const uint16_t *pals, unsigned npal,
+                                     const uint16_t *mats) {
     const amesh_t mesh = amesh_at(mi);
     rspq_block_begin();
     rdpq_mode_begin();
@@ -802,7 +890,7 @@ static rspq_block_t *record_instance(unsigned mi, const uint8_t *verts, const ui
     const uint16_t *pal = pals;
     for (unsigned bi = 0; bi < mesh.nbatch; ++bi) {
         const abatch_t b = abatch_at(mesh.first_batch + bi);
-        const mat_rec_t mt = mat_read(act.mats, act.data, b.material & 0x3fff);
+        const mat_rec_t mt = mat_read(act.mats, act.data, mats ? mats[bi] : b.material & 0x3fff);
         const int cull = opt.cull || (b.material & ACT_ONE_SIDED) ? T3D_FLAG_CULL_FRONT : 0;
         if (cull != extra_drawflags) {   /* the draw flags again with the next material */
             extra_drawflags = cull;
@@ -870,8 +958,14 @@ static struct instance *instance_get(unsigned mi, unsigned draw, uint32_t frame)
             }
             data_cache_hit_writeback(in->verts[k], one);
             in->pals[k] = memalign(16, npal * 32 + 16);
-            in->block[k] = record_instance(mi, in->verts[k], in->pals[k], npal);
+            in->block[k] = record_instance(mi, in->verts[k], in->pals[k], npal, NULL);
             in->coloured[k] = 0;
+            in->frame[k] = 0;
+            in->mats[k] = NULL;
+            if (act.anim_of && act.anim_of[mi] != 0xffff && (act.anim[act.anim_of[mi]].flags & 1)) {
+                in->mats[k] = malloc(mesh.nbatch * 2);
+                for (unsigned bi = 0; bi < mesh.nbatch; ++bi) in->mats[k][bi] = abatch_at(mesh.first_batch + bi).material & 0x3fff;
+            }
             in->uv[k][0] = in->uv[k][1] = 0;   /* the file's texture coordinates: no reflection offset */
         }
         in->bytes = need;
@@ -895,6 +989,7 @@ static void instances_evict_idle(uint32_t frame, uint32_t idle) {
                 rspq_block_free(in->block[k]);
                 free(in->verts[k]);
                 free(in->pals[k]);
+                free(in->mats[k]);
             }
             act_bytes -= in->bytes;
         }
@@ -1044,7 +1139,30 @@ static void prepare_objects(const render_object_t *objects, unsigned count, cons
          * step of a few degrees, and its faces are most of the cars' colouring. */
         float *lit = in->lit[ring];
         const int scroll = objects[k].scroll && (in->uv[ring][0] != reflection[0] || in->uv[ring][1] != reflection[1]);
-        if (in->coloured[ring] && !scroll) {
+        /* An animated mesh (the frame-counter animations) at another frame than its buffer holds: that frame's
+         * corners and normals, its batches' materials (the block again when a texture changes), coloured again. */
+        const struct anim *an = act.anim_of && objects[k].anim && act.anim_of[mi] != 0xffff ? &act.anim[act.anim_of[mi]] : NULL;
+        const uint16_t *amats = NULL;
+        const int reframe = an && in->frame[ring] != objects[k].frame % an->frames;
+        if (reframe) {
+            const unsigned f = objects[k].frame % an->frames;
+            amats = anim_apply(an, &mesh, in->verts[ring], f);
+            in->frame[ring] = (uint8_t)f;
+            if (amats) {
+                int retex = 0;
+                for (unsigned bi = 0; bi < mesh.nbatch && !retex; ++bi)
+                    retex = mat_read(act.mats, act.data, amats[bi]).texels != mat_read(act.mats, act.data, in->mats[ring][bi]).texels;
+                memcpy(in->mats[ring], amats, mesh.nbatch * 2);
+                if (retex) {
+                    unsigned npal = 0;
+                    for (unsigned bi = 0; bi < mesh.nbatch; ++bi)
+                        npal += (mat_read(act.mats, act.data, amats[bi]).flags & MAT_TEXTURED) != 0;
+                    rspq_block_free(in->block[ring]);
+                    in->block[ring] = record_instance(mi, in->verts[ring], in->pals[ring], npal, amats);
+                }
+            }
+        }
+        if (in->coloured[ring] && !scroll && !reframe) {
             float d = 0;
             for (int c = 0; c < 3; ++c) d = fmaxf(d, fmaxf(fabsf(Lo[c] - lit[c]), fabsf(Z[c] - lit[3 + c])));
             if (d < 6e-5f * fmaxf(1.0f, M[11] * (1.0f / RENDER_RECOLOUR_DEPTH)) || objects[k].light == 3) {
@@ -1054,7 +1172,8 @@ static void prepare_objects(const render_object_t *objects, unsigned count, cons
         }
         for (int c = 0; c < 3; ++c) { lit[c] = Lo[c]; lit[3 + c] = Z[c]; }
         in->coloured[ring] = 1;
-        for (unsigned fi = 0; fi < mesh.nface; ++fi) act.lumas[fi] = face_luma(&faces[fi], Lo, To, Z, L[2]);
+        if (an) for (unsigned fi = 0; fi < mesh.nface; ++fi) act.lumas[fi] = anim_luma(&faces[fi], Lo, To);
+        else for (unsigned fi = 0; fi < mesh.nface; ++fi) act.lumas[fi] = face_luma(&faces[fi], Lo, To, Z, L[2]);
         STAT_MARK(0);
 
         /* Colours: solid faces exactly; textured batches get the palette of
@@ -1063,7 +1182,7 @@ static void prepare_objects(const render_object_t *objects, unsigned count, cons
         uint16_t *pals = in->pals[ring], *pal_first = pals;
         for (unsigned bi = 0; bi < mesh.nbatch; ++bi) {
             const abatch_t b = abatch_at(mesh.first_batch + bi);
-            const mat_rec_t mt = mat_read(act.mats, act.data, b.material & 0x3fff);
+            const mat_rec_t mt = mat_read(act.mats, act.data, an && in->mats[ring] ? in->mats[ring][bi] : b.material & 0x3fff);
             const unsigned f0 = b.first_face - mesh.first_face;
             const uint32_t alpha = mt.flags & MAT_GLASS ? 0x80 : 0xff;
             if (mt.flags & MAT_TEXTURED) {
@@ -1136,6 +1255,9 @@ static void unload_actors(void) {
     free(act.file); free((void *)act.data); free(act.faces);
     free(act.buffers); free(act.instances); free(act.drawn); free(act.last_drawn);
     free_uncached(act.matrices); free(act.lumas);
+    if (act.anim_file) fclose(act.anim_file);
+    for (uint32_t i = 0; i < act.nanim; ++i) free(act.anim[i].map);
+    free(act.anim); free(act.anim_of); free(act.anim_frame);
     memset(&act, 0, sizeof act);
 }
 

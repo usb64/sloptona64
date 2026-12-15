@@ -259,12 +259,14 @@ $(EXPORT)/racecars/instances.txt:
 	$(M2SEGMENT) $(M2IMAGES) 528 --export-native-race-cars $(CURDIR)/$(EXPORT)/racecars
 # The race cars' catalogue, with the standing start's signal (tools/scene/convert_start.py merge) after it.
 # Then the courses' world objects the race chooses a mesh of (tools/scene/world_actors.py; their tables worldN.obj).
-$(EXPORT)/carsignal/instances.txt: tools/scene/convert_start.py tools/scene/world_actors.py $(EXPORT)/racecars/instances.txt \
-    $(EXPORT)/start2/objects.trace $(COURSES:%=$(EXPORT)/world%/sources/objects.txt)
+# Then the frame-counter animations of Advanced and Expert (tools/scene/world_clock.py; their tables clockN.clk).
+$(EXPORT)/carsignal/instances.txt: tools/scene/convert_start.py tools/scene/world_actors.py tools/scene/world_clock.py \
+    $(EXPORT)/racecars/instances.txt $(EXPORT)/start2/objects.trace $(COURSES:%=$(EXPORT)/world%/sources/objects.txt)
 	python3 -I tools/scene/convert_start.py merge $(EXPORT)/racecars $(EXPORT)/start2/models $(EXPORT)/start2/objects.trace \
 	    $(EXPORT)/carsignal
 	@mkdir -p $(GAME_FS)
 	python3 -I tools/scene/world_actors.py $(EXPORT)/carsignal $(COURSES:%=$(EXPORT)/world%) --tables $(GAME_FS)/world
+	python3 -I tools/scene/world_clock.py $(DN)/tools $(EXPORT)/carsignal $(COURSES:%=$(EXPORT)/world%) --tables $(GAME_FS)/clock
 # --tunnel: the windows' twins with Advanced's tunnel texture (from its race's texture RAM).
 $(GAME_FS)/cars.act: tools/scene/convert_actors.py tools/scene/convert_cells.py $(EXPORT)/carsignal/instances.txt $(EXPORT)/video300/palram.bin \
     $(EXPORT)/video2/palram.bin

@@ -13,6 +13,7 @@
 #include "race_start_data.h"
 #include "race_record_data.h"
 #include "intro_scene.h"
+#include "clock_scene.h"
 #include "visibility.h"
 #include "pose.h"
 #include "player_parts.h"
@@ -121,6 +122,46 @@ static void world_load(unsigned course) {
     memcpy(&world_rows, world_data + 4, 4);
 }
 
+/* The course's frame-counter animations (tools/scene/world_clock.py: clockN.clk; upstream clock_actors.h): per group
+ * its condition, cells and window, its frame count and the catalogue index of its animated mesh. */
+static uint8_t *clock_data;
+static unsigned clock_rows;
+static void clock_load(unsigned course) {
+    char name[24];
+    snprintf(name, sizeof name, "rom:/clock%u.clk", course);
+    int size = 0;
+    free(clock_data);
+    clock_rows = 0;
+    if (!(clock_data = asset_load(name, &size))) return;
+    assertf(size >= 8 && !memcmp(clock_data, "CLK1", 4), "%s: not a clock table", name);
+    memcpy(&clock_rows, clock_data + 4, 4);
+    assertf(size >= 8 + 20 * (int)clock_rows, "%s: truncated", name);
+}
+
+/* Each group whose condition holds this tick (render/scene/practice.c practice_clocks), at its frame, in world
+ * coordinates. Coloured when its frame changes (light 3 otherwise: they stand in the world). */
+static unsigned clock_parts(const uint16_t *catalog, unsigned catalog_count, render_object_t *out, unsigned n,
+                            unsigned room) {
+    if (!world_on || !clock_rows) return n;
+    nm_clock_input_t in;
+    if (!nm_clock_scene_input(&in, &race, &presentation, 0, 0, race.shared.visible_cells)) return n;
+    for (unsigned i = 0; i < clock_rows; ++i) {
+        const uint8_t *at = clock_data + 8 + 20 * i;
+        nm_clock_group_t g = { .cond = at[0], .near = at[1], .shift = at[2], .cell_count = at[3] };
+        memcpy(g.cell, at + 4, 4);
+        uint16_t entry;
+        memcpy(&g.window[0], at + 8, 2); memcpy(&g.window[1], at + 10, 2); memcpy(&g.frames, at + 12, 2);
+        memcpy(&entry, at + 14, 2);
+        const int frame = nm_clock_frame(&g, &in);
+        if (frame < 0 || n >= room || entry >= catalog_count || catalog[entry] == 0xffff) continue;
+        out[n].mesh = catalog[entry]; out[n].light = 3; out[n].scroll = 0;
+        out[n].anim = 1; out[n].frame = (uint8_t)frame;
+        memcpy(out[n].matrix, presentation.view, 48);
+        ++n;
+    }
+    return n;
+}
+
 /* The value of a kind (render/scene/practice.c practice_object_variants, practice_object_value): the gantry
  * board's START/CHECK/GOAL from the laps, the spinning top's mesh and the crew's pose from the ticks the cell was
  * near, the screen from the tick, the rank boards from the race's order, the slot machine's reels. */
@@ -158,7 +199,7 @@ static unsigned world_parts(const uint32_t *cells, const uint16_t *catalog, unsi
         if (n >= room || entry >= catalog_count || catalog[entry] == 0xffff) continue;
         /* shortcut: coloured once, from the view it is first drawn in (the side test and specular of that view),
          * where upstream's world pack holds a light per side; light per side if a face seen from behind looks wrong. */
-        out[n].mesh = catalog[entry]; out[n].light = 3; out[n].scroll = 0;
+        out[n].mesh = catalog[entry]; out[n].light = 3; out[n].scroll = 0; out[n].anim = 0;
         if (!placement) memcpy(out[n].matrix, presentation.view, 48);
         else {
             float model[12];
@@ -192,7 +233,7 @@ static unsigned signal_parts(float focus, const uint16_t *catalog, unsigned cata
         memcpy(&address, signal_data + 8 + 4 * at[0], 4);
         const unsigned entry = catalog_entry(address);
         if (n >= room || entry >= catalog_count || catalog[entry] == 0xffff) continue;
-        out[n].mesh = catalog[entry]; out[n].light = 0; out[n].scroll = 0;
+        out[n].mesh = catalog[entry]; out[n].light = 0; out[n].scroll = 0; out[n].anim = 0;
         memcpy(out[n].matrix, at + 1, 48);
         for (unsigned c = 0; c < 4; ++c) {
             out[n].matrix[c * 3] *= k * SIGNAL_NEAR; out[n].matrix[c * 3 + 1] *= k * SIGNAL_NEAR;
@@ -261,6 +302,7 @@ int race_start(const char *root, unsigned course, unsigned gearbox) {
     hud_race_start(&race, math, course, transmission);
     signal_load(course);
     world_load(course);
+    clock_load(course);
     started = 1;
     return 1;
 }
@@ -407,7 +449,7 @@ static unsigned player_parts(const float view[12], const uint16_t *catalog, unsi
         if (part == NM_PLAYER_PART_GLASS) entry = nm_intro_window_models[0];
         if (entry < catalog_count && catalog[entry] != 0xffff && n < room) {
             out[n].mesh = tunnel_mesh(catalog[entry], part == NM_PLAYER_PART_GLASS && tunnel_windows[1]);
-            out[n].light = 0; out[n].scroll = part == NM_PLAYER_PART_GLASS;
+            out[n].light = 0; out[n].scroll = part == NM_PLAYER_PART_GLASS; out[n].anim = 0;
             memcpy(out[n].matrix, matrices[part], 48);
             ++n;
         }
@@ -437,7 +479,7 @@ static unsigned car_parts(const float view[12], float focus, const uint16_t *cat
 #define EMIT(model, mtx) do { \
         const unsigned m_ = (model); \
         if (n < room && m_ < catalog_count && catalog[m_] != 0xffff) { \
-            out[n].mesh = catalog[m_]; out[n].light = 0; out[n].scroll = 0; memcpy(out[n].matrix, (mtx), 48); ++n; } } while (0)
+            out[n].mesh = catalog[m_]; out[n].light = 0; out[n].scroll = 0; out[n].anim = 0; memcpy(out[n].matrix, (mtx), 48); ++n; } } while (0)
     for (unsigned ordinal = 0; ordinal < race.count; ++ordinal) {
         const unsigned i = presentation.detail_order[ordinal];
         const unsigned level = presentation.detail_level[i];
@@ -501,7 +543,7 @@ static unsigned crew_parts(const uint16_t *catalog, unsigned catalog_count, rend
             for (unsigned k = 0; k < NM_PIT_CREW_PARTS; ++k)
                 if (art->sets[set].models[1][k] == crew_draws[i].model) { entry = catalog_entry(art->sets[set].models[0][k]); break; }
         if (entry >= catalog_count || catalog[entry] == 0xffff) continue;
-        out[n].mesh = catalog[entry]; out[n].light = 0; out[n].scroll = 0;
+        out[n].mesh = catalog[entry]; out[n].light = 0; out[n].scroll = 0; out[n].anim = 0;
         memcpy(out[n].matrix, crew_draws[i].matrix, 48);
         ++n;
     }
@@ -533,6 +575,7 @@ void race_frame(render_frame_t *f, const uint16_t *catalog, unsigned catalog_cou
     f->object_count = signal_parts(f->focus, catalog, catalog_count, objects, f->object_count, room);
     f->object_count = world_parts(f->cells, catalog, catalog_count, objects, f->object_count, room);
     f->object_count = crew_parts(catalog, catalog_count, objects, f->object_count, room);
+    f->object_count = clock_parts(catalog, catalog_count, objects, f->object_count, room);
 }
 
 /* The player's car body's place in the world (the free camera turns about it); 0 before a race. */

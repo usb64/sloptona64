@@ -18,6 +18,7 @@ typedef struct {
     uint8_t light;              /* 0: the race's light; 1..2: the frame's lights[light - 1]; 3: the race's light,
                                  * coloured once (an object standing in the world: its colours need not follow the view) */
     uint8_t scroll;             /* 1: its texture shifted by the frame's reflection (the cars' windows) */
+    uint8_t anim, frame;        /* anim 1: an animated mesh (convert_actors.py OUT.anm), drawn at `frame` */
     float matrix[12];
 } render_object_t;
 
