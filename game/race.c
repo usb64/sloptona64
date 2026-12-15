@@ -406,10 +406,10 @@ static unsigned player_parts(const float view[12], const uint16_t *catalog, unsi
  * body (and a crash attachment), window and wheels, shadow. `catalog` maps
  * upstream's model numbers (the race-car export's instances) to actor meshes. */
 #ifndef GAME_LOD_LOW
-#define GAME_LOD_LOW 64.0f
+#define GAME_LOD_LOW 24.0f
 #endif
 #ifndef GAME_LOD_MID
-#define GAME_LOD_MID 150.0f
+#define GAME_LOD_MID 30.0f
 #endif
 #ifndef GAME_LOD_SKIP
 #define GAME_LOD_SKIP 2.5f      /* opponents smaller than this (rows) are not drawn: under 2 pixels on the N64 */
@@ -435,10 +435,12 @@ static unsigned car_parts(const float view[12], float focus, const uint16_t *cat
             !nm_pose_compose(view, body, M)) continue;
         /* The level drawn: the arcade's, lowered by the body's height on screen (rows at the arcade's 384,
          * the body meshes being 1.28 tall at every level). Upstream draws an opponent under 12 rows with the
-         * level-1 body (practice_drawn_level); on a console the cars cost the RDP 15 to 30 ms a frame, so here
-         * an opponent takes level 1 under GAME_LOD_LOW rows, at most level 2 under GAME_LOD_MID, is its
-         * level-1 body alone under GAME_LOD_TINY (a few pixels: the low-poly stand-in) and is left out under
-         * GAME_LOD_SKIP (under 2 pixels, so the pop is barely seen). */
+         * level-1 body (practice_drawn_level). Here an opponent 30 rows tall or more (GAME_LOD_MID, about 19 N64
+         * pixels) keeps the arcade's level, the intro's models (the user's request); under that it is at most
+         * level 2, level 1 under GAME_LOD_LOW, its level-1 body alone under GAME_LOD_TINY (a few pixels: the
+         * low-poly stand-in) and left out under GAME_LOD_SKIP (under 2 pixels, so the pop is barely seen).
+         * Measured over the scripted Beginner race in ares: 0.4 ms of CPU and 0.4 of RDP a frame more than
+         * the old 150/64-row caps, which drew a car a quarter of the screen tall at level 2. */
         unsigned drawn = level;
         const float rows = M[11] > 0.1f ? 1.28f * focus / M[11] : 1e9f;
         if (i && rows < GAME_LOD_SKIP) continue;

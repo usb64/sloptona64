@@ -956,6 +956,9 @@ static void reflection_shift(uint8_t *verts, const amesh_t *mesh, const uint16_t
 static rspq_block_t *obj_block[RENDER_MAX_OBJECTS];   /* per object: its block (NULL: not drawn) */
 static unsigned obj_count;
 
+#ifndef RENDER_RECOLOUR_DEPTH
+#define RENDER_RECOLOUR_DEPTH 8.0f
+#endif
 static void prepare_objects(const render_object_t *objects, unsigned count, const float m[12], const float eye[3],
                             uint32_t frame, const float lights[2][3], const uint16_t reflection[2]) {
     obj_count = 0;
@@ -1019,13 +1022,15 @@ static void prepare_objects(const render_object_t *objects, unsigned count, cons
         act.last_drawn[mi] = frame;
         /* The buffer's colours still hold when the light and the depth axis have turned less than about half a
          * degree in the object since it was coloured (a parked car, a prop, a car running straight): its faces'
-         * light changes by under 2 of 256 levels. */
+         * light changes by under 2 of 256 levels. Farther than RENDER_RECOLOUR_DEPTH (a car about 34 of the
+         * arcade's 384 rows tall) the angle allowed grows with the distance: a car a few pixels tall shows no
+         * step of a few degrees, and its faces are most of the cars' colouring. */
         float *lit = in->lit[ring];
         const int scroll = objects[k].scroll && (in->uv[ring][0] != reflection[0] || in->uv[ring][1] != reflection[1]);
         if (in->coloured[ring] && !scroll) {
             float d = 0;
             for (int c = 0; c < 3; ++c) d = fmaxf(d, fmaxf(fabsf(Lo[c] - lit[c]), fabsf(Z[c] - lit[3 + c])));
-            if (d < 6e-5f || objects[k].light == 3) {
+            if (d < 6e-5f * fmaxf(1.0f, M[11] * (1.0f / RENDER_RECOLOUR_DEPTH)) || objects[k].light == 3) {
                 obj_block[k] = in->block[ring];
                 continue;
             }
