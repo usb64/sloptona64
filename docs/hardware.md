@@ -91,8 +91,9 @@ and ends on one table, four blocks of option by place:
 The options: base (the game as it is), cull all (every scenery face and the
 cars' faces culled from behind: the most hidden faces could save, though the
 picture loses two-sided faces), half scr (half the pixels: what a
-lower 3D resolution could save), no world (the course's chosen objects and the pit
-crew left out: what plan #20 and #11 cost), no objs (every object left out: what
+lower 3D resolution could save), one tex (textured as usual, but no 3D texture's
+texels loaded after the first: what those loads cost, the most grouping them
+could save; the picture is wrong on purpose), no objs (every object left out: what
 simpler cars could save at most). Where frame ms is well above both
 RDP and CPU, the two are waiting for each other (plan #27): wait ms says how much
 of it the CPU spends waiting. **One photo of the table** is all it needs.

@@ -374,6 +374,9 @@ static void set_render_tile(const mat_rec_t *m, int palette) {
 }
 
 /* Material m, with palette `pal` (textured) from the palettes up to `pal_end`. */
+/* opt.one_texture: whether the one texture load it allows has been recorded since the option was set. */
+static int one_loaded;
+
 static void use_material(draw_state_t *st, const mat_rec_t *mp, int modulate, const uint16_t *pal,
                          const uint16_t *pal_end) {
     mat_rec_t m = *mp;
@@ -420,7 +423,8 @@ static void use_material(draw_state_t *st, const mat_rec_t *mp, int modulate, co
         .s = { .repeats = REPEAT_INFINITE, .mirror = (m.flags & MAT_MIRROR_S) != 0 },
         .t = { .repeats = REPEAT_INFINITE, .mirror = (m.flags & MAT_MIRROR_T) != 0 },
     };
-    if (st->material != m.texels) {
+    if (st->material != m.texels && !(opt.one_texture && one_loaded)) {
+        one_loaded = opt.one_texture;
 #ifndef RENDER_ONE_TEXTURE
         if (m.tex) {
             /* The load as recorded (texture_block), which leaves TILE0 alone: its descriptor here,
@@ -496,8 +500,10 @@ static void use_set(draw_state_t *st, unsigned s, const uint16_t *pals) {
         const int pitch = ((m.w / 2) + 7) & ~7;
         int at = -1;
         for (unsigned j = 0; j < i; ++j) if (loaded[j] == m.texels) at = addr[j];
+        if (opt.one_texture && one_loaded) at = 0;   /* no load: whatever TMEM holds */
         loaded[i] = m.texels;
         if (at < 0) {
+            one_loaded = opt.one_texture;
             addr[i] = tmem;
             tmem += pitch * m.h;
             surface_t surf = surface_make_linear((void *)m.texels, FMT_CI4, m.w, m.h);
@@ -1550,8 +1556,9 @@ void render_set_options(const render_options_t *o) {
     /* The z-buffer and the filter are in the recorded blocks: those go, to be
      * recorded again as they are next drawn. */
     const int rerecord = o->no_zbuf != opt.no_zbuf || o->point_filter != opt.point_filter ||
-                         o->no_textures != opt.no_textures || o->cull != opt.cull ||
+                         o->no_textures != opt.no_textures || o->one_texture != opt.one_texture || o->cull != opt.cull ||
                          o->cull_scenery != opt.cull_scenery;
+    if (o->one_texture != opt.one_texture) one_loaded = 0;
     opt = *o;
     opt_near = o->near > 0 ? o->near : RENDER_NEAR;
     opt_far = o->far > 0 ? o->far : 800.0f;
