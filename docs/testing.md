@@ -47,6 +47,27 @@ so an ares with an older settings file needs
 with ares `dd73766` (6 November 2026), Mesa's software Vulkan driver for
 paraLLEl-RDP.
 
+### Estimating RDP time
+
+ares draws instantly, so the RDP counters read 0. `tools/ares/rdp-cost.patch`
+(applied after the SDL3 patch: `git apply`, then rebuild) counts each
+command list's work: pixels by cycle mode, triangles, rectangles, texture
+and palette loads. Two environment variables use it:
+
+- `ARES_RDP_COST=1` prints `RDPCOST c0 … c9` each time the game clears the
+  busy counter (once a frame).
+- `ARES_RDP_COEF="w0 … w9"` makes the busy counter read the weighted sum, in
+  RDP cycles, so the game's "RDP" figures become estimates.
+
+The weights come from the console benchmark (`make` the bench ROM, as in
+`hardware.md`). Run it in ares with `ARES_RDP_COST=1 … --until "BENCH done"`,
+then `tools/rdp_cost_fit.py LOG tools/ares/console-bench-2026-12-15.csv`
+fits them to the console's "RDP busy" rows and prints the `ARES_RDP_COEF`
+line. Fit to the 15 December photo: 1.4 ms rms, 1.7 ms leave-one-out, on
+frames of 17–27 ms. Use it to rank changes, not as a measurement: the sky's
+copy-mode cost is set by one option (half screen) only, and the palette
+term stands in for all material switches. Refit after each console bench.
+
 For playtesting on a desktop, any accurate low-level emulator works (ares,
 simple64, gopher64); high-level (HLE) emulators do not run tiny3d's
 microcode.
