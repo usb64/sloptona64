@@ -1,0 +1,64 @@
+# Wednesday console checklist
+
+Three ROMs, all USA, built from commit `2223439` into `out/` (sent to you, not in git):
+
+| ROM | What it is |
+|---|---|
+| `sloptona64-usa.z64` | the game |
+| `sloptona64-bench-usa.z64` | the benchmark: boots straight into it, no pad needed, about 2 minutes |
+| `sloptona64-profile-usa.z64` | the game with the CPU profiler: its report comes up about 40 s into a race |
+
+What's new since your last console session: sound at 22,050 Hz, far opponents
+coast between full steps, near cars at intro detail, the bench's "one tex" row
+(replaces "no world"), and a memory fix for back-to-back races.
+
+## 1. Benchmark (most important)
+- [ ] Run `sloptona64-bench-usa.z64` and leave it until the table appears.
+- [ ] **One photo of the final table.** It recalibrates my ares estimate, and its
+      "one tex" row tells me whether grouping textures is worth doing.
+
+## 2. Profile
+- [ ] `sloptona64-profile-usa.z64`, **Beginner**: drive normally until the profile
+      screen comes up (about 40 s). **Photo.**
+- [ ] The same on **Advanced**. **Photo.**
+
+## 3. Speed in the game (`sloptona64-usa.z64`)
+Z+START shows the report; Z+START again hides it.
+- [ ] Beginner: report photos at the start line and mid-lap.
+- [ ] Advanced: the same two photos.
+- [ ] Expert: the same two photos.
+- [ ] Your impression of a full race: does it feel like a steady 25–30 fps?
+      Where does it drop (a timestamp or the spot on the course)?
+- [ ] Note the "ticks dropped" line at the end of a race, if you can.
+
+## 4. Things that changed: do they look and sound right?
+- [ ] **Sound at 22,050 Hz.** Music, engine and effects: anything dull, crackly,
+      or lagging? (A slight loss of the very top treble is expected.)
+- [ ] **Near opponents' cars** now use the intro models: do they look right
+      close up? Any popping as cars change detail with distance?
+- [ ] **Far opponents.** Do cars far ahead or behind ever move oddly (sliding,
+      jumping) when you catch up to them?
+- [ ] **Back-to-back races.** Run 3 or more races in a row without resetting,
+      through the results screen each time. Any crash or missing art?
+
+## 5. Earlier fixes still waiting for a console look
+- [ ] Seams in the road
+- [ ] Beginner: stand windows (lights over the audience)
+- [ ] Flickering signs and roadside objects
+- [ ] Advanced: tunnel and road lighting
+- [ ] Engine rumble (sound)
+- [ ] Mirror sky reflections
+- [ ] Rumble Pak in controller 1 (crashes, wall hits, skids)
+- [ ] START pauses mid-race, START resumes
+- [ ] Car-select and "start your engines" backgrounds fill the screen (no border)
+- [ ] Start signal and GO on Advanced and Expert
+- [ ] Cars no longer sink into the road
+- [ ] Beginner: take a pit stop. Is the crew there?
+
+## 6. Still open
+- [ ] **Expert: broken buildings.** A photo of the spot, or a timestamp in a
+      video, so I can match it against the arcade.
+
+## Also useful
+- Console region (NTSC or PAL) and cartridge model.
+- A photo of any crash screen.

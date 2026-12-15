@@ -10,3 +10,4 @@ assets/
 *.7z
 __pycache__/
 *.eeprom
+out/
