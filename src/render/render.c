@@ -630,6 +630,7 @@ static rspq_block_t *record_cell(uint32_t first, uint32_t count, const uint8_t *
  * frames' worth, the RSP reading one while the CPU colours the other), so
  * only the colours are written. */
 typedef struct { uint16_t first_batch, nbatch, first_face, nface; uint32_t vert_off; uint16_t nverts, shift; } amesh_t;
+enum { ACT_ONE_SIDED = 0x4000 };   /* batch material bit 14: one-sided faces (convert_actors.py) */
 typedef struct { uint16_t material, first_vert, nverts, ntris; uint32_t tri_off; uint16_t first_face, nface; } abatch_t;
 typedef struct {
     int8_t n[3];                /* normal, times 127 (the lighting's vectors carry the 1/127) */
@@ -786,14 +787,21 @@ static rspq_block_t *record_instance(unsigned mi, const uint8_t *verts, const ui
     rdpq_mode_end();
     draw_state_t st = DRAW_STATE_INIT;
     int in_decal = 0;
-    /* Every face of the actors winds the same way about its normal (checked over the race cars' 21319), so
+    /* Every face of the actors winds the same way about its normal (checked over the catalogue's 29637), so
      * the side facing away can be culled: tiny3d's "front" under this projection (in ares, CULL_BACK leaves
-     * the cars' insides and CULL_FRONT the picture as it was). */
+     * the cars' insides and CULL_FRONT the picture as it was). One-sided batches (bit 14) always, as the arcade
+     * does; every batch with opt.cull. */
     extra_drawflags = opt.cull ? T3D_FLAG_CULL_FRONT : 0;
     const uint16_t *pal = pals;
     for (unsigned bi = 0; bi < mesh.nbatch; ++bi) {
         const abatch_t b = abatch_at(mesh.first_batch + bi);
-        const mat_rec_t mt = mat_read(act.mats, act.data, b.material & 0x7fff);
+        const mat_rec_t mt = mat_read(act.mats, act.data, b.material & 0x3fff);
+        const int cull = opt.cull || (b.material & ACT_ONE_SIDED) ? T3D_FLAG_CULL_FRONT : 0;
+        if (cull != extra_drawflags) {   /* the draw flags again with the next material */
+            extra_drawflags = cull;
+            if (st.mode == 3) t3d_state_set_alpha_to_tile(false);
+            st.mode = -1;
+        }
         /* Decals (faces on other faces: liveries) after the rest of the mesh,
          * where the depth equals what is there. */
         const int decal = (b.material & 0x8000) != 0;
@@ -828,7 +836,7 @@ static struct instance *instance_get(unsigned mi, unsigned draw, uint32_t frame)
         const size_t one = (size_t)mesh.nverts * 16;
         unsigned npal = 0;
         for (unsigned bi = 0; bi < mesh.nbatch; ++bi)
-            npal += (mat_read(act.mats, act.data, abatch_at(mesh.first_batch + bi).material & 0x7fff).flags & MAT_TEXTURED) != 0;
+            npal += (mat_read(act.mats, act.data, abatch_at(mesh.first_batch + bi).material & 0x3fff).flags & MAT_TEXTURED) != 0;
         const uint32_t need = ACT_VERT_RING * ((uint32_t)one + npal * 32 + 16 + mesh.nbatch * 160u + 512);
         if (act_bytes + need > ACT_BUDGET || !heap_has(need)) instances_evict_idle(frame, 2);
         if (!heap_has(need)) return NULL;
@@ -916,7 +924,7 @@ static int reflection_st(uint16_t offset, unsigned shift, unsigned size) {
 static void reflection_shift(uint8_t *verts, const amesh_t *mesh, const uint16_t had[2], const uint16_t want[2]) {
     for (unsigned bi = 0; bi < mesh->nbatch; ++bi) {
         const abatch_t b = abatch_at(mesh->first_batch + bi);
-        const mat_rec_t mt = mat_read(act.mats, act.data, b.material & 0x7fff);
+        const mat_rec_t mt = mat_read(act.mats, act.data, b.material & 0x3fff);
         if (!(mt.flags & MAT_TEXTURED)) continue;
         const int ds = reflection_st(want[0], mt.sx_shift, mt.w) - reflection_st(had[0], mt.sx_shift, mt.w);
         const int dt = reflection_st(want[1], mt.sy_shift, mt.h) - reflection_st(had[1], mt.sy_shift, mt.h);
@@ -1027,7 +1035,7 @@ static void draw_objects(const render_object_t *objects, unsigned count, const f
         uint16_t *pals = in->pals[ring], *pal_first = pals;
         for (unsigned bi = 0; bi < mesh.nbatch; ++bi) {
             const abatch_t b = abatch_at(mesh.first_batch + bi);
-            const mat_rec_t mt = mat_read(act.mats, act.data, b.material & 0x7fff);
+            const mat_rec_t mt = mat_read(act.mats, act.data, b.material & 0x3fff);
             const unsigned f0 = b.first_face - mesh.first_face;
             if (mt.flags & MAT_TEXTURED) {
                 unsigned top = 1;

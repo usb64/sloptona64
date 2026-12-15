@@ -29,7 +29,7 @@ OUT.act, big-endian: "ACT2", counts of materials, meshes, batches, faces,
 the offset of the vertex section; material records (as convert_cells.py), mesh records
 (first batch, batches, first face, faces, vertex offset, vertices, scale
 shift), batch records (material, top bit set for decals: faces on an earlier
-face, drawn after the rest in decal depth mode; first vertex, vertices, triangles,
+face, drawn after the rest in decal depth mode; bit 14 for one-sided faces, culled from behind; first vertex, vertices, triangles,
 triangle offset, first face, faces), face records (16 bytes: the normal in
 1/127, the centre in the mesh's units, diffuse, ambient, specular control and
 scale, first vertex, vertices); padding to 16; blob; the vertex section
@@ -75,7 +75,7 @@ def load_mesh(path):
         if p[0] == "mode":
             mode = int(p[1])
         elif p[0] == "face":
-            cur = {"mode": mode, "h": tuple(map(int, p[3:7])), "n": np.array(list(map(float, p[7:10]))),
+            cur = {"mode": mode, "attr": int(p[2]), "h": tuple(map(int, p[3:7])), "n": np.array(list(map(float, p[7:10]))),
                    "diffuse": int(p[10]), "ambient": int(p[11]), "spec_control": int(p[12]),
                    "spec_scale": int(p[13]), "v": []}
             faces.append(cur)
@@ -273,10 +273,11 @@ def main():
         decal = decals(faces)
         by_material = {}
         for fc, is_decal in zip(faces, decal):
-            by_material.setdefault((is_decal, material(fc["h"])), []).append(fc)
+            # one-sided (attribute bit 17 clear): culled from behind, as the arcade does (upstream geo.cpp check_culling)
+            by_material.setdefault((is_decal, material(fc["h"]), 0 if fc["attr"] & 0x20000 else 1), []).append(fc)
         verts = []      # (x, y, z, u, v) in output units
         mesh_batches, mesh_faces = [], []
-        for (is_decal, mi), flist in sorted(by_material.items()):
+        for (is_decal, mi, one), flist in sorted(by_material.items()):
             m = materials[mi]
             chunk = []
 
@@ -306,7 +307,7 @@ def main():
                                                   *(int(round(c * scale)) for c in centre), fc["diffuse"], fc["ambient"],
                                                   fc["spec_control"] if fc["mode"] & 1 else 0, fc["spec_scale"],
                                                   start + base, n))
-                mesh_batches.append((is_decal, mi, start, len(verts) - start, tris, face_first,
+                mesh_batches.append((is_decal, mi, one, start, len(verts) - start, tris, face_first,
                                      len(face_records) + len(mesh_faces) - face_first))
                 chunk.clear()
             used_verts = 0
@@ -322,11 +323,12 @@ def main():
             vertex_blob += struct.pack(">hhhHhhhHII", a[0], a[1], a[2], 0, b[0], b[1], b[2], 0, 0xFFFFFFFF, 0xFFFFFFFF)
             vertex_blob += struct.pack(">hhhh", a[3], a[4], b[3], b[4])
         first_batch = len(batches)
-        for is_decal, mi, start, nverts, tris, face_first, nfaces in mesh_batches:
+        for is_decal, mi, one, start, nverts, tris, face_first, nfaces in mesh_batches:
             tri_off = len(blob)
             for t in tris:
                 blob += bytes(t)
-            batches.append(struct.pack(">HHHHIHH", mi | (0x8000 if is_decal else 0), start, nverts, len(tris),
+            assert mi < 0x4000
+            batches.append(struct.pack(">HHHHIHH", mi | (0x8000 if is_decal else 0) | (0x4000 if one else 0), start, nverts, len(tris),
                                        tri_off, face_first, nfaces))
         mesh_number[source_mesh] = len(meshes)
         meshes.append(struct.pack(">HHHHIHH", first_batch, len(mesh_batches), len(face_records), len(mesh_faces),

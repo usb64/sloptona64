@@ -701,12 +701,12 @@ static void run_race(int course, int watch, unsigned transmission) {
                        (unsigned long)(TIMER_MICROS(render_stat_time[1]) / window_frames),
                        (unsigned long)(TIMER_MICROS(render_stat_time[2]) / window_frames),
                        (unsigned long)(TIMER_MICROS(render_stat_time[3]) / window_frames));
-                extern uint64_t render_stat_spec, render_stat_overlay;
+                extern uint64_t render_stat_overlay;
                 extern unsigned render_stat_batches, render_stat_tris;
-                debugf("STATS per frame: specular %lu us, overlay (HUD) %lu us, spec batches %u\n",
-                       (unsigned long)(TIMER_MICROS(render_stat_spec) / window_frames),
-                       (unsigned long)(TIMER_MICROS(render_stat_overlay) / window_frames), render_stat_batches / window_frames);
-                render_stat_spec = render_stat_overlay = 0; render_stat_batches = render_stat_tris = 0;
+                debugf("STATS per frame: overlay (HUD) %lu us, batches %u, triangles %u\n",
+                       (unsigned long)(TIMER_MICROS(render_stat_overlay) / window_frames), render_stat_batches / window_frames,
+                       render_stat_tris / window_frames);
+                render_stat_overlay = 0; render_stat_batches = render_stat_tris = 0;
                 render_stat_time[0] = render_stat_time[1] = render_stat_time[2] = render_stat_time[3] = 0;
             }
 #endif
