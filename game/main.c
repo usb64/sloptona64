@@ -535,9 +535,18 @@ static void run_race(int course, int watch, unsigned transmission) {
 #if defined(GAME_SAMPLE) && !defined(GAME_SAMPLE_ALL)
             sampler_active = 1;   /* the simulation alone (GAME_SAMPLE_ALL: the whole race from the green light) */
 #endif
+#ifdef GAME_SIM_BENCH
+            static uint64_t sim_ticks;   /* the simulation alone: GAME_SIM_BENCH ticks of the script, timed */
+            const uint64_t sim_t0 = get_ticks();
+#endif
             const int r = race_tick(&input);
             input.shift = 0;   /* a press shifts once, on the frame's first tick */
             ++simulated;
+#ifdef GAME_SIM_BENCH
+            sim_ticks += get_ticks() - sim_t0;
+            if (simulated == GAME_SIM_BENCH)
+                debugf("SIMBENCH %.3f ms a tick over %u ticks\n", TIMER_MICROS(sim_ticks) / 1000.0 / GAME_SIM_BENCH, GAME_SIM_BENCH);
+#endif
 #if defined(GAME_SAMPLE) && !defined(GAME_SAMPLE_ALL)
             sampler_active = 0;
 #endif

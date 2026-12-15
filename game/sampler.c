@@ -16,6 +16,9 @@
 #define BUCKETS 65536           /* 2 MiB of code from 0x80000000 */
 static uint32_t *counts;
 static uint32_t samples, outside;
+/* Samples inside memset or memcpy, counted again at their caller (ra: both are leaf functions). */
+enum { CALLERS = 256 };
+static uint32_t caller_at[CALLERS], caller_n[CALLERS];
 volatile int sampler_active;
 
 static void sample(int ovfl) {
@@ -25,6 +28,13 @@ static void sample(int ovfl) {
     /* The interrupted context: libdragon's frame (inthandler.S), EPC at 312. */
     const uint32_t epc = *(const uint32_t *)((const uint8_t *)interrupt_exception_frame + 312);
     const uint32_t at = (epc - 0x80000000u) >> BUCKET_SHIFT;
+    const uint32_t set = (uint32_t)(uintptr_t)memset, cpy = (uint32_t)(uintptr_t)memcpy;
+    if ((epc >= set && epc < set + 0x120) || (epc >= cpy && epc < cpy + 0x380)) {   /* their sizes here (nm -S) */
+        const uint32_t ra = *(const uint32_t *)((const uint8_t *)interrupt_exception_frame + 32 + 31 * 8 + 4);   /* reg_block_t at +32, as EPC at 312 */
+        unsigned i = (ra >> 2) % CALLERS;
+        while (caller_at[i] && caller_at[i] != ra) i = (i + 1) % CALLERS;
+        caller_at[i] = ra; ++caller_n[i];   /* shortcut: assumes fewer than 256 distinct callers */
+    }
     if (at < BUCKETS) ++counts[at]; else ++outside;
     ++samples;
 }
@@ -99,6 +109,8 @@ void sampler_dump(void) {
     sampler_active = 0;
     group();
     debugf("SAMPLER samples=%lu outside=%lu\n", (unsigned long)samples, (unsigned long)outside);
+    for (unsigned i = 0; i < CALLERS; ++i)
+        if (caller_n[i] * 500u >= samples) debugf("SAMPLER caller %08lx %lu\n", (unsigned long)caller_at[i], (unsigned long)caller_n[i]);
     for (unsigned rank = 0; rank < 60; ++rank) {
         unsigned best = 0;
         for (unsigned i = 1; i < BUCKETS; ++i) if (counts[i] > counts[best]) best = i;
