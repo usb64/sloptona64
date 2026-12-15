@@ -79,22 +79,23 @@ straight into the benchmark (no pad needed, about two minutes on a console).
 It stops the race at five places: Beginner's grid and mid-lap (the arcade's
 own run, replayed), Expert's grid and tick 700 (the bridge and its buildings),
 Advanced's grid. At each it draws the same frame 30 times under each option
-and ends on one table, three blocks of option by place:
+and ends on one table, four blocks of option by place:
 
 | block | what |
 |---|---|
 | frame ms | time from one frame to the next |
 | RDP busy ms | the RDP's busy counter (0 in ares, which does not model it) |
 | CPU ms | building and submitting the frame, its waits left out |
+| wait ms | the CPU's waits: for a free framebuffer, or for the RDP to finish a frame it needs back |
 
 The options: base (the game as it is), cull all (every scenery face and the
 cars' faces culled from behind: the most hidden faces could save, though the
-picture loses two-sided faces), car cull, half scr (half the pixels: what a
+picture loses two-sided faces), half scr (half the pixels: what a
 lower 3D resolution could save), no world (the course's chosen objects and the pit
 crew left out: what plan #20 and #11 cost), no objs (every object left out: what
-simpler cars could save at most), far 400 (half the draw distance). Where frame ms is well above both
-RDP and CPU, the two are waiting for each other: running them side by side
-(plan #27) would gain that gap. **One photo of the table** is all it needs.
+simpler cars could save at most). Where frame ms is well above both
+RDP and CPU, the two are waiting for each other (plan #27): wait ms says how much
+of it the CPU spends waiting. **One photo of the table** is all it needs.
 
 ## What to report
 

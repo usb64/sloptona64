@@ -950,13 +950,22 @@ static void reflection_shift(uint8_t *verts, const amesh_t *mesh, const uint16_t
 #define RENDER_OBJECT_DEPTH_OFFSET (-6)
 #endif
 
-static void draw_objects(const render_object_t *objects, unsigned count, const float m[12], const float eye[3],
-                         uint32_t frame, const float lights[2][3], const uint16_t reflection[2]) {
+/* The objects in two halves (#27): prepare_objects lights and colours them before the frame waits for a
+ * framebuffer, so the CPU works while the RDP finishes the last frame; submit_objects queues them after the
+ * scenery. */
+static rspq_block_t *obj_block[RENDER_MAX_OBJECTS];   /* per object: its block (NULL: not drawn) */
+static unsigned obj_count;
+
+static void prepare_objects(const render_object_t *objects, unsigned count, const float m[12], const float eye[3],
+                            uint32_t frame, const float lights[2][3], const uint16_t reflection[2]) {
+    obj_count = 0;
     if (!count) return;
 #ifdef RENDER_STATS
     uint64_t stat_t = get_ticks();
 #endif
     if (count > act.max_objects) count = act.max_objects;
+    memset(obj_block, 0, count * sizeof *obj_block);
+    obj_count = count;
     /* The vertex buffers of two frames ago must be free. */
     const unsigned ring = frame % ACT_VERT_RING, slot = frame % ACT_RING;
     if (frame >= ACT_VERT_RING) {
@@ -971,7 +980,6 @@ static void draw_objects(const render_object_t *objects, unsigned count, const f
     for (int a = 0; a < 3; ++a) Lv[a] = m[a] * RACE_LIGHT[0] + m[3 + a] * RACE_LIGHT[1] + m[6 + a] * RACE_LIGHT[2];
 
     T3DMat4FP *mats = act.matrices + slot * act.max_objects;
-    t3d_state_set_depth_offset(RENDER_OBJECT_DEPTH_OFFSET);
     for (unsigned k = 0; k < count; ++k) {
         const unsigned mi = objects[k].mesh;
         if (mi >= act.nmesh) continue;
@@ -1018,9 +1026,7 @@ static void draw_objects(const render_object_t *objects, unsigned count, const f
             float d = 0;
             for (int c = 0; c < 3; ++c) d = fmaxf(d, fmaxf(fabsf(Lo[c] - lit[c]), fabsf(Z[c] - lit[3 + c])));
             if (d < 6e-5f || objects[k].light == 3) {
-                t3d_matrix_push(&mats[k]);
-                rspq_block_run(in->block[ring]);
-                t3d_matrix_pop(1);
+                obj_block[k] = in->block[ring];
                 continue;
             }
         }
@@ -1060,15 +1066,27 @@ static void draw_objects(const render_object_t *objects, unsigned count, const f
         if (pals > pal_first) data_cache_hit_writeback(pal_first, (pals - pal_first) * 2);
         STAT_MARK(1);
 
-        t3d_matrix_push(&mats[k]);
-        rspq_block_run(in->block[ring]);
-        t3d_matrix_pop(1);
+        obj_block[k] = in->block[ring];
 #ifdef RENDER_STATS
         render_stat_batches += mesh.nbatch;
 #endif
-        STAT_MARK(2);
+    }
+}
+
+static void submit_objects(uint32_t frame) {
+#ifdef RENDER_STATS
+    uint64_t stat_t = get_ticks();
+#endif
+    T3DMat4FP *mats = act.matrices + frame % ACT_RING * act.max_objects;
+    t3d_state_set_depth_offset(RENDER_OBJECT_DEPTH_OFFSET);
+    for (unsigned k = 0; k < obj_count; ++k) {
+        if (!obj_block[k]) continue;
+        t3d_matrix_push(&mats[k]);
+        rspq_block_run(obj_block[k]);
+        t3d_matrix_pop(1);
     }
     t3d_state_set_depth_offset(0);
+    STAT_MARK(2);
 }
 
 /* ---- The frame ------------------------------------------------------------- */
@@ -1343,7 +1361,10 @@ void render_begin(const render_frame_t *f) {
     for (int c = 0; c < 3; ++c) eye[c] = -(m[c * 3 + 0] * m[9] + m[c * 3 + 1] * m[10] + m[c * 3 + 2] * m[11]);
 
     counts = (render_counts_t){ 0 };
-    const uint64_t w0 = get_ticks();
+    const uint64_t p0 = get_ticks();
+    const uint16_t reflection[2] = { f->reflection_s, f->reflection_t };
+    if (!opt.no_objects) prepare_objects(f->objects, f->object_count, m, eye, frame_count, f->lights, reflection);
+    const uint64_t w0 = get_ticks(), prepared = w0 - p0 - counts.wait_ticks, w0_wait = counts.wait_ticks;
     surface_t *fb = display_get();
     counts.wait_ticks += get_ticks() - w0;
     rdpq_attach(fb, display_get_zbuf());
@@ -1390,7 +1411,7 @@ void render_begin(const render_frame_t *f) {
     } else draw_sky(f->sky_heading5, f->sky_scroll);
     PASS_MARK(1);
     uint64_t seg = get_ticks(), seg_wait = counts.wait_ticks;
-    counts.cpu_ticks[0] = seg - w0 - counts.wait_ticks;
+    counts.cpu_ticks[0] = seg - w0 - (counts.wait_ticks - w0_wait);
     /* The CPU's time in a part of the frame, without its waits. */
 #define SEGMENT(i) do { const uint64_t n_ = get_ticks(); counts.cpu_ticks[i] = n_ - seg - (counts.wait_ticks - seg_wait); \
                         seg = n_; seg_wait = counts.wait_ticks; } while (0)
@@ -1460,12 +1481,12 @@ void render_begin(const render_frame_t *f) {
     /* The objects: per object a matrix and its recorded block, run directly
      * (blocks called from a block being recorded cost rdpq a new buffer each). */
     if (!opt.no_objects) {
-        const uint16_t reflection[2] = { f->reflection_s, f->reflection_t };
-        draw_objects(f->objects, f->object_count, m, eye, frame_count, f->lights, reflection);
+        submit_objects(frame_count);
         counts.objects = f->object_count;
     }
     PASS_MARK(3);
     SEGMENT(2);
+    counts.cpu_ticks[2] += prepared;
     rspq_block_begin();
 #ifdef RENDER_STATS
     const uint64_t s1 = get_ticks();

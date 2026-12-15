@@ -897,35 +897,34 @@ static int run_warning(void) { return 0; }
  * fixed ticks (Beginner: the arcade's own run replayed; Expert and Advanced: the player held still on the grid, or
  * accelerating straight on) and its frame drawn BENCH_FRAMES times per option, after BENCH_WARM unmeasured ones
  * (cells loaded, blocks recorded). frame: the time between frames; CPU: the frame's list and submission without
- * waits; RDP: busy (its counters, summed every frame: 24 bits at 62.5 MHz wrap after 268 ms). */
+ * waits; RDP: busy (its counters, summed every frame: 24 bits at 62.5 MHz wrap after 268 ms); wait: the CPU's waits
+ * for a framebuffer or for the RDP to finish a frame (#27). */
 enum { BENCH_FRAMES = 30, BENCH_WARM = 8 };
 static const struct { int course, script, accel; uint32_t tick; } bench_stops[] = {
     { 0, 1, 0, 120 }, { 0, 1, 0, 1500 }, { 1, 0, 0, 120 }, { 1, 0, 1, 700 }, { 2, 0, 0, 120 },
 };
 static const char *const bench_stop_names[] = { "Bgrd", "Blap", "Egrd", "E700", "Agrd" };
 #define BENCH_STOPS (sizeof bench_stops / sizeof bench_stops[0])
-static const char *const bench_names[] = { "base", "cull all", "car cull", "half scr", "no world", "no objs", "far 400" };
+static const char *const bench_names[] = { "base", "cull all", "half scr", "no world", "no objs" };
 #define BENCH_OPTS (sizeof bench_names / sizeof bench_names[0])
 static render_options_t bench_option(unsigned i) {
     render_options_t o = { 0 };
     switch (i) {
     case 1: o.cull_scenery = 1; o.cull = 1; break;   /* #24 at most */
-    case 2: o.cull = 1; break;
-    case 3: o.half_screen = 1; break;                /* #25: half the pixels */
-    case 4: break;                                   /* race_set_world(0): the course's objects and crew (#20, #11) */
-    case 5: o.no_objects = 1; break;                 /* every object: #28 at most */
-    case 6: o.far = 400.0f; break;
+    case 2: o.half_screen = 1; break;                /* #25: half the pixels */
+    case 3: break;                                   /* race_set_world(0): the course's objects and crew (#20, #11) */
+    case 4: o.no_objects = 1; break;                 /* every object: #28 at most */
     }
     return o;
 }
-static float bench_ms[BENCH_STOPS][BENCH_OPTS][3];   /* frame, RDP, CPU */
+static float bench_ms[BENCH_STOPS][BENCH_OPTS][4];   /* frame, RDP, CPU, wait */
 
 static void bench_measure(unsigned stop) {
     for (unsigned i = 0; i < BENCH_OPTS; ++i) {
         const render_options_t o = bench_option(i);
         render_set_options(&o);
-        race_set_world(i != 4);
-        uint64_t t0 = 0, cpu = 0, rdp = 0;
+        race_set_world(i != 3);
+        uint64_t t0 = 0, cpu = 0, rdp = 0, wait = 0;
         uint32_t c[4];
         for (unsigned n = 0; n < BENCH_WARM + BENCH_FRAMES; ++n) {
             const uint64_t a = get_ticks();
@@ -935,17 +934,19 @@ static void bench_measure(unsigned stop) {
             render_counts_t rc;
             render_counts(&rc);
             cpu += get_ticks() - a - rc.wait_ticks;
+            wait += rc.wait_ticks;
             render_end();
             rdp_counters(c);
             rdp += c[1];
-            if (n + 1 == BENCH_WARM) { t0 = get_ticks(); cpu = rdp = 0; }
+            if (n + 1 == BENCH_WARM) { t0 = get_ticks(); cpu = rdp = wait = 0; }
         }
         rspq_wait();
         bench_ms[stop][i][0] = TIMER_MICROS(get_ticks() - t0) / 1000.0f / BENCH_FRAMES;
         bench_ms[stop][i][1] = rdp / 62.5e3f / BENCH_FRAMES;
         bench_ms[stop][i][2] = TIMER_MICROS(cpu) / 1000.0f / BENCH_FRAMES;
-        debugf("BENCH %s %s: frame %.1f ms, RDP %.1f, CPU %.1f\n", bench_stop_names[stop], bench_names[i],
-               bench_ms[stop][i][0], bench_ms[stop][i][1], bench_ms[stop][i][2]);
+        bench_ms[stop][i][3] = TIMER_MICROS(wait) / 1000.0f / BENCH_FRAMES;
+        debugf("BENCH %s %s: frame %.1f ms, RDP %.1f, CPU %.1f, wait %.1f\n", bench_stop_names[stop], bench_names[i],
+               bench_ms[stop][i][0], bench_ms[stop][i][1], bench_ms[stop][i][2], bench_ms[stop][i][3]);
     }
     race_set_world(1);
     render_set_options(&options);
@@ -981,16 +982,16 @@ static void run_bench(void) {
     }
     race_stop();
     debugf("BENCH done\n");
-    /* The table, for one photo: per option and stop, frame / RDP busy / CPU, in ms. */
+    /* The table, for one photo: per option and stop, frame / RDP busy / CPU / wait, in ms. */
     for (;;) {
         render_begin_2d();
         rdpq_set_mode_fill(RGBA32(0, 0, 32, 255));
         rdpq_fill_rectangle(0, 0, 320, 240);
         rdpq_set_mode_standard();
-        static const char *const what[3] = { "frame ms", "RDP busy ms", "CPU ms" };
+        static const char *const what[4] = { "frame ms", "RDP busy ms", "CPU ms", "wait ms" };
         char line[48];
         int y = 32;   /* baselines: inside the title-safe area with the glyphs above them */
-        for (int k = 0; k < 3; ++k) {
+        for (int k = 0; k < 4; ++k) {
             int at = snprintf(line, sizeof line, "%-11s", what[k]);
             for (unsigned s = 0; s < BENCH_STOPS; ++s) at += snprintf(line + at, sizeof line - at, "%5s", bench_stop_names[s]);
             rdpq_text_print(NULL, 1, 24, y, line); y += 8;
