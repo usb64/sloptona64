@@ -3,7 +3,9 @@
 A Nintendo 64 port of Daytona USA, built on libdragon preview `39d0d60` and
 tiny3d (`extern/tiny3d`). The gameplay comes from upstream's dreamcast-native
 code (`extern/daytona-arcade-recomp`), which must stay bit-exact to the
-arcade. The renderer, sound and screens are in `src/` and `game/`.
+arcade, with one exception the user chose: far opponents are approximated in
+the game build (`FAR_OPPONENTS`, `patches/upstream/0006`; the race test stays
+exact). The renderer, sound and screens are in `src/` and `game/`.
 
 ## Start here
 
