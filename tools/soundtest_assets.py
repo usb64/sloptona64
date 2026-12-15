@@ -34,10 +34,10 @@ UPSTREAM_DN = os.path.join(HERE, "..", "extern", "daytona-arcade-recomp", "platf
 AUDIOCONV = os.path.join(os.environ.get("N64_INST", "/opt/libdragon"), "bin", "audioconv64")
 ULC_QUALITY = os.environ.get("ULC_QUALITY", "70")
 GAIN = 2.0  # +6 dB
-# To the game's mixing rate (game/sound.c, audio_init): the mixer then plays every sample as it is instead of
-# resampling from the MultiPCM's 44,643 Hz each frame, and decodes 28% fewer; above 16 kHz is lost either way.
-# audioconv64 moves the loop points with the rate.
-RESAMPLE = ["--wav-resample", "32000"]
+# To the game's mixing rate (game/sound.c, SOUND_RATE): the mixer then plays every sample as it is instead of
+# resampling from the MultiPCM's 44,643 Hz each frame, and decodes half as many; above 11 kHz is lost either way
+# (22,050 Hz for speed, the user's choice: sound over arcade-perfect). audioconv64 moves the loop points with the rate.
+RESAMPLE = ["--wav-resample", "22050"]
 
 
 def read_wav(path):

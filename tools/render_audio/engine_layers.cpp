@@ -151,10 +151,11 @@ int main(int argc, char **argv) {
         const double hz_per = e->source_rate_hz / relative_rate(e->rate_code);
         double top = 0;
         for (unsigned row = 1; row < layer.rows; ++row) top = std::fmax(top, hz_per * relative_rate(word(layer.pitch_table + 2 * row)));
-        // The N64 mixes at 32 kHz and reads about rate / 32 kHz source samples per output sample: the layers played
-        // faster (up to 125 kHz) are stored at a half or a quarter of the rate (what they lose is above 16 kHz,
-        // which the output cannot carry), so the race does not slow down (3 fps in ares with them as they are).
-        const unsigned reduce = unsigned(std::ceil(top / 32000.0));
+        // The N64 mixes at 22,050 Hz (game/sound.c, SOUND_RATE) and reads about rate / 22,050 source samples per
+        // output sample: the layers played faster (up to 125 kHz) are stored at a fraction of the rate (what they
+        // lose is above 11 kHz, which the output cannot carry), so the race does not slow down (3 fps in ares with
+        // them as they are).
+        const unsigned reduce = unsigned(std::ceil(top / 22050.0));
         const Resampled r = resample(rom.data() + physical, frames, loop, reduce);
         const size_t at = out.size();
         put16(out, layer.rows); put16(out, 0); put32(out, uint32_t(r.data.size())); put32(out, r.loop); put32(out, 0);

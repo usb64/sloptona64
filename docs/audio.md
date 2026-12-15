@@ -49,8 +49,8 @@ Dreamcast port takes its music from vgmrips' logs, about 8 cents flat).
   the opponents). `tools/render_audio/engine_layers` (built by `make game`)
   finds each layer's sample with upstream's sound sequencer, cuts it from your
   PCM ROMs and turns the tables into Hz and left/right gains with MAME's
-  MultiPCM curves: `engine.eng`, about 97 KB, held in RAM. Layers played above
-  32 kHz are stored at a half or a quarter of their rate (low-passed), as the
+  MultiPCM curves: `engine.eng`, about 86 KB, held in RAM. Layers played above
+  22,050 Hz are stored at a fraction of their rate (low-passed), as the
   mixer's cost grows with the rate (the race fell to 3 fps in ares with them
   as they were). `game/sound.c` plays them on channels 16..25, set once a
   frame; a layer at most 1/255 loud is stopped, not mixed. They play resident
@@ -79,7 +79,7 @@ Music: **ULC quality 70** (quality is a build setting; 85 doubles the size).
 The music is mono (`--wav-mono`, the user's choice for speed: half the decoding;
 21 to 10 MB); effects and the engine keep their stereo placement.
 Effects: VADPCM, the cheapest to decode (about 8.5 MB), mono where the
-recording is. Cartridge total for audio: about 36 MB of 64.
+recording is. Cartridge total for audio: about 12 MB (22,050 Hz; below).
 
 ## Why not emulate the chips live
 
@@ -102,6 +102,12 @@ alternative.
   music note); here the music is untouched.
 - The race pieces' repeat is a 50 ms crossfade, not the arcade's exact second
   pass (which differs from the first only in phase).
-- The recordings are resampled from 44,643 Hz to the 32 kHz output rate at
+- The recordings are resampled from 44,643 Hz to the 22,050 Hz output rate at
   build time (audioconv64's `--wav-resample`, for speed: the mixer no longer
   resamples each frame); the music is otherwise the arcade's output, ULC-coded.
+  22,050 Hz (was 32 kHz; the user's choice of speed over fidelity) loses what is
+  above 11 kHz. Scripted Beginner race in ares: sound 8.8 to 5.4 ms a frame,
+  25.9 to 29.3 fps; the ROM 50.8 to 34.9 MB (music 10 to 7.2 MB, effects 8.5 to
+  5.1). The rate is `SOUND_RATE` (game/sound.c), `RESAMPLE`
+  (tools/soundtest_assets.py) and the engine layers' cut-off
+  (tools/render_audio/engine_layers.cpp), changed together.

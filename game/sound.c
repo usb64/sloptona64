@@ -141,15 +141,21 @@ static void engine_update(void) {
     }
 }
 
+/* The mixing rate, the recordings' (tools/soundtest_assets.py, RESAMPLE) and the engine layers' cut-off
+ * (tools/render_audio/engine_layers.cpp): 22,050 Hz, half the samples of 44.1 kHz, for speed. */
+#ifndef SOUND_RATE
+#define SOUND_RATE 22050
+#endif
+#define SOUND_ASSET_RATE 22050
 void sound_init(void) {
 #ifdef SOUND_OFF
     debugf("SOUND off\n"); return;   /* no audio at all: to measure what sound costs (GAMEFLAGS=-DSOUND_OFF) */
 #endif
-    audio_init(32000, 4);   /* a quarter less to mix than at 44.1 kHz */
+    audio_init(SOUND_RATE, 4);
     mixer_init(ENGINE_CH + ENGINE_LAYERS);
     wav64_init_compression(2);
     /* The recordings are at this rate (tools/soundtest_assets.py resamples them): played as they are. */
-    for (int ch = 0; ch < 2 + 2 * FX_PAIRS; ++ch) mixer_ch_set_limits(ch, 16, 32000, 0);
+    for (int ch = 0; ch < 2 + 2 * FX_PAIRS; ++ch) mixer_ch_set_limits(ch, 16, SOUND_ASSET_RATE, 0);
     mixer_set_vol(0.8f);
     engine_load();
     /* The effects the index lists: sfx/eCCCCCC.wav64, CCCCCC the command. */
