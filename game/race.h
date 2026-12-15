@@ -60,6 +60,8 @@ int race_finish(float poses[4][12]);
 const nm_drive_params_t *race_math(void);
 /* The model address of each catalogue entry (for the player's parts, named by address). */
 void race_set_catalog(const uint32_t *addresses, unsigned count);
+/* The windows' twins with Advanced's tunnel texture: `count` pairs (mesh, twin), the catalogue's. */
+void race_set_tunnel_twins(const uint16_t *pairs, unsigned count);
 /* Whether race_frame draws the course's chosen world objects and the pit crew (1 at start; the benchmark's
  * "no world" row turns them off). */
 void race_set_world(int on);

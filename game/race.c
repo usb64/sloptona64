@@ -50,6 +50,16 @@ static unsigned command_count;
 static void sound(uint32_t command) {
     if (command && command_count < sizeof commands / sizeof commands[0]) commands[command_count++] = command;
 }
+/* The windows' twins with Advanced's tunnel texture (race_set_tunnel_twins: pairs mesh, twin) and which are shown:
+ * [0] the shared windows (the opponents'), [1] the player's (upstream nm_practice_render_tunnel's two materials). */
+static const uint16_t *tunnel_twins;
+static unsigned tunnel_twin_count;
+static uint8_t tunnel_windows[2];
+static uint16_t tunnel_mesh(uint16_t mesh, int on) {
+    if (on)
+        for (unsigned i = 0; i < tunnel_twin_count; ++i) if (tunnel_twins[2 * i] == mesh) return tunnel_twins[2 * i + 1];
+    return mesh;
+}
 static const uint32_t *catalog_addresses;  /* the catalogue's model addresses (race_set_catalog) */
 static unsigned catalog_address_count;
 static nm_race_cameras_t cameras = { nm_race_keyed_tracks,
@@ -228,6 +238,7 @@ int race_start(const char *root, unsigned course, unsigned gearbox) {
     cameras.pit_views = tables->pit_views;
 #endif
     transmission = gearbox;
+    tunnel_windows[0] = tunnel_windows[1] = 0;
     if (transmission && !nm_shifter_check(math->gear_selector)) {
         debugf("RACE the drive pack's shifter table is not the one expected: automatic\n");
         transmission = 0;
@@ -337,8 +348,10 @@ int race_tick(const race_input_t *in) {
         .course = race.course, .next_mode = race.phase, .active_mode = race.active_phase };
     nm_reflection_update_t update;
     if (!nm_reflection_step(&reflection, &presentation.reflection_phase, &update)) return 0;
-    /* shortcut: the tunnel's texture swap (Advanced, NM_REFLECTION_TUNNEL/RESTORE) is not drawn; the offsets hold
-     * meanwhile. */
+    /* 6fe0 / 7008: in a tunnel of Advanced the windows show its tunnel texture (their twin meshes); leaving it,
+     * both go back, or only the shared ones (others_only). */
+    if (update.action == NM_REFLECTION_TUNNEL) tunnel_windows[0] = tunnel_windows[1] = 1;
+    if (update.action == NM_REFLECTION_RESTORE) { tunnel_windows[0] = 0; if (!update.others_only) tunnel_windows[1] = 0; }
     if (update.action == NM_REFLECTION_UV) { presentation.reflection_u = update.u_offset; presentation.reflection_v = update.v_offset; }
     if (!nm_race_scene_wrong_way(&race, &contact)) return 0;
     sound(nm_race_sound_rpm(&race_sound, race.shared.flags, race.cars[0].car.filtered_rpm));
@@ -393,7 +406,8 @@ static unsigned player_parts(const float view[12], const uint16_t *catalog, unsi
         unsigned entry = catalog_entry(model);
         if (part == NM_PLAYER_PART_GLASS) entry = nm_intro_window_models[0];
         if (entry < catalog_count && catalog[entry] != 0xffff && n < room) {
-            out[n].mesh = catalog[entry]; out[n].light = 0; out[n].scroll = part == NM_PLAYER_PART_GLASS;
+            out[n].mesh = tunnel_mesh(catalog[entry], part == NM_PLAYER_PART_GLASS && tunnel_windows[1]);
+            out[n].light = 0; out[n].scroll = part == NM_PLAYER_PART_GLASS;
             memcpy(out[n].matrix, matrices[part], 48);
             ++n;
         }
@@ -454,7 +468,10 @@ static unsigned car_parts(const float view[12], float focus, const uint16_t *cat
         const int phase = nm_intro_wheel_phase(drawn, (uint16_t)car->wheel_phase[0]);
         if (phase >= 0) {
             EMIT(nm_intro_window_models[4 - drawn], M);
-            if (n && out[n - 1].mesh == catalog[nm_intro_window_models[4 - drawn]]) out[n - 1].scroll = 1;   /* the reflection */
+            if (n && out[n - 1].mesh == catalog[nm_intro_window_models[4 - drawn]]) {
+                out[n - 1].scroll = 1;   /* the reflection */
+                out[n - 1].mesh = tunnel_mesh(out[n - 1].mesh, tunnel_windows[0]);
+            }
             EMIT(nm_intro_wheel_phase_models[phase], M);
         }
         if (nm_intro_shadow_select(level, car->boundary.damage.overlay_model, &crash_shadows)) {
@@ -581,6 +598,11 @@ int race_finish(float poses[4][12]) {
     for (unsigned part = 0; part < 4; ++part)
         if (!nm_finish_actor_pose(&race.finish_actor, part, race.finish_branch, poses[part])) return 0;
     return race.finish_branch;
+}
+
+void race_set_tunnel_twins(const uint16_t *pairs, unsigned count) {
+    tunnel_twins = pairs;
+    tunnel_twin_count = count;
 }
 
 void race_set_catalog(const uint32_t *addresses, unsigned count) {

@@ -51,6 +51,11 @@ static void load_catalog(const char *name) {
     /* Big-endian words and halfwords, as the CPU reads them. */
     race_set_catalog((const uint32_t *)(data + 8), catalog_count);
     catalog = (uint16_t *)(data + 8 + 4 * catalog_count);
+    /* After the meshes: the windows' tunnel twins, pairs of mesh numbers (big-endian halfwords). */
+    const uint8_t *twins = data + 8 + 6 * catalog_count;
+    assertf(twins + 4 <= data + size, "%s: no tunnel twins (rebuild cars.act)", name);
+    const uint32_t ntwins = (uint32_t)twins[0] << 24 | twins[1] << 16 | twins[2] << 8 | twins[3];
+    race_set_tunnel_twins((const uint16_t *)(twins + 4), ntwins);
 }
 
 /* Z+START: the report (overlay) on or off, for checks on a console

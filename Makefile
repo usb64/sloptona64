@@ -265,9 +265,12 @@ $(EXPORT)/carsignal/instances.txt: tools/scene/convert_start.py tools/scene/worl
 	    $(EXPORT)/carsignal
 	@mkdir -p $(GAME_FS)
 	python3 -I tools/scene/world_actors.py $(EXPORT)/carsignal $(COURSES:%=$(EXPORT)/world%) --tables $(GAME_FS)/world
-$(GAME_FS)/cars.act: tools/scene/convert_actors.py tools/scene/convert_cells.py $(EXPORT)/carsignal/instances.txt $(EXPORT)/video300/palram.bin
+# --tunnel: the windows' twins with Advanced's tunnel texture (from its race's texture RAM).
+$(GAME_FS)/cars.act: tools/scene/convert_actors.py tools/scene/convert_cells.py $(EXPORT)/carsignal/instances.txt $(EXPORT)/video300/palram.bin \
+    $(EXPORT)/video2/palram.bin
 	@mkdir -p $(GAME_FS)
-	python3 -I tools/scene/convert_actors.py --catalog $(EXPORT)/carsignal $(EXPORT)/video300 $@ $(GAME_FS)/cars.cat
+	python3 -I tools/scene/convert_actors.py --catalog $(EXPORT)/carsignal $(EXPORT)/video300 $@ $(GAME_FS)/cars.cat \
+	    --tunnel $(EXPORT)/video2
 $(GAME_FS)/drive.dnd: tools/native/convert_packs.py tools/native/pack_types.c $(wildcard $(NATIVE)/packs/*)
 	python3 tools/native/convert_packs.py $(NATIVE)/packs $(GAME_FS)
 # The courses, numbered as the game numbers them: Beginner 0, Expert 1, Advanced 2. Beginner's cells, palettes and

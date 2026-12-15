@@ -43,7 +43,10 @@ The second form converts a model catalogue (m2segment --export-native-race-
 cars: the 40 cars' bodies, wheels, windows and shadows in the order upstream's
 tables number them) and writes OUT.cat: "CAT2", the instance count, each
 instance's model address (words), then its mesh number (halfwords; 0xffff
-for an instance without faces).
+for an instance without faces), then the count of tunnel twins (word) and the
+pairs (mesh, twin; halfwords): with --tunnel VIDEO2, each mesh with the
+windows' texture is written twice, the twin with Advanced's tunnel texture
+(the race swaps them while the player is in a tunnel).
 
 OUT.afr (read in order, frame after frame), big-endian: "AFR3", frames, first
 frame, the most objects of any frame; per frame its object count (halfword) and
@@ -67,6 +70,30 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import convert_cells as cc  # noqa: E402
 
 MAX_BATCH_VERTICES = 64
+
+# The windows' texture header, and the one 6fe0 -> 19dc8 writes over it while the player is in a tunnel of
+# Advanced (word 0 |= 0x3c0: wrap and mirror; word 2 = a 64x64 texture of that course's texture RAM): upstream's
+# tools/tunnel_windows.py.
+WINDOW = (0x4409, 0, 0x1b98, 0x4680)
+TUNNEL = (0x47c9, 0, 0x0c0c, 0x4680)
+
+
+def tunnel_indices(video, h):
+    """The 4-bit texels of header h from a video dump's texture RAM (upstream prepare_palette_probe.texels)."""
+    sheet = np.fromfile(os.path.join(video, "tex1.bin" if h[2] & 0x1000 else "tex0.bin"), "<u4")
+    w, hh = 32 << (h[0] & 7), 32 << ((h[0] >> 3) & 7)
+    bx, by = (h[2] & 63) * 32, ((h[2] >> 6) & 31) * 32
+    out = np.zeros((hh, w), np.uint8)
+    for v in range(hh):
+        for u in range(w):
+            x, y = bx + u, by + v
+            fold = 512 if x >= 1024 else 0
+            if fold:
+                x -= 1024
+            off = (((y >> 1) ^ fold) << 9) + (x >> 1)
+            bit = ((off & 1) << 4) | ((1 ^ (v & 1)) << 3) | ((1 ^ (u & 1)) << 2)
+            out[v, u] = (int(sheet[(off >> 1) & 0x7ffff]) >> bit) & 15
+    return out
 
 
 def load_mesh(path):
@@ -209,6 +236,7 @@ def main():
         for name in ("objects", "video", "output", "index_output"):
             ap.add_argument(name)
         ap.add_argument("--max-texels", type=int, default=4096)
+        ap.add_argument("--tunnel", metavar="VIDEO2", help="an Advanced race's video dump: the windows' tunnel twins")
         args = ap.parse_args(sys.argv[2:])
         args.trace = None
     else:
@@ -216,6 +244,7 @@ def main():
             ap.add_argument(name)
         ap.add_argument("--max-texels", type=int, default=4096)
         args = ap.parse_args()
+        args.tunnel = None
     tables = cc.Tables(args.video)
     texture_files = {}
     for p in cc.rows(os.path.join(args.objects, "materials", "materials.txt")):
@@ -237,8 +266,11 @@ def main():
             return material_index[key]
         m = {"h": h, "textured": bool(h[0] & 0x4000), "ramps": tables.ramps(h)}
         if m["textured"]:
-            name, w, hh = texture_files[h]
-            idx = cc.m2t_indices(os.path.join(args.objects, "materials", name[:-4] + ".m2t"), w, hh)
+            if h == TUNNEL:
+                idx = tunnel_indices(args.tunnel, h)
+            else:
+                name, w, hh = texture_files[h]
+                idx = cc.m2t_indices(os.path.join(args.objects, "materials", name[:-4] + ".m2t"), w, hh)
             small, sx, sy = cc.reduce(idx, args.max_texels)
             m.update(small=small, sx=sx, sy=sy, lumas=tables.nibble_lumas(h), cutout=((h[0] >> 13) & 3) == 3)
         material_index[key] = len(materials)
@@ -254,6 +286,7 @@ def main():
 
     meshes, batches, face_records = [], [], []
     mesh_number = {}
+    twins = []      # (mesh, its twin with the windows' tunnel texture)
     skipped = 0
     for source_mesh in sorted(used, key=used.get):
         faces = []
@@ -265,75 +298,82 @@ def main():
             faces.extend(cc.split_long(fc))
         if not faces:
             continue
-        extent = max(abs(c) for fc in faces for v in fc["v"] for c in v[:3])
-        shift = 0
-        while extent * (1 << (shift + 1)) < 30000 and shift < 6:  # tiny3d matrices are 16.16
-            shift += 1
-        scale = 1 << shift
-        decal = decals(faces)
-        by_material = {}
-        for fc, is_decal in zip(faces, decal):
-            # one-sided (attribute bit 17 clear): culled from behind, as the arcade does (upstream geo.cpp check_culling)
-            by_material.setdefault((is_decal, material(fc["h"]), 0 if fc["attr"] & 0x20000 else 1), []).append(fc)
-        verts = []      # (x, y, z, u, v) in output units
-        mesh_batches, mesh_faces = [], []
-        for (is_decal, mi, one), flist in sorted(by_material.items()):
-            m = materials[mi]
-            chunk = []
+        variants = [faces]
+        if args.tunnel and any(fc["h"] == WINDOW for fc in faces):
+            variants.append([dict(fc, h=TUNNEL) if fc["h"] == WINDOW else fc for fc in faces])
+        for variant, faces in enumerate(variants):
+            extent = max(abs(c) for fc in faces for v in fc["v"] for c in v[:3])
+            shift = 0
+            while extent * (1 << (shift + 1)) < 30000 and shift < 6:  # tiny3d matrices are 16.16
+                shift += 1
+            scale = 1 << shift
+            decal = decals(faces)
+            by_material = {}
+            for fc, is_decal in zip(faces, decal):
+                # one-sided (attribute bit 17 clear): culled from behind, as the arcade does (upstream geo.cpp check_culling)
+                by_material.setdefault((is_decal, material(fc["h"]), 0 if fc["attr"] & 0x20000 else 1), []).append(fc)
+            verts = []      # (x, y, z, u, v) in output units
+            mesh_batches, mesh_faces = [], []
+            for (is_decal, mi, one), flist in sorted(by_material.items()):
+                m = materials[mi]
+                chunk = []
 
-            def flush():
-                if not chunk:
-                    return
-                if len(verts) % 2:
-                    verts.append(verts[-1])
-                start, tris, face_first = len(verts), [], len(face_records) + len(mesh_faces)
-                for fc in chunk:
-                    base = len(verts) - start
-                    us = [v[3] / 8.0 for v in fc["v"]]; vs = [v[4] / 8.0 for v in fc["v"]]
-                    if m["textured"]:
-                        w, hh = m["small"].shape[1], m["small"].shape[0]
-                        us = [u / m["sx"] for u in us]; vs = [v / m["sy"] for v in vs]
-                        du = np.floor(min(us) / w) * w; dv = np.floor(min(vs) / hh) * hh
-                        us = [u - du for u in us]; vs = [v - dv for v in vs]
-                    for (x, y, z, _, _), u, v in zip(fc["v"], us, vs):
-                        verts.append((int(round(x * scale)), int(round(y * scale)), int(round(z * scale)),
-                                      int(round(u * 32)), int(round(v * 32))))
-                    n = len(fc["v"])
-                    for k in range(1, n - 1):
-                        tris.append((base, base + k, base + k + 1))
-                    centre = np.mean([v[:3] for v in fc["v"]], axis=0)
-                    mesh_faces.append(struct.pack(">3b3hBBBBHB",
-                                                  *(int(round(max(-1.0, min(1.0, c)) * 127)) for c in fc["n"]),
-                                                  *(int(round(c * scale)) for c in centre), fc["diffuse"], fc["ambient"],
-                                                  fc["spec_control"] if fc["mode"] & 1 else 0, fc["spec_scale"],
-                                                  start + base, n))
-                mesh_batches.append((is_decal, mi, one, start, len(verts) - start, tris, face_first,
-                                     len(face_records) + len(mesh_faces) - face_first))
-                chunk.clear()
-            used_verts = 0
-            for fc in flist:
-                if used_verts + len(fc["v"]) > MAX_BATCH_VERTICES:
-                    flush(); used_verts = 0
-                chunk.append(fc); used_verts += len(fc["v"])
-            flush()
-        if len(verts) % 2:
-            verts.append(verts[-1])
-        vert_off = len(vertex_blob)
-        for a, b in zip(verts[0::2], verts[1::2]):
-            vertex_blob += struct.pack(">hhhHhhhHII", a[0], a[1], a[2], 0, b[0], b[1], b[2], 0, 0xFFFFFFFF, 0xFFFFFFFF)
-            vertex_blob += struct.pack(">hhhh", a[3], a[4], b[3], b[4])
-        first_batch = len(batches)
-        for is_decal, mi, one, start, nverts, tris, face_first, nfaces in mesh_batches:
-            tri_off = len(blob)
-            for t in tris:
-                blob += bytes(t)
-            assert mi < 0x4000
-            batches.append(struct.pack(">HHHHIHH", mi | (0x8000 if is_decal else 0) | (0x4000 if one else 0), start, nverts, len(tris),
-                                       tri_off, face_first, nfaces))
-        mesh_number[source_mesh] = len(meshes)
-        meshes.append(struct.pack(">HHHHIHH", first_batch, len(mesh_batches), len(face_records), len(mesh_faces),
-                                  vert_off, len(verts), shift))
-        face_records.extend(mesh_faces)
+                def flush():
+                    if not chunk:
+                        return
+                    if len(verts) % 2:
+                        verts.append(verts[-1])
+                    start, tris, face_first = len(verts), [], len(face_records) + len(mesh_faces)
+                    for fc in chunk:
+                        base = len(verts) - start
+                        us = [v[3] / 8.0 for v in fc["v"]]; vs = [v[4] / 8.0 for v in fc["v"]]
+                        if m["textured"]:
+                            w, hh = m["small"].shape[1], m["small"].shape[0]
+                            us = [u / m["sx"] for u in us]; vs = [v / m["sy"] for v in vs]
+                            du = np.floor(min(us) / w) * w; dv = np.floor(min(vs) / hh) * hh
+                            us = [u - du for u in us]; vs = [v - dv for v in vs]
+                        for (x, y, z, _, _), u, v in zip(fc["v"], us, vs):
+                            verts.append((int(round(x * scale)), int(round(y * scale)), int(round(z * scale)),
+                                          int(round(u * 32)), int(round(v * 32))))
+                        n = len(fc["v"])
+                        for k in range(1, n - 1):
+                            tris.append((base, base + k, base + k + 1))
+                        centre = np.mean([v[:3] for v in fc["v"]], axis=0)
+                        mesh_faces.append(struct.pack(">3b3hBBBBHB",
+                                                      *(int(round(max(-1.0, min(1.0, c)) * 127)) for c in fc["n"]),
+                                                      *(int(round(c * scale)) for c in centre), fc["diffuse"], fc["ambient"],
+                                                      fc["spec_control"] if fc["mode"] & 1 else 0, fc["spec_scale"],
+                                                      start + base, n))
+                    mesh_batches.append((is_decal, mi, one, start, len(verts) - start, tris, face_first,
+                                         len(face_records) + len(mesh_faces) - face_first))
+                    chunk.clear()
+                used_verts = 0
+                for fc in flist:
+                    if used_verts + len(fc["v"]) > MAX_BATCH_VERTICES:
+                        flush(); used_verts = 0
+                    chunk.append(fc); used_verts += len(fc["v"])
+                flush()
+            if len(verts) % 2:
+                verts.append(verts[-1])
+            vert_off = len(vertex_blob)
+            for a, b in zip(verts[0::2], verts[1::2]):
+                vertex_blob += struct.pack(">hhhHhhhHII", a[0], a[1], a[2], 0, b[0], b[1], b[2], 0, 0xFFFFFFFF, 0xFFFFFFFF)
+                vertex_blob += struct.pack(">hhhh", a[3], a[4], b[3], b[4])
+            first_batch = len(batches)
+            for is_decal, mi, one, start, nverts, tris, face_first, nfaces in mesh_batches:
+                tri_off = len(blob)
+                for t in tris:
+                    blob += bytes(t)
+                assert mi < 0x4000
+                batches.append(struct.pack(">HHHHIHH", mi | (0x8000 if is_decal else 0) | (0x4000 if one else 0), start, nverts, len(tris),
+                                           tri_off, face_first, nfaces))
+            if variant:
+                twins.append((mesh_number[source_mesh], len(meshes)))
+            else:
+                mesh_number[source_mesh] = len(meshes)
+            meshes.append(struct.pack(">HHHHIHH", first_batch, len(mesh_batches), len(face_records), len(mesh_faces),
+                                      vert_off, len(verts), shift))
+            face_records.extend(mesh_faces)
 
     mat_records = []
     texel_cache = {}
@@ -376,6 +416,7 @@ def main():
             out.write(struct.pack(">4sI", b"CAT2", len(catalog)))
             out.write(struct.pack(">%dI" % len(catalog), *addresses))
             out.write(struct.pack(">%dH" % len(catalog), *(mesh_number.get(m, 0xFFFF) for m in catalog)))
+            out.write(struct.pack(">I", len(twins)) + b"".join(struct.pack(">HH", *t) for t in twins))
         print("catalogue: %d instances, %d meshes, %d materials, %d batches, %d faces (skipped %d checker), %d KiB"
               % (len(catalog), len(meshes), len(materials), len(batches), len(face_records), skipped,
                  (len(table) + pad + len(blob)) // 1024))
