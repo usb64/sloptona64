@@ -76,6 +76,8 @@ RSP):
 | Opus | 22 MB | 47.8% |
 
 Music: **ULC quality 70** (quality is a build setting; 85 doubles the size).
+The music is mono (`--wav-mono`, the user's choice for speed: half the decoding;
+21 to 10 MB); effects and the engine keep their stereo placement.
 Effects: VADPCM, the cheapest to decode (about 8.5 MB), mono where the
 recording is. Cartridge total for audio: about 36 MB of 64.
 

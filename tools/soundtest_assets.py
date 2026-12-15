@@ -136,7 +136,8 @@ def main():
         else:
             data, rate = read_wav(src)
             write_wav(final, data * GAIN, rate)
-        convert(final, os.path.join(out, "music"), ["--wav-compress", "ulc,quality=" + ULC_QUALITY] + RESAMPLE + loop_args)
+        # Mono: half the decoding (the user's choice); effects and the engine keep their stereo placement.
+        convert(final, os.path.join(out, "music"), ["--wav-compress", "ulc,quality=" + ULC_QUALITY, "--wav-mono"] + RESAMPLE + loop_args)
         index.append(("M", "music/%s.wav64" % name, 1 if loop_args else 0, titles.get(track, name)))
         print("music", name, titles.get(track, ""), "loop" if loop_args else "")
 
