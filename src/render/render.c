@@ -186,14 +186,14 @@ static uint32_t solid_rgba(const mat_rec_t *m, unsigned luma) {
  * upstream); here at screen = o + s * arcade: the race's s = 320/496 with the
  * middle 240 rows kept, or a 2D screen's fit (RENDER_FIT). */
 static void arcade_projection(T3DMat4 *p, float f, float near, float far, int fit) {
-    const float s = fit ? RENDER_FIT : 320.0f / 496.0f;
-    const float ox = fit ? RENDER_FIT_X : 0.0f, oy = fit ? RENDER_FIT_Y : -(384.0f * s - 240.0f) * 0.5f;
+    const float s = fit == 1 ? RENDER_FIT : 320.0f / 496.0f, t = fit == 1 ? RENDER_FIT : fit == 2 ? 240.0f / 384.0f : s;
+    const float ox = fit == 1 ? RENDER_FIT_X : 0.0f, oy = fit == 1 ? RENDER_FIT_Y : fit == 2 ? 0.0f : -(384.0f * s - 240.0f) * 0.5f;
     const float cy = (384.0f - center[1]) + 128.0f;
     memset(p, 0, sizeof *p);
     p->m[0][0] = s * f / 160.0f;
     p->m[2][0] = (160.0f - (ox + s * 248.0f)) / -160.0f;
-    p->m[1][1] = s * f / 120.0f;
-    p->m[2][1] = (120.0f - (oy + s * cy)) / 120.0f;
+    p->m[1][1] = t * f / 120.0f;
+    p->m[2][1] = (120.0f - (oy + t * cy)) / 120.0f;
     p->m[2][2] = (far + near) / (far - near);
     p->m[3][2] = -2.0f * far * near / (far - near);
     p->m[2][3] = 1.0f;

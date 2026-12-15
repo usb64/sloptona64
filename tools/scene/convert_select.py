@@ -17,7 +17,8 @@ highlight rings, 16+2*slot+variant course panels (variant 1: the blink),
 56+2*slot+lit the maps. A role can have several parts: the overlay layers are
 cut into bands with their empty stretches left out. Data: the rings' anchors
 (course x, y, transmission x, y; arcade pixels: the highlight's centre when the
-ring was captured). Everything fitted whole into the title-safe area as the title is (convert_title.py FG).
+ring was captured). Everything as the arcade's monitor shows it: its 496x384 screen filling the 4:3 picture, so
+the N64's 320x240 (SX = 320/496 across, SY = 240/384 down): the backgrounds reach the edges, nothing cropped.
 ROM-derived: keep under build/.
 """
 import os
@@ -27,7 +28,9 @@ import numpy as np
 from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from convert_title import FG, FG_X, FG_Y, fit_screen, reduce, write_t2d  # noqa: E402
+from convert_title import reduce, write_t2d  # noqa: E402
+
+SX, SY = 320.0 / 496, 240.0 / 384                    # render.c arcade_projection, fit 2
 
 LAYER_ROLES = {('course', 2): 1, ('course', 0): 2, ('transmission', 2): 3, ('transmission', 0): 4,
                ('gentlemen', 2): 5, ('gentlemen', 0): 6}
@@ -65,19 +68,18 @@ class Out:
         self.pixels += img.astype('>u2').tobytes()
 
     def place(self, role, sx, sy, img_rgba, opaque=False, size=None):
-        """A piece of arcade art at arcade (sx, sy), fitted as the whole screen is (FG, into the title-safe
-        area); a whole opaque screen filled out to the N64's edges (fit_screen)."""
+        """A piece of arcade art at arcade (sx, sy), scaled as the whole screen is (SX, SY)."""
         h, w = img_rgba.shape[:2]
         if opaque and (sx, sy, w, h) == (0, 0, 496, 384):
-            self.part(role, 0, 0, fit_screen(img_rgba))
+            self.part(role, 0, 0, reduce(img_rgba, True, (320, 240)))
             return
-        size = size or (max(1, round(w * FG)), max(1, round(h * FG)))
-        self.part(role, int(round(FG_X + sx * FG)), int(round(FG_Y + sy * FG)), reduce(img_rgba, opaque, size))
+        size = size or (max(1, round(w * SX)), max(1, round(h * SY)))
+        self.part(role, int(round(sx * SX)), int(round(sy * SY)), reduce(img_rgba, opaque, size))
 
     def overlay(self, role, layer):
         """A mostly empty layer: bands of BAND rows, each cut where GAP columns are empty."""
-        small = reduce(layer[:384, :496], False, (round(496 * FG), round(384 * FG)))
-        y0 = FG_Y
+        small = reduce(layer[:384, :496], False, (320, 240))
+        y0 = 0
         for top in range(0, small.shape[0], BAND):
             band = small[top:top + BAND]
             used = np.nonzero((band & 1).any(axis=0))[0]
@@ -93,7 +95,7 @@ class Out:
             for a, b in runs:
                 piece = band[:, a:b + 1]
                 rows = np.nonzero((piece & 1).any(axis=1))[0]
-                self.part(role, FG_X + a, y0 + top + rows[0], piece[rows[0]:rows[-1] + 1])
+                self.part(role, a, y0 + top + rows[0], piece[rows[0]:rows[-1] + 1])
 
 
 def main():
@@ -133,7 +135,7 @@ def main():
             if state:   # the transmission screen's small map: the lit map scaled into its box
                 bx, by, bw, bh, course = map(int, table(os.path.join(rte, 'transmission', 'small_map.txt'))[0])
                 out.place(52 + slot, bx, by, image, opaque=True,
-                          size=(int(round(bw * FG)), int(round(bh * FG))))
+                          size=(int(round(bw * SX)), int(round(bh * SY))))
     size = write_t2d(out_path, out.records, anchors, out.pixels)
     print('select: %d parts, %d KiB' % (len(out.records), size // 1024))
 

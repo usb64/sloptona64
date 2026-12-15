@@ -41,10 +41,10 @@ enum {
 int select_autopilot;
 int select_spin_override = -1;
 
-/* Arcade pixels to the N64's screen, as the art is fitted (RENDER_FIT): a distance, and a place. */
-static int n64(float arcade) { return (int)lrintf(arcade * RENDER_FIT); }
-static int n64x(float arcade) { return RENDER_FIT_X + n64(arcade); }
-static int n64y(float arcade) { return RENDER_FIT_Y + n64(arcade); }
+/* Arcade pixels to the N64's screen as the art is scaled (tools/scene/convert_select.py SX, SY: the arcade's
+ * 496x384 filling the 4:3 picture, as its monitor shows it), across and down. */
+static int n64x(float arcade) { return (int)lrintf(arcade * (320.0f / 496.0f)); }
+static int n64y(float arcade) { return (int)lrintf(arcade * (240.0f / 384.0f)); }
 
 /* ---- the transmission screen's cars (tools/scene/convert_select_cars.py) ---- */
 
@@ -137,7 +137,7 @@ static void course_screen(const view_t *v) {
     rdpq_set_mode_copy(true);
     for (unsigned slot = 0; slot < 3; ++slot) screen2d_draw(v->art, ROLE_MAP + 2 * slot + (slot == s->slot), 0, 0);
     if (st <= 2 || (st == 3 && odd))
-        screen2d_draw(v->art, ROLE_COURSE_RING, n64(s->frame[0] - anchor[0]), n64(s->frame[1] - anchor[1]));
+        screen2d_draw(v->art, ROLE_COURSE_RING, n64x(s->frame[0] - anchor[0]), n64y(s->frame[1] - anchor[1]));
     for (unsigned slot = 0; slot < 3; ++slot)
         screen2d_draw(v->art, ROLE_COURSE_PANEL + 2 * slot + (slot == s->slot && blink && st <= 3), 0, 0);
     screen2d_draw(v->art, ROLE_COURSE_FG, 0, 0);
@@ -157,7 +157,7 @@ static void trans_back(void *arg) {
     rdpq_set_mode_copy(true);
     screen2d_draw(v->art, ROLE_SMALL_MAP + (s->chosen < 3 ? s->chosen : 0u), 0, 0);
     if ((st >= 8 && st <= 10) || (st == 11 && odd))
-        screen2d_draw(v->art, ROLE_TRANS_RING, n64(s->frame[0] - anchor[2]), n64(s->frame[1] - anchor[3]));
+        screen2d_draw(v->art, ROLE_TRANS_RING, n64x(s->frame[0] - anchor[2]), n64y(s->frame[1] - anchor[3]));
     for (unsigned slot = 0; slot < 2; ++slot)
         screen2d_draw(v->art, ROLE_TRANS_PANEL + 2 * slot + (st >= 8 && slot == cursor && blink && st <= 11), 0, 0);
 }
@@ -186,7 +186,7 @@ static void draw(const screen2d_t *art, const nm_select_t *s, uint32_t counter) 
         f.view[0] = f.view[4] = f.view[8] = 1.0f;   /* the cars' matrices are object-to-view already */
         f.focus = cars.focus;
         f.centre_y = SELECT_CARS_CENTRE;
-        f.fit = 1;   /* over the fitted art */
+        f.fit = 2;   /* the arcade's screen filling the picture, as the art */
         f.objects = objects;
         f.object_count = cars_objects(select_spin_override >= 0 ? (uint16_t)select_spin_override : s->spin, objects);
         memcpy(f.lights, cars.lights, sizeof f.lights);
