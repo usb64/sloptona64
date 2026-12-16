@@ -1,6 +1,6 @@
 # Wednesday console checklist
 
-Three ROMs, all USA, built from commit `2223439` into `out/` (sent to you, not in git):
+Three ROMs, all USA, built from commit `43d06dd` into `out/` (sent to you, not in git):
 
 | ROM | What it is |
 |---|---|
@@ -38,6 +38,13 @@ Z+START shows the report; Z+START again hides it.
       close up? Any popping as cars change detail with distance?
 - [ ] **Far opponents.** Do cars far ahead or behind ever move oddly (sliding,
       jumping) when you catch up to them?
+- [ ] **Moving scenery (new).** Advanced and Expert: flags, banners and other
+      animated objects now move. Do they look right? This costs frame rate in
+      ares (Advanced about 4 fps on average): Z+START photos where they're on
+      screen, e.g. the Advanced start line.
+- [ ] **Tunnel reflections (new).** Advanced: car windows go dark in the tunnel.
+- [ ] **Glass (new).** Beginner: the slot machine's glass is see-through over
+      the reels.
 - [ ] **Back-to-back races.** Run 3 or more races in a row without resetting,
       through the results screen each time. Any crash or missing art?
 
