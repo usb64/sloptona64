@@ -279,7 +279,11 @@ race test's hash (`8619a63dc931b76e`), then the console report.
 
 - **Branches.** The work is on `claude/n64-performance-optimization-7z4ozu`. Each cloud session also pushes to its
   own session branch (the last one: `claude/stoic-dijkstra-hips94`) and fast-forwards the performance branch to it.
-  `n64-port-foundation` (the default branch) is untouched: fast-forward it only when the user asks.
+  `n64-port-foundation` (the default branch) was fast-forwarded to the work branch on 16 December at the user's
+  request ("tidy everything up"); fast-forward it again only when the user asks. The user may rename it to `main`
+  in GitHub's settings (this session's access could not): then update `CLAUDE.md` and this section. Old session
+  branches (`claude/stoic-dijkstra-hips94`) duplicate the work branch: the user deletes them on GitHub (the session
+  could not).
 - **Latest work (newest first):** `4088da4` scenery texture grouping measured and dropped (§7 row 30); `2efb1b6`
   runtime test switches; `3b0091b` the frame's parts in the ares log; `32939a9` sound without the MultiPCM clamp, 32
   kHz, ULC 85 (docs/audio.md); `43d06dd` moving scenery (row 20); `0e885d2` slot glass and checker faces; `0c2deca`
