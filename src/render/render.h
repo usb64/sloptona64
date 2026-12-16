@@ -4,7 +4,9 @@
  * as the arcade's camera sees them (src/render/render.c). */
 #include <stdint.h>
 
-#define RENDER_MAX_OBJECTS 64
+/* The pit crew alone draws up to 108 (6 figures x 16 parts, 12 items) after the cars: at 64 a figure lost its
+ * last parts (the legs), then all of it (#11). */
+#define RENDER_MAX_OBJECTS 256
 
 /* The arcade's 496x384 fitted whole into the title-safe area (16..304 x 12..228): screen = RENDER_FIT_X/Y +
  * RENDER_FIT * arcade (tools/scene/convert_title.py FG): the 2D screens' layout, and render_frame_t.fit. */

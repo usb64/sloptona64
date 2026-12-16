@@ -65,6 +65,9 @@ void race_set_tunnel_twins(const uint16_t *pairs, unsigned count);
 /* Whether race_frame draws the course's chosen world objects and the pit crew (1 at start; the benchmark's
  * "no world" row turns them off). */
 void race_set_world(int on);
+/* Whether race_frame draws the frame-counter animations (the moving scenery; 1 at start; the benchmark's
+ * "no anim" row turns them off). */
+void race_set_clock(int on);
 /* The sound board commands of the ticks since the last call (the arcade's 24-bit commands). */
 unsigned race_sound_commands(uint32_t *out, unsigned room);
 #endif

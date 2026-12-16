@@ -6,6 +6,7 @@
  * Not yet here: the sound commands of a tick, the HUD, the podium and the
  * results after the finish, the pit crew's and the props' draws. */
 #include <libdragon.h>
+#include <math.h>
 #include <string.h>
 #include "race.h"
 #include "race_scene.h"
@@ -108,8 +109,9 @@ static unsigned catalog_entry(uint32_t address);
 enum { WORLD_PLACED = 0x200, WORLD_SPIN = 0x400, WORLD_MESHES = 0x800 };
 static uint8_t *world_data;
 static unsigned world_rows;
-static int world_on = 1;
+static int world_on = 1, clock_on = 1;
 void race_set_world(int on) { world_on = on; }
+void race_set_clock(int on) { clock_on = on; }
 
 static void world_load(unsigned course) {
     char name[24];
@@ -126,6 +128,7 @@ static void world_load(unsigned course) {
  * its condition, cells and window, its frame count and the catalogue index of its animated mesh. */
 static uint8_t *clock_data;
 static unsigned clock_rows;
+enum { CLOCK_ROW = 44 };   /* world_clock.py's CLK2 rows */
 static void clock_load(unsigned course) {
     char name[24];
     snprintf(name, sizeof name, "rom:/clock%u.clk", course);
@@ -133,26 +136,45 @@ static void clock_load(unsigned course) {
     free(clock_data);
     clock_rows = 0;
     if (!(clock_data = asset_load(name, &size))) return;
-    assertf(size >= 8 && !memcmp(clock_data, "CLK1", 4), "%s: not a clock table", name);
+    assertf(size >= 8 && !memcmp(clock_data, "CLK2", 4), "%s: not a clock table", name);
     memcpy(&clock_rows, clock_data + 4, 4);
-    assertf(size >= 8 + 20 * (int)clock_rows, "%s: truncated", name);
+    assertf(size >= 8 + CLOCK_ROW * (int)clock_rows, "%s: truncated", name);
+}
+
+/* Expert's windows over the buildings (expert_actors.c bearing, 223be0): one of 64 frames by the angle of (d, y),
+ * d the player's x, z distance from the actor's point (the second point while the player runs the wrong way, flags
+ * bit 28, the angle negated); 0, 0 for the player under a keyed camera (props_scene.c, the camera entity). Drawn
+ * while its cell is. Float math, not the TGP's commands: a close approximation (the frame may change a unit of
+ * distance early or late). */
+static int clock_bearing(const nm_clock_group_t *g, const uint8_t *row) {
+    const unsigned cell = g->cell[0];
+    if (!g->cell_count || !((race.shared.visible_cells[cell >> 5] >> (cell & 31)) & 1u)) return -1;
+    const nm_player_t *car = &race.cars[0].car;
+    const int back = (car->boundary.damage.flags >> 28) & 1u;
+    float q[3];
+    memcpy(q, row + 20 + (back ? 12 : 0), 12);
+    const float x = car->camera_mode != 1 ? car->boundary.ground.position[0] : 0.0f;
+    const float z = car->camera_mode != 1 ? car->boundary.ground.position[2] : 0.0f;
+    const float d = sqrtf((x - q[0]) * (x - q[0]) + (z - q[2]) * (z - q[2]));
+    const int32_t angle = (int32_t)(atan2f(q[1], d) * (32768.0f / 3.14159265f));
+    return (int)((uint32_t)((back ? -angle : angle) >> 6) & 63u);
 }
 
 /* Each group whose condition holds this tick (render/scene/practice.c practice_clocks), at its frame, in world
  * coordinates. Coloured when its frame changes (light 3 otherwise: they stand in the world). */
 static unsigned clock_parts(const uint16_t *catalog, unsigned catalog_count, render_object_t *out, unsigned n,
                             unsigned room) {
-    if (!world_on || !clock_rows) return n;
+    if (!world_on || !clock_on || !clock_rows) return n;
     nm_clock_input_t in;
     if (!nm_clock_scene_input(&in, &race, &presentation, 0, 0, race.shared.visible_cells)) return n;
     for (unsigned i = 0; i < clock_rows; ++i) {
-        const uint8_t *at = clock_data + 8 + 20 * i;
+        const uint8_t *at = clock_data + 8 + CLOCK_ROW * i;
         nm_clock_group_t g = { .cond = at[0], .near = at[1], .shift = at[2], .cell_count = at[3] };
         memcpy(g.cell, at + 4, 4);
         uint16_t entry;
         memcpy(&g.window[0], at + 8, 2); memcpy(&g.window[1], at + 10, 2); memcpy(&g.frames, at + 12, 2);
         memcpy(&entry, at + 14, 2);
-        const int frame = nm_clock_frame(&g, &in);
+        const int frame = g.cond == NM_CLOCK_ACTOR ? clock_bearing(&g, at) : nm_clock_frame(&g, &in);
         if (frame < 0 || n >= room || entry >= catalog_count || catalog[entry] == 0xffff) continue;
         out[n].mesh = catalog[entry]; out[n].light = 3; out[n].scroll = 0;
         out[n].anim = 1; out[n].frame = (uint8_t)frame;
