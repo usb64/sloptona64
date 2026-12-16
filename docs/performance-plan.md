@@ -310,14 +310,9 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
 1. **Speed work goes ahead without waiting** (the user, 16 December: "performance changes do not need to be based on
    z+start results. Instead make changes on your own, and when you need real-console results, give me a test rom that
    displays a results screen that I can send to you"). For console numbers, build the benchmark ROM (`GAME_BENCH`,
-   docs/hardware.md §4) with a row per change to compare, send it, and ask for a photo of its table. Still open from
-   the checklist (32 kHz stays: win its cost back elsewhere): the "dry" count after a race (add it to the benchmark's
-   table rather than asking for a Z+START photo), the moving scenery's cost (a benchmark row), and a photo or video
-   time of **Expert's broken buildings** (row 8: nothing to fix until the spot is known).
-2. **Bug: one pit worker** (Beginner) shows without legs, then disappears (the user, 16 December; row 11). Not looked
-   at yet: start from `world_parts` / the crew's poses in `game/race.c` and `tools/scene/world_actors.py`, a frozen
-   frame at the player's pit stop (the scripted race does not stop: drive there with the free camera, or add a test
-   switch).
+   docs/hardware.md §4) with a row per change to compare, send it, and ask for a photo of its table. Still open: a
+   photo or video time of **Expert's broken buildings** if the windows fix (row 8) did not cure them.
+2. (Done: the pit worker without legs, row 11, `ce6e016`; the benchmark's dry count and moving-scenery rows.)
 3. **Speed** (the user's priority over fine effects; target a steady 25-30 fps). From the 16 December bench:
    - the objects' CPU time (cars' lighting and colouring): 14 to 21 ms a frame, the largest single cost (bench, base
      against no objs); start here;
