@@ -2,10 +2,11 @@
 
 A Nintendo 64 port of Daytona USA, built on libdragon preview `39d0d60` and
 tiny3d (`extern/tiny3d`). The gameplay comes from upstream's dreamcast-native
-code (`extern/daytona-arcade-recomp`), which must stay bit-exact to the
-arcade, with one exception the user chose: far opponents are approximated in
-the game build (`FAR_OPPONENTS`, `patches/upstream/0006`; the race test stays
-exact). The renderer, sound and screens are in `src/` and `game/`.
+code (`extern/daytona-arcade-recomp`). The user's rule (16 December 2026):
+the game build's gameplay need only be a close approximation of the arcade, not
+bit-exact. Approximations go behind game-build defines, as far opponents do
+(`FAR_OPPONENTS`, `patches/upstream/0006`), so the race test still builds the
+exact code and its hash stays the regression check. The renderer, sound and screens are in `src/` and `game/`.
 
 ## Start here
 
@@ -32,7 +33,9 @@ exact). The renderer, sound and screens are in `src/` and `game/`.
 - Work on `dev` (renamed by the user from `claude/n64-performance-optimization-7z4ozu`). Fast-forward
   `main`, the default branch, only when the user asks.
 - Gameplay objects compile with strict IEEE floating point (`STRICT_FP` in
-  the Makefile). Do not loosen it.
+  the Makefile). The game build may loosen it if a console measurement shows a
+  gain; the race test keeps it. Keep the FPU trap layer: without it the
+  console stops on a NaN or denormal.
 - Test settings are runtime switches (`game/testopt.h`, set in a built ROM with
   `tools/test_opts.py`), not compile flags: the user's rule. See `testing.md`.
 - Performance changes start from the user's console photos of the Z+START

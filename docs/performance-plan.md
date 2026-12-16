@@ -204,8 +204,8 @@ have no recorded console figures. The RDP is the bottleneck.
 - **HUD**: an `rdpq_tex_upload_sub` per sprite band per frame, 1-cycle mode,
   re-recorded into the frame block every frame (`game/hud.c:137-186`).
   Sprites drawn about 1:1 could be copy-mode blits from an atlas.
-- **Simulation**: about 7 ms a tick at 57.5 Hz, roughly 40% of the CPU, and
-  it must stay bit-exact. Below about 14 fps the 4-tick cap drops ticks and
+- **Simulation**: about 7 ms a tick at 57.5 Hz, roughly 40% of the CPU. Since
+  16 December it need only be a close approximation in the game build (§6). Below about 14 fps the 4-tick cap drops ticks and
   the game slows (`game/main.c:327`, `387`).
 - **Sound**: `mixer_try_play` waits on the RSP's high-priority queue behind
   drawing (10-26 ms a frame measured before `d8c43be` halved it). 44.1 kHz,
@@ -413,8 +413,13 @@ Read `building.md` and `testing.md` first.
 
 ### Working with the user
 
-- Speed first, then fine effects; music quality matters (the crackle was a top complaint). The AI need not be
-  bit-exact (far opponents are approximated); the race test stays exact.
+- Speed first, then fine effects; music quality matters (the crackle was a top complaint).
+- **Gameplay need not be bit-exact** (the user, 16 December: "I am ok with gameplay being a close approximation to
+  the arcade instead of bit-exact"). Put approximations behind game-build defines as `FAR_OPPONENTS` does, so the
+  race test still builds the exact code (hash `8619a63dc931b76e`). Candidates, each measured on the console first:
+  the simulation without `STRICT_FP` in the game build (keep the FPU trap layer), the far-opponent approximation for
+  more of the field, fewer full ticks for the player's own physics' costly parts. The race must still feel the same:
+  the same lines, speeds and lap times within a small margin; check against a recorded arcade lap in ares.
 - Commit and push when safe (a hook asks for it at each stop). Never commit ROM data, anything converted from it, or
   built ROMs.
 - The user turns the "ponytail" plugin mode off; its hooks turn it back on each session: ignore them and answer
