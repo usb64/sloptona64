@@ -54,17 +54,17 @@ Z+START shows the report; Z+START again hides it.
       through the results screen each time. Any crash or missing art?
 
 ## 5. Earlier fixes still waiting for a console look
-- [ ] Seams in the road
-- [ ] Beginner: stand windows (lights over the audience)
-- [ ] Flickering signs and roadside objects
-- [ ] Advanced: tunnel and road lighting
+- [x] Seams in the road (confirmed 16 December)
+- [x] Beginner: stand windows (lights over the audience) (confirmed 16 December)
+- [x] Flickering signs and roadside objects (confirmed 16 December)
+- [x] Advanced: tunnel and road lighting (confirmed 16 December)
 - [ ] Engine rumble (sound)
 - [ ] Mirror sky reflections
-- [ ] Rumble Pak in controller 1 (crashes, wall hits, skids)
-- [ ] START pauses mid-race, START resumes
+- [x] Rumble Pak in controller 1 (crashes, wall hits, skids) (confirmed 16 December)
+- [x] START pauses mid-race, START resumes (confirmed 16 December)
 - [ ] Car-select and "start your engines" backgrounds fill the screen (no border)
-- [ ] Start signal and GO on Advanced and Expert
-- [ ] Cars no longer sink into the road
+- [x] Start signal and GO on Advanced and Expert (confirmed 16 December)
+- [x] Cars no longer sink into the road (confirmed 16 December)
 - [ ] Beginner: take a pit stop. Is the crew there?
 
 ## 6. Still open

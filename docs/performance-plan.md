@@ -371,8 +371,11 @@ Each finding goes in this table before any change.
 
 ### Execution order
 
-Status: **done** 1, 2, 3, 5, 10, 13, 14, 15, 17; **built, console check pending** 2, 3, 4, 7, 18, 19 and 21 (the
-HUD, the attract, the title, the select screens); **open** 6, 8, 9, 11, 12, 16, 20, 22 to 28.
+Status: **confirmed on the console (the user, 16 December 2026)** 1 (cars sinking), 2 (seams), 3 (stand windows),
+4 (flickering signs), 7 (the Advanced tunnel's lighting), 14 (rumble), 15 (pause), 18 (start signal), 19 and 21 (the
+HUD); **done, console check pending** 5, 6, 9, 10, 11, 12, 16, 20 (December's checklist); **open** 8 (the user's
+photo of the spot), 20's actor-driven groups, 22, the smoke and sparks; speed: 30 (texture grouping, the bench's
+"one tex" row), the sky's CPU time (§0, 16 December).
 
 The rules behind the order: what is half done is finished first; the user checks on the console once a phase,
 with one ROM and as few photos as possible (one benchmark table, not one photo a setting); speed comes before
