@@ -1,6 +1,6 @@
 # Console checklist
 
-## This batch (built from `dev`, December 16): two ROMs
+## This batch (built from `dev`, December 16, third session): two ROMs
 
 | ROM | What |
 |---|---|
@@ -9,24 +9,22 @@
 
 ## 1. Benchmark: one photo
 - [ ] Run `sloptona64-bench-usa.z64` and leave it until the table appears (no pad needed).
-- [ ] **One photo of the whole table**, the two `race:` / `sound` lines at the bottom included.
+- [ ] **One photo of the whole table**, the two lines at the bottom included.
 
-What it measures (docs/hardware.md §4):
-- the rows at the five stops: `no anim` is new (the moving scenery left out: what the flags and banners
-  cost; in ares about 5 ms at Advanced's grid, nothing on Beginner); `one tex` is gone (texture grouping
-  was settled on December 16).
-- the last two lines are new: about 40 s of the Beginner race played as the game plays it, with sound
-  and the HUD: the average frame, the simulation's time per tick, the sound's time per frame, **dry** (the
-  times the audio ran out, a click each) and the ticks dropped.
+What is new (docs/hardware.md §4): the last line ends with `light ns A/B/C`, the cars' lighting maths
+timed on the console, in ns a face: A the old maths, B the new (with the shine), C without the shine
+(far cars now skip it). The `race:` line's `sim/tick` also shows the player's physics change.
 
 ## 2. In the game (`sloptona64-usa.z64`)
-- [ ] **Expert's buildings (fixed, your report).** About 20–30 s into the race, before the road goes under
-      the buildings: the windows should now be blue reflective glass, the reflection changing as you
-      drive. Do they look right? Anything else still broken there (a photo of it)?
-- [ ] **Beginner pit stop (fixed).** The crew: does every worker keep their legs, and nobody disappear?
-- [ ] **Races in a row (fixed).** In ares the third race in a row crashed while loading (a memory
-      problem; four runs of five). Run 3 or more races in a row without resetting, through the
-      results each time. Any crash?
+- [ ] **Start smoke (new).** On Advanced and Expert, hold the accelerator through the countdown: at GO
+      the rear wheels should smoke for about a second. Does it look right (amount, how long, see-through)?
+- [ ] **Start screech.** At the same moment: do you hear the tyres screech? The arcade sends the same
+      skid sound every third of a second while the wheels spin, and the port now sends it as the arcade
+      does (one quieter variant never played before). If it is still missing or too quiet, say which.
+- [ ] **Cars far away.** They now skip the lighting's shine (the glint on the paint). Do distant cars
+      look any different to you?
+- [ ] Still open from the last ROMs: Expert's buildings (the windows about 20–30 s in), the Beginner pit
+      crew (legs, nobody disappearing), and 3 or more races in a row without a crash.
 - [ ] Your impression of the frame rate in a full race, compared with the last ROM.
 
 ## 3. Still waiting for a console look (earlier ROMs)

@@ -1,0 +1,865 @@
+diff --git a/platform/dreamcast-native/include/player.h b/platform/dreamcast-native/include/player.h
+index 0c6e5a9..6690229 100644
+--- a/platform/dreamcast-native/include/player.h
++++ b/platform/dreamcast-native/include/player.h
+@@ -135,23 +135,22 @@ static inline int nm_player_grid_ground(const nm_drive_params_t *p,
+         const nm_contact_pack_t *contact, const nm_road_pack_t *road,
+         const nm_path_pack_t *path, nm_player_t *state) {
+     if (!p || !contact || !road || !state || contact->slot != road->slot) return 0;
+-    nm_player_t s; NM_COPY(&s,state);
+-    nm_wheels_state_t *g = &s.boundary.ground;
++    nm_player_t *const s = state;   /* in place: a rejected step ends the race (patch 0007) */
++    nm_wheels_state_t *g = &s->boundary.ground;
+     nm_contact_result_t center = {g->position[1],g->road,0,0};
+     if (!nm_contact_query(contact,p,g->position[0],g->position[2],&center)) return 0;
+     g->position[1]=center.height; g->road=center.road; g->combined_mask=(uint16_t)center.mask;
+     if (!nm_wheels_road_frame(contact,p,g)) return 0;
+-    s.boundary.heading=g->road_heading;
+-    if (!nm_contact_scenery_cell(g->position[0],g->position[2],&s.scenery_cell) ||
++    s->boundary.heading=g->road_heading;
++    if (!nm_contact_scenery_cell(g->position[0],g->position[2],&s->scenery_cell) ||
+         !nm_wheels_transform(p,g->position,g->yaw,g->roll,g->world)) return 0;
+-    nm_road_selection_t selected = {g->road,s.path_offset,(uint16_t)s.phase[0],
+-        (uint16_t)s.phase[1],s.path_flags,s.previous_path_flags};
+-    if (!nm_road_select(road,path,p,g->combined_mask,s.boundary.damage.flags,
++    nm_road_selection_t selected = {g->road,s->path_offset,(uint16_t)s->phase[0],
++        (uint16_t)s->phase[1],s->path_flags,s->previous_path_flags};
++    if (!nm_road_select(road,path,p,g->combined_mask,s->boundary.damage.flags,
+                        g->position[0],g->position[2],&selected)) return 0;
+-    g->road=selected.road; s.path_offset=selected.offset;
+-    s.phase[0]=nm_yaw_angle(selected.phase); s.phase[1]=nm_yaw_angle(selected.previous_phase);
+-    s.path_flags=selected.flags; s.previous_path_flags=selected.previous_flags;
+-    NM_COPY(state,&s);
++    g->road=selected.road; s->path_offset=selected.offset;
++    s->phase[0]=nm_yaw_angle(selected.phase); s->phase[1]=nm_yaw_angle(selected.previous_phase);
++    s->path_flags=selected.flags; s->previous_path_flags=selected.previous_flags;
+     return 1;
+ }
+ 
+@@ -162,19 +161,18 @@ static inline int nm_player_grid_pose(const nm_drive_params_t *p,
+         const nm_path_pack_t *path, nm_player_t *state, float *reference_height) {
+     if (!road || !road->profiles || !state || !reference_height ||
+         (uint16_t)state->phase[0] >= road->profile_count) return 0;
+-    nm_player_t s; NM_COPY(&s,state);
++    nm_player_t *const s = state;   /* in place: a rejected step ends the race (patch 0007) */
+     nm_road_pose_t pose;
+-    if (!nm_road_pose_step(road->profiles+(uint16_t)s.phase[0],&s.lateral,&pose)) return 0;
+-    nm_wheels_state_t *g=&s.boundary.ground;
++    if (!nm_road_pose_step(road->profiles+(uint16_t)s->phase[0],&s->lateral,&pose)) return 0;
++    nm_wheels_state_t *g=&s->boundary.ground;
+     nm_memcpy(g->position,pose.xyz,sizeof(pose.xyz));
+     g->pitch=nm_yaw_angle((uint32_t)pose.angles[0]);
+     g->yaw=nm_yaw_angle((uint32_t)pose.angles[1]);
+     g->roll=nm_yaw_angle((uint32_t)pose.angles[2]);
+-    s.body_yaw=s.road_yaw=s.boundary.heading=g->yaw;
+-    s.render_angles[0]=g->pitch; s.render_angles[1]=g->yaw; s.render_angles[2]=g->roll;
+-    if (!nm_player_grid_ground(p,contact,road,path,&s)) return 0;
++    s->body_yaw=s->road_yaw=s->boundary.heading=g->yaw;
++    s->render_angles[0]=g->pitch; s->render_angles[1]=g->yaw; s->render_angles[2]=g->roll;
++    if (!nm_player_grid_ground(p,contact,road,path,s)) return 0;
+     *reference_height=pose.xyz[1];
+-    NM_COPY(state,&s);
+     return 1;
+ }
+ 
+@@ -191,15 +189,14 @@ static inline int nm_player_grid_reset(const nm_drive_params_t *p,
+         road->profile_count<2 || grid->profile>=road->profile_count-1 || grid->previous>65535 ||
+         grid->path_offset!=((grid->profile*28u)&65535u) ||
+         grid->lateral!=((id&1) ? 384u : 1408u) || (grid->lap!=-1 && grid->lap!=0)) return 0;
+-    nm_player_t s; NM_COPY(&s,state);
+-    if (!nm_player_base_reset(&s,grid_speed)) return 0;
+-    s.boundary.damage.body_model=body_model;
+-    s.phase[0]=nm_yaw_angle(grid->profile);s.phase[1]=nm_yaw_angle(grid->previous);
+-    s.lap.furthest=(uint16_t)grid->previous;s.lap.lap=(uint8_t)grid->lap;
+-    s.path_offset=(uint16_t)grid->path_offset;
+-    s.lateral.current=s.lateral.target=(int16_t)grid->lateral;
+-    if (!nm_player_grid_pose(p,contact,road,path,&s,reference_height)) return 0;
+-    NM_COPY(state,&s);
++    nm_player_t *const s = state;   /* in place: a rejected step ends the race (patch 0007) */
++    if (!nm_player_base_reset(s,grid_speed)) return 0;
++    s->boundary.damage.body_model=body_model;
++    s->phase[0]=nm_yaw_angle(grid->profile);s->phase[1]=nm_yaw_angle(grid->previous);
++    s->lap.furthest=(uint16_t)grid->previous;s->lap.lap=(uint8_t)grid->lap;
++    s->path_offset=(uint16_t)grid->path_offset;
++    s->lateral.current=s->lateral.target=(int16_t)grid->lateral;
++    if (!nm_player_grid_pose(p,contact,road,path,s,reference_height)) return 0;
+     return 1;
+ }
+ 
+@@ -342,94 +339,93 @@ static inline int nm_player_tilt_step(const nm_drive_params_t *p, uint32_t flags
+ static inline int nm_player_longitudinal_step(const nm_drive_params_t *p,
+         const nm_player_dynamics_input_t *in, nm_player_t *state, int rolling) {
+     if (!p || !in || !state) return 0;
+-    nm_player_t s; NM_COPY(&s,state);
++    nm_player_t *const s = state;   /* in place: a rejected step ends the race (patch 0007) */
+     nm_drive_input_t drive; nm_memset(&drive,0,sizeof(drive));
+-    drive.throttle = (uint8_t)s.accel; drive.brake = (uint8_t)(uint16_t)s.brake;
+-    drive.curve = in->curve; drive.drag_state = s.drag_state;
+-    drive.rpm = (uint16_t)s.rpm; drive.pitch = s.boundary.ground.pitch;
+-    drive.gear = s.gear; drive.speed_index = (uint32_t)in->speed_index;
+-    drive.compensation = s.compensation;
+-    nm_memcpy(drive.contact,s.boundary.ground.mask,sizeof(drive.contact));
+-    if (!nm_drive_terms(p,&drive,&s.terms)) return 0;
++    drive.throttle = (uint8_t)s->accel; drive.brake = (uint8_t)(uint16_t)s->brake;
++    drive.curve = in->curve; drive.drag_state = s->drag_state;
++    drive.rpm = (uint16_t)s->rpm; drive.pitch = s->boundary.ground.pitch;
++    drive.gear = s->gear; drive.speed_index = (uint32_t)in->speed_index;
++    drive.compensation = s->compensation;
++    nm_memcpy(drive.contact,s->boundary.ground.mask,sizeof(drive.contact));
++    if (!nm_drive_terms(p,&drive,&s->terms)) return 0;
+ 
+     nm_axle_input_t axle; nm_memset(&axle,0,sizeof(axle));
+-    nm_memcpy(axle.inertial,s.force.inertial,sizeof(axle.inertial));
+-    axle.longitudinal_delta = s.force.longitudinal_delta;
+-    axle.pitch = s.boundary.ground.pitch; axle.bank = s.boundary.ground.roll;
++    nm_memcpy(axle.inertial,s->force.inertial,sizeof(axle.inertial));
++    axle.longitudinal_delta = s->force.longitudinal_delta;
++    axle.pitch = s->boundary.ground.pitch; axle.bank = s->boundary.ground.roll;
+     axle.speed_index = nm_yaw_angle((uint32_t)in->speed_index);
+-    nm_memcpy(axle.contact,s.boundary.ground.mask,sizeof(axle.contact));
+-    if (!nm_axle_load_step(p,&axle,&s.axle)) return 0;
++    nm_memcpy(axle.contact,s->boundary.ground.mask,sizeof(axle.contact));
++    if (!nm_axle_load_step(p,&axle,&s->axle)) return 0;
+ 
+     /* d374..d380 skips10568, f9d0 andfdf8 during rolling start. */
+     if (!rolling) {
+     nm_traction_input_t traction; nm_memset(&traction,0,sizeof(traction));
+-    traction.lateral = s.boundary.ground.road_frame[2];
+-    nm_memcpy(traction.inertial,s.force.inertial,sizeof(traction.inertial));
+-    traction.gear = s.gear; traction.steer_angle = s.force.steer_angle;
+-    traction.tire_angle = s.force.tire_angle[1];
+-    nm_memcpy(traction.phase,s.phase,sizeof(traction.phase));
+-    traction.speed_index = axle.speed_index; traction.steer = nm_yaw_angle((uint32_t)s.steer);
+-    traction.pitch = s.boundary.ground.pitch; traction.surface = s.boundary.ground.combined_mask;
+-    nm_memcpy(traction.contact,s.boundary.ground.mask,sizeof(traction.contact));
+-    traction.accel = s.accel; traction.brake = (uint16_t)s.brake;
+-    traction.course_slot = in->course_slot; traction.override_count = s.boundary.damage.override_count;
++    traction.lateral = s->boundary.ground.road_frame[2];
++    nm_memcpy(traction.inertial,s->force.inertial,sizeof(traction.inertial));
++    traction.gear = s->gear; traction.steer_angle = s->force.steer_angle;
++    traction.tire_angle = s->force.tire_angle[1];
++    nm_memcpy(traction.phase,s->phase,sizeof(traction.phase));
++    traction.speed_index = axle.speed_index; traction.steer = nm_yaw_angle((uint32_t)s->steer);
++    traction.pitch = s->boundary.ground.pitch; traction.surface = s->boundary.ground.combined_mask;
++    nm_memcpy(traction.contact,s->boundary.ground.mask,sizeof(traction.contact));
++    traction.accel = s->accel; traction.brake = (uint16_t)s->brake;
++    traction.course_slot = in->course_slot; traction.override_count = s->boundary.damage.override_count;
+     nm_traction_state_t ts; nm_memset(&ts,0,sizeof(ts));
+-    ts.previous_lateral = s.previous_lateral; ts.drive = s.terms.drive;
+-    ts.rear_load = s.axle.load[1]; ts.slope = s.terms.slope; ts.condition_26c = s.condition;
+-    nm_memcpy(ts.countdown,s.countdown,sizeof(ts.countdown));
++    ts.previous_lateral = s->previous_lateral; ts.drive = s->terms.drive;
++    ts.rear_load = s->axle.load[1]; ts.slope = s->terms.slope; ts.condition_26c = s->condition;
++    nm_memcpy(ts.countdown,s->countdown,sizeof(ts.countdown));
+     if (!nm_traction_step(p,&traction,&ts)) return 0;
+-    s.previous_lateral = ts.previous_lateral; s.terms.drive = ts.drive;
+-    s.axle.load[1] = ts.rear_load; s.terms.slope = ts.slope; s.condition = ts.condition_26c;
+-    nm_memcpy(s.countdown,ts.countdown,sizeof(s.countdown));
++    s->previous_lateral = ts.previous_lateral; s->terms.drive = ts.drive;
++    s->axle.load[1] = ts.rear_load; s->terms.slope = ts.slope; s->condition = ts.condition_26c;
++    nm_memcpy(s->countdown,ts.countdown,sizeof(s->countdown));
+     }
+ 
+     nm_forces_input_t force; nm_memset(&force,0,sizeof(force));
+-    force.terms = s.terms; force.axle = s.axle; force.resistance = s.resistance;
+-    force.speed_index = in->speed_index; force.rpm = s.rpm; force.gear = s.gear;
+-    force.bank = s.boundary.ground.roll; force.steer = nm_yaw_angle((uint32_t)s.steer); force.condition_99 = s.boundary.condition;
+-    force.condition_ec = s.boundary.damage.spin_ticks < 128 ? (int8_t)s.boundary.damage.spin_ticks :
+-        (int8_t)((int)s.boundary.damage.spin_ticks-256);
+-    force.condition_15c = s.shift_ticks; force.condition_265 = s.countdown[1];
+-    if (!nm_forces_step(p,&force,&s.force)) return 0;
++    force.terms = s->terms; force.axle = s->axle; force.resistance = s->resistance;
++    force.speed_index = in->speed_index; force.rpm = s->rpm; force.gear = s->gear;
++    force.bank = s->boundary.ground.roll; force.steer = nm_yaw_angle((uint32_t)s->steer); force.condition_99 = s->boundary.condition;
++    force.condition_ec = s->boundary.damage.spin_ticks < 128 ? (int8_t)s->boundary.damage.spin_ticks :
++        (int8_t)((int)s->boundary.damage.spin_ticks-256);
++    force.condition_15c = s->shift_ticks; force.condition_265 = s->countdown[1];
++    if (!nm_forces_step(p,&force,&s->force)) return 0;
+ 
+     if (!rolling) {
+     nm_yaw_input_t yaw; nm_memset(&yaw,0,sizeof(yaw));
+-    yaw.speed = s.boundary.speed; yaw.steer_angle = s.force.steer_angle; yaw.steer = nm_yaw_angle((uint32_t)s.steer);
+-    nm_memcpy(yaw.tire_angle,s.force.tire_angle,sizeof(yaw.tire_angle));
+-    yaw.speed_index = axle.speed_index; yaw.road_heading = s.boundary.ground.road_heading;
++    yaw.speed = s->boundary.speed; yaw.steer_angle = s->force.steer_angle; yaw.steer = nm_yaw_angle((uint32_t)s->steer);
++    nm_memcpy(yaw.tire_angle,s->force.tire_angle,sizeof(yaw.tire_angle));
++    yaw.speed_index = axle.speed_index; yaw.road_heading = s->boundary.ground.road_heading;
+     yaw.course_slot = in->course_slot; yaw.fixed_offset = in->fixed_offset;
+     nm_yaw_state_t ys; nm_memset(&ys,0,sizeof(ys));
+-    nm_memcpy(ys.inertial,s.force.inertial,sizeof(ys.inertial));
+-    ys.alignment_frames = s.alignment_frames; ys.yaw = s.boundary.ground.yaw;
+-    ys.heading = s.boundary.heading; ys.body_yaw = s.body_yaw; ys.yaw_delta = s.yaw_delta; ys.offset = s.yaw_offset;
++    nm_memcpy(ys.inertial,s->force.inertial,sizeof(ys.inertial));
++    ys.alignment_frames = s->alignment_frames; ys.yaw = s->boundary.ground.yaw;
++    ys.heading = s->boundary.heading; ys.body_yaw = s->body_yaw; ys.yaw_delta = s->yaw_delta; ys.offset = s->yaw_offset;
+     if (!nm_yaw_step(p,&yaw,&ys)) return 0;
+-    nm_memcpy(s.force.inertial,ys.inertial,sizeof(ys.inertial));
+-    s.alignment_frames = ys.alignment_frames; s.boundary.ground.yaw = ys.yaw;
+-    s.boundary.heading = ys.heading; s.body_yaw = ys.body_yaw; s.yaw_delta = ys.yaw_delta; s.yaw_offset = ys.offset;
++    nm_memcpy(s->force.inertial,ys.inertial,sizeof(ys.inertial));
++    s->alignment_frames = ys.alignment_frames; s->boundary.ground.yaw = ys.yaw;
++    s->boundary.heading = ys.heading; s->body_yaw = ys.body_yaw; s->yaw_delta = ys.yaw_delta; s->yaw_offset = ys.offset;
+ 
+     nm_tires_input_t tires; nm_memset(&tires,0,sizeof(tires));
+-    tires.drive = s.terms.drive; tires.speed = s.boundary.speed;
+-    nm_memcpy(tires.load,s.axle.load,sizeof(tires.load));
+-    tires.front_grip = s.force.grip[0]; tires.yaw_delta = s.yaw_delta;
+-    tires.speed_index = axle.speed_index; tires.steer_angle = s.force.steer_angle;
++    tires.drive = s->terms.drive; tires.speed = s->boundary.speed;
++    nm_memcpy(tires.load,s->axle.load,sizeof(tires.load));
++    tires.front_grip = s->force.grip[0]; tires.yaw_delta = s->yaw_delta;
++    tires.speed_index = axle.speed_index; tires.steer_angle = s->force.steer_angle;
+     nm_tires_state_t tire; nm_memset(&tire,0,sizeof(tire));
+-    tire.rear_grip = s.force.grip[1]; tire.flags = s.boundary.damage.flags;
+-    nm_memcpy(tire.angle,s.force.tire_angle,sizeof(tire.angle));
+-    tire.filter = s.tire_filter; tire.condition = s.condition;
+-    tire.trigger_count = s.force.trigger_count[1]; tire.override_count = s.boundary.damage.override_count;
++    tire.rear_grip = s->force.grip[1]; tire.flags = s->boundary.damage.flags;
++    nm_memcpy(tire.angle,s->force.tire_angle,sizeof(tire.angle));
++    tire.filter = s->tire_filter; tire.condition = s->condition;
++    tire.trigger_count = s->force.trigger_count[1]; tire.override_count = s->boundary.damage.override_count;
+     if (!nm_tires_step(p,&tires,&tire)) return 0;
+-    s.force.grip[1] = tire.rear_grip; s.boundary.damage.flags = tire.flags;
+-    nm_memcpy(s.force.tire_angle,tire.angle,sizeof(tire.angle));
+-    s.tire_filter = tire.filter; s.condition = tire.condition;
+-    s.force.trigger_count[1] = tire.trigger_count; s.boundary.damage.override_count = tire.override_count;
+-    s.force.trigger_pair |= tire.trigger_pair;
++    s->force.grip[1] = tire.rear_grip; s->boundary.damage.flags = tire.flags;
++    nm_memcpy(s->force.tire_angle,tire.angle,sizeof(tire.angle));
++    s->tire_filter = tire.filter; s->condition = tire.condition;
++    s->force.trigger_count[1] = tire.trigger_count; s->boundary.damage.override_count = tire.override_count;
++    s->force.trigger_pair |= tire.trigger_pair;
+     }
+ 
+-    nm_speed_state_t speed = {s.boundary.speed,s.force.longitudinal_delta,s.rpm,s.compensation};
+-    if (!nm_speed_step(p,in->speed_flags,s.gear,&speed)) return 0;
+-    s.boundary.speed = speed.speed; s.force.longitudinal_delta = speed.delta;
+-    s.rpm = speed.rpm; s.compensation = speed.compensation;
+-    NM_COPY(state,&s);
++    nm_speed_state_t speed = {s->boundary.speed,s->force.longitudinal_delta,s->rpm,s->compensation};
++    if (!nm_speed_step(p,in->speed_flags,s->gear,&speed)) return 0;
++    s->boundary.speed = speed.speed; s->force.longitudinal_delta = speed.delta;
++    s->rpm = speed.rpm; s->compensation = speed.compensation;
+     return 1;
+ }
+ 
+@@ -494,17 +490,16 @@ static inline int nm_player_dynamics_step(const nm_drive_params_t *p,
+         const nm_road_profile_t *profile, const nm_player_dynamics_input_t *in,
+         nm_player_t *state) {
+     if (!p || !contact || !in || !state || in->course_slot != contact->slot) return 0;
+-    nm_player_t s; NM_COPY(&s,state);
+-    if (!nm_player_longitudinal_step(p,in,&s,0)) return 0;
+-    if (!s.boundary.damage.spin_ticks && s.guided_ticks > 0) {
+-        if (!nm_player_guided_motion(p,path,profile,in,&s)) return 0;
+-        --s.guided_ticks;
++    nm_player_t *const s = state;   /* in place: a rejected step ends the race (patch 0007) */
++    if (!nm_player_longitudinal_step(p,in,s,0)) return 0;
++    if (!s->boundary.damage.spin_ticks && s->guided_ticks > 0) {
++        if (!nm_player_guided_motion(p,path,profile,in,s)) return 0;
++        --s->guided_ticks;
+     } else {
+-        if (!nm_player_planar_motion(p,in,&s)) return 0;
++        if (!nm_player_planar_motion(p,in,s)) return 0;
+     }
+-    if (!nm_wheels_ground(contact,p,&s.boundary.ground)) return 0;
+-    if (!nm_contact_scenery_cell(s.boundary.ground.position[0],s.boundary.ground.position[2],&s.scenery_cell)) return 0;
+-    NM_COPY(state,&s);
++    if (!nm_wheels_ground(contact,p,&s->boundary.ground)) return 0;
++    if (!nm_contact_scenery_cell(s->boundary.ground.position[0],s->boundary.ground.position[2],&s->scenery_cell)) return 0;
+     return 1;
+ }
+ 
+@@ -523,18 +518,17 @@ static inline int nm_player_road_contact_step(const nm_drive_params_t *p, const
+         const nm_road_pack_t *road, const nm_path_pack_t *path,
+         const nm_player_dynamics_input_t *in, nm_player_t *state) {
+     if (!p || !contact || !road || !in || !state || road->slot != contact->slot) return 0;
+-    nm_player_t s; NM_COPY(&s,state);
+-    nm_road_selection_t selected = {s.boundary.ground.road,s.path_offset,
+-        (uint16_t)s.phase[0],(uint16_t)s.phase[1],s.path_flags,s.previous_path_flags};
+-    if (!nm_road_select(road,path,p,s.boundary.ground.combined_mask,s.boundary.damage.flags,
+-        s.boundary.ground.position[0],s.boundary.ground.position[2],&selected)) return 0;
+-    s.boundary.ground.road = selected.road; s.path_offset = selected.offset;
+-    s.phase[0] = nm_yaw_angle(selected.phase); s.phase[1] = nm_yaw_angle(selected.previous_phase);
+-    s.path_flags = selected.flags; s.previous_path_flags = selected.previous_flags;
++    nm_player_t *const s = state;   /* in place: a rejected step ends the race (patch 0007) */
++    nm_road_selection_t selected = {s->boundary.ground.road,s->path_offset,
++        (uint16_t)s->phase[0],(uint16_t)s->phase[1],s->path_flags,s->previous_path_flags};
++    if (!nm_road_select(road,path,p,s->boundary.ground.combined_mask,s->boundary.damage.flags,
++        s->boundary.ground.position[0],s->boundary.ground.position[2],&selected)) return 0;
++    s->boundary.ground.road = selected.road; s->path_offset = selected.offset;
++    s->phase[0] = nm_yaw_angle(selected.phase); s->phase[1] = nm_yaw_angle(selected.previous_phase);
++    s->path_flags = selected.flags; s->previous_path_flags = selected.previous_flags;
+     const nm_boundary_input_t boundary = {in->speed_index,in->speed_flags,in->lap,in->curve,in->entity_id};
+-    if (!nm_boundary_step(contact,p,&boundary,&s.boundary)) return 0;
+-    nm_player_surface_timers(in->speed_index,s.boundary.ground.mask,s.surface_ticks);
+-    NM_COPY(state,&s);
++    if (!nm_boundary_step(contact,p,&boundary,&s->boundary)) return 0;
++    nm_player_surface_timers(in->speed_index,s->boundary.ground.mask,s->surface_ticks);
+     return 1;
+ }
+ 
+@@ -550,17 +544,16 @@ static inline int nm_player_step(const nm_drive_params_t *p, const nm_contact_pa
+         const nm_player_dynamics_input_t *in, nm_player_t *state) {
+     if (!p || !contact || !road || !in || !state || road->slot != contact->slot ||
+         !road->profiles || !road->profile_count) return 0;
+-    nm_player_t s; NM_COPY(&s,state);
++    nm_player_t *const s = state;   /* in place: a rejected step ends the race (patch 0007) */
+     const nm_road_profile_t *profile = NULL;
+-    if (!s.boundary.damage.spin_ticks && s.guided_ticks > 0) {
+-        const unsigned index = (uint16_t)s.phase[0];
++    if (!s->boundary.damage.spin_ticks && s->guided_ticks > 0) {
++        const unsigned index = (uint16_t)s->phase[0];
+         if (!path || path->slot != road->slot) return 0;
+         // The guided helper rejects a missing profile only if its branch uses it.
+         if (index < road->profile_count) profile = road->profiles+index;
+     }
+-    if (!nm_player_dynamics_step(p,contact,path,profile,in,&s)) return 0;
+-    if (!nm_player_road_contact_step(p,contact,road,path,in,&s)) return 0;
+-    NM_COPY(state,&s);
++    if (!nm_player_dynamics_step(p,contact,path,profile,in,s)) return 0;
++    if (!nm_player_road_contact_step(p,contact,road,path,in,s)) return 0;
+     return 1;
+ }
+ /* Shared field boundary for active-player and intro-leader damage prefixes.
+@@ -568,27 +561,27 @@ static inline int nm_player_step(const nm_drive_params_t *p, const nm_contact_pa
+ static inline int nm_player_damage_prefix(const nm_drive_params_t *p,
+         const nm_damage_pre_input_t *in,nm_player_t *state,int intro) {
+     if (!p || !in || !state) return 0;
+-    nm_player_t s; NM_COPY(&s,state);
++    nm_player_t *const s = state;   /* in place: a rejected step ends the race (patch 0007) */
+     nm_damage_pre_state_t pre; nm_memset(&pre,0,sizeof(pre));
+-    pre.damage = s.boundary.damage; pre.heading = s.boundary.heading;
+-    pre.decay = s.boundary.rotation; pre.path_offset = s.path_offset;
+-    pre.pivot_signal = (uint16_t)s.boundary.pivot_signal; pre.countdown = (uint8_t)s.boundary.condition;
+-    nm_memcpy(pre.camera_words,s.camera_words,sizeof(pre.camera_words));
+-    nm_memcpy(pre.camera_angles,s.camera_angles,sizeof(pre.camera_angles));
+-    pre.auxiliary_flags = s.auxiliary_flags; pre.control = s.control;
+-    pre.camera_mode = s.camera_mode; pre.camera_transition = s.camera_transition;
++    pre.damage = s->boundary.damage; pre.heading = s->boundary.heading;
++    pre.decay = s->boundary.rotation; pre.path_offset = s->path_offset;
++    pre.pivot_signal = (uint16_t)s->boundary.pivot_signal; pre.countdown = (uint8_t)s->boundary.condition;
++    nm_memcpy(pre.camera_words,s->camera_words,sizeof(pre.camera_words));
++    nm_memcpy(pre.camera_angles,s->camera_angles,sizeof(pre.camera_angles));
++    pre.auxiliary_flags = s->auxiliary_flags; pre.control = s->control;
++    pre.camera_mode = s->camera_mode; pre.camera_transition = s->camera_transition;
+     if (!(intro ? nm_damage_intro_step(p,in,&pre) : nm_damage_pre_step(p,in,&pre))) return 0;
+-    s.boundary.damage = pre.damage; s.boundary.heading = pre.heading;
+-    s.boundary.rotation = pre.decay; s.path_offset = pre.path_offset;
+-    s.boundary.pivot_signal = nm_yaw_angle(pre.pivot_signal);
+-    s.boundary.condition = pre.countdown < 128 ? (int8_t)pre.countdown : (int8_t)((int)pre.countdown-256);
+-    nm_memcpy(s.camera_words,pre.camera_words,sizeof(s.camera_words));
+-    nm_memcpy(s.camera_angles,pre.camera_angles,sizeof(s.camera_angles));
+-    s.auxiliary_flags = pre.auxiliary_flags; s.control = pre.control;
+-    s.camera_mode = pre.camera_mode; s.camera_transition = pre.camera_transition;
+-    s.pre_sound_requests = pre.damage.sound_requests;
+-    s.boundary.damage.auxiliary_request = s.boundary.damage.sound_requests = 0;
+-    NM_COPY(state,&s);return 1;
++    s->boundary.damage = pre.damage; s->boundary.heading = pre.heading;
++    s->boundary.rotation = pre.decay; s->path_offset = pre.path_offset;
++    s->boundary.pivot_signal = nm_yaw_angle(pre.pivot_signal);
++    s->boundary.condition = pre.countdown < 128 ? (int8_t)pre.countdown : (int8_t)((int)pre.countdown-256);
++    nm_memcpy(s->camera_words,pre.camera_words,sizeof(s->camera_words));
++    nm_memcpy(s->camera_angles,pre.camera_angles,sizeof(s->camera_angles));
++    s->auxiliary_flags = pre.auxiliary_flags; s->control = pre.control;
++    s->camera_mode = pre.camera_mode; s->camera_transition = pre.camera_transition;
++    s->pre_sound_requests = pre.damage.sound_requests;
++    s->boundary.damage.auxiliary_request = s->boundary.damage.sound_requests = 0;
++    return 1;
+ }
+ 
+ /* d888..d8c8: lifecycle -> input -> gears -> recovery -> resistance/proximity.
+@@ -596,42 +589,41 @@ static inline int nm_player_damage_prefix(const nm_drive_params_t *p,
+ static inline int nm_player_prepare_mode(const nm_drive_params_t *p,
+         const nm_player_active_input_t *in, nm_player_t *state, int rolling) {
+     if (!p || !in || !state) return 0;
+-    nm_player_t s; NM_COPY(&s,state);
+-    s.force.trigger_pair = s.boundary.pivot_sound = s.pre_sound_requests = 0;
+-    s.boundary.action = NM_BOUNDARY_NONE;
++    nm_player_t *const s = state;   /* in place: a rejected step ends the race (patch 0007) */
++    s->force.trigger_pair = s->boundary.pivot_sound = s->pre_sound_requests = 0;
++    s->boundary.action = NM_BOUNDARY_NONE;
+     const nm_damage_pre_input_t pi = {in->dynamics.speed_flags,
+-        (uint32_t)s.path_flags | ((uint32_t)s.previous_path_flags<<16),s.phase[0],s.boundary.ground.yaw,
++        (uint32_t)s->path_flags | ((uint32_t)s->previous_path_flags<<16),s->phase[0],s->boundary.ground.yaw,
+         in->restored_camera_mode,in->variant,in->dynamics.entity_id};
+-    if(!nm_player_damage_prefix(p,&pi,&s,0)) return 0;
++    if(!nm_player_damage_prefix(p,&pi,s,0)) return 0;
+ 
+     if (!rolling) {
+-        nm_vehicle_input_t controls = {s.steer,s.accel,(uint16_t)s.brake,s.boundary.damage.override_count};
++        nm_vehicle_input_t controls = {s->steer,s->accel,(uint16_t)s->brake,s->boundary.damage.override_count};
+         if (!nm_vehicle_input_step(&controls,&in->controls,
+-            (int)s.input_inhibit+s.boundary.damage.inhibit_ticks != 0,in->input_counter,in->dynamics.speed_index)) return 0;
+-        s.steer = controls.steer; s.accel = controls.accel;
+-        s.brake = (s.brake&0xffff0000u) | controls.brake; s.boundary.damage.override_count = controls.override_count;
++            (int)s->input_inhibit+s->boundary.damage.inhibit_ticks != 0,in->input_counter,in->dynamics.speed_index)) return 0;
++        s->steer = controls.steer; s->accel = controls.accel;
++        s->brake = (s->brake&0xffff0000u) | controls.brake; s->boundary.damage.override_count = controls.override_count;
+     }
+-    const nm_gears_input_t gi = {in->dynamics.speed_index,nm_gears_signed(s.force.rpm_boost),
++    const nm_gears_input_t gi = {in->dynamics.speed_index,nm_gears_signed(s->force.rpm_boost),
+         !rolling && in->dynamics.curve != 0,(uint8_t)(rolling ? 0 : in->gear_selector)};
+-    nm_gears_state_t gear = {s.gear,s.brake,s.rpm,s.filtered_rpm,s.downshift_rpm,s.shift_ticks};
++    nm_gears_state_t gear = {s->gear,s->brake,s->rpm,s->filtered_rpm,s->downshift_rpm,s->shift_ticks};
+     if (!nm_gears_step(p,&gi,&gear)) return 0;
+-    s.gear = gear.gear; s.brake = gear.brake; s.rpm = gear.rpm;
+-    s.filtered_rpm = gear.filtered_rpm; s.downshift_rpm = gear.downshift_rpm; s.shift_ticks = gear.shift_ticks;
+-    if (rolling) { NM_COPY(state,&s); return 1; } // d36c..d370: no input, recovery, resistance or proximity.
+-    s.held = s.boundary.recovery_ticks > 0;
+-    if (s.held) {
+-        if (!--s.boundary.recovery_ticks) s.force.tire_angle[1] = 0;
++    s->gear = gear.gear; s->brake = gear.brake; s->rpm = gear.rpm;
++    s->filtered_rpm = gear.filtered_rpm; s->downshift_rpm = gear.downshift_rpm; s->shift_ticks = gear.shift_ticks;
++    if (rolling) { return 1; } // d36c..d370: no input, recovery, resistance or proximity.
++    s->held = s->boundary.recovery_ticks > 0;
++    if (s->held) {
++        if (!--s->boundary.recovery_ticks) s->force.tire_angle[1] = 0;
+     } else {
+-        nm_resistance_state_t resistance = {s.resistance,s.boundary.damage.override_count};
++        nm_resistance_state_t resistance = {s->resistance,s->boundary.damage.override_count};
+         if (!nm_resistance_step(p,&resistance)) return 0;
+-        s.resistance = resistance.resistance; s.boundary.damage.override_count = resistance.override_count;
++        s->resistance = resistance.resistance; s->boundary.damage.override_count = resistance.override_count;
+         nm_proximity_input_t proximity; nm_memset(&proximity,0,sizeof(proximity));
+-        proximity.disabled = in->proximity_disabled; proximity.heading = s.boundary.heading;
+-        proximity.position[0] = s.boundary.ground.position[0]; proximity.position[1] = s.boundary.ground.position[2];
++        proximity.disabled = in->proximity_disabled; proximity.heading = s->boundary.heading;
++        proximity.position[0] = s->boundary.ground.position[0]; proximity.position[1] = s->boundary.ground.position[2];
+         nm_memcpy(proximity.neighbor,in->neighbor,sizeof(proximity.neighbor));
+-        if (!nm_proximity_step(p,&proximity,&s.drag_state)) return 0;
++        if (!nm_proximity_step(p,&proximity,&s->drag_state)) return 0;
+     }
+-    NM_COPY(state,&s);
+     return 1;
+ }
+ static inline int nm_player_prepare_step(const nm_drive_params_t *p,
+@@ -670,45 +662,44 @@ static inline int nm_player_speed_index_step(const nm_drive_params_t *p, nm_play
+ }
+ static inline int nm_player_early_mode(const nm_drive_params_t *p, nm_player_t *state, int rolling) {
+     if (!p || !state) return 0;
+-    nm_player_t s; NM_COPY(&s,state);
+-    s.early_sound_request = 0;
+-    if (!nm_player_speed_index_step(p,&s)) return 0;
+-    if (s.correction_ticks) {
+-        const int ticks = (int)s.correction_ticks-1;
+-        s.correction_ticks = ticks < -128 ? 127 : (int8_t)ticks;
+-        if (ticks == 1) s.correction[0] = s.correction[1] = 0;
++    nm_player_t *const s = state;   /* in place: a rejected step ends the race (patch 0007) */
++    s->early_sound_request = 0;
++    if (!nm_player_speed_index_step(p,s)) return 0;
++    if (s->correction_ticks) {
++        const int ticks = (int)s->correction_ticks-1;
++        s->correction_ticks = ticks < -128 ? 127 : (int8_t)ticks;
++        if (ticks == 1) s->correction[0] = s->correction[1] = 0;
+         for (unsigned a = 0; a < 2; ++a) {
+-            const float position = s.correction[a]+s.boundary.ground.position[2*a];
+-            const float correction = 0.75f*s.correction[a];
++            const float position = s->correction[a]+s->boundary.ground.position[2*a];
++            const float correction = 0.75f*s->correction[a];
+             if (!isfinite(position) || !isfinite(correction)) return 0;
+-            s.boundary.ground.position[2*a] = position; s.correction[a] = correction;
++            s->boundary.ground.position[2*a] = position; s->correction[a] = correction;
+         }
+     }
+-    if (!rolling) nm_player_shake_step(p,&s);
+-    if (s.input_inhibit) {
+-        s.control = 224;
+-        const unsigned timer = (uint8_t)s.input_inhibit;
+-        s.input_inhibit = timer > 128 ? (int8_t)((int)timer-257) : (int8_t)(timer-1);
+-        s.early_sound_request = timer == 81;
+-        int angle = p->inhibit_angles[(s.boundary.damage.flags>>1)&1][timer];
+-        if (s.inhibit_direction >= 0) angle = -angle;
+-        s.inhibit_angle = nm_yaw_angle((uint32_t)angle);
+-        angle = s.inhibit_angle < 0 ? -(int)s.inhibit_angle : s.inhibit_angle;
++    if (!rolling) nm_player_shake_step(p,s);
++    if (s->input_inhibit) {
++        s->control = 224;
++        const unsigned timer = (uint8_t)s->input_inhibit;
++        s->input_inhibit = timer > 128 ? (int8_t)((int)timer-257) : (int8_t)(timer-1);
++        s->early_sound_request = timer == 81;
++        int angle = p->inhibit_angles[(s->boundary.damage.flags>>1)&1][timer];
++        if (s->inhibit_direction >= 0) angle = -angle;
++        s->inhibit_angle = nm_yaw_angle((uint32_t)angle);
++        angle = s->inhibit_angle < 0 ? -(int)s->inhibit_angle : s->inhibit_angle;
+         const float product = nm_force_float(0x384cccaa)*(float)angle;
+-        s.inhibit_scale = product-nm_force_float(0x3f59999a);
+-        const float speed = s.boundary.speed-p->inhibit_speed_drop;
+-        if (!isfinite(s.inhibit_scale) || !isfinite(speed)) return 0;
+-        if (!(nm_force_bits(speed)&0x80000000u)) s.boundary.speed = speed;
+-        s.boundary.damage.flags &= ~0x18000u;
+-    } else if (s.speed_index < 20 || (uint8_t)s.boundary.damage.inhibit_ticks) {
+-        s.boundary.damage.flags &= ~0x18000u;
+-    } else if (s.boundary.damage.flags&0x18000u) {
+-        s.inhibit_direction = s.boundary.damage.flags&0x10000u ? -1 : 1;
+-        s.input_inhibit = -112; // Original16-bit stores ff90/0190: byte timer144 plus direction.
+-        s.boundary.damage.flags &= ~0x18000u;
+-        s.early_sound_request = 1;
++        s->inhibit_scale = product-nm_force_float(0x3f59999a);
++        const float speed = s->boundary.speed-p->inhibit_speed_drop;
++        if (!isfinite(s->inhibit_scale) || !isfinite(speed)) return 0;
++        if (!(nm_force_bits(speed)&0x80000000u)) s->boundary.speed = speed;
++        s->boundary.damage.flags &= ~0x18000u;
++    } else if (s->speed_index < 20 || (uint8_t)s->boundary.damage.inhibit_ticks) {
++        s->boundary.damage.flags &= ~0x18000u;
++    } else if (s->boundary.damage.flags&0x18000u) {
++        s->inhibit_direction = s->boundary.damage.flags&0x10000u ? -1 : 1;
++        s->input_inhibit = -112; // Original16-bit stores ff90/0190: byte timer144 plus direction.
++        s->boundary.damage.flags &= ~0x18000u;
++        s->early_sound_request = 1;
+     }
+-    NM_COPY(state,&s);
+     return 1;
+ }
+ static inline int nm_player_early_step(const nm_drive_params_t *p, nm_player_t *state) {
+@@ -744,13 +735,12 @@ static inline int nm_player_rolling_motion_step(const nm_drive_params_t *p,
+         const nm_path_pack_t *path, const nm_road_profile_t *profile,
+         const nm_player_dynamics_input_t *in, nm_player_t *state) {
+     if (!p || !in || !state) return 0;
+-    nm_player_t s; NM_COPY(&s,state);
+-    if (!nm_player_longitudinal_step(p,in,&s,1)) return 0;
+-    nm_player_shake_step(p,&s);
+-    if (s.boundary.damage.spin_ticks) {
+-        if (!nm_player_planar_motion(p,in,&s)) return 0;
+-    } else if (!nm_player_rolling_path_step(p,path,profile,&s)) return 0;
+-    NM_COPY(state,&s);
++    nm_player_t *const s = state;   /* in place: a rejected step ends the race (patch 0007) */
++    if (!nm_player_longitudinal_step(p,in,s,1)) return 0;
++    nm_player_shake_step(p,s);
++    if (s->boundary.damage.spin_ticks) {
++        if (!nm_player_planar_motion(p,in,s)) return 0;
++    } else if (!nm_player_rolling_path_step(p,path,profile,s)) return 0;
+     return 1;
+ }
+ 
+@@ -759,15 +749,14 @@ static inline int nm_player_rolling_motion_step(const nm_drive_params_t *p,
+ static inline int nm_player_rolling_ground_step(const nm_drive_params_t *p,
+         const nm_contact_pack_t *contact, nm_player_t *state) {
+     if (!p || !contact || !state) return 0;
+-    nm_player_t s; NM_COPY(&s,state);
+-    const int16_t pitch = s.boundary.ground.pitch, roll = s.boundary.ground.roll;
+-    if (!nm_wheels_ground(contact,p,&s.boundary.ground)) return 0;
+-    s.boundary.ground.pitch = pitch; s.boundary.ground.roll = roll;
+-    const int16_t delta = nm_yaw_angle((uint32_t)((int)s.boundary.ground.road_heading-s.boundary.heading));
+-    s.boundary.heading = nm_yaw_angle((uint32_t)((int)s.boundary.heading+
++    nm_player_t *const s = state;   /* in place: a rejected step ends the race (patch 0007) */
++    const int16_t pitch = s->boundary.ground.pitch, roll = s->boundary.ground.roll;
++    if (!nm_wheels_ground(contact,p,&s->boundary.ground)) return 0;
++    s->boundary.ground.pitch = pitch; s->boundary.ground.roll = roll;
++    const int16_t delta = nm_yaw_angle((uint32_t)((int)s->boundary.ground.road_heading-s->boundary.heading));
++    s->boundary.heading = nm_yaw_angle((uint32_t)((int)s->boundary.heading+
+         nm_guided_shift((uint32_t)(int32_t)delta,5)));
+-    s.boundary.ground.yaw = s.boundary.heading;
+-    NM_COPY(state,&s);
++    s->boundary.ground.yaw = s->boundary.heading;
+     return 1;
+ }
+ 
+@@ -777,31 +766,30 @@ static inline int nm_player_rolling_ground_step(const nm_drive_params_t *p,
+ static inline int nm_player_offcourse_step(const nm_drive_params_t *p,
+         const nm_contact_pack_t *contact, int force_recovery, nm_player_t *state) {
+     if (!p || !contact || !state) return 0;
+-    nm_player_t s; NM_COPY(&s,state);
+-    if (force_recovery) s.offcourse_ticks = 0x18c0;
+-    if (s.boundary.ground.combined_mask&0x602) s.offcourse_ticks = 0;
++    nm_player_t *const s = state;   /* in place: a rejected step ends the race (patch 0007) */
++    if (force_recovery) s->offcourse_ticks = 0x18c0;
++    if (s->boundary.ground.combined_mask&0x602) s->offcourse_ticks = 0;
+     else {
+-        s.offcourse_ticks = nm_gears_signed((uint32_t)s.offcourse_ticks+1u);
+-        if (s.offcourse_ticks > 512) {
+-            const unsigned road = s.boundary.ground.road;
++        s->offcourse_ticks = nm_gears_signed((uint32_t)s->offcourse_ticks+1u);
++        if (s->offcourse_ticks > 512) {
++            const unsigned road = s->boundary.ground.road;
+             if (!contact->quads || road >= contact->quad_count) return 0;
+             const nm_contact_quad_t *quad = contact->quads+road;
+             if (!isfinite(quad->recovery_height)) return 0;
+-            s.offcourse_ticks = 0; s.boundary.speed = 0;
+-            s.boundary.hold_ticks = s.boundary.recovery_ticks = 64;
+-            s.boundary.ground.position[1] = quad->recovery_height;
+-            for (unsigned v = 0; v < 4; ++v) s.boundary.ground.height[v] = quad->recovery_height;
+-            s.boundary.ground.road_heading = nm_yaw_angle(quad->heading);
++            s->offcourse_ticks = 0; s->boundary.speed = 0;
++            s->boundary.hold_ticks = s->boundary.recovery_ticks = 64;
++            s->boundary.ground.position[1] = quad->recovery_height;
++            for (unsigned v = 0; v < 4; ++v) s->boundary.ground.height[v] = quad->recovery_height;
++            s->boundary.ground.road_heading = nm_yaw_angle(quad->heading);
+             for (unsigned a = 0; a < 3; ++a) {
+-                if (!isfinite(quad->recovery_center[a]) || !isfinite(s.boundary.ground.position[a])) return 0;
+-                s.boundary.displacement[a] = nm_force_divide(p,
+-                    quad->recovery_center[a]-s.boundary.ground.position[a],64.0f);
+-                if (!isfinite(s.boundary.displacement[a])) return 0;
++                if (!isfinite(quad->recovery_center[a]) || !isfinite(s->boundary.ground.position[a])) return 0;
++                s->boundary.displacement[a] = nm_force_divide(p,
++                    quad->recovery_center[a]-s->boundary.ground.position[a],64.0f);
++                if (!isfinite(s->boundary.displacement[a])) return 0;
+             }
+-            s.boundary.recovery_rotation = (int16_t)(((int)s.boundary.ground.road_heading-s.boundary.ground.yaw)/64);
++            s->boundary.recovery_rotation = (int16_t)(((int)s->boundary.ground.road_heading-s->boundary.ground.yaw)/64);
+         }
+     }
+-    NM_COPY(state,&s);
+     return 1;
+ }
+ 
+@@ -847,13 +835,13 @@ static inline int nm_player_rolling_start(const nm_drive_params_t *p,
+     if (!road || road->slot>2 || !road->grid || !road->grid_count || !road->start || !road->grid_speeds || !road->grid_guided_scales ||
+         !state || !reference_height || !start_flags || variant>=4 ||
+         !isfinite(road->start->rolling_speed)) return 0;
+-    nm_player_t s; NM_COPY(&s,state);float height;
++    nm_player_t *const s = state;   /* in place: a rejected step ends the race (patch 0007) */float height;
+     if (!nm_player_grid_reset(p,contact,road,path,0,road->grid_speeds[0],
+-                             road->start->body_model[variant],&s,&height) ||
+-        (uint16_t)s.phase[0]>=road->profile_count) return 0;
+-    s.boundary.speed=road->start->rolling_speed;
+-    if (!nm_player_rolling_entry_pose(road->profiles+(uint16_t)s.phase[0],&s,&height)) return 0;
+-    NM_COPY(state,&s);*reference_height=height;*start_flags|=1u;
++                             road->start->body_model[variant],s,&height) ||
++        (uint16_t)s->phase[0]>=road->profile_count) return 0;
++    s->boundary.speed=road->start->rolling_speed;
++    if (!nm_player_rolling_entry_pose(road->profiles+(uint16_t)s->phase[0],s,&height)) return 0;
++    *reference_height=height;*start_flags|=1u;
+     return 1;
+ }
+ 
+@@ -892,24 +880,23 @@ static inline int nm_player_rolling_prefix(const nm_drive_params_t *p, const nm_
+     if (!p || !contact || !road || !path || !in || !state || !road->profiles ||
+         road->profile_count < 2 || road->profile_count > 4097 || road->slot != contact->slot ||
+         path->slot != road->slot || in->dynamics.course_slot != road->slot) return 0;
+-    nm_player_t s; NM_COPY(&s,state);
++    nm_player_t *const s = state;   /* in place: a rejected step ends the race (patch 0007) */
+     nm_player_active_input_t tick; NM_COPY(&tick,in);
+-    nm_player_rolling_controls(&s);
+-    if (!nm_player_early_mode(p,&s,1)) return 0;
+-    tick.dynamics.speed_index = s.speed_index;
+-    if (!nm_player_prepare_mode(p,&tick,&s,1)) return 0;
+-    const int spinning = s.boundary.damage.spin_ticks != 0;
+-    const unsigned profile = (uint16_t)s.phase[0];
++    nm_player_rolling_controls(s);
++    if (!nm_player_early_mode(p,s,1)) return 0;
++    tick.dynamics.speed_index = s->speed_index;
++    if (!nm_player_prepare_mode(p,&tick,s,1)) return 0;
++    const int spinning = s->boundary.damage.spin_ticks != 0;
++    const unsigned profile = (uint16_t)s->phase[0];
+     if (profile >= road->profile_count ||
+-        !nm_player_rolling_motion_step(p,path,road->profiles+profile,&tick.dynamics,&s) ||
+-        !(spinning ? nm_wheels_ground(contact,p,&s.boundary.ground) : nm_player_rolling_ground_step(p,contact,&s)) ||
+-        !nm_contact_scenery_cell(s.boundary.ground.position[0],s.boundary.ground.position[2],&s.scenery_cell) ||
+-        !nm_player_road_contact_step(p,contact,road,path,&tick.dynamics,&s) ||
+-        !nm_player_body_angles_step(p,s.tilt[0],&s)) return 0;
+-    if (s.boundary.damage.auxiliary_request) s.auxiliary_flags |= 0x80000000u;
+-    if (spinning) nm_player_spin_pose(&s);
+-    else nm_player_road_progress(road,&s);
+-    NM_COPY(state,&s);
++        !nm_player_rolling_motion_step(p,path,road->profiles+profile,&tick.dynamics,s) ||
++        !(spinning ? nm_wheels_ground(contact,p,&s->boundary.ground) : nm_player_rolling_ground_step(p,contact,s)) ||
++        !nm_contact_scenery_cell(s->boundary.ground.position[0],s->boundary.ground.position[2],&s->scenery_cell) ||
++        !nm_player_road_contact_step(p,contact,road,path,&tick.dynamics,s) ||
++        !nm_player_body_angles_step(p,s->tilt[0],s)) return 0;
++    if (s->boundary.damage.auxiliary_request) s->auxiliary_flags |= 0x80000000u;
++    if (spinning) nm_player_spin_pose(s);
++    else nm_player_road_progress(road,s);
+     return spinning ? 2 : 1;
+ }
+ 
+@@ -922,35 +909,34 @@ static inline int nm_player_finish_prefix(const nm_drive_params_t *p, const nm_c
+     if (!p || !contact || !road || !path || !in || !state || !road->profiles ||
+         road->profile_count<2 || road->profile_count>4097 || road->slot!=contact->slot ||
+         path->slot!=road->slot || in->dynamics.course_slot!=road->slot) return 0;
+-    nm_player_t s; NM_COPY(&s,state);
++    nm_player_t *const s = state;   /* in place: a rejected step ends the race (patch 0007) */
+     nm_player_active_input_t tick; NM_COPY(&tick,in);
+-    if (s.boundary.damage.initial_inhibit) --s.boundary.damage.initial_inhibit;
+-    if (!nm_player_early_mode(p,&s,1)) return 0;
+-    tick.dynamics.speed_index=s.speed_index;
+-    if (!nm_player_prepare_mode(p,&tick,&s,1) ||
+-        !nm_player_longitudinal_step(p,&tick.dynamics,&s,1)) return 0;
+-    if (s.boundary.damage.spin_ticks) {
+-        if (!nm_player_planar_motion(p,&tick.dynamics,&s) ||
+-            !nm_wheels_ground(contact,p,&s.boundary.ground)) return 0;
++    if (s->boundary.damage.initial_inhibit) --s->boundary.damage.initial_inhibit;
++    if (!nm_player_early_mode(p,s,1)) return 0;
++    tick.dynamics.speed_index=s->speed_index;
++    if (!nm_player_prepare_mode(p,&tick,s,1) ||
++        !nm_player_longitudinal_step(p,&tick.dynamics,s,1)) return 0;
++    if (s->boundary.damage.spin_ticks) {
++        if (!nm_player_planar_motion(p,&tick.dynamics,s) ||
++            !nm_wheels_ground(contact,p,&s->boundary.ground)) return 0;
+     } else {
+-        const unsigned branch=nm_player_finish_branch(&s);
++        const unsigned branch=nm_player_finish_branch(s);
+         if (branch==NM_FINISH_GUIDED) {
+-            const unsigned profile=(uint16_t)s.phase[0];
++            const unsigned profile=(uint16_t)s->phase[0];
+             if (profile>=road->profile_count ||
+-                !nm_player_guided_motion(p,path,road->profiles+profile,&tick.dynamics,&s)) return 0;
+-            const int16_t pitch=s.boundary.ground.pitch,roll=s.boundary.ground.roll;
+-            if (!nm_wheels_ground(contact,p,&s.boundary.ground)) return 0;
+-            s.boundary.ground.pitch=pitch;s.boundary.ground.roll=roll;
+-        } else if (!nm_player_planar_motion(p,&tick.dynamics,&s) ||
+-                   !nm_wheels_ground(contact,p,&s.boundary.ground)) return 0;
+-        if (!nm_player_finish_heading(&s,branch)) return 0;
++                !nm_player_guided_motion(p,path,road->profiles+profile,&tick.dynamics,s)) return 0;
++            const int16_t pitch=s->boundary.ground.pitch,roll=s->boundary.ground.roll;
++            if (!nm_wheels_ground(contact,p,&s->boundary.ground)) return 0;
++            s->boundary.ground.pitch=pitch;s->boundary.ground.roll=roll;
++        } else if (!nm_player_planar_motion(p,&tick.dynamics,s) ||
++                   !nm_wheels_ground(contact,p,&s->boundary.ground)) return 0;
++        if (!nm_player_finish_heading(s,branch)) return 0;
+     }
+-    if (!nm_contact_scenery_cell(s.boundary.ground.position[0],s.boundary.ground.position[2],&s.scenery_cell) ||
+-        !nm_player_road_contact_step(p,contact,road,path,&tick.dynamics,&s) ||
+-        !nm_player_body_angles_step(p,s.tilt[0],&s)) return 0;
+-    if (s.boundary.damage.auxiliary_request) s.auxiliary_flags|=0x80000000u;
+-    nm_player_spin_pose(&s); /* Source reaches dbec for every finish branch. */
+-    NM_COPY(state,&s);
++    if (!nm_contact_scenery_cell(s->boundary.ground.position[0],s->boundary.ground.position[2],&s->scenery_cell) ||
++        !nm_player_road_contact_step(p,contact,road,path,&tick.dynamics,s) ||
++        !nm_player_body_angles_step(p,s->tilt[0],s)) return 0;
++    if (s->boundary.damage.auxiliary_request) s->auxiliary_flags|=0x80000000u;
++    nm_player_spin_pose(s); /* Source reaches dbec for every finish branch. */
+     return 1;
+ }
+ 
+@@ -1030,19 +1016,19 @@ static inline int nm_player_rolling_tick(const nm_drive_params_t *p, const nm_co
+         const nm_player_active_input_t *in, nm_player_t *state,
+         uint32_t *start_flags, uint8_t *released) {
+     if (!in || !state || !start_flags || !released) return 0;
+-    nm_player_t s; NM_COPY(&s,state);
++    nm_player_t *const s = state;   /* in place: a rejected step ends the race (patch 0007) */
+     uint32_t flags = *start_flags;
+     uint8_t event = 0;
+     if (in->dynamics.speed_flags & UINT32_C(0x19f800fc)) {
+-        const int branch = nm_player_rolling_prefix(p,contact,road,path,in,&s);
++        const int branch = nm_player_rolling_prefix(p,contact,road,path,in,s);
+         if (!branch) return 0;
+         if (branch == 1) {
+-            event = (uint8_t)nm_player_rolling_release(&s,&flags);
+-            s.boundary.damage.initial_inhibit = 0;
++            event = (uint8_t)nm_player_rolling_release(s,&flags);
++            s->boundary.damage.initial_inhibit = 0;
+         }
+     }
+-    nm_player_circle_step(&s);
+-    NM_COPY(state,&s); *start_flags = flags; *released = event;
++    nm_player_circle_step(s);
++    *start_flags = flags; *released = event;
+     return 1;
+ }
+ 
+@@ -1054,16 +1040,16 @@ static inline int nm_player_finish_tick(const nm_drive_params_t *p,const nm_cont
+         const nm_road_pack_t *road,const nm_path_pack_t *path,
+         const nm_player_active_input_t *in,nm_player_t *state,uint8_t *entered,uint32_t *hold) {
+     if(!in || !state || !entered || *entered>1 || !hold) return 0;
+-    nm_player_t s; NM_COPY(&s,state);uint8_t started=*entered;uint32_t timer_hold=*hold;
++    nm_player_t *const s = state;   /* in place: a rejected step ends the race (patch 0007) */uint8_t started=*entered;uint32_t timer_hold=*hold;
+     if(in->dynamics.speed_flags&UINT32_C(0x19f800fc)) {
+         if(!started) {
+-            if(!nm_player_finish_entry(&s)) return 0;
++            if(!nm_player_finish_entry(s)) return 0;
+             started=1;timer_hold=1;
+         }
+-        if(!nm_player_finish_prefix(p,contact,road,path,in,&s)) return 0;
++        if(!nm_player_finish_prefix(p,contact,road,path,in,s)) return 0;
+     }
+-    nm_player_circle_step(&s);
+-    NM_COPY(state,&s);*entered=started;*hold=timer_hold;return 1;
++    nm_player_circle_step(s);
++    *entered=started;*hold=timer_hold;return 1;
+ }
+ 
+ /* Active-player block frome5f4 through e0a4 (normal and held).
+@@ -1073,39 +1059,38 @@ static inline int nm_player_active_step(const nm_drive_params_t *p, const nm_con
+         const nm_road_pack_t *road, const nm_path_pack_t *path,
+         const nm_player_active_input_t *in, nm_player_t *state, nm_road_marks_t *marks) {
+     if (!p || !contact || !in || !state || in->dynamics.course_slot != contact->slot) return 0;
+-    nm_player_t s; NM_COPY(&s,state);
++    nm_player_t *const s = state;   /* in place: a rejected step ends the race (patch 0007) */
+     nm_player_active_input_t tick; NM_COPY(&tick,in);
+-    s.lap_write.written = 0;
+-    if (!nm_player_early_step(p,&s)) return 0;
+-    tick.dynamics.speed_index = s.speed_index;
+-    if (!nm_player_prepare_step(p,&tick,&s)) return 0;
+-    if (!s.held) {
+-        if (!nm_player_step(p,contact,road,path,&tick.dynamics,&s)) return 0;
+-        if (s.boundary.damage.auxiliary_request) s.auxiliary_flags |= 0x80000000u;
+-        if (!nm_player_offcourse_step(p,contact,tick.force_recovery,&s)) return 0;
+-        uint16_t previous = (uint16_t)s.phase[1];
+-        if (!nm_checkpoint_step(road,(uint16_t)s.phase[0],&previous,&s.boundary.damage.flags,
+-                &s.lap,&s.checkpoints,&s.lap_write)) return 0;
+-        s.phase[1] = nm_yaw_angle(previous);
++    s->lap_write.written = 0;
++    if (!nm_player_early_step(p,s)) return 0;
++    tick.dynamics.speed_index = s->speed_index;
++    if (!nm_player_prepare_step(p,&tick,s)) return 0;
++    if (!s->held) {
++        if (!nm_player_step(p,contact,road,path,&tick.dynamics,s)) return 0;
++        if (s->boundary.damage.auxiliary_request) s->auxiliary_flags |= 0x80000000u;
++        if (!nm_player_offcourse_step(p,contact,tick.force_recovery,s)) return 0;
++        uint16_t previous = (uint16_t)s->phase[1];
++        if (!nm_checkpoint_step(road,(uint16_t)s->phase[0],&previous,&s->boundary.damage.flags,
++                &s->lap,&s->checkpoints,&s->lap_write)) return 0;
++        s->phase[1] = nm_yaw_angle(previous);
+     } else {
+         nm_motion_input_t mi; nm_motion_state_t ms;
+         nm_memset(&mi,0,sizeof(mi)); nm_memset(&ms,0,sizeof(ms));
+-        mi.held = 1; mi.hold_rotation = s.boundary.recovery_rotation;
+-        nm_memcpy(mi.displacement,s.boundary.displacement,sizeof(mi.displacement));
+-        nm_memcpy(ms.position,s.boundary.ground.position,sizeof(ms.position));
+-        nm_memcpy(ms.delta,s.delta,sizeof(ms.delta)); nm_memcpy(ms.lookahead,s.lookahead,sizeof(ms.lookahead));
+-        ms.speed = s.boundary.speed; ms.heading = s.boundary.heading; ms.yaw = s.boundary.ground.yaw;
++        mi.held = 1; mi.hold_rotation = s->boundary.recovery_rotation;
++        nm_memcpy(mi.displacement,s->boundary.displacement,sizeof(mi.displacement));
++        nm_memcpy(ms.position,s->boundary.ground.position,sizeof(ms.position));
++        nm_memcpy(ms.delta,s->delta,sizeof(ms.delta)); nm_memcpy(ms.lookahead,s->lookahead,sizeof(ms.lookahead));
++        ms.speed = s->boundary.speed; ms.heading = s->boundary.heading; ms.yaw = s->boundary.ground.yaw;
+         if (!nm_motion_step(p,&mi,&ms)) return 0;
+-        nm_memcpy(s.boundary.ground.position,ms.position,sizeof(ms.position));
+-        s.boundary.heading = ms.heading; s.boundary.ground.yaw = ms.yaw;
+-        if (!nm_wheels_ground(contact,p,&s.boundary.ground)) return 0;
+-        if (!nm_contact_scenery_cell(s.boundary.ground.position[0],s.boundary.ground.position[2],&s.scenery_cell)) return 0;
++        nm_memcpy(s->boundary.ground.position,ms.position,sizeof(ms.position));
++        s->boundary.heading = ms.heading; s->boundary.ground.yaw = ms.yaw;
++        if (!nm_wheels_ground(contact,p,&s->boundary.ground)) return 0;
++        if (!nm_contact_scenery_cell(s->boundary.ground.position[0],s->boundary.ground.position[2],&s->scenery_cell)) return 0;
+     }
+-    if (!nm_player_body_angles_step(p,s.tilt[0],&s)) return 0;
+-    if (!s.held && !nm_player_tilt_step(p,tick.dynamics.speed_flags,&s)) return 0;
+-    if (!s.held && !nm_player_road_tail(p,road,marks,&s)) return 0;
+-    nm_player_end_step(&s);
+-    NM_COPY(state,&s);
++    if (!nm_player_body_angles_step(p,s->tilt[0],s)) return 0;
++    if (!s->held && !nm_player_tilt_step(p,tick.dynamics.speed_flags,s)) return 0;
++    if (!s->held && !nm_player_road_tail(p,road,marks,s)) return 0;
++    nm_player_end_step(s);
+     return 1;
+ }
+ /*d834..e0a4: consume the previous tick's checkpoint event BEFORE controls/
+@@ -1116,19 +1101,18 @@ static inline int nm_player_tick_step(const nm_drive_params_t *p, const nm_conta
+         const nm_road_pack_t *road, const nm_path_pack_t *path, const nm_player_tick_input_t *in,
+         nm_player_t *state, nm_checkpoint_award_t *award, nm_road_marks_t *marks) {
+     if (!p || !contact || !road || !in || !state || !award) return 0;
+-    nm_player_t s; NM_COPY(&s,state); nm_checkpoint_award_t a = *award;
++    nm_player_t *const s = state;   /* in place: a rejected step ends the race (patch 0007) */ nm_checkpoint_award_t a = *award;
+     nm_player_active_input_t tick = in->active;
+-    const int checkpoint = !!(s.boundary.damage.flags&(1u<<21));
+-    s.boundary.damage.flags &= ~(1u<<21); a.cue_count = 0;
++    const int checkpoint = !!(s->boundary.damage.flags&(1u<<21));
++    s->boundary.damage.flags &= ~(1u<<21); a.cue_count = 0;
+     if (checkpoint && in->phase == 22 && !(in->award.blocked&1)) {
+         nm_checkpoint_award_input_t input = in->award;
+-        input.player_flags = s.boundary.damage.flags; input.path_flags = s.path_flags;
+-        if (!nm_checkpoint_award_step(road->awards,&input,&a,&s.boundary.pivot_signal)) return 0;
++        input.player_flags = s->boundary.damage.flags; input.path_flags = s->path_flags;
++        if (!nm_checkpoint_award_step(road->awards,&input,&a,&s->boundary.pivot_signal)) return 0;
+     }
+     tick.input_counter = nm_gears_signed(a.remaining);
+-    tick.dynamics.fixed_offset = s.boundary.damage.spin_ticks;
+-    if (!nm_player_active_step(p,contact,road,path,&tick,&s,marks)) return 0;
+-    *award = a; NM_COPY(state,&s);
+-    return 1;
++    tick.dynamics.fixed_offset = s->boundary.damage.spin_ticks;
++    if (!nm_player_active_step(p,contact,road,path,&tick,s,marks)) return 0;
++    *award = a;    return 1;
+ }
+ #endif

@@ -273,7 +273,7 @@ Order: measure, then z-fighting and memory (correctness), then speed.
 Each step: ares against the frozen start-line frame (test switch `freeze`) and the
 race test (its hash only flags a gameplay change; see §6), then the console report.
 
-## 6. Hand-off for a new session (updated 16 December 2026, second session)
+## 6. Hand-off for a new session (updated 16 December 2026, third session)
 
 ### Where things stand
 
@@ -283,7 +283,9 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
   fast-forwarded to the work branch that day at the user's request ("tidy everything up"); fast-forward it again
   only when the user asks. Old session branches duplicate the work branch: the user deletes them on GitHub (a
   session cannot).
-- **Latest work (newest first):** the benchmark's `no anim` row and race stage (dry count, sim per tick); `7807497`
+- **Latest work (newest first):** the player's physics steps in place (row 35, upstream patch 0007, race-test hash
+  unchanged); `1c5fd46` the cars' lighting maths and the benchmark's lighting row (row 34); `5cc5bf2` the start's
+  tyre smoke and every kit note's velocity (row 33). Earlier: the benchmark's `no anim` row and race stage (dry count, sim per tick); `7807497`
   the crash on the third race in a row fixed (row 31) and the cars' instances no longer rebuilt every few seconds
   (row 32); `ce6e016` Expert's windows by bearing (row 8) and room for the whole pit crew (row 11). Sent to the user:
   the game and benchmark ROMs with docs/console-checklist.md. Earlier: `226f666` README rewritten for the playable state (also on `main`); `4088da4` scenery texture grouping measured and dropped (§7 row 30); `2efb1b6`
@@ -300,8 +302,10 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
 
 ### What to do next, in order
 
-0. **This session's ROMs are with the user** (docs/console-checklist.md): one benchmark photo (its `no anim` row and
-   race stage are new), Expert's windows, the pit crew, races in a row. Their answers go in §0 and the rows.
+0. **This session's ROMs are with the user** (docs/console-checklist.md): one benchmark photo (the `light ns` numbers
+   on its last line are new: rows 34's old/new/no-specular lighting, ns a face), the start smoke and screech on
+   Advanced and Expert, and the answers still open from the last ROMs (Expert's windows, the pit crew, races in a
+   row). Their answers go in §0 and the rows.
 1. **Speed work goes ahead without waiting** (the user, 16 December: "performance changes do not need to be based on
    z+start results. Instead make changes on your own, and when you need real-console results, give me a test rom that
    displays a results screen that I can send to you"). For console numbers, build the benchmark ROM (`GAME_BENCH`,
@@ -323,8 +327,8 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
      them at all: held at frame 0, Advanced 35.5 fps against 34.4 moving and 38.9 without).
    Known not to pay: grouping the scenery's textures across chunks (row 30), draw distance, a vblank lock, the sky
    (its "sky" time in the report is a wait: below).
-4. **Recorded, not scheduled** (the user: performance over fine effects): tyre smoke, dust, sparks (the glass path,
-   `MAT_GLASS`, would draw them once `race.c` emits them); the stand glazing by camera bearing; props falling;
+4. **Recorded, not scheduled** (the user: performance over fine effects): the spin smoke (`nm_spin_smoke_t` in
+   car_effects.h, the one effect with state; the contact effects are drawn since row 33); the stand glazing by camera bearing; props falling;
    Expert's actor-driven animations (birds, horse, the pair, the statue, the model by bearing: `expert_actors.h` ticks
    in `world_clock.py` and `race.c`); the Beginner intro's camera (row 22).
 5. **Asked about: a version without the Expansion Pak.** Possible in principle, not advised now. The game uses about
@@ -483,6 +487,9 @@ Each finding goes in this table before any change.
 | 30 | Texture loads and switches (the RDP estimator's palette term, 2 to 8 ms) | Per frame the RDP loads 150 to 400 KiB of texture and 70 to 320 palettes (ares, `ARES_RDP_COST`, the bench's stops); the estimator cannot split this from the rest (its texture-byte weight fits to 0, moving with the palette count) | **Not changed.** The scenery is already grouped: `use_set` loads a cell's whole texture set (up to 16 palettes, the textures packed in TMEM) with one stall. Grouping across cells would give up the near-to-far order (#26), and the console's textures-off test (§0: Expert's scenery pass 38 to 31 ms) caps all texture work at about 7 ms. **To measure on the console**: the bench's `one tex` row (it replaced `no world`, which measured 0.1 to 0.8 ms): textured as usual, no 3D texels loaded after the first (`render_options_t.one_texture`). In ares it takes the frame's texture loads from 220-420 KiB to 62-76 KiB (what is left: the sky and the HUD) and 1.5 to 2.9 ms off the CPU; the console's RDP difference is the most grouping could save. **Grouping the scenery, tried and dropped (16 December 2026).** Console bench: one texture everywhere saves 2.8 to 3.6 ms a frame. ares, scripted Beginner race (test switch `one_texture`: 2 scenery only, 3 objects only): loads 475 KiB a frame, 237 with the scenery on one texture, 336 with the objects. The scenery loads 2.5 to 4 times the texels it uses (Beginner 74-122 loads, 128-213 KiB, of 36-46 distinct textures, 63-80 KiB; Expert and Advanced alike), but each set already holds the most it can: 85% of the scenery's textures are 64x64 CI4, exactly the 2 KiB of TMEM a palette texture may use, so 58-70% of sets hold one material and 97% one texture (the 7-tile cap never binds). The repeats are the same texture in different chunks. Sorting the frame's set batches by texture across chunks (`draw_grouped_sets`, built behind a switch) cut the loads 21-29% (Beginner 483 to 379 KiB) with the picture unchanged (0 to 824 pixels of 431,250 differ, equal-depth faces), but cost 12 to 13 ms of CPU a frame (Beginner 22.8 to 14.4 fps): each set load set up 120 us, each palette switch 30 us, each batch 23 us, the sort 0.9 ms, all paid once at recording before. Even with those recorded once, about 2.5 to 3 ms of CPU against about 1 ms of RDP: removed. Left: smaller textures (32x64 halves the loads and the detail), or cars (139 KiB a frame). |
 | 31 | The third race in a row crashed (found in ares, 16 December, second session: the scripted Beginner race looped, `course=0 script=1`) | `load_actors`: the cars' faces (470 KiB) came back NULL from `malloc` and were written through. Not a leak (the heap at each race's start steady); fragmentation: `run_race` freed and loaded the cars while the previous course's cells were still in memory | **Fixed** (`7807497`): `run_race`, the attract and the benchmark free the last course (`render_course(NULL, NULL)`) before the cars load. Before: four runs of five crashed on the third race; since: two runs of five races each, the heap 3680 KiB at every start. To confirm on the console (the checklist's races in a row). |
 | 32 | The objects' CPU time (the cars' lighting and colouring), the largest single cost on the console (bench: 14 to 21 ms with waits) | `RENDER_STATS` and counters over the scripted Beginner race in ares: per frame 6–16 objects recoloured, 170–700 faces at about 3.4 us a face (the light's arithmetic: 0.6–2.4 ms), colouring 1–3.7 ms; and `instance_get` 0.5–4.5 ms: 10–140 instances rebuilt every 2 s (each a `fseek`+`fread` of its vertices, 450 us, and two blocks recorded, 110 us a batch), because a mesh idle for 60 frames was freed with the instances far under their budget (300–770 of 1280 KiB) | **Done** (`7807497`): idle meshes go only past half the budget; a new instance's vertices are one DMA. Lighting part 4.1 to 3.8 ms a frame (mean, ares). Not yet: the face loop itself (about 80 instructions a face, stalls between dependent float multiplies; at most about 1–2 ms a frame in ares). |
+| 33 | The standing start's tyre smoke and screech on Advanced and Expert were missing (the user, 16 December) | The player's contact effects (upstream `car_effects.h`: wheelspin smoke, off-road dust, sparks) were never drawn; their 82 models were already in the race-car export. The screech: the arcade's own sound log of Advanced's start (`m2segment ... --trace-sound`) sends `9e247f` (tyre skid, low) every 20 ticks while the rear wheels spin, and the port sent the same; but kit notes sent below velocity 127 (the mid-grip skid `9e135f`) missed the sound index (it lists `9exx7f`) and played nothing | **Done** (`5cc5bf2`): `player_parts` emits `nm_car_effects` in the body's frame (`nm_car_effect_frame` / `nm_car_effect_matrix`), the smoke on the glass path (translucent); ares, Advanced with the throttle held: smoke at both rear wheels from GO (tick about 430) to about 470. Kit notes `9exxvv` play `9exx7f` at vv/127. To confirm on the console (checklist). |
+| 34 | The cars' lighting maths (the user, 16 December: "cars lighting maths") | `face_luma`: 138 instructions a face, 6 int-to-float conversions and 27 `nop`s (the VR4300 multiply fix); FPU traps: 44 in 1.77 million faces (none to win). Float copies of the faces would cost 0.5 MB of heap (31,088 faces) | **Done** (`1c5fd46`): the faces' bytes as floats from two 1 KiB tables; no specular beyond `RENDER_SPECULAR_DEPTH` 30 (a car under 6 rows tall). ares, ns a face: old 2943, tables 2898 (ares charges little for conversions), no specular 2047. The benchmark's last line shows the three (`light ns old/spec/none`): the console's numbers decide whether the tables pay. |
+| 35 | The player's own physics (the user, 16 December) | Sampled (GAME_SAMPLE, scripted Beginner): the player's step 5% of the simulation; its own cost mostly whole-struct copies (`nm_player_t`, 608 bytes): every step copies the player, works on the copy and copies it back, about 8 copies a tick, 1.8% of the simulation. A further 2.3% sampled on one delay slot in `nm_player_speed_index_step` is the sampler, not work (a four-instruction clamp) | **Done** (upstream patch `0007-player-steps-in-place.patch`): the 20 copy-and-publish steps in `player.h` work on the player in place (a rejected step ends the race, so nothing reads the state after a failure). Race test hash unchanged (`8619a63dc931b76e`), 32.38 to 31.10 ms a tick in ares (its strict-FP build). |
 
 ### Execution order
 

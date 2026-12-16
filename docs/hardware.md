@@ -101,7 +101,11 @@ Under the table, the race stage: the scripted Beginner race from its start,
 played as the game plays it (ticks on real time, at most 4 a frame, its sound
 and the HUD), 2300 ticks (about 40 s): the average frame, the simulation's time
 per tick, the sound's per frame, dry (the times the audio buffers ran out, a
-click each) and the ticks dropped. **One photo of the table** is all it needs.
+click each) and the ticks dropped. At the end of the last line, `light ns`:
+the cars' lighting arithmetic timed over every actor face, in ns a face, three
+ways: the old arithmetic, the current one with the specular highlight, and
+without it (what a far car costs; `render_light_bench`, plan row 34). **One
+photo of the table** is all it needs.
 
 ## 5. The CPU profile: where the frame's time goes, in one photo
 
