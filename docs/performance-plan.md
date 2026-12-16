@@ -11,7 +11,7 @@ reached the console and produced §0's figures. It covers:
 - cells and instances freed before the results art (5.3.4);
 - an effect's file kept open by its channel pair (5.3.5, in part);
 - scenery drawn nearest first (5.4.2);
-- the mixer at 32 kHz (5.4.5, in part).
+- the mixer at 32 kHz (5.4.5, in part; 32 kHz stays, the user's decision of 16 December).
 
 The follow-up (`2d81225`), from §0, adds three things:
 - the mixer topped up twice a frame;
@@ -290,14 +290,14 @@ race test's hash (`8619a63dc931b76e`), then the console report.
 - **Console, 16 December** (§0 has the numbers). Confirmed fixed by the user: cars sinking (1), seams (2), stand
   windows (3), flickering signs (4), the Advanced tunnel's lighting (7), rumble (14), pause (15), start signal (18),
   the HUD (19, 21), the car-select and "start your engines" backgrounds. The user: "Performance is already improved
-  a lot." Not yet answered (docs/console-checklist.md, sent with the last ROMs): the sound builds (32 kHz against
-  22,050 Hz, the crackle, the report's "dry" count), the moving scenery's cost, the tunnel windows, the near and far
+  a lot." **Decided: 32 kHz audio stays** (the user, 16 December; the 22,050 Hz build is not an option to offer
+  again). Not yet answered (docs/console-checklist.md, sent with the last ROMs): the crackle at 32 kHz and the
+  report's "dry" count, the moving scenery's cost, the tunnel windows, the near and far
   opponents, three races in a row.
 
 ### What to do next, in order
 
-1. **Ask the user** for what the checklist still lacks: which sound build (32 kHz costs about 13% in ares: 28.8 to
-   25.2 fps on the scripted Beginner race), a Z+START photo with the "dry" count after a race, a Z+START photo at the
+1. **Ask the user** for what the checklist still lacks (32 kHz stays: win its cost back elsewhere), a Z+START photo with the "dry" count after a race, a Z+START photo at the
    Advanced start line (the moving scenery's cost), and a photo or video time of **Expert's broken buildings** (row 8:
    nothing to fix until the spot is known).
 2. **Bug: one pit worker** (Beginner) shows without legs, then disappears (the user, 16 December; row 11). Not looked
