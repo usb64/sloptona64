@@ -30,7 +30,7 @@ exact). The renderer, sound and screens are in `src/` and `game/`.
 - Never commit ROM data, anything converted from it, or built ROMs.
   `.gitignore` covers `build/`, `*.z64`, `roms/` and `assets/`.
 - Work on `claude/n64-performance-optimization-7z4ozu`. Fast-forward
-  `n64-port-foundation`, the default branch, only when the user asks.
+  `main`, the default branch, only when the user asks.
 - Gameplay objects compile with strict IEEE floating point (`STRICT_FP` in
   the Makefile). Do not loosen it.
 - Test settings are runtime switches (`game/testopt.h`, set in a built ROM with
