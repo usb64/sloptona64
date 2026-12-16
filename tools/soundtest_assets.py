@@ -9,10 +9,11 @@ directory. Writes:
 
   music/tNN.wav64   every music piece: the race pieces through music_loops.py
                     (loop found, seam crossfaded), the others as rendered;
-                    +6 dB (the MultiPCM output peaks at -6 dBFS after the
-                    board's 0.5 mix); ULC, VBR quality ULC_QUALITY (env, 70)
+                    +3 dB with a soft knee near full scale (render_audio keeps
+                    the peaks the chip's 16-bit clamp cut); ULC, VBR quality
+                    ULC_QUALITY (env, 85)
   sfx/eCCCCCC.wav64 every effect the game sends (upstream recipes/sfx-banks.txt,
-                    without the engine layers): +6 dB, mono when left equals
+                    without the engine layers): +3 dB as the music, mono when left equals
                     right; VADPCM
   index.txt         one line per file: kind (M/S), path, loops (0/1), title
 
@@ -32,12 +33,15 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 UPSTREAM_DN = os.path.join(HERE, "..", "extern", "daytona-arcade-recomp", "platform", "dreamcast-native")
 AUDIOCONV = os.path.join(os.environ.get("N64_INST", "/opt/libdragon"), "bin", "audioconv64")
-ULC_QUALITY = os.environ.get("ULC_QUALITY", "70")
-GAIN = 2.0  # +6 dB
-# To the game's mixing rate (game/sound.c, SOUND_RATE): the mixer then plays every sample as it is instead of
-# resampling from the MultiPCM's 44,643 Hz each frame, and decodes half as many; above 11 kHz is lost either way
-# (22,050 Hz for speed, the user's choice: sound over arcade-perfect). audioconv64 moves the loop points with the rate.
-RESAMPLE = ["--wav-resample", "22050"]
+ULC_QUALITY = os.environ.get("ULC_QUALITY", "85")
+# +3 dB over the board's level, with soft_limit's knee near full scale; render_audio writes 12 dB down (it keeps
+# the peaks the chip's 16-bit clamp cut, up to 7.9 dB over full scale), hence +15 dB from its files.
+GAIN_DB = 3 + 12
+GAIN = 10 ** (GAIN_DB / 20)
+# To the game's mixing rate (game/sound.c, SOUND_RATE, env SOUND_RATE here): the mixer then plays every sample as it
+# is instead of resampling from the MultiPCM's 44,643 Hz each frame. 32 kHz keeps up to 16 kHz (22,050 Hz, tried
+# for speed, sounded dull on the console). audioconv64 moves the loop points with the rate.
+RESAMPLE = ["--wav-resample", os.environ.get("SOUND_RATE", "32000")]
 
 
 def read_wav(path):
@@ -47,13 +51,24 @@ def read_wav(path):
     return data, rate
 
 
+def soft_limit(x, full):
+    """Above 80% of full scale a smooth knee instead of a flat clip: the unclamped render's rare peaks
+    (about 0.01% of the samples at +3 dB) bend under full scale rather than crackle."""
+    knee = 0.8 * full
+    a = np.abs(x)
+    over = a > knee
+    y = x.copy()
+    y[over] = np.sign(x[over]) * (knee + (full - knee) * np.tanh((a[over] - knee) / (full - knee)))
+    return y
+
+
 def write_wav(path, data, rate):
     channels = 1 if data.ndim == 1 else data.shape[1]
     with wave.open(path, "wb") as w:
         w.setnchannels(channels)
         w.setsampwidth(2)
         w.setframerate(rate)
-        w.writeframes(np.clip(np.round(data), -32768, 32767).astype("<i2").tobytes())
+        w.writeframes(np.clip(np.round(soft_limit(data, 32767.0)), -32768, 32767).astype("<i2").tobytes())
 
 
 def convert(src, out_dir, args):
@@ -128,7 +143,7 @@ def main():
         final = os.path.join(work, name + ".wav")
         loop_args = []
         if r["loops"] == "1":
-            result = subprocess.run([sys.executable, "-I", os.path.join(HERE, "music_loops.py"), src, final],
+            result = subprocess.run([sys.executable, "-I", os.path.join(HERE, "music_loops.py"), src, final, "--gain", str(GAIN_DB)],
                                     check=True, capture_output=True, text=True).stdout
             offset = re.search(r"loop_offset=(\d+|none)", result).group(1)
             if offset != "none":
@@ -147,7 +162,8 @@ def main():
             print("effect %s: not rendered (silent)" % command)
             continue
         data, rate = read_wav(src)
-        data = data * GAIN
+        # The announcer's loudest calls would still be 2 to 11 dB over full scale: those come down to fit.
+        data = data * min(GAIN, 32767.0 / max(1.0, np.max(np.abs(data))))
         if np.max(np.abs(data[:, 0] - data[:, 1])) <= 1.0:
             data = data[:, 0]
         final = os.path.join(work, "e%s.wav" % command)

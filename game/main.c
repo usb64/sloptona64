@@ -276,7 +276,7 @@ static void report_print(const report_t *r) {
 #define LINE(...) do { snprintf(line, sizeof line, __VA_ARGS__); rdpq_text_print(NULL, 1, 4, y, line); y += 11; } while (0)
     LINE("frame %.1f ms (worst %.1f), %.0f fps", r->frame_ms, r->worst_ms, r->fps);
     LINE("CPU: sim %.1f, draw %.1f, waiting %.1f ms", r->sim_ms, r->draw_ms, r->wait_ms);
-    LINE("CPU: sound %.1f, report %.1f, flip %.1f ms", r->sound_ms, r->report_ms, r->flip_ms);
+    LINE("CPU: sound %.1f (dry %u), report %.1f, flip %.1f ms", r->sound_ms, sound_underruns, r->report_ms, r->flip_ms);
     LINE("draw: list %.1f sky %.1f scn %.1f car %.1f HUD %.1f", r->list_ms, r->part_ms[0], r->part_ms[1],
          r->part_ms[2], r->part_ms[3]);
     LINE("RDP: busy %.1f pipe %.1f tmem %.1f / %.1f ms", r->rdp_busy_ms, r->rdp_pipe_ms, r->rdp_tmem_ms,

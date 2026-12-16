@@ -1,16 +1,21 @@
 # Wednesday console checklist
 
-Three ROMs, all USA, built from commit `43d06dd` into `out/` (sent to you, not in git):
+## Sound (December 16)
 
-| ROM | What it is |
+Two builds of the game, both with the crackle fix (the recordings were clipped flat
+by the sound chip's model; now they keep their peaks):
+
+| ROM | Sound |
 |---|---|
-| `sloptona64-usa.z64` | the game |
-| `sloptona64-bench-usa.z64` | the benchmark: boots straight into it, no pad needed, about 2 minutes |
-| `sloptona64-profile-usa.z64` | the game with the CPU profiler: its report comes up about 40 s into a race |
+| `sloptona64-usa.z64` | 32 kHz, music at higher quality. In ares about 13% slower than 22 kHz |
+| `sloptona64-usa-22khz.z64` | 22,050 Hz as before, same quality setting |
 
-What's new since your last console session: sound at 22,050 Hz, far opponents
-coast between full steps, near cars at intro detail, the bench's "one tex" row
-(replaces "no world"), and a memory fix for back-to-back races.
+- [ ] Does the crackle go in both? Which sounds good enough?
+- [ ] Z+START: the sound line now reads `sound N (dry D)`. D counts the times the
+      audio ran out (each one a click). A photo after a race, with D.
+- [ ] The fps difference between the two, if you can see it.
+
+Earlier ROMs (benchmark and profile, from `43d06dd`): done on December 16.
 
 ## 1. Benchmark (most important)
 - [ ] Run `sloptona64-bench-usa.z64` and leave it until the table appears.
@@ -32,7 +37,7 @@ Z+START shows the report; Z+START again hides it.
 - [ ] Note the "ticks dropped" line at the end of a race, if you can.
 
 ## 4. Things that changed: do they look and sound right?
-- [ ] **Sound at 22,050 Hz.** Music, engine and effects: anything dull, crackly,
+- [ ] **Sound.** Music, engine and effects: anything dull, crackly,
       or lagging? (A slight loss of the very top treble is expected.)
 - [ ] **Near opponents' cars** now use the intro models: do they look right
       close up? Any popping as cars change detail with distance?

@@ -11,6 +11,8 @@ void sound_command(uint32_t command);
 void sound_music_enable(int on);
 /* Keep the mixer fed; call at least once a frame. */
 void sound_update(void);
+/* How many times sound_update found every audio buffer played (the output ran dry: a click), since boot. */
+extern unsigned sound_underruns;
 /* The engine's layers silent until the next race sends its controllers (a race's end). */
 void sound_engine_off(void);
 #endif

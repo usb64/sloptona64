@@ -11,3 +11,4 @@ assets/
 __pycache__/
 *.eeprom
 out/
+tools/render_audio/multipcm_unclamped.cpp

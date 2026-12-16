@@ -27,7 +27,35 @@ marked *(to confirm)* still need a console.
 References used: libdragon preview `39d0d60` (the pinned build) and tiny3d
 `f2eccc3` (the submodule).
 
-## 0. Console measurements, 13 November 2026
+## 0. Console measurements
+
+### 16 December 2026 (build `43d06dd`, the user's photos)
+
+Benchmark (ms; stops Bgrd Blap Egrd E700 Agrd):
+
+| Row | frame | RDP busy | CPU | wait |
+|---|---|---|---|---|
+| base | 37.7 41.6 37.9 34.8 41.5 | 25.0 29.7 23.5 24.6 29.7 | 28.7 35.3 23.9 24.2 30.3 | 7.8 5.1 10.5 7.1 7.9 |
+| cull all | 35.0 39.7 37.9 34.8 41.2 | 21.8 27.2 23.9 24.6 29.1 | 27.3 32.9 25.5 23.6 29.7 | 6.6 5.5 11.2 9.4 8.7 |
+| half scr | 32.7 37.6 34.2 31.8 37.0 | 19.6 25.1 19.3 19.0 22.6 | 24.3 31.1 22.7 20.5 27.9 | 6.7 5.2 9.7 9.5 7.9 |
+| one tex | 34.9 38.0 35.7 33.1 38.0 | 20.7 23.4 20.3 22.0 24.6 | 25.5 31.7 23.1 22.0 26.9 | 8.3 5.1 11.5 7.9 8.7 |
+| no objs | 28.2 28.8 26.1 25.9 22.5 | 22.0 21.8 17.6 18.6 17.0 | 12.4 14.2 10.0 9.4 9.2 | 14.9 13.8 14.7 15.7 12.0 |
+
+- "one tex" (every object on one texture) saves 2.8 to 3.6 ms of frame: grouping textures is worth doing.
+- The objects are still the largest CPU cost (14 to 21 ms, base against no objs).
+
+CPU profile (Beginner, 40 cars, lap 2): nm_race_movement_step 11.2%, nm_car_guided_motion 7.5%, race_tick 5.7%,
+render_begin 5.5%, mixer_poll_async 4.8%, memset 3.7%, nm_race_traffic_step 3.1%, nm_intro_speed_step 2.7%,
+nm_race_camera_pass 2.5%, nm_player_longitudinal_step 2.1%, dma_wait_and_disable_interrupts 2.0%.
+
+One Z+START report (a start, 20 cars, before the line): frame 68.1 ms (15 fps); sim 29.9, draw 26.0, sound 11.3 ms;
+draw: list 2.0, sky 9.6, scenery 2.0, cars 7.1, HUD 5.2; RDP busy 40.1, pipe 66.7; 6750 triangles, 17 objects;
+ticks dropped 170.3/s. The sky's 9.6 ms of CPU is new to look at.
+
+The user: "Performance is already improved a lot. Music quality needs to be higher though - I am hearing crackling
+and it sounds too low quality." Cause and fix: docs/audio.md, Known differences (the MultiPCM clamp; 32 kHz again).
+
+### 13 November 2026
 
 15 photos of the report on a console (build `cd6f583`), default settings:
 

@@ -75,11 +75,12 @@ RSP):
 | ULC (VBR quality 70, about 115 kbps) | 27.9 MB | 11.5% |
 | Opus | 22 MB | 47.8% |
 
-Music: **ULC quality 70** (quality is a build setting; 85 doubles the size).
+Music: **ULC quality 85** (`ULC_QUALITY`; 70 was used until December 2026: the same decoding time in ares,
+25.0 against 25.2 fps on the scripted Beginner race, about twice the size: 19 against 10 MB at 32 kHz).
 The music is mono (`--wav-mono`, the user's choice for speed: half the decoding;
 21 to 10 MB); effects and the engine keep their stereo placement.
 Effects: VADPCM, the cheapest to decode (about 8.5 MB), mono where the
-recording is. Cartridge total for audio: about 12 MB (22,050 Hz; below).
+recording is. Cartridge total for audio: about 26 MB (32 kHz; below).
 
 ## Why not emulate the chips live
 
@@ -102,12 +103,24 @@ alternative.
   music note); here the music is untouched.
 - The race pieces' repeat is a 50 ms crossfade, not the arcade's exact second
   pass (which differs from the first only in phase).
-- The recordings are resampled from 44,643 Hz to the 22,050 Hz output rate at
-  build time (audioconv64's `--wav-resample`, for speed: the mixer no longer
-  resamples each frame); the music is otherwise the arcade's output, ULC-coded.
-  22,050 Hz (was 32 kHz; the user's choice of speed over fidelity) loses what is
-  above 11 kHz. Scripted Beginner race in ares: sound 8.8 to 5.4 ms a frame,
-  25.9 to 29.3 fps; the ROM 50.8 to 34.9 MB (music 10 to 7.2 MB, effects 8.5 to
-  5.1). The rate is `SOUND_RATE` (game/sound.c), `RESAMPLE`
-  (tools/soundtest_assets.py) and the engine layers' cut-off
-  (tools/render_audio/engine_layers.cpp), changed together.
+- The recordings are resampled from 44,643 Hz to the 32 kHz output rate at
+  build time (audioconv64's `--wav-resample`: the mixer does not resample each
+  frame); the music is otherwise the arcade's output, ULC-coded. 22,050 Hz was
+  tried for speed (scripted Beginner race in ares: 25.2 to 28.8 fps) and the
+  user heard it as dull and crackly on the console; the crackle was the clamp
+  below. A 22,050 Hz build is `SOUND_RATE=22050` for both the conversion
+  (`tools/soundtest_assets.py`) and the game (`GAMEFLAGS=-DSOUND_RATE=22050`).
+  The engine's fast layers keep their 22,050 Hz cut-off
+  (tools/render_audio/engine_layers.cpp).
+- **No 16-bit clamp on the MultiPCM's output.** Upstream's MultiPCM (MAME's)
+  clips each chip's voice sum to 16 bits before the board's 0.5 mix. The race
+  music hit that ceiling on up to 0.15% of its samples (about 34 flat-topped
+  runs a second in t05) and the announcer's calls on up to 15%: heard as
+  crackle. `tools/render_audio` links a copy without the clamp
+  (`multipcm_unclamped.cpp`, made by sed from upstream's) and writes 12 dB
+  down; the renders are otherwise sample-identical. The music then peaks up to
+  +1.8 dB and the loudest calls +7.9 dB over the board's full scale.
+  `tools/soundtest_assets.py` raises everything 3 dB (was 6, with a hard clip)
+  and bends the rare peaks under full scale with a soft knee above 80%; the
+  calls that would still go over come down to fit. The engine is 3 dB down in
+  `game/sound.c` to keep the balance.

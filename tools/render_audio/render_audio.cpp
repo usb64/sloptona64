@@ -72,7 +72,13 @@ void boot(Board &b, double *fm_peak) {
     b.board.send(setup, sizeof setup); b.run(0.5, fm_peak);
 }
 
-void write_wav(const std::string &path, const std::vector<float> &stereo, size_t frames, uint32_t rate) {
+// Music and effects are written 12 dB down: rendered without the chip's 16-bit clamp (multipcm_unclamped.cpp),
+// the music peaks up to +1.8 dB and the announcer's calls up to +7.9 dB over the board's full scale.
+// tools/soundtest_assets.py sets each file's level from there. The engine check stays at the board's scale.
+constexpr double kHeadroom = 0.25;
+
+void write_wav(const std::string &path, const std::vector<float> &stereo, size_t frames, uint32_t rate,
+               double scale = kHeadroom) {
     std::FILE *f = std::fopen(path.c_str(), "wb");
     if (!f) { std::perror(path.c_str()); std::exit(2); }
     const uint32_t bytes = uint32_t(frames * 4);
@@ -82,7 +88,7 @@ void write_wav(const std::string &path, const std::vector<float> &stereo, size_t
     u32(16); u16(1); u16(2); u32(rate); u32(rate * 4); u16(4); u16(16);
     std::fwrite("data", 1, 4, f); u32(bytes);
     for (size_t i = 0; i < frames * 2; ++i) {
-        const double v = std::max(-1.0, std::min(1.0, double(stereo[i])));
+        const double v = std::max(-1.0, std::min(1.0, scale * double(stereo[i])));
         u16(uint16_t(int16_t(std::lround(v * 32767.0))));
     }
     std::fclose(f);
@@ -118,7 +124,7 @@ int main(int argc, char **argv) {
         b.board.send(on, sizeof on);
         b.run(0.5, &fm_peak);
         const std::vector<float> audio = b.run(2.0, &fm_peak);
-        write_wav(out_dir + "/engine.wav", audio, audio.size() / 2, rate_hz);
+        write_wav(out_dir + "/engine.wav", audio, audio.size() / 2, rate_hz, 1.0);
         return 0;
     }
     if (effects) {

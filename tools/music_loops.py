@@ -16,9 +16,9 @@ free), so the loop is found in the spectrum, not the waveform:
    a click.
 
 Writes intro + one loop ([0, S + L)) and prints `loop_offset=S frames=N`:
-the loop offset for audioconv64 --wav-loop-offset. --gain (default +6 dB: the
-MultiPCM output peaks at -6 dBFS after the board's 0.5 mix) is applied with
-clipping. Without a loop (no lag matches), writes the input as it is with the
+the loop offset for audioconv64 --wav-loop-offset. --gain (default +3 dB: the
+board's MultiPCM sum, rendered without the chip's 16-bit clamp, peaks near
+full scale) is applied with a soft knee above 80% of full scale. Without a loop (no lag matches), writes the input as it is with the
 gain and prints `loop_offset=none`.
 
 Needs numpy. Outputs are ROM-derived: keep them out of git.
@@ -39,8 +39,19 @@ def read(path):
     return data / 32768.0, rate
 
 
+def soft_limit(x, full):
+    """Above 80% of full scale a smooth knee instead of a flat clip: the unclamped render's rare peaks
+    (about 0.01% of the samples at +3 dB) bend under full scale rather than crackle."""
+    knee = 0.8 * full
+    a = np.abs(x)
+    over = a > knee
+    y = x.copy()
+    y[over] = np.sign(x[over]) * (knee + (full - knee) * np.tanh((a[over] - knee) / (full - knee)))
+    return y
+
+
 def write(path, data, rate):
-    pcm = np.clip(np.round(data * 32767.0), -32768, 32767).astype("<i2")
+    pcm = np.clip(np.round(soft_limit(data, 1.0) * 32767.0), -32768, 32767).astype("<i2")
     with wave.open(path, "wb") as w:
         w.setnchannels(2)
         w.setsampwidth(2)
@@ -100,7 +111,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("input")
     ap.add_argument("output")
-    ap.add_argument("--gain", type=float, default=6.0)
+    ap.add_argument("--gain", type=float, default=3.0)
     ap.add_argument("--crossfade", type=float, default=50.0)
     args = ap.parse_args()
     data, rate = read(args.input)

@@ -137,16 +137,18 @@ static void engine_update(void) {
         }
         if (!engine.playing[l] || !mixer_ch_playing(ch)) { mixer_ch_play(ch, &engine.wave[l]); engine.playing[l] = 1; }
         mixer_ch_set_freq(ch, engine.row[l][row].hz);
-        mixer_ch_set_vol(ch, level->left / 255.0f, level->right / 255.0f);
+        /* 3 dB down, as the recordings went 3 dB down (tools/soundtest_assets.py, GAIN_DB): the same balance. */
+        mixer_ch_set_vol(ch, level->left * (0.708f / 255.0f), level->right * (0.708f / 255.0f));
     }
 }
 
 /* The mixing rate, the recordings' (tools/soundtest_assets.py, RESAMPLE) and the engine layers' cut-off
- * (tools/render_audio/engine_layers.cpp): 22,050 Hz, half the samples of 44.1 kHz, for speed. */
+ * (tools/render_audio/engine_layers.cpp keeps 22,050 Hz for the engine's fast layers): 32 kHz, up to 16 kHz.
+ * 22,050 Hz was tried for speed and sounded dull on the console. */
 #ifndef SOUND_RATE
-#define SOUND_RATE 22050
+#define SOUND_RATE 32000
 #endif
-#define SOUND_ASSET_RATE 22050
+#define SOUND_ASSET_RATE SOUND_RATE
 void sound_init(void) {
 #ifdef SOUND_OFF
     debugf("SOUND off\n"); return;   /* no audio at all: to measure what sound costs (GAMEFLAGS=-DSOUND_OFF) */
@@ -245,8 +247,13 @@ void sound_command(uint32_t command) {
     }
 }
 
+unsigned sound_underruns;
+
 void sound_update(void) {
 #ifndef SOUND_OFF
+    static int started;
+    if (started && audio_get_queued_buffers() == 0) ++sound_underruns;
+    started = 1;
     engine_update();
     mixer_try_play();
 #endif
