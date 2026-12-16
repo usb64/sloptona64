@@ -277,8 +277,8 @@ race test's hash (`8619a63dc931b76e`), then the console report.
 
 ### Where things stand
 
-- **Branches.** The work is on `claude/n64-performance-optimization-7z4ozu`. Each cloud session also pushes to its
-  own session branch (the last one: `claude/stoic-dijkstra-hips94`) and fast-forwards the performance branch to it.
+- **Branches.** The work is on `dev` (the user renamed it from `claude/n64-performance-optimization-7z4ozu` on 16 December). Each cloud session also pushes to its
+  own session branch (the last one: `claude/stoic-dijkstra-hips94`) and fast-forwards `dev` to it.
   `main` (the default branch; it was `n64-port-foundation` until the user renamed it on 16 December) was
   fast-forwarded to the work branch that day at the user's request ("tidy everything up"); fast-forward it again
   only when the user asks. Old session branches duplicate the work branch: the user deletes them on GitHub (a
