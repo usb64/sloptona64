@@ -749,6 +749,9 @@ static void run_race(int course, int watch, unsigned transmission) {
                    (unsigned long)(report.heap_block / 1024), stack_used(), report.skipped);
             report_dirty = 1;
             debugf("GAME heap %d KiB used of %d\n", heap.used / 1024, heap.total / 1024);
+            debugf("GAME parts ms: sim %.1f draw %.1f sound %.1f; list %.1f sky %.1f scn %.1f car %.1f HUD %.1f\n",
+                   report.sim_ms, report.draw_ms, report.sound_ms, report.list_ms, report.part_ms[0], report.part_ms[1],
+                   report.part_ms[2], report.part_ms[3]);
             debugf("GAME tick %lu: %.1f fps, phase %u, lap %u, rank %u, speed %ld, %u objects, %u cells\n",
                    (unsigned long)s.ticks, fps, s.phase, s.lap, s.rank + 1, (long)s.speed_index, f.object_count,
                    render_cells_drawn());
