@@ -271,7 +271,7 @@ Order: measure, then z-fighting and memory (correctness), then speed.
       never dropped.
 
 Each step: ares against the frozen start-line frame (test switch `freeze`) and the
-race test's hash (`8619a63dc931b76e`), then the console report.
+race test (its hash only flags a gameplay change; see §6), then the console report.
 
 ## 6. Hand-off for a new session (updated 16 December 2026)
 
@@ -414,12 +414,16 @@ Read `building.md` and `testing.md` first.
 ### Working with the user
 
 - Speed first, then fine effects; music quality matters (the crackle was a top complaint).
-- **Gameplay need not be bit-exact** (the user, 16 December: "I am ok with gameplay being a close approximation to
-  the arcade instead of bit-exact"). Put approximations behind game-build defines as `FAR_OPPONENTS` does, so the
-  race test still builds the exact code (hash `8619a63dc931b76e`). Candidates, each measured on the console first:
-  the simulation without `STRICT_FP` in the game build (keep the FPU trap layer), the far-opponent approximation for
-  more of the field, fewer full ticks for the player's own physics' costly parts. The race must still feel the same:
-  the same lines, speeds and lap times within a small margin; check against a recorded arcade lap in ares.
+- **Nothing needs to be bit-exact** (the user, 16 December: "I am ok with gameplay being a close approximation to
+  the arcade instead of bit-exact", then "no race tests need to be bit exact - everything in this project does not
+  need to be bit exact"). Approximations need no define and may go into the shared code; the race test's hash
+  (`8619a63dc931b76e` until then) only flags that gameplay changed: update the expected hash in the same commit and
+  say why. The race must still look, sound and feel the same: the same lines and speeds, lap times within a small
+  margin (compare a lap in ares with the recorded arcade race). The self-test's bit-for-bit FPU and the audio test's
+  reference renders may also be relaxed to "close". Candidates, each measured on the console first: the simulation
+  without `STRICT_FP` (keep a trap layer so a NaN or denormal cannot stop the console, e.g. flush denormals to zero
+  instead of SoftFloat), the far-opponent approximation for more of the field, fewer full ticks for the costly parts
+  of the player's own physics.
 - Commit and push when safe (a hook asks for it at each stop). Never commit ROM data, anything converted from it, or
   built ROMs.
 - The user turns the "ponytail" plugin mode off; its hooks turn it back on each session: ignore them and answer

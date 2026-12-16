@@ -14,10 +14,10 @@ them on your machine. Built ROMs hold converted game data: never share them.
 ## What works
 
 - **The race**: Beginner, Advanced and Expert, automatic and manual, with up
-  to 40 cars. The simulation is upstream's C rewrite of the arcade program,
-  bit-exact to it (a race-test ROM replays a recorded arcade race and checks
-  its hash); far-away opponents are approximated to save time (the player's
-  choice), near ones are exact.
+  to 40 cars. The simulation is upstream's C rewrite of the arcade program.
+  The port aims for a close match, not a bit-exact one, where that buys speed:
+  far-away opponents are already approximated. A race-test ROM replays a
+  recorded arcade race to show when gameplay changes.
 - **Graphics** on [tiny3d](https://github.com/HailToDodongo/tiny3d): the
   courses streamed from the cartridge, the cars at the arcade's levels of
   detail (the intro's models up close), damage on the player's car, the sky,
@@ -64,7 +64,7 @@ That builds the two ROM-free test ROMs (below). The game itself,
 | --- | --- | --- |
 | `sloptona64-selftest.z64` (`make`) | no | runs upstream's gameplay checks and the FPU layer's on the N64's CPU (latest, ares: 12 of 12 pass) |
 | `sloptona64-audiotest.z64` (`make`) | no | checks the MultiPCM engine against reference renders |
-| `sloptona64-racetest.z64` (`make racetest`) | yes | replays a recorded arcade race through the simulation; its hash must be `8619a63dc931b76e` |
+| `sloptona64-racetest.z64` (`make racetest`) | yes | replays a recorded arcade race through the simulation; its hash (`8619a63dc931b76e` today) changes only when gameplay does |
 | the benchmark (`make game GAMEFLAGS=-DGAME_BENCH`) | yes | measures every speed option on the same frames and shows one table |
 
 How to run them in ares and on a console: [docs/testing.md](docs/testing.md)

@@ -3,10 +3,9 @@
 A Nintendo 64 port of Daytona USA, built on libdragon preview `39d0d60` and
 tiny3d (`extern/tiny3d`). The gameplay comes from upstream's dreamcast-native
 code (`extern/daytona-arcade-recomp`). The user's rule (16 December 2026):
-the game build's gameplay need only be a close approximation of the arcade, not
-bit-exact. Approximations go behind game-build defines, as far opponents do
-(`FAR_OPPONENTS`, `patches/upstream/0006`), so the race test still builds the
-exact code and its hash stays the regression check. The renderer, sound and screens are in `src/` and `game/`.
+nothing in this project needs to be bit-exact, the race test included. A close
+approximation of the arcade is enough: the race must look, sound and feel the
+same (same lines and speeds, lap times within a small margin). The renderer, sound and screens are in `src/` and `game/`.
 
 ## Start here
 
@@ -23,8 +22,10 @@ exact code and its hash stays the regression check. The renderer, sound and scre
 - `make check`: run those in ares (set `ARES` to the binary).
 - `make game`: `sloptona64.z64`. Needs the ROM set and the steps in
   `building.md`.
-- `make racetest`: the race-determinism ROM. Its expected hash is
-  `8619a63dc931b76e`.
+- `make racetest`: replays a recorded arcade race. Its hash
+  (`8619a63dc931b76e` until gameplay first changes) only flags that gameplay
+  changed: when a change is meant, update the expected hash in the same commit
+  and say so.
 
 ## Rules
 
@@ -32,10 +33,10 @@ exact code and its hash stays the regression check. The renderer, sound and scre
   `.gitignore` covers `build/`, `*.z64`, `roms/` and `assets/`.
 - Work on `dev` (renamed by the user from `claude/n64-performance-optimization-7z4ozu`). Fast-forward
   `main`, the default branch, only when the user asks.
-- Gameplay objects compile with strict IEEE floating point (`STRICT_FP` in
-  the Makefile). The game build may loosen it if a console measurement shows a
-  gain; the race test keeps it. Keep the FPU trap layer: without it the
-  console stops on a NaN or denormal.
+- `STRICT_FP` (strict IEEE floating point) may be loosened anywhere a console
+  measurement shows a gain. Keep the FPU trap layer, or something that does its
+  job: without it the console stops on a NaN or denormal. Its results need not
+  match x86 bit for bit.
 - Test settings are runtime switches (`game/testopt.h`, set in a built ROM with
   `tools/test_opts.py`), not compile flags: the user's rule. See `testing.md`.
 - Performance changes start from the user's console photos of the Z+START
