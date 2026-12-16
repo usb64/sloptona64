@@ -75,7 +75,7 @@ changed shows what that cost is.
 ## 4. The benchmark: every speed option in one photo
 
 `make game REGION=USA GAMEFLAGS=-DGAME_BENCH` builds a ROM that boots
-straight into the benchmark (no pad needed, about two minutes on a console).
+straight into the benchmark (no pad needed, about three minutes on a console).
 It stops the race at five places: Beginner's grid and mid-lap (the arcade's
 own run, replayed), Expert's grid and tick 700 (the bridge and its buildings),
 Advanced's grid. At each it draws the same frame 30 times under each option
@@ -91,12 +91,17 @@ and ends on one table, four blocks of option by place:
 The options: base (the game as it is), cull all (every scenery face and the
 cars' faces culled from behind: the most hidden faces could save, though the
 picture loses two-sided faces), half scr (half the pixels: what a
-lower 3D resolution could save), one tex (textured as usual, but no 3D texture's
-texels loaded after the first: what those loads cost, the most grouping them
-could save; the picture is wrong on purpose), no objs (every object left out: what
-simpler cars could save at most). Where frame ms is well above both
-RDP and CPU, the two are waiting for each other (plan #27): wait ms says how much
-of it the CPU spends waiting. **One photo of the table** is all it needs.
+lower 3D resolution could save), no anim (the moving scenery, the frame-counter
+animations of Advanced and Expert, left out: what they cost), no objs (every
+object left out: what simpler cars could save at most). Where frame ms is well
+above both RDP and CPU, the two are waiting for each other (plan #27): wait ms
+says how much of it the CPU spends waiting.
+
+Under the table, the race stage: the scripted Beginner race from its start,
+played as the game plays it (ticks on real time, at most 4 a frame, its sound
+and the HUD), 2300 ticks (about 40 s): the average frame, the simulation's time
+per tick, the sound's per frame, dry (the times the audio buffers ran out, a
+click each) and the ticks dropped. **One photo of the table** is all it needs.
 
 ## 5. The CPU profile: where the frame's time goes, in one photo
 

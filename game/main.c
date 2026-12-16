@@ -560,6 +560,8 @@ static void run_race(int course, int watch, unsigned transmission) {
                 const int have_results = results_art_load();
                 finished_at = get_ticks();
                 race_result(&result);
+                debugf("GAME result: %lu ticks simulated, clock %lu, rank %u, best lap %d\n", (unsigned long)simulated,
+                       (unsigned long)result.clock, result.rank + 1, result.best);
                 if (result.phase == 25 || result.phase == 27) race_record(&record);
 #ifdef GAME_RESULTS_TEST
                 result.rank = GAME_RESULTS_TEST; result.phase = GAME_RESULTS_TEST < 3 ? 27 : 25; result.clock = 9252; result.best = 1003;
@@ -923,14 +925,14 @@ static const struct { int course, script, accel; uint32_t tick; } bench_stops[] 
 };
 static const char *const bench_stop_names[] = { "Bgrd", "Blap", "Egrd", "E700", "Agrd" };
 #define BENCH_STOPS (sizeof bench_stops / sizeof bench_stops[0])
-static const char *const bench_names[] = { "base", "cull all", "half scr", "one tex", "no objs" };
+static const char *const bench_names[] = { "base", "cull all", "half scr", "no anim", "no objs" };
 #define BENCH_OPTS (sizeof bench_names / sizeof bench_names[0])
 static render_options_t bench_option(unsigned i) {
     render_options_t o = { 0 };
     switch (i) {
     case 1: o.cull_scenery = 1; o.cull = 1; break;   /* #24 at most */
     case 2: o.half_screen = 1; break;                /* #25: half the pixels */
-    case 3: o.one_texture = 1; break;                /* the texel loads: the most grouping by texture could save (#30) */
+    case 3: break;                                   /* the moving scenery left out (race_set_clock, bench_measure) */
     case 4: o.no_objects = 1; break;                 /* every object: #28 at most */
     }
     return o;
@@ -941,6 +943,7 @@ static void bench_measure(unsigned stop) {
     for (unsigned i = 0; i < BENCH_OPTS; ++i) {
         const render_options_t o = bench_option(i);
         render_set_options(&o);
+        race_set_clock(i != 3);
         uint64_t t0 = 0, cpu = 0, rdp = 0, wait = 0;
         uint32_t c[4];
         for (unsigned n = 0; n < BENCH_WARM + BENCH_FRAMES; ++n) {
@@ -965,7 +968,68 @@ static void bench_measure(unsigned stop) {
         debugf("BENCH %s %s: frame %.1f ms, RDP %.1f, CPU %.1f, wait %.1f\n", bench_stop_names[stop], bench_names[i],
                bench_ms[stop][i][0], bench_ms[stop][i][1], bench_ms[stop][i][2], bench_ms[stop][i][3]);
     }
+    race_set_clock(1);
     render_set_options(&options);
+}
+
+/* The race stage: the scripted Beginner race from its start, as the game runs it (ticks on real time, at most 4 a
+ * frame, the rest dropped; its sound commands played; the HUD), for BENCH_RACE_TICKS ticks. What the stops cannot
+ * show: the frame over a stretch of racing, the simulation's time a tick, the sound's, the times the audio ran dry
+ * (sound_underruns: a click each), the ticks dropped. */
+enum { BENCH_RACE_TICKS = 2300 };
+static struct { float frame_ms, sim_ms, sound_ms; unsigned dry, dropped; } bench_race_result;
+static void bench_race(void) {
+    render_course("rom:/course0.scn", "rom:/sky0.sky");
+    if (!race_start("rom:", 0, 0)) { debugf("BENCH race start failed\n"); return; }
+    const unsigned dry0 = sound_underruns;
+    const uint64_t start = get_ticks();
+    uint64_t ticks_done = 0, sim = 0, snd = 0, dropped = 0;
+    uint32_t simulated = 0, frames = 0;
+    while (simulated < BENCH_RACE_TICKS) {
+        const uint64_t due = (uint64_t)(TIMER_MICROS(get_ticks() - start) * TICK_HZ / 1e6);
+        for (unsigned k = 0; k < 4 && ticks_done < due && simulated < BENCH_RACE_TICKS; ++k, ++ticks_done) {
+            race_input_t in = { .scripted = 1 };
+            if (simulated < NM_RACE_SCRIPT_TICKS) {
+                const nm_race_script_tick_t *t = &nm_race_script[simulated];
+                in.decoded_steer = t->steer; in.accel = t->accel; in.brake = t->brake;
+                in.edges = t->edges; in.start = (uint8_t)(t->edges >> 2 & 1);
+            }
+            const uint64_t t0 = get_ticks();
+            const int r = race_tick(&in);
+            sim += get_ticks() - t0;
+            ++simulated;
+            if (r != 1) { debugf("BENCH race ended at tick %lu\n", (unsigned long)simulated); simulated = BENCH_RACE_TICKS; }
+        }
+        if (ticks_done < due) { dropped += due - ticks_done; ticks_done = due; }
+        uint64_t a0 = get_ticks();
+        uint32_t commands[48];
+        for (unsigned i = 0, n = race_sound_commands(commands, 48); i < n; ++i) sound_command(commands[i]);
+        sound_update();
+        snd += get_ticks() - a0;
+        render_frame_t f = { 0 };
+        race_frame(&f, catalog, catalog_count, objects, RENDER_MAX_OBJECTS);
+        static float overlay_centre;
+        overlay_centre = f.centre_y;
+        f.overlay = hud_overlay; f.overlay_arg = &overlay_centre;
+        render_begin(&f);
+        render_end();
+        a0 = get_ticks();
+        sound_update();
+        snd += get_ticks() - a0;
+        ++frames;
+    }
+    rspq_wait();
+    bench_race_result.frame_ms = TIMER_MICROS(get_ticks() - start) / 1000.0f / frames;
+    bench_race_result.sim_ms = TIMER_MICROS(sim) / 1000.0f / (simulated ? simulated : 1);
+    bench_race_result.sound_ms = TIMER_MICROS(snd) / 1000.0f / frames;
+    bench_race_result.dry = sound_underruns - dry0;
+    bench_race_result.dropped = (unsigned)dropped;
+    race_stop();
+    sound_engine_off();
+    sound_music_enable(0);
+    debugf("BENCH race: frame %.1f ms, sim %.2f ms a tick, sound %.1f ms, dry %u, dropped %u (%lu frames)\n",
+           bench_race_result.frame_ms, bench_race_result.sim_ms, bench_race_result.sound_ms, bench_race_result.dry,
+           bench_race_result.dropped, (unsigned long)frames);
 }
 
 static void run_bench(void) {
@@ -998,6 +1062,7 @@ static void run_bench(void) {
         bench_measure(s);
     }
     race_stop();
+    bench_race();
     debugf("BENCH done\n");
     /* The table, for one photo: per option and stop, frame / RDP busy / CPU / wait, in ms. */
     for (;;) {
@@ -1007,7 +1072,7 @@ static void run_bench(void) {
         rdpq_set_mode_standard();
         static const char *const what[4] = { "frame ms", "RDP busy ms", "CPU ms", "wait ms" };
         char line[48];
-        int y = 32;   /* baselines: inside the title-safe area with the glyphs above them */
+        int y = 20;   /* baselines: inside the title-safe area (12..228) with the glyphs above them */
         for (int k = 0; k < 4; ++k) {
             int at = snprintf(line, sizeof line, "%-11s", what[k]);
             for (unsigned s = 0; s < BENCH_STOPS; ++s) at += snprintf(line + at, sizeof line - at, "%5s", bench_stop_names[s]);
@@ -1020,8 +1085,13 @@ static void run_bench(void) {
                 }
                 rdpq_text_print(NULL, 1, 24, y, line); y += 8;
             }
-            y += 4;
+            y += 1;   /* the last line's baseline then 224: 26 lines in the safe area */
         }
+        snprintf(line, sizeof line, "race: frame %.1f  sim/tick %.2f", bench_race_result.frame_ms, bench_race_result.sim_ms);
+        rdpq_text_print(NULL, 1, 24, y, line); y += 8;
+        snprintf(line, sizeof line, "sound %.1f ms  dry %u  dropped %u", bench_race_result.sound_ms, bench_race_result.dry,
+                 bench_race_result.dropped);
+        rdpq_text_print(NULL, 1, 24, y, line);
         render_end();
     }
 }
