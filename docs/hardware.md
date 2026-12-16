@@ -51,7 +51,7 @@ it. It is updated every two seconds:
 |---|---|
 | frame, worst | average and longest frame time |
 | CPU: sim, draw, waiting | per frame: the race simulation, preparing the frame's drawing, waiting for the RCP (a free frame buffer, a frame still being drawn) |
-| CPU: sound, report, flip | per frame: music and effects (decoding waits for the RSP too), printing the report, showing the frame |
+| CPU: sound (dry D), report, flip | per frame: music and effects (decoding waits for the RSP too), printing the report, showing the frame. D counts since boot the times the audio buffers were all played before the game refilled them (each one a click) |
 | draw: list, sky, scn, car, HUD | the parts of "draw", without their waits: listing the frame's objects, the frame's start and sky, the scenery, the cars (lighting and colouring them), the HUD |
 | RDP: busy, pipe, tmem / clock | the RDP's own counters per frame: busy with commands, its pixel pipeline busy, texture memory busy, out of the time measured. In ares these read 0: only a console has them |
 | RDP passes | the RDP's time per frame in each pass: the sky (and the depth clear), the scenery, the cars, the frame's own block (the HUD), the end (the report) |

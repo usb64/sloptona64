@@ -71,8 +71,17 @@ tools/render_audio/render_audio extern/daytona-arcade-recomp/build/rom_cache/day
 tools/render_audio/render_audio extern/daytona-arcade-recomp/build/rom_cache/daytona93 build/romdata/effects --effects
 ```
 
-Then `tools/music_loops.py` for the four race pieces (see docs/audio.md),
-and audioconv64. These steps will become one make target.
+`render_audio` links a copy of upstream's MultiPCM without its 16-bit output
+clamp (`multipcm_unclamped.cpp`, made by its Makefile) and writes 12 dB down:
+docs/audio.md, Known differences. `make game` then converts the renders
+(`tools/soundtest_assets.py`, through `tools/music_loops.py` for the four race
+pieces, and audioconv64) into `build/soundtest/filesystem`, about 2 minutes.
+Its settings come from the environment: `SOUND_RATE` (default 32000) and
+`ULC_QUALITY` (default 85). To convert again, delete
+`build/soundtest/filesystem/index.txt` first. A 22,050 Hz ROM needs both the
+conversion and the game at that rate:
+`SOUND_RATE=22050 make build/soundtest/filesystem/index.txt`, then
+`make game GAMEFLAGS=-DSOUND_RATE=22050`.
 
 ## Scene
 

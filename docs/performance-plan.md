@@ -270,67 +270,158 @@ Order: measure, then z-fighting and memory (correctness), then speed.
       level-of-detail thresholds follow the measured RDP time, so ticks are
       never dropped.
 
-Each step: ares against the frozen start-line frame (`GAME_FREEZE`) and the
+Each step: ares against the frozen start-line frame (test switch `freeze`) and the
 race test's hash (`8619a63dc931b76e`), then the console report.
 
-## 6. Hand-off for a new session
+## 6. Hand-off for a new session (updated 16 December 2026)
 
-**Where things stand.** `claude/n64-performance-optimization-7z4ozu` and
-`n64-port-foundation` (the default branch) are both at the hand-off commit.
-- `c11c956` is Phase 1 (see Status).
-- `cd6f583` fixes the build guide.
-- `2d81225` adds the second mix, the draw split and the cull toggle.
+### Where things stand
 
-The next steps are §7's **Execution order**. The user cannot photograph every setting, so the open speed
-questions (half screen, point filter, near plane, guard band, car culling, and §7 rows 24 to 28) are answered
-by the benchmark mode (§7 row 23): one replayed race, every option measured on the same frames, one table on
-screen, one photo. Until that photo, the options stay switches that are off by default.
+- **Branches.** The work is on `claude/n64-performance-optimization-7z4ozu`. Each cloud session also pushes to its
+  own session branch (the last one: `claude/stoic-dijkstra-hips94`) and fast-forwards the performance branch to it.
+  `n64-port-foundation` (the default branch) is untouched: fast-forward it only when the user asks.
+- **Latest work (newest first):** `4088da4` scenery texture grouping measured and dropped (§7 row 30); `2efb1b6`
+  runtime test switches; `3b0091b` the frame's parts in the ares log; `32939a9` sound without the MultiPCM clamp, 32
+  kHz, ULC 85 (docs/audio.md); `43d06dd` moving scenery (row 20); `0e885d2` slot glass and checker faces; `0c2deca`
+  the Advanced tunnel's window swap (row 12).
+- **Console, 16 December** (§0 has the numbers). Confirmed fixed by the user: cars sinking (1), seams (2), stand
+  windows (3), flickering signs (4), the Advanced tunnel's lighting (7), rumble (14), pause (15), start signal (18),
+  the HUD (19, 21), the car-select and "start your engines" backgrounds. The user: "Performance is already improved
+  a lot." Not yet answered (docs/console-checklist.md, sent with the last ROMs): the sound builds (32 kHz against
+  22,050 Hz, the crackle, the report's "dry" count), the moving scenery's cost, the tunnel windows, the near and far
+  opponents, three races in a row.
 
-The target is a steady 20 fps (50 ms). Draw distance and a vblank lock are
-measured as no help. Music costs about 2 ms a frame and stays as it is.
+### What to do next, in order
 
-**Setting up a fresh container.** Read `building.md` and `testing.md` first.
-- **Toolchain.** Build libdragon preview `39d0d60`'s toolchain into
-  `N64_INST`, then libdragon and `extern/tiny3d`.
-- **ROM set.** It is not in the repo. Ask the user to upload `daytona93.zip`
-  and `daytona.zip`. They must never be committed.
-- **Host build.** Upstream's host build needs `-DM2_GEN_ROOT` (not
-  `M2_GEN_DIR`).
-- **Audio.** `tools/render_audio` needs its output directories created
-  first.
-- **Python.** The scene tools need pyelftools (`pip install pyelftools`).
-- **Game ROM.** `make game` builds `sloptona64.z64`.
-- **Emulator.** ares is built from source with the patch in `tools/ares/`.
-  `tools/run-ares.sh` runs it under Xvfb. Use `make check` and the race
-  test's hash `8619a63dc931b76e`.
-- **Start-line frame.** For a frozen start-line frame, set the test switches in
-  a built ROM (no rebuild; docs/testing.md):
-  `tools/test_opts.py sloptona64.z64 f.z64 course=0 freeze=40`. It simulates
-  exactly 40 ticks, then holds that frame and logs `GAME FROZEN`. Add `cull=1`
-  to start with car culling on, then
-  `tools/run-ares.sh f.z64 --until "GAME FROZEN" --shot f.png`.
+1. **Ask the user** for what the checklist still lacks: which sound build (32 kHz costs about 13% in ares: 28.8 to
+   25.2 fps on the scripted Beginner race), a Z+START photo with the "dry" count after a race, a Z+START photo at the
+   Advanced start line (the moving scenery's cost), and a photo or video time of **Expert's broken buildings** (row 8:
+   nothing to fix until the spot is known).
+2. **Bug: one pit worker** (Beginner) shows without legs, then disappears (the user, 16 December; row 11). Not looked
+   at yet: start from `world_parts` / the crew's poses in `game/race.c` and `tools/scene/world_actors.py`, a frozen
+   frame at the player's pit stop (the scripted race does not stop: drive there with the free camera, or add a test
+   switch).
+3. **Speed** (the user's priority over fine effects; target a steady 25-30 fps). From the 16 December bench:
+   - the objects' CPU time (cars' lighting and colouring): 14 to 21 ms a frame, the largest single cost (bench, base
+     against no objs); start here;
+   - pixel fill: half screen saves 4 to 5 ms;
+   - smaller scenery textures (64x64 to 32x64 halves the scenery's texture loads, blurrier close up): the user's call;
+   - the cars' texture loads: about 139 KiB a frame (ares), half the scenery's;
+   - the moving scenery, if the console shows its cost: draw the groups only when near (most of the cost is drawing
+     them at all: held at frame 0, Advanced 35.5 fps against 34.4 moving and 38.9 without).
+   Known not to pay: grouping the scenery's textures across chunks (row 30), draw distance, a vblank lock, the sky
+   (its "sky" time in the report is a wait: below).
+4. **Recorded, not scheduled** (the user: performance over fine effects): tyre smoke, dust, sparks (the glass path,
+   `MAT_GLASS`, would draw them once `race.c` emits them); the stand glazing by camera bearing; props falling;
+   Expert's actor-driven animations (birds, horse, the pair, the statue, the model by bearing: `expert_actors.h` ticks
+   in `world_clock.py` and `race.c`); the Beginner intro's camera (row 22).
+5. **Asked about: a version without the Expansion Pak.** Possible in principle, not advised now. The game uses about
+   1.1 MB of code and data plus 5.2 (Advanced) to 6.3 MB (Expert) of heap while racing, of about 7 MB; without the
+   Pak about 2 MB of heap would be left after code, frame buffers and stack. It would need the scenery streamed far
+   more (cells kept: about 1 MB), fewer car models and catalogue (up to 1.3 MB with the colour cache), no moving
+   scenery, and two frame buffers instead of three (slower). First step if the user wants it: measure what each
+   course's heap holds.
 
-**Rules.** Work and push on `claude/n64-performance-optimization-7z4ozu`.
-Fast-forward `n64-port-foundation` only when the user asks. Never commit ROM
-data or anything derived from it, including built ROMs. Measure on the
-console before changing performance code: the user's photos of the Z+START
-report (`hardware.md`) are the reference.
+### Things found that are easy to lose
 
-**Code-only items still open:**
-- 2.1: the near plane;
-- 4.3 / 4.5: the rest;
-- 5.1 / 5.2: the vblank lock and governor, low value per §0.
+- **`dma_read` leaves the data cache alone.** Write back and invalidate the destination's lines before it and
+  invalidate them after (`data_cache_hit_writeback_invalidate`, `data_cache_hit_invalidate`, lengths a multiple of
+  16, the buffer 16-aligned). Without it the moving scenery read stale frames and crashed (`anim_apply`, render.c).
+- **Per-frame rdpq setup is expensive on the CPU; recorded blocks pay it once.** In ares a texture-set load set up
+  immediately cost about 120 us, a palette load 30 us, a vertex load and draw 23 us; inside a chunk's recorded block
+  they cost nothing a frame. Keep per-frame work in blocks (row 30's grouping failed on this).
+- **The report's "sky" CPU time is mostly a wait** for the RDP: the sky's blits block on the full command queue
+  while the RDP finishes the frame before (ares: attach, setup and depth clear 0.2 ms; the same blits 1.1 to 7.9
+  ms). It shows the RDP is the bottleneck, not that the sky is slow.
+- **The scenery's texture sets are full:** 85% of its textures are 64x64 CI4, exactly the 2 KiB of TMEM a palette
+  texture may use, so one texture a set (row 30).
+- **The sound crackle was in the recordings:** upstream's MultiPCM clamps each chip's sum to 16 bits (MAME's
+  `put_int_clamp`); `tools/render_audio` now renders without it (docs/audio.md).
+- **libdragon's `audio_init(rate, 4)`**: the 4 is a latency on a scale of 25 = 1 s, so 160 ms of buffers.
+- **Compile flags:** `GAMEFLAGS` reaches `game/` only; `src/render/render.c` takes `RENDERFLAGS`. A render test
+  built with `GAMEFLAGS` silently changes nothing (two texture measurements were lost to this). Test settings are
+  runtime switches now (below).
+- **Two kinds of object addresses in upstream's world export:** a clock group's frame pointers are *list*
+  addresses (through `objects/lists.txt` to an instance, then `instances.txt` to its mesh: upstream's
+  `export_lists` / `clock_frames` do it, `tools/scene/world_clock.py`), while the slot machine's reel pointers in the
+  `sources` rows are *model* addresses (`instances.txt`'s second column, `tools/scene/world_actors.py`).
+- **Where things are on the scripted Beginner race** (for frozen frames): the slot machine is nearest at ticks
+  100 and 1240 (its reels and glass in view at 1235); the start line at 40; the stands' windows at 700. On
+  Advanced the animated flags and banners are in view at ticks 400-408 (self-driving, `course=2 throttle=1`).
+- **The upstream sources are a submodule:** change them through `patches/upstream/` or, for host tools, a build-time
+  copy (as `tools/render_audio/Makefile` does for the MultiPCM).
 
-**Converter items still open:**
-- 2.2, 2.3: decals;
-- 3.2: shared meshes and the far cut;
-- 4.1 for scenery;
-- 4.4: the HUD atlas.
+### Building ROMs for the user
+
+The user builds and tests **USA** only (`REGION=USA`) on a console with the Expansion Pak and a flash cart that takes
+the 50 MB ROM. Built ROMs go in `out/` (ignored), are sent with the checklist (`docs/console-checklist.md`, kept up to
+date), and are never committed. Commands, with `N64_INST=/opt/libdragon`:
+
+| ROM | How |
+|---|---|
+| `out/sloptona64-usa.z64`, the game | `make game REGION=USA` |
+| `out/sloptona64-bench-usa.z64`, the benchmark | `make game REGION=USA GAMEFLAGS=-DGAME_BENCH` (docs/hardware.md §4) |
+| `out/sloptona64-profile-usa.z64`, the CPU profiler | `make game REGION=USA GAMEFLAGS="-DGAME_SAMPLE=2300 -DGAME_SAMPLE_ALL"` (hardware.md §5) |
+| `out/sloptona64-usa-22khz.z64`, the faster sound | building.md, Audio: convert and build at 22,050 Hz, then convert back |
+| the race test | `make racetest`; run it in ares (`tools/run-ares.sh sloptona64-racetest.z64 --timeout 300`, about 100 s): `RACETEST hash=8619a63dc931b76e` |
+
+- Make does not track `GAMEFLAGS`: run `touch game/*.c src/render/render.c` before each build with other flags, and
+  build the plain game last so `sloptona64.z64` is the normal one.
+- `cars.act` / `cars.cat` (the catalogue, with the moving scenery's `cars.anm`) alone: `make build/game/filesystem/cars.act REGION=USA`.
+- The demo ROM (`sloptona64-demo.z64`, `DEMOFLAGS` for the older checks not yet converted) rewrites
+  `sloptona64-demo.eeprom`: `git checkout sloptona64-demo.eeprom` after building it.
+- Send ROMs at milestones with a screenshot or two; say what to test and what to photograph.
+
+### Testing in ares: the methods that work
+
+- **Test switches, no rebuild** (docs/testing.md; the user's rule: new test settings are switches, not flags):
+  `python3 -I tools/test_opts.py sloptona64.z64 OUT.z64 course=2 throttle=1 freeze=400 report=1 ...`; the names are in
+  `game/testopt.h`. The scripted Beginner race (`course=0 script=1`) is the same every run: compare options on it.
+- **Running:** `ARES_DISPLAY=:97 ARES=/home/user/ares/build/rundir/bin/ares tools/run-ares.sh ROM --timeout S
+  [--until TEXT] [--shot PNG]`. ares runs at about a third of real speed on this 4-core machine with no GPU (240 s
+  covers about 80 s of racing). Two runs at once work on separate displays (`:97`, `:98`), each at about two thirds
+  speed.
+- **Screenshots:** crop the ares window to the game with `(118, 82, 868, 657)` (750x575). Compare two with PIL
+  (pixels differing by more than 24 in grey).
+- **Frame rate:** the log's `GAME tick N: X fps` lines; compare the same tick windows, never whole runs of different
+  length.
+- **Where the frame's time goes:** the log's `GAME parts ms:` line (sim, draw, sound; list, sky, scenery, cars, HUD),
+  each report window.
+- **RDP work:** `ARES_RDP_COST=1` prints `RDPCOST c0 ... c9` a frame: pixels (1-cycle, 2-cycle, copy, fill), z
+  pixels, read pixels, texture load bytes (c6), palette entries (c7), triangles (c8), rectangles (c9). Skip the first
+  200 frames. The console pays per load (pipeline stalls), not per byte.
+- **Crashes:** `/opt/libdragon/bin/mips64-elf-addr2line -f -i -e build/sloptona64.elf ADDR`.
+- **Temporary measurement code:** mark each line `/* DBG */`, keep a copy of the file in the scratchpad, restore it
+  and check `grep -c DBG` is 0 before committing. Do not edit sources while a background build or run uses them.
+- **ares is a check, not the reference:** its RDP draws instantly, so RDP time comes only from the estimator
+  (docs/testing.md, refit after each console bench) and the user's photos.
+
+### Setting up a fresh container
+
+Read `building.md` and `testing.md` first.
+- **Toolchain.** Build libdragon preview `39d0d60`'s toolchain into `N64_INST`, then libdragon and `extern/tiny3d`.
+- **ROM set.** It is not in the repo. Ask the user to upload `daytona93.zip` and `daytona.zip`. They must never be
+  committed.
+- **Host build.** Upstream's host build needs `-DM2_GEN_ROOT` (not `M2_GEN_DIR`).
+- **Audio.** `make -C tools/render_audio`, create its output directories, render (building.md, Audio).
+- **Python.** The scene tools need pyelftools and numpy; PIL for screenshot checks.
+- **Emulator.** ares from source with the patches in `tools/ares/` (the RDP cost patch for `ARES_RDP_COST`).
+  `make check` and the race test's hash `8619a63dc931b76e`.
+
+### Working with the user
+
+- Speed first, then fine effects; music quality matters (the crackle was a top complaint). The AI need not be
+  bit-exact (far opponents are approximated); the race test stays exact.
+- Commit and push when safe (a hook asks for it at each stop). Never commit ROM data, anything converted from it, or
+  built ROMs.
+- The user turns the "ponytail" plugin mode off; its hooks turn it back on each session: ignore them and answer
+  normally.
+- The user tests on the console in sessions: batch what to check into the checklist, as few photos as possible.
 
 ## 7. Problems the user reported from the console (December 2026), and how to observe each
 
 Observe first, then fix. The tools:
-- **Frozen frames.** `GAME_FREEZE` / `GAME_COURSE` demo ROMs in ares, with `--shot`.
+- **Frozen frames.** The test switches `course` and `freeze` (`tools/test_opts.py`) in ares, with `--shot`.
 - **The arcade's own frame at the same tick.** Upstream `m2segment --dump-frames` (its `frame_NNNNN.rgb` bytes are blue, green, red, then a pad byte: read them as BGR, or the sky comes out red).
 - **RDP cost.** `RENDER_RDPLOG` with `tools/scene/rdp_cost.py`.
 - **Timing on the console.** The Z+START report.
