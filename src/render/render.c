@@ -784,10 +784,14 @@ static const uint16_t *anim_apply(const struct anim *a, const amesh_t *mesh, uin
     return (a->flags & 1) ? (const uint16_t *)(uvs + 4u * a->uvs) : NULL;
 }
 
+/* The faces' bytes as floats, by table: a load where the VR4300's int-to-float conversion takes several cycles
+ * (six of them a face). s8f: a normal component (int8, indexed by its byte), u8f: the light's bytes. */
+static float s8f[256], u8f[256];
+
 /* An animated face's light (face_luma without specular): its lit side's, from the build, or its ambient when the
  * light and the eye are on opposite sides of it. */
 static inline unsigned anim_luma(const aface_t *f, const float Lo[3], const float To[3]) {
-    const float n0 = f->n[0], n1 = f->n[1], n2 = f->n[2];
+    const float n0 = s8f[(uint8_t)f->n[0]], n1 = s8f[(uint8_t)f->n[1]], n2 = s8f[(uint8_t)f->n[2]];
     const float dotl = n0 * Lo[0] + n1 * Lo[1] + n2 * Lo[2];
     const float dotp = f->nc + n0 * To[0] + n1 * To[1] + n2 * To[2];
     return dotl * dotp < 0 ? f->ambient : f->pad;
@@ -823,7 +827,8 @@ static void load_actors(const char *mesh_name) {
     act.data = blob_data;
     data_cache_hit_writeback(blob_data, act.vertex_base - blob_at);
 
-    /* Faces as floats, with n . centre: the light needs no conversions. */
+    /* Faces with n . centre; their bytes as floats by table (face_luma). */
+    for (int i = 0; i < 256; ++i) { s8f[i] = (float)(int8_t)i; u8f[i] = (float)i; }
     act.faces = malloc(act.nface * sizeof *act.faces);
     uint32_t most_faces = 0;
     for (uint32_t m = 0; m < act.nmesh; ++m) {
@@ -1010,8 +1015,30 @@ static void instances_evict(uint32_t frame, int all) { instances_evict_idle(fram
 /* The light of a face (lighting.h upstream). Lo: the race light, To: the
  * object-to-view translation, Z: the view's depth axis, all in the object's
  * space (the matrix is a rotation) and divided by 127 (the normals' scale),
- * so n . p = n . c + n . To. */
-static inline unsigned face_luma(const aface_t *f, const float Lo[3], const float To[3], const float Z[3], float Lz) {
+ * so n . p = n . c + n . To. spec 0: without the specular highlight (an object
+ * drawn too small to show it). */
+static inline unsigned face_luma(const aface_t *f, const float Lo[3], const float To[3], const float Z[3], float Lz,
+                                 int spec) {
+    const float n0 = s8f[(uint8_t)f->n[0]], n1 = s8f[(uint8_t)f->n[1]], n2 = s8f[(uint8_t)f->n[2]];
+    const float dotl = n0 * Lo[0] + n1 * Lo[1] + n2 * Lo[2];
+    const float dotp = f->nc + n0 * To[0] + n1 * To[1] + n2 * To[2];
+    float luminance = (dotl * dotp < 0 ? 0.0f : (dotl < 0 ? -dotl : dotl)) * u8f[f->diffuse] + u8f[f->ambient];
+    if (spec && f->control) {
+        float s = 2.0f * dotl * (n0 * Z[0] + n1 * Z[1] + n2 * Z[2]) - Lz;
+        if (s < 0) s = 0;
+        if (f->control >> 1) s *= s;
+        if (f->control >> 2) s *= s;
+        if ((f->control + 1) >> 3) s *= s;
+        luminance += s * u8f[f->scale];
+    }
+    if (luminance > 255) luminance = 255;
+    return luminance > 0 ? (unsigned)luminance : 0;
+}
+
+/* The benchmark's lighting row (game/main.c run_bench): ns a face over every actor face, at a three-quarter view
+ * of a car 10 units ahead: [0] the old arithmetic (the bytes converted to floats in the loop, specular),
+ * [1] face_luma with specular, [2] without (beyond RENDER_SPECULAR_DEPTH). */
+static unsigned face_luma_cvt(const aface_t *f, const float Lo[3], const float To[3], const float Z[3], float Lz) {
     const float n0 = f->n[0], n1 = f->n[1], n2 = f->n[2];
     const float dotl = n0 * Lo[0] + n1 * Lo[1] + n2 * Lo[2];
     const float dotp = f->nc + n0 * To[0] + n1 * To[1] + n2 * To[2];
@@ -1026,6 +1053,20 @@ static inline unsigned face_luma(const aface_t *f, const float Lo[3], const floa
     }
     if (luminance > 255) luminance = 255;
     return luminance > 0 ? (unsigned)luminance : 0;
+}
+volatile unsigned render_light_bench_sink;   /* keeps the timed loops' results */
+void render_light_bench(float ns[3]) {
+    static const float Lo[3] = { 0.0035f, -0.0062f, 0.0021f }, To[3] = { 0.04f, -0.01f, 0.06f },
+                       Z[3] = { 0.0056f, 0.0f, -0.0056f };
+    for (int v = 0; v < 3; ++v) {
+        unsigned sum = 0;
+        const uint32_t t0 = get_ticks();
+        for (int pass = 0; pass < 4; ++pass)
+            for (uint32_t i = 0; i < act.nface; ++i)
+                sum += v == 0 ? face_luma_cvt(&act.faces[i], Lo, To, Z, 0.3f) : face_luma(&act.faces[i], Lo, To, Z, 0.3f, v == 1);
+        ns[v] = TIMER_MICROS(get_ticks() - t0) * 1000.0f / (4.0f * act.nface);
+        render_light_bench_sink = sum;
+    }
 }
 
 static inline void colour_face(uint8_t *verts, const aface_t *f, uint32_t rgba) {
@@ -1075,6 +1116,11 @@ static void reflection_shift(uint8_t *verts, const amesh_t *mesh, const uint16_t
 static rspq_block_t *obj_block[RENDER_MAX_OBJECTS];   /* per object: its block (NULL: not drawn) */
 static unsigned obj_count;
 
+/* Farther than this (a car about 9 of the arcade's 384 rows tall, under 6 of the N64's 240) its faces are lit
+ * without the specular highlight: a glint of a pixel or two, at a third of the lighting's work a face. */
+#ifndef RENDER_SPECULAR_DEPTH
+#define RENDER_SPECULAR_DEPTH 30.0f
+#endif
 #ifndef RENDER_RECOLOUR_DEPTH
 #define RENDER_RECOLOUR_DEPTH 8.0f
 #endif
@@ -1183,7 +1229,10 @@ static void prepare_objects(const render_object_t *objects, unsigned count, cons
         for (int c = 0; c < 3; ++c) { lit[c] = Lo[c]; lit[3 + c] = Z[c]; }
         in->coloured[ring] = 1;
         if (an) for (unsigned fi = 0; fi < mesh.nface; ++fi) act.lumas[fi] = anim_luma(&faces[fi], Lo, To);
-        else for (unsigned fi = 0; fi < mesh.nface; ++fi) act.lumas[fi] = face_luma(&faces[fi], Lo, To, Z, L[2]);
+        else {
+            const int spec = M[11] < RENDER_SPECULAR_DEPTH;
+            for (unsigned fi = 0; fi < mesh.nface; ++fi) act.lumas[fi] = face_luma(&faces[fi], Lo, To, Z, L[2], spec);
+        }
         STAT_MARK(0);
 
         /* Colours: solid faces exactly; textured batches get the palette of

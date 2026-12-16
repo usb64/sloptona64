@@ -1063,6 +1063,9 @@ static void run_bench(void) {
     }
     race_stop();
     bench_race();
+    float light_ns[3];
+    render_light_bench(light_ns);
+    debugf("BENCH light: %.0f ns a face (old), %.0f (specular), %.0f (none)\n", light_ns[0], light_ns[1], light_ns[2]);
     debugf("BENCH done\n");
     /* The table, for one photo: per option and stop, frame / RDP busy / CPU / wait, in ms. */
     for (;;) {
@@ -1087,10 +1090,11 @@ static void run_bench(void) {
             }
             y += 1;   /* the last line's baseline then 224: 26 lines in the safe area */
         }
-        snprintf(line, sizeof line, "race: frame %.1f  sim/tick %.2f", bench_race_result.frame_ms, bench_race_result.sim_ms);
+        snprintf(line, sizeof line, "race: frame %.1f  sim/tick %.2f  sound %.1f", bench_race_result.frame_ms,
+                 bench_race_result.sim_ms, bench_race_result.sound_ms);
         rdpq_text_print(NULL, 1, 24, y, line); y += 8;
-        snprintf(line, sizeof line, "sound %.1f ms  dry %u  dropped %u", bench_race_result.sound_ms, bench_race_result.dry,
-                 bench_race_result.dropped);
+        snprintf(line, sizeof line, "dry %u  dropped %u  light ns %.0f/%.0f/%.0f", bench_race_result.dry,
+                 bench_race_result.dropped, light_ns[0], light_ns[1], light_ns[2]);
         rdpq_text_print(NULL, 1, 24, y, line);
         render_end();
     }

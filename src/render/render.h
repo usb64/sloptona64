@@ -54,6 +54,8 @@ typedef struct {
 void render_init(const char *actors);
 /* Load another set of actor meshes (.act) in place of the current one (NULL: none). */
 void render_actors(const char *actors);
+/* The benchmark's lighting row: ns a face, old arithmetic / with specular / without (render.c). */
+void render_light_bench(float ns[3]);
 /* A frame of 2D only (title screens): attached, nothing drawn yet; the caller draws with rdpq, then render_end. */
 void render_begin_2d(void);
 /* Load a course's scenery (.scn) and sky (.sky), in place of the last one's (scene NULL: none). */
