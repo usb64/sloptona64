@@ -1605,13 +1605,17 @@ void render_begin(const render_frame_t *f) {
 #define PASS_MARK(i) do { PASS_LOG(i); if (fi->timed) rdpq_sync_full(pass_reached, (void *)(uintptr_t)((pslot << 8) | (i))); } while (0)
     PASS_MARK(0);
     if (!opt.no_zbuf) t3d_screen_clear_depth();
+    /* The background's copy mode and the fill: t3d_frame_start's mode (perspective, depth) restored after them,
+     * not rdpq_set_mode_standard, which drops it (the select's cars were drawn affine). */
     if (f->background) {
+        rdpq_mode_push();
         f->background(f->background_arg);
-        rdpq_set_mode_standard();   /* the background's copy mode would not draw triangles */
+        rdpq_mode_pop();
     } else if (opt.no_sky) {
+        rdpq_mode_push();
         rdpq_set_mode_fill(RGBA32(0, 0, 0, 255));
         rdpq_fill_rectangle(0, 0, 320, 240);
-        rdpq_set_mode_standard();   /* triangles drawn in FILL mode crash the RDP */
+        rdpq_mode_pop();
     } else draw_sky(f->sky_heading5, f->sky_scroll);
     PASS_MARK(1);
     uint64_t seg = get_ticks(), seg_wait = counts.wait_ticks;

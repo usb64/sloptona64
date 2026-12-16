@@ -97,13 +97,15 @@ def music_titles():
 # ae215a-ae2160), time attack (ae2173, ae221c), the course calls (ae2112, ae2113) and ae2001 at the
 # GENTLEMEN screen; the podium's YOU MADE IT (ae211c); the results' rank calls (ae2200-ae221a, result_actor_data.h);
 # the name entry's letters, moves and replies (ae2139-ae2156, ae2161, ae2162: include/name_entry.h).
+# The standing start's signal beeps for 3, 2, 1 (ae216e) and GO (ae216f) (game/race.c signal_sounds).
+SIGNAL = ["signal - ae216e ae216f"]
 FRONT_END = ["frontend - ae2001 ae2112 ae2113 ae2158 ae215a-ae2160 ae2173 ae221c ae211c ae2200-ae221a ae2139-ae2156 ae2161 ae2162"]
 
 
 def used_effects():
     """(command, category) of every effect the game sends, engine layers aside."""
     out = []
-    lines = list(open(os.path.join(UPSTREAM_DN, "recipes", "sfx-banks.txt"))) + FRONT_END
+    lines = list(open(os.path.join(UPSTREAM_DN, "recipes", "sfx-banks.txt"))) + FRONT_END + SIGNAL
     for line in lines:
         line = line.split("#")[0].split()
         if len(line) < 3:

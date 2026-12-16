@@ -21,6 +21,12 @@ timed on the console, in ns a face: A the old maths, B the new (with the shine),
 - [ ] **Start screech.** At the same moment: do you hear the tyres screech? The arcade sends the same
       skid sound every third of a second while the wheels spin, and the port now sends it as the arcade
       does (one quieter variant never played before). If it is still missing or too quiet, say which.
+- [ ] **3, 2, 1, GO sounds (new).** On Advanced and Expert: the signal's sounds as it drops in, a beep at
+      3, 2 and 1, and GO with its voice. Do they come at the right moments?
+- [ ] **Sparks.** Scrape a wall with the left or right side: sparks at the front corner (the arcade's rule:
+      side contacts, not head-on hits). Do you see them?
+- [ ] **Car select (fixed).** The two turning cars: the door number and decals should now sit straight,
+      as in the arcade. Do they?
 - [ ] **Cars far away.** They now skip the lighting's shine (the glint on the paint). Do distant cars
       look any different to you?
 - [ ] Still open from the last ROMs: Expert's buildings (the windows about 20–30 s in), the Beginner pit

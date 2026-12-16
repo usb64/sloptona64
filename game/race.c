@@ -379,6 +379,17 @@ int race_tick(const race_input_t *in) {
     if (result != 1) { debugf("RACE step rejected at tick %lu\n", (unsigned long)race.ticks); return 0; }
     /* The tick's sound commands, in code/practice.c's order. */
     sound(countdown);
+    if (race.course && race.active_phase == 20) {
+        /* The standing start's signal (arcade c594, not in upstream: HANDOFF.md "Standing-start lamps"), by the
+         * signal timer as the arcade's sound logs of Advanced and Expert give it: the bar falling in (9e29, louder
+         * as it comes), a beep for 3, 2, 1 and GO with its voice. */
+        static const struct { uint16_t timer; uint32_t command; } signal_sounds[] = {
+            {319, 0x9e291f}, {304, 0x9e293f}, {288, 0x9e293f}, {272, 0x9e295f}, {256, 0x9e295f}, {240, 0x9e297f},
+            {224, 0x9e297f}, {208, 0x9e297f}, {193, 0x9e297f}, {192, 0xae216e}, {128, 0xae216e}, {64, 0xae216e},
+            {0, 0xae210c}, {0, 0xae216f}};
+        for (unsigned i = 0; i < sizeof signal_sounds / sizeof signal_sounds[0]; ++i)
+            if (signal_sounds[i].timer == race.start_timer) sound(signal_sounds[i].command);
+    }
     if (race.active_phase == 22 && race.phase == 22 && race.shared.clock != clock_before)
         sound(nm_race_sound_beep(&beep, race.shared.flags, race.award.remaining));
     { uint32_t cues[3]; for (unsigned i = 0, n = nm_race_sound_award(&race.award, race.shared.flags, cues); i < n; ++i) sound(cues[i]); }
