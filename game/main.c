@@ -423,6 +423,10 @@ static uint64_t run_pause(void) {
     return get_ticks() - t0;
 }
 static void run_race(int course, int watch, unsigned transmission) {
+    /* The last course out first: the cars' faces (470 KiB) and tables need large blocks, which the old course's
+     * cells, still loaded while the old cars were freed, left too fragmented (ares: the third race in a row
+     * crashed in load_actors on a failed malloc in four runs of five; five in a row since). */
+    render_course(NULL, NULL);
     render_actors("rom:/cars.act");
     {
         char scene[32], sky[32];
@@ -783,6 +787,7 @@ static int run_attract(void) {
     snprintf(sky, sizeof sky, "rom:/sky%u.sky", course);
     snprintf(cam, sizeof cam, "rom:/intro%u.cam", course);
     snprintf(afr, sizeof afr, "rom:/intro%u.afr", course);
+    render_course(NULL, NULL);   /* the last course out before the cars load (run_race) */
     render_actors(act);
     render_course(scene, sky);
     attract_course = attract_next[course];
@@ -965,6 +970,7 @@ static void bench_measure(unsigned stop) {
 
 static void run_bench(void) {
     debugf("BENCH start\n");
+    render_course(NULL, NULL);
     render_actors("rom:/cars.act");
     int course = -1;
     uint32_t ticked = 0;

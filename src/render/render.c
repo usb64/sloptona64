@@ -689,6 +689,7 @@ static struct {
     uint32_t nmat, nmesh, nbatch, nface;
     FILE *vertex_file;
     uint32_t vertex_base;
+    pi_addr_t vertex_rom;       /* the file in the ROM: an instance's vertices are a DMA (fseek and fread: 450 us) */
     aface_t *faces;
     struct instance **buffers;  /* per mesh, per draw in a frame (instance_get) */
     uint16_t *instances, *drawn;
@@ -796,6 +797,8 @@ static void load_actors(const char *mesh_name) {
     /* All but the vertex section, which stays in the ROM (instance_get). */
     act.vertex_file = fopen(mesh_name, "rb");
     assertf(act.vertex_file, "%s missing", mesh_name);
+    act.vertex_rom = dfs_rom_addr(strncmp(mesh_name, "rom:/", 5) ? mesh_name : mesh_name + 5);
+    assertf(act.vertex_rom, "%s: no ROM address", mesh_name);
     uint8_t h[24];
     fread(h, 1, 24, act.vertex_file);
     assertf(!memcmp(h, "ACT2", 4), "%s: not an actor file", mesh_name);
@@ -955,9 +958,10 @@ static struct instance *instance_get(unsigned mi, unsigned draw, uint32_t frame)
         for (unsigned k = 0; k < ACT_VERT_RING; ++k) {
             in->verts[k] = memalign(16, one);
             if (k) memcpy(in->verts[k], in->verts[0], one);
-            else {
-                fseek(act.vertex_file, act.vertex_base + mesh.vert_off, SEEK_SET);
-                fread(in->verts[0], 1, one, act.vertex_file);
+            else {   /* dma_read leaves the cache alone: the lines out before, invalidated after (16-aligned, x16) */
+                data_cache_hit_writeback_invalidate(in->verts[0], one);
+                dma_read(in->verts[0], act.vertex_rom + act.vertex_base + mesh.vert_off, one);
+                data_cache_hit_invalidate(in->verts[0], one);
             }
             data_cache_hit_writeback(in->verts[k], one);
             in->pals[k] = memalign(16, npal * 32 + 16);
@@ -1092,7 +1096,10 @@ static void prepare_objects(const render_object_t *objects, unsigned count, cons
         counts.wait_ticks += get_ticks() - w;
     }
     memset(act.drawn, 0, act.nmesh * 2);
-    if (frame % 16 == 0) instances_evict(frame, 0);
+    /* Meshes idle for ACT_IDLE_FRAMES go only once the instances hold half the budget: freed at 60 idle frames
+     * with room to spare, the field's levels of detail were rebuilt over and over (ares, the scripted Beginner
+     * race: 10 to 140 a 2 s window, 0.5 to 4.5 ms a frame; instances 300 to 770 KiB). */
+    if (frame % 16 == 0 && act_bytes > ACT_BUDGET / 2) instances_evict(frame, 0);
 
     float Lv[3];
     for (int a = 0; a < 3; ++a) Lv[a] = m[a] * RACE_LIGHT[0] + m[3 + a] * RACE_LIGHT[1] + m[6 + a] * RACE_LIGHT[2];
