@@ -39,6 +39,9 @@ same (same lines and speeds, lap times within a small margin). The renderer, sou
   match x86 bit for bit.
 - Test settings are runtime switches (`game/testopt.h`, set in a built ROM with
   `tools/test_opts.py`), not compile flags: the user's rule. See `testing.md`.
-- Performance changes start from the user's console photos of the Z+START
-  report. Do not change performance code ahead of them. ares is a check, not
-  the reference.
+- Make performance changes on your own initiative (the user's rule, 16
+  December 2026); they need not wait for console results. When a change needs
+  real-console numbers, give the user a test ROM that ends on a results screen
+  they can photograph and send: the benchmark build (`GAME_BENCH`,
+  `docs/hardware.md` §4), with rows added for the change. ares is a check,
+  not the reference: console numbers decide.

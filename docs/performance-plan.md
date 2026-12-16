@@ -297,9 +297,13 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
 
 ### What to do next, in order
 
-1. **Ask the user** for what the checklist still lacks (32 kHz stays: win its cost back elsewhere), a Z+START photo with the "dry" count after a race, a Z+START photo at the
-   Advanced start line (the moving scenery's cost), and a photo or video time of **Expert's broken buildings** (row 8:
-   nothing to fix until the spot is known).
+1. **Speed work goes ahead without waiting** (the user, 16 December: "performance changes do not need to be based on
+   z+start results. Instead make changes on your own, and when you need real-console results, give me a test rom that
+   displays a results screen that I can send to you"). For console numbers, build the benchmark ROM (`GAME_BENCH`,
+   docs/hardware.md §4) with a row per change to compare, send it, and ask for a photo of its table. Still open from
+   the checklist (32 kHz stays: win its cost back elsewhere): the "dry" count after a race (add it to the benchmark's
+   table rather than asking for a Z+START photo), the moving scenery's cost (a benchmark row), and a photo or video
+   time of **Expert's broken buildings** (row 8: nothing to fix until the spot is known).
 2. **Bug: one pit worker** (Beginner) shows without legs, then disappears (the user, 16 December; row 11). Not looked
    at yet: start from `world_parts` / the crew's poses in `game/race.c` and `tools/scene/world_actors.py`, a frozen
    frame at the player's pit stop (the scripted race does not stop: drive there with the free camera, or add a test
@@ -420,7 +424,7 @@ Read `building.md` and `testing.md` first.
   (`8619a63dc931b76e` until then) only flags that gameplay changed: update the expected hash in the same commit and
   say why. The race must still look, sound and feel the same: the same lines and speeds, lap times within a small
   margin (compare a lap in ares with the recorded arcade race). The self-test's bit-for-bit FPU and the audio test's
-  reference renders may also be relaxed to "close". Candidates, each measured on the console first: the simulation
+  reference renders may also be relaxed to "close". Candidates (measure with the benchmark ROM): the simulation
   without `STRICT_FP` (keep a trap layer so a NaN or denormal cannot stop the console, e.g. flush denormals to zero
   instead of SoftFloat), the far-opponent approximation for more of the field, fewer full ticks for the costly parts
   of the player's own physics.
