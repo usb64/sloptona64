@@ -1,0 +1,16 @@
+#ifndef SLOPTONA64_TESTOPT_H
+#define SLOPTONA64_TESTOPT_H
+/* Runtime test switches: name=value pairs from the ROM's test.opt, set in a built ROM by tools/test_opts.py
+ * (no rebuild). Every switch is off in a normal build. Names in use (game/main.c):
+ *   course=N   race course N straight from boot (0 Beginner, 1 Expert, 2 Advanced), again and again
+ *   script=1   with course: the arcade's recorded Beginner race drives (else the throttle is held)
+ *   freeze=T   simulate exactly T ticks, then keep drawing that frame ("GAME FROZEN" in the log)
+ *   report=1   the Z+START report up from the start
+ *   cull=N     the report's car culling at boot
+ *   no_sky=1, no_zbuf=1, no_hud=1, no_textures=1, no_scenery=1, no_objects=1, half_screen=1
+ *              the report's toggles, at boot
+ *   one_texture=N  no texels loaded after the first: 1 everywhere, 2 the scenery only, 3 the objects only */
+void testopt_load(void);
+/* The switch's value, or fallback when the ROM does not set it. */
+int testopt(const char *name, int fallback);
+#endif

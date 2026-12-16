@@ -303,11 +303,12 @@ measured as no help. Music costs about 2 ms a frame and stays as it is.
 - **Emulator.** ares is built from source with the patch in `tools/ares/`.
   `tools/run-ares.sh` runs it under Xvfb. Use `make check` and the race
   test's hash `8619a63dc931b76e`.
-- **Start-line frame.** For a frozen start-line frame, build with
-  `make sloptona64-demo.z64 DEMOFLAGS="-DGAME_COURSE=0 -DGAME_FREEZE=40"`.
-  It simulates exactly 40 ticks, then holds that frame and logs `GAME FROZEN`
-  (`game/main.c`). Add `-DGAME_CULL=1` to start with car culling on, then
-  `tools/run-ares.sh sloptona64-demo.z64 --until "GAME FROZEN" --shot f.png`.
+- **Start-line frame.** For a frozen start-line frame, set the test switches in
+  a built ROM (no rebuild; docs/testing.md):
+  `tools/test_opts.py sloptona64.z64 f.z64 course=0 freeze=40`. It simulates
+  exactly 40 ticks, then holds that frame and logs `GAME FROZEN`. Add `cull=1`
+  to start with car culling on, then
+  `tools/run-ares.sh f.z64 --until "GAME FROZEN" --shot f.png`.
 
 **Rules.** Work and push on `claude/n64-performance-optimization-7z4ozu`.
 Fast-forward `n64-port-foundation` only when the user asks. Never commit ROM

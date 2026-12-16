@@ -6,6 +6,26 @@ see `src/platform/fpu_ieee.h`) and runs libdragon's RSP microcode at low level.
 
 ## ares, headless
 
+### Test switches: set at run time, no rebuild
+
+Test settings are runtime switches, not compile flags (the user's rule, 16
+December 2026): add a new one the same way. The ROM's filesystem holds
+`test.opt` (all switches off); `tools/test_opts.py ROM OUT name=value ...`
+copies a built ROM with the switches set, in a second. The game reads them at
+boot (`game/testopt.h` lists them; `testopt("name", default)` reads one) and
+logs `TESTOPT ...`. For example, the scripted Beginner race measured with one
+texture in the scenery:
+
+```bash
+python3 -I tools/test_opts.py sloptona64.z64 /tmp/t.z64 course=0 script=1 throttle=1 one_texture=2
+```
+
+Two runs at once need two displays (`ARES_DISPLAY=:97` and `:98`); on four
+cores each then runs at about two thirds of its speed alone. The renderer's own
+compile flags are `RENDERFLAGS`, not `GAMEFLAGS` (`GAMEFLAGS` reaches only
+`game/`): one more reason to use switches. Older checks still use
+`GAMEFLAGS`/`DEMOFLAGS` macros (below); convert one when it is next needed.
+
 `tools/run-ares.sh ROM --until TEXT --timeout SECONDS [--shot FILE.png]` runs
 a ROM under Xvfb, prints what it logs through IS-Viewer, and exits 0 once TEXT
 appears. `make check` runs the self-test this way.

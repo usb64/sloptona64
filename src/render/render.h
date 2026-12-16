@@ -66,7 +66,8 @@ typedef struct {
     uint8_t pass_timing;        /* time the RDP's passes (render_pass_times); costs a sync per pass */
     uint8_t no_textures;        /* scenery and cars flat-shaded: what texture loads cost */
     uint8_t one_texture;        /* textured as usual, but no 3D texture's texels loaded after the first: what those
-                                 * loads cost (the most grouping them could save; the picture is wrong on purpose) */
+                                 * loads cost (the most grouping them could save; the picture is wrong on purpose).
+                                 * 1: everything, 2: the scenery only, 3: the objects only */
     uint8_t half_screen;        /* draw only the left 160 columns: what pixel fill costs */
     uint8_t cull;               /* objects: the faces turned away are not drawn */
     uint8_t cull_scenery;       /* every scenery face culled from behind, two-sided ones too (the benchmark: what

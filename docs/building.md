@@ -151,8 +151,8 @@ view (src/render/render.c, `cell_load`).
 
 ### Watch mode
 
-`make sloptona64-demo.z64 DEMOFLAGS="-DGAME_COURSE=0 -DGAME_SCRIPT"` (the
-benchmark build: no attract, the race again and again) replays the decoded controls of a
+`tools/test_opts.py sloptona64.z64 OUT course=0 script=1` (docs/testing.md,
+test switches: no attract, the race again and again) replays the decoded controls of a
 scripted arcade race (Beginner, `inputs-finish-fast.txt`) through the
 simulation, which then drives exactly as the arcade did. The script header
 comes from upstream's `tests/trace_race_native.c` built for the host, fed the

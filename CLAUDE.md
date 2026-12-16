@@ -33,6 +33,8 @@ exact). The renderer, sound and screens are in `src/` and `game/`.
   `n64-port-foundation`, the default branch, only when the user asks.
 - Gameplay objects compile with strict IEEE floating point (`STRICT_FP` in
   the Makefile). Do not loosen it.
+- Test settings are runtime switches (`game/testopt.h`, set in a built ROM with
+  `tools/test_opts.py`), not compile flags: the user's rule. See `testing.md`.
 - Performance changes start from the user's console photos of the Z+START
   report. Do not change performance code ahead of them. ares is a check, not
   the reference.

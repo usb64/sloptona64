@@ -375,7 +375,10 @@ static void set_render_tile(const mat_rec_t *m, int palette) {
 }
 
 /* Material m, with palette `pal` (textured) from the palettes up to `pal_end`. */
-/* opt.one_texture: whether the one texture load it allows has been recorded since the option was set. */
+/* opt.one_texture: whether the one texture load it allows has been recorded since the option was set.
+ * 1 applies it to everything, 2 to the scenery's texture sets only, 3 to the objects' materials only. */
+#define ONE_TEX_OBJECTS (opt.one_texture == 1 || opt.one_texture == 3)
+#define ONE_TEX_SCENERY (opt.one_texture == 1 || opt.one_texture == 2)
 static int one_loaded;
 
 static void use_material(draw_state_t *st, const mat_rec_t *mp, int modulate, const uint16_t *pal,
@@ -424,8 +427,8 @@ static void use_material(draw_state_t *st, const mat_rec_t *mp, int modulate, co
         .s = { .repeats = REPEAT_INFINITE, .mirror = (m.flags & MAT_MIRROR_S) != 0 },
         .t = { .repeats = REPEAT_INFINITE, .mirror = (m.flags & MAT_MIRROR_T) != 0 },
     };
-    if (st->material != m.texels && !(opt.one_texture && one_loaded)) {
-        one_loaded = opt.one_texture;
+    if (st->material != m.texels && !(ONE_TEX_OBJECTS && one_loaded)) {
+        one_loaded = ONE_TEX_OBJECTS;
 #ifndef RENDER_ONE_TEXTURE
         if (m.tex) {
             /* The load as recorded (texture_block), which leaves TILE0 alone: its descriptor here,
@@ -501,10 +504,10 @@ static void use_set(draw_state_t *st, unsigned s, const uint16_t *pals) {
         const int pitch = ((m.w / 2) + 7) & ~7;
         int at = -1;
         for (unsigned j = 0; j < i; ++j) if (loaded[j] == m.texels) at = addr[j];
-        if (opt.one_texture && one_loaded) at = 0;   /* no load: whatever TMEM holds */
+        if (ONE_TEX_SCENERY && one_loaded) at = 0;   /* no load: whatever TMEM holds */
         loaded[i] = m.texels;
         if (at < 0) {
-            one_loaded = opt.one_texture;
+            one_loaded = ONE_TEX_SCENERY;
             addr[i] = tmem;
             tmem += pitch * m.h;
             surface_t surf = surface_make_linear((void *)m.texels, FMT_CI4, m.w, m.h);

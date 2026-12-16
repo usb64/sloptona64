@@ -510,6 +510,11 @@ endif
 $(GAME_FS)/hud/hud.dp: $(HUD_ART)/hud/hud.dp
 	@mkdir -p $(GAME_FS)/hud
 	cp $(HUD_ART)/hud/* $(GAME_FS)/hud/
+# The runtime test switches (game/testopt.h): every one off; tools/test_opts.py sets them in a built ROM.
+$(GAME_FS)/test.opt:
+	@mkdir -p $(GAME_FS)
+	printf '%-255s\n' TESTOPT1 > $@
+$(BUILD_DIR)/game.dfs: $(GAME_FS)/test.opt
 $(BUILD_DIR)/game.dfs: $(GAME_FS)/cars.act $(GAME_FS)/drive.dnd $(GAME_FS)/course0.scn $(GAME_FS)/index.txt $(GAME_FS)/engine.eng $(GAME_FS)/hud/hud.dp
 GAME_GEN := $(BUILD_DIR)/game/gen
 $(GAME_GEN)/player_wheels.h: tools/native/player_wheels.py
@@ -525,7 +530,7 @@ GAME_CFLAGS := -Isrc/render -Isrc/platform -I$(GAME_GEN) -I$(HUD_ART) -I$(NATIVE
     -I$(NATIVE)/headers/attract-2d $(NATIVE_CFLAGS) -DGAME_COUNTRY=$(COUNTRY) $(FAR_OPPONENTS)
 $(BUILD_DIR)/game/attract_layer.o $(BUILD_DIR)/game/race.o: $(REGION_STAMP)
 $(BUILD_DIR)/game/%.o: CFLAGS += $(GAME_CFLAGS) $(GAMEFLAGS)
-GAME_OBJS := $(BUILD_DIR)/game/race.o $(BUILD_DIR)/game/sound.o $(BUILD_DIR)/game/hud.o \
+GAME_OBJS := $(BUILD_DIR)/game/race.o $(BUILD_DIR)/game/sound.o $(BUILD_DIR)/game/hud.o $(BUILD_DIR)/game/testopt.o \
     $(BUILD_DIR)/game/cinematic.o $(BUILD_DIR)/game/title_screen.o \
     $(BUILD_DIR)/game/screen2d.o $(BUILD_DIR)/game/select_screen.o $(BUILD_DIR)/game/results_screen.o \
     $(BUILD_DIR)/game/name_screen.o $(BUILD_DIR)/native/gameplay/name_scene.o $(BUILD_DIR)/game/save.o \

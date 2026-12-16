@@ -11,8 +11,8 @@
  *
  * The arcade ticks its game at 57.5 Hz. Ticks follow real time here: a frame
  * that takes longer to draw is followed by several ticks (up to 4), as the
- * Dreamcast port does. GAME_DEMO drives with the throttle held, for emulator
- * runs without input. */
+ * Dreamcast port does. The test switch throttle=1 (game/testopt.h; on in the
+ * GAME_DEMO build) drives with the throttle held, for emulator runs without input. */
 #include <libdragon.h>
 #include <math.h>
 #include <string.h>
@@ -29,6 +29,7 @@
 #include "results_screen.h"
 #include "name_screen.h"
 #include "save.h"
+#include "testopt.h"
 #include "screen2d.h"
 #include "quad3d.h"
 #include "audio/music_select.h"
@@ -62,16 +63,12 @@ static void load_catalog(const char *name) {
  * (docs/hardware.md). While it is up, the D-pad's left and right pick one of
  * the toggles and up or down change it: each leaves out or simplifies one
  * cost, so its effect on the frame time shows. */
-#ifdef GAME_REPORT
-static int report_on = 1;
-#else
 static int report_on;
-#endif
 static int no_hud, toggle_at, report_dirty = 1;
-#ifndef GAME_CULL
-#define GAME_CULL 0   /* the report's car culling at boot */
-#endif
-static render_options_t options = { .cull = GAME_CULL };
+static render_options_t options;
+/* Runtime test switches (game/testopt.h), read at boot: the throttle held (GAME_DEMO's default), the tick to
+ * freeze at (0: none). */
+static int throttle, freeze_at;
 static const float FAR_STEPS[] = { 0, 400, 250, 1600, 3200 }, NEAR_STEPS[] = { 0, 2, 4, 8 };
 static const uint8_t GUARD_STEPS[] = { 0, 4, 8, 15 };
 static unsigned far_step, near_step, guard_step;
@@ -187,9 +184,7 @@ static race_input_t read_pad(int *start_latch, int racing, int *pause) {
 #ifdef GAME_VIEW_TEST
     r.views |= 1u << GAME_VIEW_TEST;   /* checks without a pad: that view button held (5..7: VR1..VR3, 16: VR4) */
 #endif
-#ifdef GAME_DEMO
-    r.accel = 255;
-#endif
+    if (throttle) r.accel = 255;
     return r;
 }
 
@@ -435,12 +430,6 @@ static void run_race(int course, int watch, unsigned transmission) {
         snprintf(sky, sizeof sky, "rom:/sky%d.sky", course);
         render_course(scene, sky);
         options.pass_timing = (uint8_t)(report_on && !no_pass_timing);
-#ifdef GAME_NO_ZBUF
-        options.no_zbuf = 1;   /* checks without a pad: the report's z-buffer toggle off (cars sinking: depth or pose?) */
-#endif
-#ifdef GAME_NO_SKY
-        options.no_sky = 1;    /* checks without a pad: no sky, so cracks in the scenery show the clear colour (seams) */
-#endif
         render_set_options(&options);
     }
     if (!race_start("rom:", course, transmission)) {
@@ -477,9 +466,8 @@ static void run_race(int course, int watch, unsigned transmission) {
     uint64_t results_done = 0;
     uint32_t simulated = 0;   /* ticks simulated (ticks_done also counts those dropped behind real time) */
     for (;; ++frames) {
-#ifndef GAME_COURSE
-        if (finished && (podium || (!results && TIMER_MICROS(get_ticks() - finished_at) > RACE_TAIL_US))) break;
-#endif
+        if (testopt("course", -1) < 0 && finished &&
+            (podium || (!results && TIMER_MICROS(get_ticks() - finished_at) > RACE_TAIL_US))) break;
 #ifdef GAME_FLOW_TEST
         if (simulated >= 1500) break;   /* the flow test: a short race, then the attract again */
 #endif
@@ -508,19 +496,19 @@ static void run_race(int course, int watch, unsigned transmission) {
         const uint64_t c0 = get_ticks();
         /* The ticks due by now, at most 4 a frame. */
         uint64_t due = (uint64_t)(TIMER_MICROS(get_ticks() - start) * TICK_HZ / 1e6);
-#ifdef GAME_FREEZE
-        /* Comparisons: exactly GAME_FREEZE ticks simulated (up to 4 a frame, whatever the time), then the
-         * frame keeps being drawn. */
-        due = ticks_done + 4 > GAME_FREEZE ? GAME_FREEZE : ticks_done + 4;
-        if (ticks_done >= GAME_FREEZE) {
-            static int said;
-            if (!said++) debugf("GAME FROZEN at tick %d\n", GAME_FREEZE);
+        if (freeze_at) {
+            /* Comparisons: exactly freeze_at ticks simulated (up to 4 a frame, whatever the time), then the
+             * frame keeps being drawn. */
+            due = ticks_done + 4 > (uint64_t)freeze_at ? (uint64_t)freeze_at : ticks_done + 4;
+            if (ticks_done >= (uint64_t)freeze_at) {
+                static int said;
+                if (!said++) debugf("GAME FROZEN at tick %d\n", freeze_at);
 #ifdef RENDER_RDPLOG
-            static int frozen_frames;
-            if (++frozen_frames == 8) { extern void render_log_next_frame(void); render_log_next_frame(); }
+                static int frozen_frames;
+                if (++frozen_frames == 8) { extern void render_log_next_frame(void); render_log_next_frame(); }
 #endif
+            }
         }
-#endif
 #ifdef GAME_PROFILE
         const uint64_t p0 = get_ticks();
         unsigned ticked = 0;
@@ -624,9 +612,6 @@ static void run_race(int course, int watch, unsigned transmission) {
         freecam_apply(&f);
         sum_list += get_ticks() - c2;
         f.overlay = no_hud ? NULL : hud_overlay;
-#ifdef GAME_NO_HUD
-        f.overlay = NULL;
-#endif
         static float overlay_centre;
         overlay_centre = f.centre_y;
         f.overlay_arg = &overlay_centre;
@@ -1041,6 +1026,23 @@ int main(void) {
     debug_init_isviewer();
     debug_init_usblog();
     dfs_init(DFS_DEFAULT_LOCATION);
+    testopt_load();
+#ifdef GAME_DEMO
+    throttle = testopt("throttle", 1);
+#else
+    throttle = testopt("throttle", 0);
+#endif
+    freeze_at = testopt("freeze", 0);
+    report_on = testopt("report", 0);
+    no_hud = testopt("no_hud", 0);
+    options.cull = (uint8_t)testopt("cull", 0);
+    options.no_sky = (uint8_t)testopt("no_sky", 0);
+    options.no_zbuf = (uint8_t)testopt("no_zbuf", 0);
+    options.one_texture = (uint8_t)testopt("one_texture", 0);
+    options.no_textures = (uint8_t)testopt("no_textures", 0);
+    options.no_scenery = (uint8_t)testopt("no_scenery", 0);
+    options.no_objects = (uint8_t)testopt("no_objects", 0);
+    options.half_screen = (uint8_t)testopt("half_screen", 0);
     fpu_ieee_init();
     joypad_init();
     render_init(NULL);
@@ -1053,13 +1055,8 @@ int main(void) {
 #ifdef GAME_BENCH
     run_bench();
 #endif
-#ifdef GAME_COURSE
-#ifdef GAME_SCRIPT
-    for (;;) run_race(GAME_COURSE, 1, 0);
-#else
-    for (;;) run_race(GAME_COURSE, 0, 0);
-#endif
-#else
+    const int test_course = testopt("course", -1);
+    if (test_course >= 0) for (;;) run_race(test_course, testopt("script", 0), 0);
     for (;;) {
 #ifdef GAME_SELECT_ONLY
         /* Screenshots of the select screens: straight to them, every time. */
@@ -1085,5 +1082,4 @@ int main(void) {
             debugf("GAME back to the attract; heap %d KiB used of %d\n", heap.used / 1024, heap.total / 1024);
         }
     }
-#endif
 }
