@@ -197,12 +197,13 @@ static void play_music(unsigned track, int loops) {
     wav64_play(music, MUSIC_CH);
 }
 
-static void play_effect(uint32_t command) {
+static void play_effect(uint32_t command, float volume) {
     unsigned slot = FX_PAIRS;
     /* A free pair that last played this effect has it open still: no file opened mid-race. */
     for (unsigned i = 0; i < FX_PAIRS; ++i)
         if (fx[i] && fx_command[i] == command && !mixer_ch_playing(2 + 2 * i)) {
             wav64_play(fx[i], 2 + 2 * i);
+            mixer_ch_set_vol(2 + 2 * i, volume, volume);
             fx_started[i] = ++play_clock;
             return;
         }
@@ -218,6 +219,7 @@ static void play_effect(uint32_t command) {
     fx[slot] = wav64_load(path, NULL);
     if (!fx[slot]) return;
     wav64_play(fx[slot], 2 + 2 * slot);
+    mixer_ch_set_vol(2 + 2 * slot, volume, volume);
     fx_command[slot] = command;
     fx_started[slot] = ++play_clock;
 }
@@ -238,12 +240,14 @@ void sound_command(uint32_t command) {
             play_music(nm_music_map[i].track, nm_music_map[i].loops);
             return;
         }
-    /* Kit notes come as 9exx at velocity 127 (the index's 9exx7f). */
-    const uint32_t key = command <= 0xffff ? command << 8 | 0x7f : command;
+    /* Kit notes come as 9exx (velocity 127) or 9exxvv: the index's 9exx7f at vv/127 (the tyre skid's 9e135f). */
+    uint32_t key = command <= 0xffff ? command << 8 | 0x7f : command;
+    float volume = 1.0f;
+    if (key >> 16 == 0x9e) { volume = (key & 0x7f) / 127.0f; key |= 0x7f; }
     if (bsearch(&key, effects, effect_count, sizeof *effects, cmp_u32)) {
         static unsigned logged;
         if (logged++ < 16) debugf("SOUND %06lx: effect\n", (unsigned long)key);
-        play_effect(key);
+        play_effect(key, volume);
     }
 }
 

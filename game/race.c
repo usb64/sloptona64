@@ -18,6 +18,7 @@
 #include "visibility.h"
 #include "pose.h"
 #include "player_parts.h"
+#include "car_effects.h"
 #include "pit_crew.h"
 #include "race_camera.h"
 #include "course_assets.h"
@@ -476,6 +477,20 @@ static unsigned player_parts(const float view[12], const uint16_t *catalog, unsi
             ++n;
         }
     }
+    /* Its contact effects (nm_car_effects: the standing start's wheelspin smoke, off-road dust, sparks), in
+     * the body's frame; the smoke's checker faces are glass (drawn last, translucent). */
+    nm_car_effect_t fx[NM_CAR_EFFECTS_MAX];
+    const unsigned effects = nm_car_effects(car, race.camera_frame.view, fx);
+    float frame[12], M[12];
+    if (effects && nm_car_effect_frame(math, car, show & NM_PLAYER_SHOW_WHEELS, matrices[NM_PLAYER_PART_BODY], frame))
+        for (unsigned i = 0; i < effects && n < room; ++i) {
+            const unsigned entry = catalog_entry(nm_fx_model(fx[i].kind, fx[i].index));
+            if (entry >= catalog_count || catalog[entry] == 0xffff || !nm_car_effect_matrix(math, frame, &fx[i], M))
+                continue;
+            out[n].mesh = catalog[entry]; out[n].light = 0; out[n].scroll = 0; out[n].anim = 0;
+            memcpy(out[n].matrix, M, 48);
+            ++n;
+        }
     return n;
 }
 
