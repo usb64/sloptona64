@@ -373,9 +373,20 @@ Each finding goes in this table before any change.
 
 Status: **confirmed on the console (the user, 16 December 2026)** 1 (cars sinking), 2 (seams), 3 (stand windows),
 4 (flickering signs), 7 (the Advanced tunnel's lighting), 14 (rumble), 15 (pause), 18 (start signal), 19 and 21 (the
-HUD); **done, console check pending** 5, 6, 9, 10, 11, 12, 16, 20 (December's checklist); **open** 8 (the user's
-photo of the spot), 20's actor-driven groups, 22, the smoke and sparks; speed: 30 (texture grouping, the bench's
-"one tex" row), the sky's CPU time (§0, 16 December).
+HUD), the car-select and "start your engines" backgrounds; **done, console check pending** 5, 6, 9, 10, 12, 16, 20
+(December's checklist); **open** 8 (the user's photo of the spot), 11 (the user, 16 December: one pit worker's legs
+are missing, then the worker disappears), 22; speed: 30 (texture grouping, the bench's "one tex" row), the sky's
+CPU time (§0, 16 December).
+
+**The user's priority (16 December): performance over fine effects.** Recorded, not scheduled:
+- the slot machine's glass is drawn (row 20); nothing more to do there;
+- tyre smoke, dust, sparks: the glass's translucent batches (`MAT_GLASS`, render.c) would draw them once
+  `race.c` emits the race's effect objects; adds frame time where they show;
+- the stand glazing by camera bearing (row 3): choose one of the 64 variants from the camera's bearing at run time;
+- props falling (row 3): draw them from the race's prop state;
+- Expert's actor-driven animations (row 20): `expert_actors.h` ticks in `world_clock.py` and `race.c`;
+- the moving scenery (row 20) costs frame time already (ares: Advanced 38.9 to 34.4 fps mean): if the console shows
+  it, draw the groups only when near, or leave them at frame 0 (most of the cost is drawing them at all).
 
 The rules behind the order: what is half done is finished first; the user checks on the console once a phase,
 with one ROM and as few photos as possible (one benchmark table, not one photo a setting); speed comes before

@@ -62,10 +62,10 @@ Z+START shows the report; Z+START again hides it.
 - [ ] Mirror sky reflections
 - [x] Rumble Pak in controller 1 (crashes, wall hits, skids) (confirmed 16 December)
 - [x] START pauses mid-race, START resumes (confirmed 16 December)
-- [ ] Car-select and "start your engines" backgrounds fill the screen (no border)
+- [x] Car-select and "start your engines" backgrounds fill the screen (no border) (confirmed 16 December)
 - [x] Start signal and GO on Advanced and Expert (confirmed 16 December)
 - [x] Cars no longer sink into the road (confirmed 16 December)
-- [ ] Beginner: take a pit stop. Is the crew there?
+- [x] Beginner: take a pit stop. Is the crew there? (16 December: mostly; one worker's legs are missing, then the worker disappears)
 
 ## 6. Still open
 - [ ] **Expert: broken buildings.** A photo of the spot, or a timestamp in a
