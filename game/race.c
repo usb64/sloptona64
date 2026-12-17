@@ -622,7 +622,7 @@ static unsigned crew_parts(const uint16_t *catalog, unsigned catalog_count, rend
 #ifndef GAME_POOL_FORWARD
 #define GAME_POOL_FORWARD 1     /* the shadow frame's +z ahead of the car (-1: behind) */
 #endif
-enum { RACE_POOLS = 16 };
+enum { RACE_POOLS = 32 };
 static render_pool_t pools[RACE_POOLS];
 static int lights_on;
 void race_set_lights(int on) { lights_on = on; }
@@ -640,8 +640,45 @@ void race_set_coasting(int mode) {
 void race_set_coasting(int mode) { (void)mode; }
 #endif
 
+/* Beginner's floodlights (plan row 49): the two towers' lamp panels (the scene's batches of materials 18 and 83, found
+ * by leaving them out of a frame), world centres and the way they face (their faces' normals, level). At night each
+ * panel glows, seen from in front, and lights two wide pools on the ground ahead of its tower. */
+static const struct { float centre[3], facing[2]; } floodlights[4] = {
+    { { 29.75f, 27.0f, -214.5f }, { 0.43f, 0.90f } }, { { 19.75f, 27.0f, -210.0f }, { 0.43f, 0.90f } },
+    { { 280.75f, 27.0f, -142.75f }, { -0.82f, 0.57f } }, { { 274.5f, 27.0f, -151.75f }, { -0.83f, 0.55f } },
+};
+#define FLOOD_GLOW 9.0f      /* a glow's radius: the panel (8.5 by 12) and a halo */
+#define FLOOD_POOL 4.0f      /* a ground pool's scale: the lamp disc's radius 7 to 28 */
+
+/* M = view after (scale, at world point w); 0 when it is behind the camera or beyond `depth`. */
+static int world_pool(const float view[12], const float w[3], float scale, float depth, render_pool_t *out) {
+    const float part[12] = { scale, 0, 0, 0, scale, 0, 0, 0, scale, w[0], w[1], w[2] };
+    return nm_pose_compose(view, part, out->matrix) && out->matrix[11] > 0.0f && out->matrix[11] < depth;
+}
+
+static unsigned flood_pools(const float view[12], unsigned n) {
+    if (!lights_on || race.course != 0) return n;
+    float eye[3];
+    for (int a = 0; a < 3; ++a) eye[a] = -(view[3 * a] * view[9] + view[3 * a + 1] * view[10] + view[3 * a + 2] * view[11]);
+    for (unsigned i = 0; i < 4 && n + 3 <= RACE_POOLS; ++i) {
+        const float *c = floodlights[i].centre, *d = floodlights[i].facing;
+        /* the glow: from in front only, a billboard (the view's own axes) */
+        if ((eye[0] - c[0]) * d[0] + (eye[2] - c[2]) * d[1] > 0.0f && world_pool(view, c, 1.0f, 900.0f, &pools[n])) {
+            float *M = pools[n].matrix;
+            M[0] = M[4] = M[8] = FLOOD_GLOW; M[1] = M[2] = M[3] = M[5] = M[6] = M[7] = 0.0f;
+            pools[n++].kind = RENDER_POOL_GLOW;
+        }
+        if (i & 1) continue;   /* the ground: one pair of pools a tower */
+        for (int k = 1; k <= 2; ++k) {
+            const float g[3] = { c[0] + d[0] * 32.0f * (float)k, 0.0f, c[2] + d[1] * 32.0f * (float)k };
+            if (world_pool(view, g, FLOOD_POOL, 900.0f, &pools[n])) pools[n++].kind = RENDER_POOL_LAMP;
+        }
+    }
+    return n;
+}
+
 static unsigned light_pools(const float view[12]) {
-    unsigned n = 0;
+    unsigned n = flood_pools(view, 0);
     for (unsigned i = 0; lights_on && i < race.count && n < RACE_POOLS; ++i) {
         if (i && !presentation.detail_level[i]) continue;
         const nm_player_t *car = &race.cars[i].car;

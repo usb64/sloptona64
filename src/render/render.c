@@ -781,6 +781,9 @@ static rspq_block_t *record_cell(uint32_t first, uint32_t count, const uint8_t *
         const batch_rec_t b = batch_at(i);
         const unsigned quads = far ? b.far : b.tris;
         if (!quads) continue;
+#ifdef RENDER_DEBUG_HIDE   /* a material's batches left out (finding a course's surfaces in screenshots) */
+        if ((b.material & 0x3fff) == RENDER_DEBUG_HIDE) continue;
+#endif
         const int cull = outer_flags | ((b.flags & BATCH_ONE_SIDED) || opt.cull_scenery ? SCENERY_CULL : 0);
         if (cull != extra_drawflags) {   /* the draw flags again with the next material or set */
             extra_drawflags = cull;
@@ -1627,21 +1630,23 @@ static void submit_objects(uint32_t frame) {
  * full instead of clamping, so no adding: overlapping pools only come closer to the light's colour). Corners
  * in 1/POOL_UNIT of the world's units. Headlights: a wedge from the bumper along +z, brightest near; a lamp: a
  * disc of 8 corners about its foot. */
-enum { POOL_UNIT = 64, POOL_MAX = 24, POOL_VERTS = 10, POOL_RING = 3 };   /* POOL_RING: the frame ring (RING) */
-static T3DVertPacked *pool_verts[2];    /* per kind: POOL_VERTS corners, uncached */
+enum { POOL_UNIT = 64, POOL_MAX = 40, POOL_VERTS = 10, POOL_RING = 3, POOL_KINDS = 3 };   /* POOL_RING: the frame ring */
+static T3DVertPacked *pool_verts[POOL_KINDS];   /* per kind: POOL_VERTS corners, uncached */
 static T3DMat4FP *pool_mats;            /* POOL_RING x POOL_MAX, uncached */
-static rspq_block_t *pool_block[2];
+static rspq_block_t *pool_block[POOL_KINDS];
 
+/* Corner i at (x, 0, z) on the ground, or (x, z, 0) upright for a glow. */
 static void pool_corner(T3DVertPacked *v, unsigned i, float x, float z, uint32_t rgba) {
     int16_t *p = i & 1 ? v[i / 2].posB : v[i / 2].posA;
-    p[0] = (int16_t)(x * POOL_UNIT); p[1] = 0; p[2] = (int16_t)(z * POOL_UNIT);
+    const int upright = v == pool_verts[RENDER_POOL_GLOW];
+    p[0] = (int16_t)(x * POOL_UNIT); p[1] = upright ? (int16_t)(z * POOL_UNIT) : 0; p[2] = upright ? 0 : (int16_t)(z * POOL_UNIT);
     *(i & 1 ? &v[i / 2].rgbaB : &v[i / 2].rgbaA) = rgba;
 }
 
 static void pools_init(void) {
     if (pool_mats) return;
     pool_mats = malloc_uncached(POOL_RING * POOL_MAX * sizeof(T3DMat4FP));
-    for (unsigned k = 0; k < 2; ++k) {
+    for (unsigned k = 0; k < POOL_KINDS; ++k) {
         pool_verts[k] = malloc_uncached_aligned(16, POOL_VERTS / 2 * sizeof(T3DVertPacked));
         memset(pool_verts[k], 0, POOL_VERTS / 2 * sizeof(T3DVertPacked));
     }
@@ -1654,14 +1659,20 @@ static void pools_init(void) {
     pool_corner(h, 4, 2.6f, 7.0f, hl | 0x38);
     pool_corner(h, 5, -5.0f, 20.0f, hl); pool_corner(h, 6, 0.0f, 20.0f, hl | 0x30); pool_corner(h, 7, 5.0f, 20.0f, hl);
     pool_corner(h, 8, 0.0f, 1.8f, hl | 0x90); pool_corner(h, 9, 0.0f, 1.8f, hl | 0x90);
-    /* A lamp: pale sodium, a centre and 8 corners at radius 7. */
-    const uint32_t lp = 0xffe0a000;
+    /* A lamp (Beginner's floodlights): warm white, a centre and 8 corners at radius 7. */
+    const uint32_t lp = 0xfff0d000;
     T3DVertPacked *l = pool_verts[1];
-    pool_corner(l, 0, 0.0f, 0.0f, lp | 0x60);
+    pool_corner(l, 0, 0.0f, 0.0f, lp | 0x90);
     for (unsigned i = 0; i < 8; ++i)
         pool_corner(l, 1 + i, 7.0f * cosf(i * (float)M_PI / 4), 7.0f * sinf(i * (float)M_PI / 4), lp);
-    pool_corner(l, 9, 0.0f, 0.0f, lp | 0x60);
-    for (unsigned k = 0; k < 2; ++k) {
+    pool_corner(l, 9, 0.0f, 0.0f, lp | 0x90);
+    /* A glow: warm white, full at the centre, nothing at radius 1 (its matrix scales it). */
+    const uint32_t gl = 0xfff2d400;
+    T3DVertPacked *g = pool_verts[RENDER_POOL_GLOW];
+    pool_corner(g, 0, 0.0f, 0.0f, gl | 0xff);
+    for (unsigned i = 0; i < 8; ++i) pool_corner(g, 1 + i, cosf(i * (float)M_PI / 4), sinf(i * (float)M_PI / 4), gl);
+    pool_corner(g, 9, 0.0f, 0.0f, gl | 0xff);
+    for (unsigned k = 0; k < POOL_KINDS; ++k) {
         rspq_block_begin();
         t3d_vert_load(pool_verts[k], 0, POOL_VERTS);
         if (k == 0) {
@@ -1687,11 +1698,15 @@ static void submit_pools(const render_frame_t *f, const float m[12], const float
     rdpq_mode_end();
     t3d_state_set_drawflags(T3D_FLAG_SHADED);
     T3DMat4FP *mats = pool_mats + slot * POOL_MAX;
-    for (unsigned k = 0; k < n; ++k) {
-        object_matrix(&mats[k], f->pools[k].matrix, m, eye, 1.0f / POOL_UNIT);
-        t3d_matrix_push(&mats[k]);
-        rspq_block_run(pool_block[f->pools[k].kind != RENDER_POOL_HEADLIGHTS]);
-        t3d_matrix_pop(1);
+    for (int glows = 0; glows < 2; ++glows) {   /* the ground's pools, then the glows depth-tested (not written) */
+        if (glows) { rdpq_mode_begin(); rdpq_mode_zbuf(!opt.no_zbuf, false); rdpq_mode_end(); }
+        for (unsigned k = 0; k < n; ++k) {
+            if ((f->pools[k].kind == RENDER_POOL_GLOW) != glows) continue;
+            object_matrix(&mats[k], f->pools[k].matrix, m, eye, 1.0f / POOL_UNIT);
+            t3d_matrix_push(&mats[k]);
+            rspq_block_run(pool_block[f->pools[k].kind]);
+            t3d_matrix_pop(1);
+        }
     }
     rdpq_mode_pop();
 }
@@ -2033,6 +2048,10 @@ void render_course(const char *scene, const char *sky_name) {
         if (KIND_IS_SET(b.kind)) continue;
         const mat_rec_t m = mat_at(b.material);
         if (m.flags & MAT_TEXTURED) palette(&m, b.luma, static_palettes + place[i] * 16);
+#ifdef RENDER_DEBUG_MAT   /* a material's batches magenta (finding a course's surfaces in screenshots) */
+        if ((m.flags & MAT_TEXTURED) && (b.material & 0x3fff) == RENDER_DEBUG_MAT)
+            for (unsigned k = 0; k < 16; ++k) static_palettes[place[i] * 16 + k] = 0xf83f;
+#endif
     }
     /* The texture sets' palettes: each material's at its top light (its faces' vertices carry theirs
      * relative to it, convert_cells.py). */

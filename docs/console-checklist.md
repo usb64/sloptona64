@@ -20,6 +20,8 @@
 ## 2. In the game (`sloptona64-usa.z64`)
 - [ ] **Beginner's start (new).** During the rolling start the camera circles your car once, rising and drawing
       back mid-turn, then settles behind it as the race starts. Does the car stay in view, and is the handover smooth?
+- [ ] **Floodlights (new).** Night on Beginner: the two light towers by the grandstand glow, and the track and grass in
+      front of the stands are lit. Too bright, too dim, or in the wrong place?
 - [ ] **Snow: Santa (new).** In snow the announcer is replaced by "ho ho ho"s (a single "ho" for 3, 2, 1). Flip
       your car in a big crash: "merry Christmas", loud, with the music ducked. Other weathers keep the announcer.
 - [ ] **Beginner's start camera (changed).** Now as in your recording: high behind the car, dropping in, then a close,

@@ -25,7 +25,9 @@ typedef struct {
     float matrix[12];
 } render_object_t;
 
-enum { RENDER_POOL_HEADLIGHTS, RENDER_POOL_LAMP };
+/* GLOW: a soft disc of light in the object's x-y plane (a billboard when its matrix has the view's axes), depth-tested
+ * against the scenery: a lamp's glow. The others lie flat on the ground, drawn over it. */
+enum { RENDER_POOL_HEADLIGHTS, RENDER_POOL_LAMP, RENDER_POOL_GLOW };
 typedef struct {
     uint8_t kind;
     float matrix[12];
