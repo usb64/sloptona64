@@ -370,6 +370,10 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
    car_effects.h, the one effect with state; the contact effects are drawn since row 33); the stand glazing by camera bearing; props falling;
    Expert's actor-driven animations (birds, horse, the pair, the statue, the model by bearing: `expert_actors.h` ticks
    in `world_clock.py` and `race.c`); the Beginner intro's camera (row 22).
+   **Paused (the user, 17 December): cones the cars knock over.** Cosmetic only, no effect on the race. Plan: a
+   standing cone stays part of the course's scenery; when a car touches one, hide it in the scenery and draw it as
+   an object (a few per course at most) tumbling with simple gravity and a bounce until it settles. The cost is
+   one object a cone in motion; judge it against the next photo's "no submit" row, which shows what an object costs.
 5. **Asked about: a version without the Expansion Pak.** Possible in principle, not advised now. The game uses about
    1.1 MB of code and data plus 5.2 (Advanced) to 6.3 MB (Expert) of heap while racing, of about 7 MB; without the
    Pak about 2 MB of heap would be left after code, frame buffers and stack. It would need the scenery streamed far
