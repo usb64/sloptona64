@@ -364,6 +364,15 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
    - the cars' texture loads: about 139 KiB a frame (ares), half the scenery's;
    - the moving scenery, if the console shows its cost: draw the groups only when near (most of the cost is drawing
      them at all: held at frame 0, Advanced 35.5 fps against 34.4 moving and 38.9 without).
+   - **From the upstream review (17 December), not yet tried:** (a) the arcade TGP's maths is emulated with
+     four 64 KiB tables (`nm_drive_params_t`: sine, arctangent, reciprocal, inverse square root; `force_math.h`,
+     `drive.h`), so nearly every divide, length, angle and sine in the simulation is a data-cache miss on the
+     VR4300 (8 KiB): native `div.s`/`sqrt.s` and a small sine table instead, game only (the race test keeps the
+     exact path), with a benchmark row for the exact maths; (b) the code of one opponent's step is about 40 KiB
+     (`-O3`, everything inlined: the longitudinal step 17 KiB, the movement step 15) against a 16 KiB instruction
+     cache, refetched for each car: `-O2` or `-Os` for the gameplay, judged only in ares so far (row 39); needs two
+     benchmark ROMs, as it is a compile flag; (c) smaller: the copy-in, copy-out wrappers (`nm_car_guided_motion`
+     zeroes and fills two staging structs per car per tick) and the per-call checks.
    Known not to pay: grouping the scenery's textures across chunks (row 30), draw distance, a vblank lock, the sky
    (its "sky" time in the report is a wait: below).
 4. **Recorded, not scheduled** (the user: performance over fine effects): the spin smoke (`nm_spin_smoke_t` in
