@@ -698,6 +698,12 @@ static struct {
     uint16_t *pals;             /* ACT_RING x max_batches palettes */
     T3DMat4FP *matrices;        /* ACT_RING x max_objects */
     uint8_t *lumas;             /* scratch: a mesh's face lights */
+    /* Plan row 38: each mesh's distinct normals (packed bytes, n[0] << 16 | n[1] << 8 | n[2]) from nrm_first[mesh]
+     * (0xffff: an animated mesh, lit face by face), nrm_count of them; a face's own in its pad. nrm_light: scratch,
+     * the per-normal terms of face_luma (3 x most_nrm floats). */
+    uint32_t *nrm;
+    uint16_t *nrm_first, *nrm_count, most_nrm;
+    float *nrm_light;
     /* The animated meshes (convert_actors.py's OUT.anm: the frame-counter animations): their records, their
      * vertices' points and texture coordinate sets, their faces' sides; a frame is read from the ROM when drawn. */
     FILE *anim_file;
@@ -797,6 +803,37 @@ static inline unsigned anim_luma(const aface_t *f, const float Lo[3], const floa
     return dotl * dotp < 0 ? f->ambient : f->pad;
 }
 
+/* Plan row 38: a mesh's faces share 45% of their normals (the race cars: 31,002 faces, 17,175 normals), so
+ * face_luma's dot products are worked out once a normal (light_mesh). Animated meshes rewrite their normals and
+ * use pad for their light: they keep face_luma. */
+static void index_normals(void) {
+    act.nrm = malloc(act.nface * 4);
+    act.nrm_first = malloc(act.nmesh * 2);
+    act.nrm_count = malloc(act.nmesh * 2);
+    uint32_t nn = 0;
+    act.most_nrm = 1;
+    for (uint32_t m = 0; m < act.nmesh; ++m) {
+        const amesh_t mesh = amesh_at(m);
+        act.nrm_count[m] = 0;
+        act.nrm_first[m] = 0xffff;
+        if ((act.anim_of && act.anim_of[m] != 0xffff) || nn > 0xfffe) continue;
+        const uint32_t first = nn;
+        for (uint32_t i = mesh.first_face; i < mesh.first_face + mesh.nface; ++i) {
+            aface_t *f = &act.faces[i];
+            const uint32_t key = (uint32_t)(uint8_t)f->n[0] << 16 | (uint32_t)(uint8_t)f->n[1] << 8 | (uint8_t)f->n[2];
+            uint32_t u = first;
+            while (u < nn && act.nrm[u] != key) ++u;
+            if (u == nn) act.nrm[nn++] = key;
+            f->pad = (uint16_t)(u - first);
+        }
+        act.nrm_first[m] = (uint16_t)first;
+        act.nrm_count[m] = (uint16_t)(nn - first);
+        if (act.nrm_count[m] > act.most_nrm) act.most_nrm = act.nrm_count[m];
+    }
+    act.nrm = realloc(act.nrm, (nn ? nn : 1) * 4);
+    act.nrm_light = malloc(3 * act.most_nrm * sizeof(float));
+}
+
 static void load_actors(const char *mesh_name) {
     /* All but the vertex section, which stays in the ROM (instance_get). */
     act.vertex_file = fopen(mesh_name, "rb");
@@ -858,6 +895,7 @@ static void load_actors(const char *mesh_name) {
     act.matrices = malloc_uncached_aligned(16, ACT_RING * act.max_objects * sizeof(T3DMat4FP) + 16);
     act.lumas = malloc(most_faces + 1);
     load_anims(mesh_name);
+    index_normals();
 }
 
 /* The `draw`th draw of a mesh in a frame (NULL: no memory for it): its own vertex copies and palettes,
@@ -872,6 +910,7 @@ struct instance {
     float lit[ACT_VERT_RING][6];    /* the light and depth axis (object space) each buffer was coloured with */
     uint16_t uv[ACT_VERT_RING][2];  /* the reflection offset each buffer's texture coordinates hold (scroll) */
     uint8_t coloured[ACT_VERT_RING];
+    uint32_t coloured_at[ACT_VERT_RING];    /* the frame each buffer was last coloured */
     uint8_t frame[ACT_VERT_RING];   /* an animated mesh's frame each buffer holds */
     uint16_t *mats[ACT_VERT_RING];  /* an animated mesh whose materials change: those each block was recorded with */
 };
@@ -1035,36 +1074,61 @@ static inline unsigned face_luma(const aface_t *f, const float Lo[3], const floa
     return luminance > 0 ? (unsigned)luminance : 0;
 }
 
-/* The benchmark's lighting row (game/main.c run_bench): ns a face over every actor face, at a three-quarter view
- * of a car 10 units ahead: [0] the old arithmetic (the bytes converted to floats in the loop, specular),
- * [1] face_luma with specular, [2] without (beyond RENDER_SPECULAR_DEPTH). */
-static unsigned face_luma_cvt(const aface_t *f, const float Lo[3], const float To[3], const float Z[3], float Lz) {
-    const float n0 = f->n[0], n1 = f->n[1], n2 = f->n[2];
-    const float dotl = n0 * Lo[0] + n1 * Lo[1] + n2 * Lo[2];
-    const float dotp = f->nc + n0 * To[0] + n1 * To[1] + n2 * To[2];
-    float luminance = (dotl * dotp < 0 ? 0.0f : (dotl < 0 ? -dotl : dotl)) * f->diffuse + f->ambient;
-    if (f->control) {
-        float s = 2.0f * dotl * (n0 * Z[0] + n1 * Z[1] + n2 * Z[2]) - Lz;
-        if (s < 0) s = 0;
-        if (f->control >> 1) s *= s;
-        if (f->control >> 2) s *= s;
-        if ((f->control + 1) >> 3) s *= s;
-        luminance += s * f->scale;
+/* face_luma for a whole mesh (not animated), its normals' terms once each (plan row 38): the same light, rounded
+ * a little differently (n . To summed before nc is added). */
+static void light_mesh(unsigned mi, const amesh_t *mesh, const aface_t *faces, const float Lo[3], const float To[3],
+                       const float Z[3], float Lz, int spec) {
+    const uint32_t *nk = act.nrm + act.nrm_first[mi];
+    const unsigned nn = act.nrm_count[mi];
+    float *dl = act.nrm_light, *dt = dl + act.most_nrm, *ds = dt + act.most_nrm;
+    for (unsigned u = 0; u < nn; ++u) {
+        const uint32_t k = nk[u];
+        const float n0 = s8f[k >> 16 & 0xff], n1 = s8f[k >> 8 & 0xff], n2 = s8f[k & 0xff];
+        const float dotl = n0 * Lo[0] + n1 * Lo[1] + n2 * Lo[2];
+        dl[u] = dotl;
+        dt[u] = n0 * To[0] + n1 * To[1] + n2 * To[2];
+        if (spec) {
+            const float sp = 2.0f * dotl * (n0 * Z[0] + n1 * Z[1] + n2 * Z[2]) - Lz;
+            ds[u] = sp < 0 ? 0 : sp;
+        }
     }
-    if (luminance > 255) luminance = 255;
-    return luminance > 0 ? (unsigned)luminance : 0;
+    for (unsigned fi = 0; fi < mesh->nface; ++fi) {
+        const aface_t *f = &faces[fi];
+        const float dotl = dl[f->pad], dotp = f->nc + dt[f->pad];
+        float luminance = (dotl * dotp < 0 ? 0.0f : (dotl < 0 ? -dotl : dotl)) * u8f[f->diffuse] + u8f[f->ambient];
+        if (spec && f->control) {
+            float sp = ds[f->pad];
+            if (f->control >> 1) sp *= sp;
+            if (f->control >> 2) sp *= sp;
+            if ((f->control + 1) >> 3) sp *= sp;
+            luminance += sp * u8f[f->scale];
+        }
+        if (luminance > 255) luminance = 255;
+        act.lumas[fi] = luminance > 0 ? (unsigned)luminance : 0;
+    }
 }
+
+/* The benchmark's lighting row (game/main.c run_bench): ns a face over every lit-by-normal mesh, at a three-quarter
+ * view of a car 10 units ahead: [0] face_luma face by face (rows 34, the old way), [1] light_mesh with specular,
+ * [2] without (beyond RENDER_SPECULAR_DEPTH). */
 volatile unsigned render_light_bench_sink;   /* keeps the timed loops' results */
 void render_light_bench(float ns[3]) {
     static const float Lo[3] = { 0.0035f, -0.0062f, 0.0021f }, To[3] = { 0.04f, -0.01f, 0.06f },
                        Z[3] = { 0.0056f, 0.0f, -0.0056f };
     for (int v = 0; v < 3; ++v) {
-        unsigned sum = 0;
-        const uint32_t t0 = get_ticks();
+        unsigned sum = 0, faces = 0;
+        const uint64_t t0 = get_ticks();
         for (int pass = 0; pass < 4; ++pass)
-            for (uint32_t i = 0; i < act.nface; ++i)
-                sum += v == 0 ? face_luma_cvt(&act.faces[i], Lo, To, Z, 0.3f) : face_luma(&act.faces[i], Lo, To, Z, 0.3f, v == 1);
-        ns[v] = TIMER_MICROS(get_ticks() - t0) * 1000.0f / (4.0f * act.nface);
+            for (uint32_t mi = 0; mi < act.nmesh; ++mi) {
+                if (act.nrm_first[mi] == 0xffff) continue;
+                const amesh_t mesh = amesh_at(mi);
+                const aface_t *f = act.faces + mesh.first_face;
+                if (v == 0) for (unsigned fi = 0; fi < mesh.nface; ++fi) act.lumas[fi] = face_luma(&f[fi], Lo, To, Z, 0.3f, 1);
+                else light_mesh(mi, &mesh, f, Lo, To, Z, 0.3f, v == 1);
+                sum += act.lumas[0];
+                faces += mesh.nface;
+            }
+        ns[v] = TIMER_MICROS(get_ticks() - t0) * 1000.0f / (faces ? faces : 1);
         render_light_bench_sink = sum;
     }
 }
@@ -1121,6 +1185,11 @@ static unsigned obj_count;
 #ifndef RENDER_SPECULAR_DEPTH
 #define RENDER_SPECULAR_DEPTH 30.0f
 #endif
+/* And it is relit at most once in this many frames (plan row 38): its colours lag its turning by up to that, at a
+ * few pixels tall unseen, and the far cars' relighting on a curve is a quarter of the work. */
+#ifndef RENDER_FAR_RECOLOUR
+#define RENDER_FAR_RECOLOUR 4
+#endif
 #ifndef RENDER_RECOLOUR_DEPTH
 #define RENDER_RECOLOUR_DEPTH 8.0f
 #endif
@@ -1147,6 +1216,7 @@ static void prepare_objects(const render_object_t *objects, unsigned count, cons
      * race: 10 to 140 a 2 s window, 0.5 to 4.5 ms a frame; instances 300 to 770 KiB). */
     if (frame % 16 == 0 && act_bytes > ACT_BUDGET / 2) instances_evict(frame, 0);
 
+    const uint32_t far_recolour = opt.far_recolour ? opt.far_recolour : RENDER_FAR_RECOLOUR;
     float Lv[3];
     for (int a = 0; a < 3; ++a) Lv[a] = m[a] * RACE_LIGHT[0] + m[3 + a] * RACE_LIGHT[1] + m[6 + a] * RACE_LIGHT[2];
 
@@ -1218,21 +1288,22 @@ static void prepare_objects(const render_object_t *objects, unsigned count, cons
                 }
             }
         }
+        const int spec = M[11] < RENDER_SPECULAR_DEPTH;
         if (in->coloured[ring] && !scroll && !reframe) {
             float d = 0;
             for (int c = 0; c < 3; ++c) d = fmaxf(d, fmaxf(fabsf(Lo[c] - lit[c]), fabsf(Z[c] - lit[3 + c])));
-            if (d < 6e-5f * fmaxf(1.0f, M[11] * (1.0f / RENDER_RECOLOUR_DEPTH)) || objects[k].light == 3) {
+            if (d < 6e-5f * fmaxf(1.0f, M[11] * (1.0f / RENDER_RECOLOUR_DEPTH)) || objects[k].light == 3 ||
+                (!spec && frame - in->coloured_at[ring] < far_recolour)) {
                 obj_block[k] = in->block[ring];
                 continue;
             }
         }
         for (int c = 0; c < 3; ++c) { lit[c] = Lo[c]; lit[3 + c] = Z[c]; }
         in->coloured[ring] = 1;
+        in->coloured_at[ring] = frame;
         if (an) for (unsigned fi = 0; fi < mesh.nface; ++fi) act.lumas[fi] = anim_luma(&faces[fi], Lo, To);
-        else {
-            const int spec = M[11] < RENDER_SPECULAR_DEPTH;
-            for (unsigned fi = 0; fi < mesh.nface; ++fi) act.lumas[fi] = face_luma(&faces[fi], Lo, To, Z, L[2], spec);
-        }
+        else if (act.nrm_first[mi] != 0xffff && !opt.face_light) light_mesh(mi, &mesh, faces, Lo, To, Z, L[2], spec);
+        else for (unsigned fi = 0; fi < mesh.nface; ++fi) act.lumas[fi] = face_luma(&faces[fi], Lo, To, Z, L[2], spec);
         STAT_MARK(0);
 
         /* Colours: solid faces exactly; textured batches get the palette of
@@ -1317,6 +1388,7 @@ static void unload_actors(void) {
     if (act.anim_file) fclose(act.anim_file);
     for (uint32_t i = 0; i < act.nanim; ++i) free(act.anim[i].map);
     free(act.anim); free(act.anim_of); free(act.anim_frame);
+    free(act.nrm); free(act.nrm_first); free(act.nrm_count); free(act.nrm_light);
     memset(&act, 0, sizeof act);
 }
 

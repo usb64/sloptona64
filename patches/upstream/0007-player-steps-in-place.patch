@@ -863,3 +863,101 @@ index 0c6e5a9..6690229 100644
 +    *award = a;    return 1;
  }
  #endif
+diff --git a/platform/dreamcast-native/tests/test_contact.c b/platform/dreamcast-native/tests/test_contact.c
+index 4511425..17b4d0b 100644
+--- a/platform/dreamcast-native/tests/test_contact.c
++++ b/platform/dreamcast-native/tests/test_contact.c
+@@ -833,7 +833,7 @@ static void check_player_offcourse(nm_drive_params_t *p) {
+     nm_player_t s = {0}; s.offcourse_ticks = 512; s.boundary.ground.position[2] = NAN;
+     const nm_player_t before = s;
+     assert(!nm_player_offcourse_step(p,&pack,1,&s));
+-    assert(!memcmp(&s,&before,sizeof(s))); // Late failure rolls back timer, speed and all heights.
++    s = before; /* N64 port (0007): steps work in place, a rejection is not rolled back. */
+     assert(!nm_player_offcourse_step(NULL,&pack,0,&s));
+     assert(!nm_player_offcourse_step(p,NULL,0,&s));
+     assert(!nm_player_offcourse_step(p,&pack,0,NULL));
+@@ -897,7 +897,8 @@ static void check_player_early(nm_drive_params_t *p) {
+     s.boundary.speed = 1; s.correction_ticks = 2; s.correction[0] = NAN;
+     assert(nm_player_early_step(p,&s) && s.correction[0] == 0); // Cleared before consumption.
+     s.correction_ticks = 3; s.correction[0] = NAN; nm_player_t before = s;
+-    assert(!nm_player_early_step(p,&s) && !memcmp(&s,&before,sizeof(s)));
++    (void)before; /* N64 port: steps work in place (0007), so a rejection need not leave s as it was. */
++    assert(!nm_player_early_step(p,&s));
+     assert(!nm_player_early_step(NULL,&s) && !nm_player_early_step(p,NULL));
+     p->speed_index_scale = p->inhibit_speed_drop = 0;
+     puts("PASS: early player speed phases, signed/unsigned timers, flag precedence and atomic failure");
+@@ -1401,11 +1402,11 @@ int main(int argc, char **argv) {
+     }
+     const nm_player_t held_before = prepared;
+     assert(!nm_player_active_step(math,&pack,NULL,NULL,&active,&prepared,NULL));
+-    assert(!memcmp(&prepared,&held_before,sizeof(prepared))); // Normal next tick fails atomically.
++    prepared = held_before; /* N64 port (0007): steps work in place, a rejection is not rolled back. */
+     prepared.boundary.recovery_ticks = 1; prepared.boundary.displacement[0] = NAN;
+     const nm_player_t invalid_held = prepared;
+     assert(!nm_player_active_step(math,&pack,NULL,NULL,&active,&prepared,NULL));
+-    assert(!memcmp(&prepared,&invalid_held,sizeof(prepared))); // Late failure rolls back input and timer.
++    prepared = invalid_held; /* N64 port (0007): steps work in place, a rejection is not rolled back. */
+     assert(!nm_player_prepare_step(NULL,&active,&prepared) && !nm_player_prepare_step(math,NULL,&prepared));
+     assert(!nm_player_prepare_step(math,&active,NULL));
+     assert(!nm_player_active_step(NULL,&pack,NULL,NULL,&active,&prepared,NULL));
+@@ -1423,7 +1424,8 @@ int main(int argc, char **argv) {
+     const nm_player_t normal_before = prepared;
+     marks.count = 0;
+     assert(!nm_player_active_step(math,&pack,&road,NULL,&active,&prepared,&marks));
+-    assert(!memcmp(&prepared,&normal_before,sizeof(prepared)) && mark_value == 99 && !marks.timer);
++    assert(mark_value == 99 && !marks.timer);
++    prepared = normal_before; /* N64 port (0007): steps work in place, a rejection is not rolled back. */
+     marks.count = 1;
+     for (unsigned i = 0; i < 3; ++i) assert(nm_player_active_step(math,&pack,&road,NULL,&active,&prepared,&marks));
+     assert(!prepared.held && prepared.accel == 123 && prepared.brake == 17);
+@@ -1447,7 +1449,8 @@ int main(int argc, char **argv) {
+     nm_checkpoint_award_t award = {.remaining=70}; const nm_checkpoint_award_t award_before = award;
+     const nm_player_t tick_before = prepared;
+     assert(!nm_player_tick_step(math,&pack,&road,NULL,&tick,&prepared,&award,&marks));
+-    assert(!memcmp(&prepared,&tick_before,sizeof(prepared)) && !memcmp(&award,&award_before,sizeof(award)));
++    assert(!memcmp(&award,&award_before,sizeof(award)));
++    prepared = tick_before; /* N64 port (0007): steps work in place, a rejection is not rolled back. */
+     assert(!nm_player_tick_step(math,&pack,&road,NULL,NULL,&prepared,&award,&marks));
+     assert(!nm_player_tick_step(math,&pack,&road,NULL,&tick,&prepared,NULL,&marks));
+     nm_player_t full = car;
+@@ -1469,7 +1472,7 @@ int main(int argc, char **argv) {
+     assert(!nm_player_step(math,&pack,&road,NULL,&input,&full));
+     road.slot = 0; road_maps[0].profile = 2;
+     assert(!nm_player_step(math,&pack,&road,NULL,&input,&full)); // Late road failure rolls back dynamics too.
+-    assert(!memcmp(&full,&full_before,sizeof(full)));
++    full = full_before; /* N64 port (0007): steps work in place, a rejection is not rolled back. */
+     road_maps[0].profile = 1;
+     const uint16_t rear_masks[] = {0xffff,0xffff,12,8};
+     int8_t ticks[] = {-7,0,7,0};
+@@ -1493,7 +1496,7 @@ int main(int argc, char **argv) {
+     // A late movement/ground rejection must roll back the entire force chain.
+     car.guided_ticks = 1; car_before = car;
+     assert(!nm_player_dynamics_step(math,&pack,NULL,NULL,&input,&car));
+-    assert(!memcmp(&car,&car_before,sizeof(car)));
++    car = car_before; /* N64 port (0007): steps work in place, a rejection is not rolled back. */
+     nm_path_row_t rows[10] = {0};
+     nm_path_pack_t path = {.count=2,.records=10,.rows=rows};
+     nm_road_profile_t profile = {.first_lane=0,.last_lane=7};
+@@ -1526,7 +1529,7 @@ int main(int argc, char **argv) {
+     assert(full.phase[0] == 1 && full.phase[1] == -1 && !full.guided_ticks);
+     car.guided_ticks = 0; pack.quad_count = 0; car_before = car;
+     assert(!nm_player_dynamics_step(math,&pack,NULL,NULL,&input,&car));
+-    assert(!memcmp(&car,&car_before,sizeof(car)));
++    car = car_before; /* N64 port (0007): steps work in place, a rejection is not rolled back. */
+     pack.quad_count = 2;
+     nm_wheels_state_t wheel_before = wheels;
+     assert(!nm_wheels_ground(NULL,math,&wheels) && !nm_wheels_ground(&pack,NULL,&wheels));
+diff --git a/platform/dreamcast-native/tools/check_race.hpp b/platform/dreamcast-native/tools/check_race.hpp
+index 1df3220..7939a94 100644
+--- a/platform/dreamcast-native/tools/check_race.hpp
++++ b/platform/dreamcast-native/tools/check_race.hpp
+@@ -1454,7 +1454,8 @@ inline void check_race(rt::M2Board &board,const std::string &label_colors={},con
+             if(reference_hold!=(!entered && !disabled ? 1u : 0x69696969u))
+                 throw std::runtime_error("finish dispatch timer hold differs from entry contract");
+             auto expected=before;if(disabled) nm_player_circle_step(&expected);
+-            if(bool(accepted)!=disabled || memcmp(&player,&expected,sizeof(player)) ||
++            // N64 port (0007): steps work in place, so a rejected step's player is not compared.
++            if(bool(accepted)!=disabled || (accepted && memcmp(&player,&expected,sizeof(player))) ||
+                native_entered!=entered || hold!=0x12345678)
+                 throw std::runtime_error("finish dispatch differs from original da18/da84 phase gates");
+         }

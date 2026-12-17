@@ -54,7 +54,7 @@ typedef struct {
 void render_init(const char *actors);
 /* Load another set of actor meshes (.act) in place of the current one (NULL: none). */
 void render_actors(const char *actors);
-/* The benchmark's lighting row: ns a face, old arithmetic / with specular / without (render.c). */
+/* The benchmark's lighting row: ns a face, face by face (old) / by normal with specular / without (render.c). */
 void render_light_bench(float ns[3]);
 /* A frame of 2D only (title screens): attached, nothing drawn yet; the caller draws with rdpq, then render_end. */
 void render_begin_2d(void);
@@ -77,6 +77,9 @@ typedef struct {
     uint8_t cull_scenery;       /* every scenery face culled from behind, two-sided ones too (the benchmark: what
                                  * #24 could save at most; two-sided faces seen from behind go missing) */
     uint8_t guard_band;         /* tiny3d's guard band, 1..15 (0: its default, 2): larger clips fewer triangles */
+    uint8_t face_light;         /* 1: the cars lit face by face, as before plan row 38 (not once a distinct normal) */
+    uint8_t far_recolour;       /* frames between relightings of an object beyond RENDER_SPECULAR_DEPTH (0: the default,
+                                 * RENDER_FAR_RECOLOUR; 1: every frame its light turns, as before plan row 38) */
     float far;                  /* projection far plane and scenery draw distance (0: the default, 800) */
     float near;                 /* near plane (0: the default) */
 } render_options_t;

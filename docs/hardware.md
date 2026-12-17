@@ -99,12 +99,20 @@ says how much of it the CPU spends waiting.
 
 Under the table, the race stage: the scripted Beginner race from its start,
 played as the game plays it (ticks on real time, at most 4 a frame, its sound
-and the HUD), 2300 ticks (about 40 s): the average frame, the simulation's time
-per tick, the sound's per frame, dry (the times the audio buffers ran out, a
-click each) and the ticks dropped. At the end of the last line, `light ns`:
+and the HUD), 2300 ticks (about 40 s), twice after a short unmeasured warm-up:
+`new` is the game as built, `old` the same with this batch's speed changes
+switched off (plan row 38: the cars lit face by face, far cars relit every
+frame). Each line: `fr` the
+average frame, `sim` the simulation's time per tick, `obj` the objects' CPU
+time a frame (lighting, colouring, submission), `snd` the sound's per frame,
+`dry` the times the audio buffers ran out (a click each), `dr` the ticks
+dropped. The last line: `fpu/tick`, the FPU instructions the trap layer
+emulated a tick (denormals, NaNs: `src/platform/fpu_ieee.c`), then `light ns`:
 the cars' lighting arithmetic timed over every actor face, in ns a face, three
-ways: the old arithmetic, the current one with the specular highlight, and
-without it (what a far car costs; `render_light_bench`, plan row 34). **One
+ways: face by face (the old way), once a distinct normal with the specular
+highlight (the new way, plan row 38), and the same without the highlight (what
+a far car costs; `render_light_bench`; before row 38 its timer wrapped after
+91 s of uptime and the numbers were nonsense). **One
 photo of the table** is all it needs.
 
 ## 5. The CPU profile: where the frame's time goes, in one photo

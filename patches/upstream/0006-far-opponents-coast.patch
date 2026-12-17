@@ -1,8 +1,8 @@
 diff --git a/platform/dreamcast-native/include/race_field.h b/platform/dreamcast-native/include/race_field.h
-index f70c054..dfdef22 100644
+index f70c054..4b07398 100644
 --- a/platform/dreamcast-native/include/race_field.h
 +++ b/platform/dreamcast-native/include/race_field.h
-@@ -433,6 +433,42 @@ static inline int nm_race_opponent_step(nm_race_car_t *cars, unsigned count, uns
+@@ -433,6 +433,46 @@ static inline int nm_race_opponent_step(nm_race_car_t *cars, unsigned count, uns
   * Caller owns initialization, phase timers, early diagnostic/enable gates,
   * then traffic/collisions/event tail. A late failure stops the scene, without
   * rolling back earlier cars or shared writes. No scheduler or recorded poses. */
@@ -16,11 +16,15 @@ index f70c054..dfdef22 100644
 +#ifndef NM_FAR_OPPONENT_PROFILES
 +#define NM_FAR_OPPONENT_PROFILES 15
 +#endif
++/* Behind the player (N64 plan row 39): a car there cannot stand in the player's line, so it may coast nearer. */
++#ifndef NM_FAR_OPPONENT_BEHIND
++#define NM_FAR_OPPONENT_BEHIND NM_FAR_OPPONENT_PROFILES
++#endif
 +static inline int nm_race_opponent_far(const nm_race_car_t *cars,unsigned id) {
 +    const nm_player_t *c=&cars[id].car;
 +    if(c->input_inhibit || c->boundary.damage.spin_ticks || c->boundary.damage.initial_inhibit) return 0;
 +    const int gap=(int16_t)(uint16_t)((uint16_t)c->rank_key-(uint16_t)cars[0].car.rank_key);
-+    return (gap<0 ? -gap : gap)>NM_FAR_OPPONENT_PROFILES;
++    return gap<0 ? -gap>NM_FAR_OPPONENT_BEHIND : gap>NM_FAR_OPPONENT_PROFILES;
 +}
 +static inline int nm_race_opponent_coast(nm_race_car_t *car,const nm_race_shared_t *shared,
 +        const nm_drive_params_t *math,const nm_intro_speed_params_t *speed,const nm_road_pack_t *road,
@@ -45,7 +49,7 @@ index f70c054..dfdef22 100644
  static inline int nm_race_movement_step(nm_race_car_t *cars,unsigned count,
          nm_race_shared_t *shared,uint8_t *rolling,uint32_t *start_flags,
          const nm_drive_params_t *math,const nm_intro_speed_params_t *speed,
-@@ -510,6 +546,10 @@ static inline int nm_race_movement_step(nm_race_car_t *cars,unsigned count,
+@@ -510,6 +550,10 @@ static inline int nm_race_movement_step(nm_race_car_t *cars,unsigned count,
                  (shared->visible_cells[cell>>5]>>(cell&31))&1,&car->car);
              if(!result) return 0;
              if(result==2) rolling[id]=0;

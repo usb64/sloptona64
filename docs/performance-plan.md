@@ -273,7 +273,7 @@ Order: measure, then z-fighting and memory (correctness), then speed.
 Each step: ares against the frozen start-line frame (test switch `freeze`) and the
 race test (its hash only flags a gameplay change; see §6), then the console report.
 
-## 6. Hand-off for a new session (updated 16 December 2026, third session)
+## 6. Hand-off for a new session (updated 17 December 2026, fourth session)
 
 ### Where things stand
 
@@ -283,7 +283,7 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
   fast-forwarded to the work branch that day at the user's request ("tidy everything up"); fast-forward it again
   only when the user asks. Old session branches duplicate the work branch: the user deletes them on GitHub (a
   session cannot).
-- **Latest work (newest first):** the start's signal sounds (row 36) and the select's cars drawn with
+- **Latest work (newest first):** the cars lit once a distinct normal and far cars relit at most every 4 frames, the benchmark's lighting timer fixed and its race stage run new against old (row 38); opponents behind the player coasting from 5 profiles, the self-test and m2segment's checks relaxed inside patch 0007, a Makefile race under `-j4` fixed (row 39). Sent to the user: the game and benchmark ROMs with docs/console-checklist.md. Earlier: the start's signal sounds (row 36) and the select's cars drawn with
   perspective (row 37); the player's physics steps in place (row 35, upstream patch 0007, race-test hash
   unchanged); `1c5fd46` the cars' lighting maths and the benchmark's lighting row (row 34); `5cc5bf2` the start's
   tyre smoke and every kit note's velocity (row 33). Earlier: the benchmark's `no anim` row and race stage (dry count, sim per tick); `7807497`
@@ -303,10 +303,11 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
 
 ### What to do next, in order
 
-0. **This session's ROMs are with the user** (docs/console-checklist.md): one benchmark photo (the `light ns` numbers
-   on its last line are new: rows 34's old/new/no-specular lighting, ns a face), the start smoke and screech on
-   Advanced and Expert, and the answers still open from the last ROMs (Expert's windows, the pit crew, races in a
-   row). Their answers go in §0 and the rows.
+0. **This session's ROMs are with the user** (docs/console-checklist.md, 17 December): one benchmark photo. Read
+   its race lines `new` against `old` (frame, objects) and the last line's `light ns A/B/C`: if B is not below A on
+   the console (it is above in ares), set `face_light` back to face by face (render_options_t, render.c's default)
+   and drop `index_normals`/`light_mesh` (row 38). `fpu/tick` should stay about 1. The last batch's `light ns` were
+   nonsense (row 38). Their answers go in §0 and the rows.
 1. **Speed work goes ahead without waiting** (the user, 16 December: "performance changes do not need to be based on
    z+start results. Instead make changes on your own, and when you need real-console results, give me a test rom that
    displays a results screen that I can send to you"). For console numbers, build the benchmark ROM (`GAME_BENCH`,
@@ -314,8 +315,10 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
    photo or video time of **Expert's broken buildings** if the windows fix (row 8) did not cure them.
 2. (Done: the pit worker without legs, row 11, `ce6e016`; the benchmark's dry count and moving-scenery rows.)
 3. **Speed** (the user's priority over fine effects; target a steady 25-30 fps). From the 16 December bench:
-   - the objects' CPU time (cars' lighting and colouring): 14 to 21 ms a frame, the largest single cost (bench, base
-     against no objs); start here;
+   - the objects' CPU time: rows 32, 34 and 38 done; what is left is the colouring (2.3–3.3 ms a frame in ares:
+     `palette` and `colour_face` per vertex) and, if the console agrees with ares, nothing more in the lighting;
+   - the simulation: rows 29, 35 and 39 done; the FPU and compile flags have nothing to give (row 39); what is
+     left is the near opponents' full steps (movement 17%, guided motion 15% of a tick, row 29);
    - pixel fill: half screen saves 4 to 5 ms;
    - smaller scenery textures (64x64 to 32x64 halves the scenery's texture loads, blurrier close up): the user's call;
    - the cars' texture loads: about 139 KiB a frame (ares), half the scenery's;
@@ -488,6 +491,8 @@ Each finding goes in this table before any change.
 | 35 | The player's own physics (the user, 16 December) | Sampled (GAME_SAMPLE, scripted Beginner): the player's step 5% of the simulation; its own cost mostly whole-struct copies (`nm_player_t`, 608 bytes): every step copies the player, works on the copy and copies it back, about 8 copies a tick, 1.8% of the simulation. A further 2.3% sampled on one delay slot in `nm_player_speed_index_step` is the sampler, not work (a four-instruction clamp) | **Done** (upstream patch `0007-player-steps-in-place.patch`): the 20 copy-and-publish steps in `player.h` work on the player in place (a rejected step ends the race, so nothing reads the state after a failure). Race test hash unchanged (`8619a63dc931b76e`), 32.38 to 31.10 ms a tick in ares (its strict-FP build). |
 | 36 | The standing start's 3, 2, 1, GO sounds on Advanced and Expert were missing (the user, 16 December) | The signal's sounds come from its own routine (arcade `c594`: `9e29xx` as the bar falls in, `ae216e` at 3, 2, 1, `ae216f` and the GO voice `ae210c` at GO), which upstream never ported (HANDOFF.md, "Standing-start lamps"); `ae216e`/`ae216f` were also left out of the sound index (on neither upstream's bank list nor the front end's) | **Done**: `race.c` sends them by the signal timer (`race.start_timer`), as the arcade's sound logs of Advanced and Expert give them (the same 14 commands on both, counted back from GO at timer 0); `tools/soundtest_assets.py` indexes the two beeps. ares, Expert: all 14 play. |
 | 37 | The car-select screen's cars looked skewed (the user, 16 December) | Checked against the arcade's own frame (`m2segment --dump-frames`, frame 1715): the decals and door number were warped. Meshes and texels were right (identical to the race's export; rebuilt from the race's texture dump, no change; the race's cars side-on are right). Cause: after the select's 2D background `render_begin` called `rdpq_set_mode_standard`, which drops `t3d_frame_start`'s perspective correction and depth: the cars were drawn affine | **Fixed**: the background (and the report's no-sky fill) inside `rdpq_mode_push`/`pop`, as the sky already was. ares: the select's cars match the arcade's frame. |
+| 38 | The cars' lighting CPU time (hand-off order, 17 December) | `RENDER_STATS`, scripted Beginner race, ares: the lighting phase 3.5–7.5 ms a frame (about 2,500 faces at 2.9 us), colouring 2.3–3.3, submission under 1. The benchmark's `light ns` row read 739,772 ns a face: `render_light_bench` kept `get_ticks()` (64 bits) in 32 bits, so after 91 s of uptime (the console reaches the row after about 3 minutes) its numbers were nonsense, the last batch's included | **Done, console to decide.** (1) A mesh's distinct normals at load (`index_normals`: the race cars' 31,002 faces have 17,175, 55%), each face's index in its spare `pad`; per frame `light_mesh` works out the light, view and specular dot products once a normal, the face loop only adds `nc`, tests the side and raises the specular. Animated meshes (their normals change, `pad` holds their light) stay face by face. ares: **slower**, 3470 ns a face against 3055 face by face (2492 against 2046 without specular): ares charges little for the FPU multiplies' latency (row 29: on the console the simulation's time is that latency), which is what this saves; the console's `light ns` row decides, and `render_options_t.face_light` 1 goes back. (2) Beyond `RENDER_SPECULAR_DEPTH` a car is relit at most once in `RENDER_FAR_RECOLOUR` (4) frames: its colours lag its turning by up to 4 frames at under 6 rows tall. ares, race stage: objects 7.06 ms a frame against 7.43 with both off (`far_recolour` 1, `face_light` 1), frame 32.2 against 32.6. (3) The timer fixed. The benchmark's race stage now runs twice after a 600-tick warm-up (the first race after the stops paid 5 ms more sound and 7 ms more frame, whatever its settings): `new` (as built) and `old` (both switched off), each with the objects' CPU time, and the FPU instructions emulated a tick. |
+| 39 | The simulation (hand-off order: relaxed floating point, a cheaper opponent model for more of the field, fewer full updates of the player's costly parts) | FPU traps in the game: about 1 a tick (the bench's `fpu/tick`; the race test, all 40 cars on the exact path, 7 a tick): flushing denormals to zero (FCR31.FS) has nothing to win, and relaxed compile flags were slower in ares (row 29). The player's costly parts: the camera pass (4.5% of the tick), the detail step and the HUD tick are stateful and feed the next tick's opponents (`nm_car_detail_guided_mode`): left. Coasting beyond 8 profiles put a coasting car in the player's line on lap 1 (row 29), but only ahead of the player | **Done:** opponents **behind** the player coast from 5 profiles (`NM_FAR_OPPONENT_BEHIND`, patch 0006; ahead still 15). `GAME_SIM_BENCH=2000`, ares: 6.70 to 6.60 ms a tick (1.5%); lap 1 unchanged (1131, the arcade's 1135). Race test unchanged (its exact path). Also found: patch 0007 broke the self-test's contact test (11 rollback checks, 11/12) and m2segment's startup check of `nm_player_finish_tick` (it refused to run, so a fresh container could not export); both relaxed inside 0007 (a rejected step is not rolled back by design). The audio test reads `pass=12 fail=4` in ares (the four retrigger cases, 1.75–2.1 dB against a 1.5 dB limit, varying between runs; the audio code is unchanged since `main`). |
 
 ### Execution order
 

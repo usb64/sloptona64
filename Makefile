@@ -431,6 +431,7 @@ $(GAME_FS)/results.t2d: tools/scene/convert_results.py tools/scene/convert_title
 # The attract's 2D layer: upstream's tools/prepare_attract_2d.py (its data header, the atlas of its characters
 # coloured by the pens of an attract frame), the atlas made linear (tools/scene/convert_attract_2d.py).
 $(NATIVE)/headers/attract-2d/attract_2d_data.h: tools/scene/convert_attract_2d.py $(ATTRACT)/c0/objects.trace
+	@mkdir -p $(GAME_FS)
 	python3 -I tools/scene/convert_attract_2d.py $(M2IMAGES) $(ATTRACT)/c0/tiles/pens_00180.bin $(ATTRACT)/a2d $@ \
 	    $(GAME_FS)/attract2d.t2d
 $(GAME_FS)/attract2d.t2d: $(NATIVE)/headers/attract-2d/attract_2d_data.h
@@ -521,10 +522,10 @@ $(GAME_GEN)/player_wheels.h: tools/native/player_wheels.py
 	@mkdir -p $(dir $@)
 	python3 -I tools/native/player_wheels.py $(M2IMAGES)/program.bin $@
 $(BUILD_DIR)/game/race.o: $(GAME_GEN)/player_wheels.h
-# Opponents far from the player step fully one tick in 4 and coast between (patches/upstream/0006): a close
-# approximation of the arcade, not bit-exact, so the race test (NATIVE_CFLAGS alone) keeps the exact path.
-# FAR_OPPONENTS= restores the arcade's steps in the game.
-FAR_OPPONENTS ?= -DNM_FAR_OPPONENT_PERIOD=4
+# Opponents far from the player (15 road profiles ahead, 5 behind) step fully one tick in 4 and coast between
+# (patches/upstream/0006): a close approximation of the arcade, not bit-exact, so the race test (NATIVE_CFLAGS alone)
+# keeps the exact path. FAR_OPPONENTS= restores the arcade's steps in the game.
+FAR_OPPONENTS ?= -DNM_FAR_OPPONENT_PERIOD=4 -DNM_FAR_OPPONENT_BEHIND=5
 GAME_CFLAGS := -Isrc/render -Isrc/platform -I$(GAME_GEN) -I$(HUD_ART) -I$(NATIVE)/headers/script-fast \
     -I$(NATIVE)/headers/result-data -I$(NATIVE)/headers/name -I$(NATIVE)/headers/name-layout \
     -I$(NATIVE)/headers/attract-2d $(NATIVE_CFLAGS) -DGAME_COUNTRY=$(COUNTRY) $(FAR_OPPONENTS)
