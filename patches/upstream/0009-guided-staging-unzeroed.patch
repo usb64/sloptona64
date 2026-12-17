@@ -1,0 +1,12 @@
+diff --git a/platform/dreamcast-native/include/player.h b/platform/dreamcast-native/include/player.h
+--- a/platform/dreamcast-native/include/player.h
++++ b/platform/dreamcast-native/include/player.h
+@@ -455,7 +455,7 @@
+         const nm_guided_race_input_t *race, uint8_t *remembered, nm_player_t *s) {
+     if (!p || !in || !s || (race && !remembered)) return 0;
+     nm_guided_player_input_t gi; nm_guided_player_state_t gs;
+-    nm_memset(&gi,0,sizeof(gi)); nm_memset(&gs,0,sizeof(gs));
++    gs.cursor.matched = 0;   /* every other field of both is set below: no zeroing (sloptona64, patch 0009) */
+     gi.speed = s->boundary.speed; gi.scale = in->guided_scale; gi.speed_index = in->speed_index;
+     gi.flags = s->boundary.damage.flags; gi.path_flags = s->path_flags; gi.surface = s->boundary.ground.combined_mask;
+     gi.condition = s->boundary.damage.initial_inhibit < 128 ? (int8_t)s->boundary.damage.initial_inhibit :

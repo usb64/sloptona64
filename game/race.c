@@ -29,6 +29,7 @@
 #include "hud_game.h"
 #include "shifter.h"
 #include "player_wheels.h"   /* generated: tools/native/player_wheels.py */
+#include "race_sim.h"
 
 static nm_race_scene_t race;
 static nm_intro_scene_t presentation;   /* only view, cells, detail, reflection: as practice.c */
@@ -289,7 +290,12 @@ int race_start(const char *root, unsigned course, unsigned gearbox) {
     char path[256];
     race_stop();
 #define ASSET(kind, route) (nm_course_asset(path, sizeof path, root, course, kind, route) ? path : "")
-    if (!math && !(math = nm_drive_load(ASSET(NM_COURSE_DRIVE, 0)))) { debugf("RACE no drive pack\n"); return 0; }
+    if (!math) {
+        if (!(math = nm_drive_load(ASSET(NM_COURSE_DRIVE, 0)))) { debugf("RACE no drive pack\n"); return 0; }
+#ifdef NM_NATIVE_MATH
+        nm_native_math_init(math);
+#endif
+    }
     if (!nm_contact_load(&contact, ASSET(NM_COURSE_CONTACT, 0)) || !nm_road_load(&road, ASSET(NM_COURSE_ROAD, 0)) ||
         !nm_scenery_load(&scenery, ASSET(NM_COURSE_VISIBILITY, 0))) { debugf("RACE course packs\n"); return 0; }
     for (unsigned i = 0; i < 8; ++i)
@@ -336,6 +342,11 @@ uint64_t race_prof[4];
 #else
 #define RACE_MARK(i) do { } while (0)
 #endif
+/* The simulation's build (race_sim.c, plan row 54): 0 -O3 (as before), 1 -O2, 2 -Os. */
+static race_sim_fn *const race_sims[3] = { race_sim_o3, race_sim_o2, race_sim_os };
+static unsigned race_sim_build;
+void race_set_sim_build(unsigned build) { race_sim_build = build < 3 ? build : 0; }
+
 int race_tick(const race_input_t *in) {
 #ifdef GAME_PROFILE
     uint64_t prof_t = get_ticks();
@@ -371,7 +382,7 @@ int race_tick(const race_input_t *in) {
     const uint32_t countdown = race.phase >= 20 && race.phase <= 24 ?
         nm_race_sound_countdown(race.phase, UINT32_C(1) << race.phase, race.start_stage,
             (int)road.profile_count - 1 - race.cars[0].car.phase[0], road.profile_count - 1) : 0;
-    const int result = nm_race_scene_step(&race, math, &nm_intro_speeds, &contact, &road, paths, &input, 0, 0, 0,
+    const int result = race_sims[race_sim_build](&race, math, &nm_intro_speeds, &contact, &road, paths, &input,
         (race.counter_base + race.ticks) & 3u, &marks, road.profile_count, nm_intro_crash_sequences[0].rows,
         nm_intro_crash_sequences[0].count);
     RACE_MARK(0);
@@ -638,6 +649,15 @@ void race_set_coasting(int mode) {
 }
 #else
 void race_set_coasting(int mode) { (void)mode; }
+#endif
+
+#ifdef NM_NATIVE_MATH
+/* The FPU instead of the arcade's TGP tables (patch 0008, plan row 53): on unless set. */
+int nm_native_math = 1;
+float nm_sine_nodes[1025];
+void race_set_native_math(int on) { nm_native_math = on; }
+#else
+void race_set_native_math(int on) { (void)on; }
 #endif
 
 /* Beginner's floodlights (plan row 49): the two towers' lamp panels (the scene's batches of materials 18 and 83, found

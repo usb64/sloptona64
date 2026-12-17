@@ -537,12 +537,21 @@ $(BUILD_DIR)/game/race.o: $(GAME_GEN)/player_wheels.h
 # (patches/upstream/0006): a close approximation of the arcade, not bit-exact, so the race test (NATIVE_CFLAGS alone)
 # keeps the exact path. FAR_OPPONENTS= restores the arcade's steps in the game.
 FAR_OPPONENTS ?= -DNM_FAR_OPPONENT_PERIOD=4 -DNM_FAR_OPPONENT_BEHIND=5 -DNM_OPPONENT_TIERS_EXTERN
+# The FPU's divide, square root and an interpolated sine instead of the arcade's 64 KiB tables (patch 0008): the game
+# only, switched at run time (race_set_native_math); the race test keeps the tables.
+NATIVE_MATH ?= -DNM_NATIVE_MATH
 GAME_CFLAGS := -Isrc/render -Isrc/platform -I$(GAME_GEN) -I$(HUD_ART) -I$(NATIVE)/headers/script-fast \
     -I$(NATIVE)/headers/result-data -I$(NATIVE)/headers/name -I$(NATIVE)/headers/name-layout \
-    -I$(NATIVE)/headers/attract-2d $(NATIVE_CFLAGS) -DGAME_COUNTRY=$(COUNTRY) $(FAR_OPPONENTS)
+    -I$(NATIVE)/headers/attract-2d $(NATIVE_CFLAGS) -DGAME_COUNTRY=$(COUNTRY) $(FAR_OPPONENTS) $(NATIVE_MATH)
 $(BUILD_DIR)/game/attract_layer.o $(BUILD_DIR)/game/race.o: $(REGION_STAMP)
 $(BUILD_DIR)/game/%.o: CFLAGS += $(GAME_CFLAGS) $(GAMEFLAGS)
-GAME_OBJS := $(BUILD_DIR)/game/race.o $(BUILD_DIR)/game/sound.o $(BUILD_DIR)/game/hud.o $(BUILD_DIR)/game/testopt.o \
+# The per-tick simulation three times (game/race_sim.c, plan row 54): -O3, -O2 and -Os, picked at run time.
+RACE_SIM_OBJS := $(BUILD_DIR)/game/race_sim_o3.o $(BUILD_DIR)/game/race_sim_o2.o $(BUILD_DIR)/game/race_sim_os.o
+$(RACE_SIM_OBJS): $(BUILD_DIR)/game/race_sim_%.o: game/race_sim.c $(REGION_STAMP)
+	@mkdir -p $(dir $@)
+	@echo "    [CC] $< (-O$(subst o,,$*))"
+	$(CC) -c $(CFLAGS) -O$(subst o,,$*) -DRACE_SIM_NAME=race_sim_$* -o $@ $<
+GAME_OBJS := $(BUILD_DIR)/game/race.o $(RACE_SIM_OBJS) $(BUILD_DIR)/game/sound.o $(BUILD_DIR)/game/hud.o $(BUILD_DIR)/game/testopt.o \
     $(BUILD_DIR)/game/cinematic.o $(BUILD_DIR)/game/title_screen.o \
     $(BUILD_DIR)/game/screen2d.o $(BUILD_DIR)/game/select_screen.o $(BUILD_DIR)/game/results_screen.o \
     $(BUILD_DIR)/game/name_screen.o $(BUILD_DIR)/native/gameplay/name_scene.o $(BUILD_DIR)/game/save.o $(BUILD_DIR)/game/game_settings.o \
