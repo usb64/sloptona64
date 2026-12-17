@@ -368,7 +368,10 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
      four 64 KiB tables (`nm_drive_params_t`: sine, arctangent, reciprocal, inverse square root; `force_math.h`,
      `drive.h`), so nearly every divide, length, angle and sine in the simulation is a data-cache miss on the
      VR4300 (8 KiB): native `div.s`/`sqrt.s` and a small sine table instead, game only (the race test keeps the
-     exact path), with a benchmark row for the exact maths; (b) the code of one opponent's step is about 40 KiB
+     exact path), with a benchmark row for the exact maths. **Counted (host build of the race driver, the game's
+     far tier, 3000 ticks): about 390 lookups a tick** (divide 125, length 48, arctangent 42, sine 177): at 30 to 60
+     cycles a miss, 0.1 to 0.25 ms a tick at most, about 2% of the simulation; not worth leaving the exact path
+     for (asked the user, 17 December); (b) the code of one opponent's step is about 40 KiB
      (`-O3`, everything inlined: the longitudinal step 17 KiB, the movement step 15) against a 16 KiB instruction
      cache, refetched for each car: `-O2` or `-Os` for the gameplay, judged only in ares so far (row 39); needs two
      benchmark ROMs, as it is a compile flag; (c) smaller: the copy-in, copy-out wrappers (`nm_car_guided_motion`
