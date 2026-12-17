@@ -43,5 +43,7 @@ same (same lines and speeds, lap times within a small margin). The renderer, sou
   December 2026); they need not wait for console results. When a change needs
   real-console numbers, give the user a test ROM that ends on a results screen
   they can photograph and send: the benchmark build (`GAME_BENCH`,
-  `docs/hardware.md` §4), with rows added for the change. ares is a check,
-  not the reference: console numbers decide.
+  `docs/hardware.md` §4), with rows added for the change. Console numbers
+  decide. Don't run benchmarks or timing comparisons in ares (the user, 17
+  December 2026: they don't reflect real-world results); ares is for functional
+  checks only (self-test, race-test hash, screenshots, crashes).

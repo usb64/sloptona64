@@ -82,7 +82,10 @@ and palette loads. Two environment variables use it:
 - `ARES_RDP_COEF="w0 … w9"` makes the busy counter read the weighted sum, in
   RDP cycles, so the game's "RDP" figures become estimates.
 
-The weights come from the console benchmark (`make` the bench ROM, as in
+Not used any more: the user (17 December 2026) asked for no benchmarks in ares,
+whose timings do not reflect the console's. Kept for reference only.
+
+The weights came from the console benchmark (`make` the bench ROM, as in
 `hardware.md`). Run it in ares with `ARES_RDP_COST=1 … --until "BENCH done"`,
 then `tools/rdp_cost_fit.py LOG tools/ares/console-bench-2026-12-15.csv`
 fits them to the console's "RDP busy" rows and prints the `ARES_RDP_COEF`
