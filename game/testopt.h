@@ -10,6 +10,7 @@
  *   no_sky=1, no_zbuf=1, no_hud=1, no_textures=1, no_scenery=1, no_objects=1, half_screen=1
  *              the report's toggles, at boot
  *   one_texture=N  no texels loaded after the first: 1 everywhere, 2 the scenery only, 3 the objects only
+ *   no_anim=1  the moving scenery (the frame-counter animations) left out, as the benchmark's "no anim" row
  *   settings=0 no settings screen at boot (an emulator run has no pad to press START)
  *   weather=N  the settings screen's weather, over what the EEPROM holds: 0 normal, 1 night, 2 snow, 3 rain
  *              (with course: a race in it) */

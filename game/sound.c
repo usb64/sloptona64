@@ -28,6 +28,7 @@
 #define FX_PAIRS 7
 #define ENGINE_CH (2 + 2 * FX_PAIRS)
 #define ENGINE_LAYERS 10
+#define RAIN_CH (ENGINE_CH + ENGINE_LAYERS)   /* the rain weather's loop (sound_rain) */
 
 /* The engine (engine.eng): per layer its sample in the cartridge and its rows of rate and gains. */
 typedef struct { float hz; uint8_t left, right; uint16_t pad; } engine_row_t;
@@ -177,10 +178,11 @@ void sound_init(void) {
     debugf("SOUND off\n"); return;   /* no audio at all: to measure what sound costs (GAMEFLAGS=-DSOUND_OFF) */
 #endif
     audio_init(SOUND_RATE, 4);
-    mixer_init(ENGINE_CH + ENGINE_LAYERS);
+    mixer_init(RAIN_CH + 1);
     wav64_init_compression(2);
     /* The recordings are at this rate (tools/soundtest_assets.py resamples them): played as they are. */
     for (int ch = 0; ch < 2 + 2 * FX_PAIRS; ++ch) mixer_ch_set_limits(ch, 16, SOUND_ASSET_RATE, 0);
+    mixer_ch_set_limits(RAIN_CH, 16, SOUND_ASSET_RATE, 0);
     mixer_set_vol(0.8f);
     engine_load();
     /* The effects the index lists: sfx/eCCCCCC.wav64, CCCCCC the command. */
@@ -246,6 +248,22 @@ static void play_music(unsigned track, int loops) {
 }
 
 void sound_music_ulc(int on) { music_ulc = on; }
+
+/* The rain weather's loop (tools/rain_sound.py: synthesized, about 72 KB), resident: VADPCM decoded in place by the
+ * RSP, nothing streamed. Loaded on first use, kept. */
+void sound_rain(int on) {
+#ifndef SOUND_OFF
+    static wav64_t *rain;
+    if (!on) { mixer_ch_stop(RAIN_CH); return; }
+    if (!rain && !(rain = wav64_load("rom:/rain.wav64", &(wav64_loadparms_t){ .streaming_mode = WAV64_STREAMING_NONE })))
+        return;
+    wav64_set_loop(rain, true);
+    if (!mixer_ch_playing(RAIN_CH)) wav64_play(rain, RAIN_CH);
+    mixer_ch_set_vol(RAIN_CH, 0.30f, 0.30f);
+#else
+    (void)on;
+#endif
+}
 
 static void play_effect(uint32_t command, float volume) {
     if (muted & SOUND_MUTE_EFFECTS) return;

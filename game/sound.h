@@ -22,4 +22,6 @@ void sound_mute(unsigned parts);
 void sound_music_ulc(int on);
 /* Night: the music with an echo (a second, delayed stream on the music's free channel), from the next piece. */
 void sound_music_echo(int on);
+/* Rain: its loop on a channel of its own, under the music, until sound_rain(0). */
+void sound_rain(int on);
 #endif

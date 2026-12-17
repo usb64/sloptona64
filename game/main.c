@@ -431,6 +431,7 @@ static void run_race(int course, int watch, unsigned transmission) {
     render_set_weather(settings.weather);   /* before the cars and the course load: their colours are made then */
     race_set_lights(settings.weather == RENDER_NIGHT);
     sound_music_echo(settings.weather == RENDER_NIGHT);
+    sound_rain(settings.weather == RENDER_RAIN);
     render_actors("rom:/cars.act");
     {
         char scene[32], sky[32];
@@ -797,6 +798,7 @@ static int run_attract(void) {
     render_set_weather(RENDER_CLEAR);   /* the attract as the arcade shows it */
     race_set_lights(0);
     sound_music_echo(0);
+    sound_rain(0);
     render_actors(act);
     render_course(scene, sky);
     attract_course = attract_next[course];
@@ -1001,6 +1003,7 @@ static void bench_race(unsigned slot) {
     render_set_weather(slot == 5 ? RENDER_NIGHT : slot == 6 ? RENDER_SNOW : slot == 7 ? RENDER_RAIN : RENDER_CLEAR);   /* before the course loads */
     race_set_lights(slot == 5);
     sound_music_echo(slot == 5);
+    sound_rain(slot == 7);
     render_course("rom:/course0.scn", "rom:/sky0.sky");
     if (!race_start("rom:", 0, 0)) { debugf("BENCH race start failed\n"); return; }
     const unsigned dry0 = sound_underruns;
@@ -1057,6 +1060,7 @@ static void bench_race(unsigned slot) {
     sound_mute(0);
     sound_music_ulc(0);
     sound_music_echo(0);
+    sound_rain(0);
     race_set_lights(0);
     debugf("BENCH race %s: frame %.1f ms, sim %.2f ms a tick, sound %.1f ms, objects %.2f ms, dry %u, dropped %u "
            "(%lu frames)\n", bench_race_names[slot], r->frame_ms, r->sim_ms, r->sound_ms, r->obj_ms, r->dry, r->dropped,
@@ -1164,6 +1168,7 @@ int main(void) {
     freeze_at = testopt("freeze", 0);
     report_on = testopt("report", 0);
     no_hud = testopt("no_hud", 0);
+    if (testopt("no_anim", 0)) race_set_clock(0);   /* the moving scenery left out (as the benchmark's row) */
     options.cull = (uint8_t)testopt("cull", 0);
     options.no_sky = (uint8_t)testopt("no_sky", 0);
     options.no_zbuf = (uint8_t)testopt("no_zbuf", 0);

@@ -18,7 +18,7 @@
 - [ ] **Snow.** The grass, trees and ground white, the road and walls frosted, a grey sky the windows reflect, flakes
       falling past the camera. Too much white, too little, or flakes too sparse or too thick?
 - [ ] **Rain.** Darker wet scenery, a grey sky, rain streaks, and fog in the distance (far scenery and cars fade into
-      the sky). Is the fog too strong or too weak?
+      the sky), and the sound of rain under the music. Is the fog too strong or too weak, the rain too loud or too quiet?
 - [ ] Frame rate in snow and rain against normal.
 - [ ] **Night race.** Darker scenery and cars with a blue tint, a dark sky with no clouds and a moon (on Beginner,
       ahead and left at the start). Each car's headlights light the road ahead of it.
