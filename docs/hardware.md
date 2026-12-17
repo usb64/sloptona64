@@ -119,7 +119,8 @@ streaks and fog sheets). The last line, `sim: exact AI X near AI Y fr Z`: the
 simulation's ms a tick with every opponent stepped every tick (the arcade's way:
 what the far cars' coasting, plan row 29, saves) and with the near tier added
 (plan row 46: cars from 6 profiles ahead or 3 behind step fully one tick in 2),
-against the `race` line's `sim`; Z is the near tier's frame.
+against the `race` line's `sim`. `full tex fr` (the same line): the race's frame with the
+scenery's textures at full size (plan row 47: the game now halves them), against the `race` line's `fr`.
 The benchmark takes about 8 minutes. **One
 photo of the table** is all it needs.
 

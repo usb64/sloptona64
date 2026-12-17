@@ -34,7 +34,9 @@ enum { BATCH_ONE_SIDED = 1 };
 #endif
 
 enum { MAT_TEXTURED = 1, MAT_CUTOUT = 2, MAT_WRAP_S = 4, MAT_WRAP_T = 8, MAT_MIRROR_S = 16, MAT_MIRROR_T = 32,
-       MAT_GLASS = 64 /* the actors' screen-checker faces: half alpha, depth not written */ };
+       MAT_GLASS = 64 /* the actors' screen-checker faces: half alpha, depth not written */,
+       MAT_HALF_S = 128, MAT_HALF_T = 256 /* the scenery's texels halved along s or t at load (render_set_small_textures):
+                                             that coordinate shifted down 1 */ };
 /* Batch kinds (convert_cells.py): static, and static decals (faces on other
  * faces: drawn after their chunk's other batches, in decal depth mode); 1 was
  * the specular faces lit per frame, now baked; glass (the arcade's half-coverage
@@ -167,6 +169,7 @@ static int chunk_visible(const uint8_t *chunk, const float m[12], float f, float
  * colours) under snow, greys (the road, concrete) frosted. Rain: the scenery darker, wet; the cars as they are.
  * The sky's cloud rows give way to a gradient (draw_sky), which the cars' windows reflect. */
 static int weather, night;
+static int small_tex = 1;   /* the scenery's 64-texel textures halved along one axis at load (plan row 47) */
 static const uint8_t NIGHT[3] = { 72, 84, 122 }, NIGHT_SKY[3] = { 26, 34, 74 }, RAIN[3] = { 176, 180, 190 };
 static const uint8_t SNOW_WHITE[3] = { 236, 240, 246 };
 /* Per weather (RENDER_CLEAR..RENDER_RAIN): the sky's gradient, its top and its horizon, and the windows' reflection
@@ -492,8 +495,8 @@ static int heap_has(uint32_t bytes) {
 static void set_render_tile(const mat_rec_t *m, int palette) {
     rdpq_set_tile(TILE0, FMT_CI4, 0, ((m->w / 2) + 7) & ~7, &(rdpq_tileparms_t){
         .palette = palette,
-        .s = { .mirror = (m->flags & MAT_MIRROR_S) != 0, .mask = __builtin_ctz(m->w) },
-        .t = { .mirror = (m->flags & MAT_MIRROR_T) != 0, .mask = __builtin_ctz(m->h) } });
+        .s = { .mirror = (m->flags & MAT_MIRROR_S) != 0, .mask = __builtin_ctz(m->w), .shift = (m->flags & MAT_HALF_S) ? 1 : 0 },
+        .t = { .mirror = (m->flags & MAT_MIRROR_T) != 0, .mask = __builtin_ctz(m->h), .shift = (m->flags & MAT_HALF_T) ? 1 : 0 } });
 }
 
 /* Material m, with palette `pal` (textured) from the palettes up to `pal_end`. */
@@ -546,8 +549,8 @@ static void use_material(draw_state_t *st, const mat_rec_t *mp, int modulate, co
      * every texture repeats. */
     const rdpq_texparms_t parms = {
         .palette = (int)(pal - st->bank) / 16,
-        .s = { .repeats = REPEAT_INFINITE, .mirror = (m.flags & MAT_MIRROR_S) != 0 },
-        .t = { .repeats = REPEAT_INFINITE, .mirror = (m.flags & MAT_MIRROR_T) != 0 },
+        .s = { .repeats = REPEAT_INFINITE, .mirror = (m.flags & MAT_MIRROR_S) != 0, .scale_log = (m.flags & MAT_HALF_S) ? 1 : 0 },
+        .t = { .repeats = REPEAT_INFINITE, .mirror = (m.flags & MAT_MIRROR_T) != 0, .scale_log = (m.flags & MAT_HALF_T) ? 1 : 0 },
     };
     if (st->material != m.texels && !(ONE_TEX_OBJECTS && one_loaded)) {
         one_loaded = ONE_TEX_OBJECTS;
@@ -634,13 +637,17 @@ static void use_set(draw_state_t *st, unsigned s, const uint16_t *pals) {
             tmem += pitch * m.h;
             surface_t surf = surface_make_linear((void *)m.texels, FMT_CI4, m.w, m.h);
             rdpq_tex_upload(TILE0 + i, &surf, &(rdpq_texparms_t){ .tmem_addr = addr[i], .palette = (int)i,
-                .s = { .repeats = REPEAT_INFINITE, .mirror = (m.flags & MAT_MIRROR_S) != 0 },
-                .t = { .repeats = REPEAT_INFINITE, .mirror = (m.flags & MAT_MIRROR_T) != 0 } });
+                .s = { .repeats = REPEAT_INFINITE, .mirror = (m.flags & MAT_MIRROR_S) != 0,
+                       .scale_log = (m.flags & MAT_HALF_S) ? 1 : 0 },
+                .t = { .repeats = REPEAT_INFINITE, .mirror = (m.flags & MAT_MIRROR_T) != 0,
+                       .scale_log = (m.flags & MAT_HALF_T) ? 1 : 0 } });
         } else {
             addr[i] = at;
             rdpq_set_tile(TILE0 + i, FMT_CI4, at, pitch, &(rdpq_tileparms_t){ .palette = (int)i,
-                .s = { .mirror = (m.flags & MAT_MIRROR_S) != 0, .mask = __builtin_ctz(m.w) },
-                .t = { .mirror = (m.flags & MAT_MIRROR_T) != 0, .mask = __builtin_ctz(m.h) } });
+                .s = { .mirror = (m.flags & MAT_MIRROR_S) != 0, .mask = __builtin_ctz(m.w),
+                       .shift = (m.flags & MAT_HALF_S) ? 1 : 0 },
+                .t = { .mirror = (m.flags & MAT_MIRROR_T) != 0, .mask = __builtin_ctz(m.h),
+                       .shift = (m.flags & MAT_HALF_T) ? 1 : 0 } });
             rdpq_set_tile_size(TILE0 + i, 0, 0, m.w, m.h);
         }
     }
@@ -649,6 +656,85 @@ static void use_set(draw_state_t *st, unsigned s, const uint16_t *pals) {
 /* A scenery material's texture load, recorded once: its texels into TMEM 0
  * (through TILE1: use_material sets TILE0, the one drawn with). No mode
  * change: alpha compare stays on (render_begin). */
+/* The scenery's 64-texel textures halved along one axis, in place in the scene file at load (plan row 47: half the
+ * texture loads, blurrier close up). Each new texel stands for a pair: the palette index whose light level is nearest
+ * the pair's mean (a material's 16 indices are levels of one colour ramp: palette()); a cutout's see-through index
+ * only where the pair's first texel has it. The axis is the one whose pairs differ least, so thin lines survive (the
+ * road's lane marks run along t: halving across lost them). The material's size halves and MAT_HALF_S or MAT_HALF_T
+ * shifts that coordinate down by one, so its texture coordinates stay as they are. Shared texels are halved once. */
+static void halve_textures(uint32_t nmat) {
+    const uint8_t **done = malloc((nmat ? nmat : 1) * sizeof *done);
+    uint16_t *done_flag = malloc((nmat ? nmat : 1) * sizeof *done_flag);
+    unsigned ndone = 0;
+    for (uint32_t i = 0; i < nmat; ++i) {
+        uint8_t *p = (uint8_t *)mat_table + i * 16;
+        const mat_rec_t m = mat_read(mat_table, blob, i);
+        if (!(m.flags & MAT_TEXTURED) || (m.w < 64 && m.h < 64)) continue;
+        unsigned k = 0;
+        while (k < ndone && done[k] != m.texels) ++k;
+        uint8_t *t = (uint8_t *)m.texels;
+        const unsigned pitch = m.w / 2;
+        const uint8_t *lumas = m.ramps + 192;
+#define TEXEL(x, y) ((t[(y) * pitch + (x) / 2] >> (((x) & 1) ? 0 : 4)) & 15)
+        if (k == ndone) {   /* not yet halved: choose the axis, then halve */
+            uint32_t err_s = UINT32_MAX, err_t = UINT32_MAX;
+            if (m.w >= 64) {
+                err_s = 0;
+                for (unsigned y = 0; y < m.h; ++y)
+                    for (unsigned x = 0; x < m.w; x += 2) err_s += abs((int)lumas[TEXEL(x, y)] - (int)lumas[TEXEL(x + 1, y)]);
+            }
+            if (m.h >= 64) {
+                err_t = 0;
+                for (unsigned y = 0; y < m.h; y += 2)
+                    for (unsigned x = 0; x < m.w; ++x) err_t += abs((int)lumas[TEXEL(x, y)] - (int)lumas[TEXEL(x, y + 1)]);
+            }
+            const int along_s = err_s <= err_t;
+            uint8_t pick[256];
+            for (unsigned a = 0; a < 16; ++a)
+                for (unsigned b = 0; b < 16; ++b) {
+                    unsigned best = a;
+                    if (!((m.flags & MAT_CUTOUT) && (a == 15 || b == 15))) {
+                        const int want = (lumas[a] + lumas[b] + 1) / 2;
+                        int err = 1 << 30;
+                        for (unsigned n = 0; n < 16; ++n) {
+                            if ((m.flags & MAT_CUTOUT) && n == 15) continue;
+                            const int e = abs((int)lumas[n] - want);
+                            if (e < err) { err = e; best = n; }
+                        }
+                    }
+                    pick[a * 16 + b] = (uint8_t)best;
+                }
+            /* CI4, high nibble first. Across: row r's new bytes at r * pitch / 2; along: new row r from rows 2r and
+             * 2r + 1, at r * pitch. Either way each byte written lies at or behind every byte still to be read. */
+            if (along_s) {
+                for (unsigned y = 0; y < m.h; ++y)
+                    for (unsigned j = 0; j < m.w / 4; ++j) {
+                        const unsigned x = 4 * j;
+                        t[y * (pitch / 2) + j] = (uint8_t)(pick[TEXEL(x, y) * 16 + TEXEL(x + 1, y)] << 4 |
+                                                           pick[TEXEL(x + 2, y) * 16 + TEXEL(x + 3, y)]);
+                    }
+            } else {
+                for (unsigned y = 0; y < m.h / 2; ++y)
+                    for (unsigned j = 0; j < pitch; ++j) {
+                        const unsigned x = 2 * j;
+                        t[y * pitch + j] = (uint8_t)(pick[TEXEL(x, 2 * y) * 16 + TEXEL(x, 2 * y + 1)] << 4 |
+                                                     pick[TEXEL(x + 1, 2 * y) * 16 + TEXEL(x + 1, 2 * y + 1)]);
+                    }
+            }
+            data_cache_hit_writeback(t, m.h * pitch);
+            done[ndone] = m.texels;
+            done_flag[ndone++] = along_s ? MAT_HALF_S : MAT_HALF_T;
+        }
+#undef TEXEL
+        const uint16_t half = done_flag[k], flags = (uint16_t)(m.flags | half);
+        const uint16_t w = half == MAT_HALF_S ? m.w / 2 : m.w, h = half == MAT_HALF_T ? m.h / 2 : m.h;
+        p[0] = (uint8_t)(w >> 8); p[1] = (uint8_t)w; p[2] = (uint8_t)(h >> 8); p[3] = (uint8_t)h;
+        p[4] = (uint8_t)(flags >> 8); p[5] = (uint8_t)flags;
+    }
+    free(done);
+    free(done_flag);
+}
+
 static rspq_block_t *texture_block(const mat_rec_t *m) {
     rspq_block_begin();
     surface_t s = surface_make_linear((void *)m->texels, FMT_CI4, m->w, m->h);
@@ -1900,6 +1986,8 @@ static void unload_course(void) {
     free(sky.file); sky.file = NULL;
 }
 
+void render_set_small_textures(int on) { small_tex = on; }
+
 void render_set_weather(int w) {
     if (w == weather) return;
     rspq_wait();
@@ -1962,6 +2050,7 @@ void render_course(const char *scene, const char *sky_name) {
             snow_rgb(c);
             static_palettes[i] = rgb_5551(c, static_palettes[i]);
         }
+    if (small_tex) halve_textures(nmat);
     /* Texture loads first: the chunk blocks run them. */
     rspq_block_t **texs = calloc(nmat, sizeof *texs);
     for (uint32_t i = 0; i < nmat; ++i) {

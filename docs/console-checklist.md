@@ -13,13 +13,15 @@
       `night` line (the race with headlights and the music's echo), and `snow` and `rain` lines. The `half scr` row is now
       `no submit` (the cars prepared but not drawn: it splits their cost).
 
-- [ ] New on the table's last line: `sim: exact AI X near AI Y`: the simulation's time a tick with every car
-      stepped every tick, and with nearer cars taking turns (plan row 46). Both are compared with the `race` line's
-      `sim`.
+- [ ] New on the table's last line: `sim exact X near Y; full tex fr Z`: the simulation's time a tick with every
+      car stepped every tick, and with nearer cars taking turns (plan row 46), against the `race` line's `sim`; and the
+      race's frame with the scenery's textures at full size (the game now halves them), against the `race` line's `fr`.
 
 ## 2. In the game (`sloptona64-usa.z64`)
 - [ ] **Beginner's start (new).** During the rolling start the camera circles your car once, rising and drawing
       back mid-turn, then settles behind it as the race starts. Does the car stay in view, and is the handover smooth?
+- [ ] **Smaller scenery textures (new).** The road, walls, rock and trees use textures half the size. Anything that
+      now looks wrong or too blurry? Say which course and where.
 - [ ] **Two crashes fixed.** A sound effect could stop the game early in a race ("cannot play stereo waveform"), and a
       long race could run out of memory ("Out of memory" in rdpq). If you saw either, it should be gone.
 - [ ] **Settings screen.** At power-on: SETTINGS, WEATHER NORMAL (blinking), PUSH START. Left and right (or A)
@@ -36,7 +38,7 @@
 - [ ] Your impression of the frame rate at night against day.
 
 ## 2b. From the last batch, not yet answered
-- [ ] **Start smoke (new).** On Advanced and Expert, hold the accelerator through the countdown: at GO
+- [x] **Start smoke: works (the user, 17 December).** On Advanced and Expert, hold the accelerator through the countdown: at GO
       the rear wheels should smoke for about a second. Does it look right (amount, how long, see-through)?
 - [ ] **Start screech.** At the same moment: do you hear the tyres screech? The arcade sends the same
       skid sound every third of a second while the wheels spin, and the port now sends it as the arcade
