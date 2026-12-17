@@ -83,6 +83,13 @@ conversion and the game at that rate:
 `SOUND_RATE=22050 make build/soundtest/filesystem/index.txt`, then
 `make game GAMEFLAGS=-DSOUND_RATE=22050`.
 
+### Snow's Santa voices (optional)
+
+In snow, the game replaces the announcer with Santa's "ho ho ho"s, and a crash that flips the player's car plays
+"merry Christmas". The recordings are the user's own downloads. They stay out of git, under `assets/santa/` (ignored):
+`hohoho.mp3`, a 32 s run of "ho ho ho"s, and `merry.mp3`, "ho ho ho, merry Christmas". `make game` cuts them into
+clips with `tools/santa_sounds.py` (needs ffmpeg), into `santa/` in the ROM. Without them the announcer stays in snow too.
+
 ## Scene
 
 The renderer's data come from upstream's `m2segment`, built with clang and

@@ -709,6 +709,7 @@ void race_status(race_status_t *s) {
     s->speed_index = car->speed_index;
     s->remaining = race.award.remaining;
     s->intro = race.course == 0 && race.start_stage >= 0 && race.start_stage < 2;
+    s->crash = race.cars[0].car.camera_mode == 1 && !race.cars[0].car.camera_transition;
 }
 
 void race_result(race_result_t *r) {

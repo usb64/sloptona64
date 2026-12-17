@@ -20,6 +20,7 @@ typedef struct {
     int32_t speed_index;
     unsigned phase, rank, lap, laps;
     int intro;              /* Beginner's rolling start before its view reset (nm_race_start_sequence's stage 2) */
+    int crash;              /* the player's crash camera (5c14: a crash that flips the car), as long as it shows */
 } race_status_t;
 
 /* Load course `course`'s packs from `root` and start a race (0: automatic), stopping any race before. */

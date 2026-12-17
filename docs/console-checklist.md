@@ -20,6 +20,10 @@
 ## 2. In the game (`sloptona64-usa.z64`)
 - [ ] **Beginner's start (new).** During the rolling start the camera circles your car once, rising and drawing
       back mid-turn, then settles behind it as the race starts. Does the car stay in view, and is the handover smooth?
+- [ ] **Snow: Santa (new).** In snow the announcer is replaced by "ho ho ho"s (a single "ho" for 3, 2, 1). Flip
+      your car in a big crash: "merry Christmas", loud, with the music ducked. Other weathers keep the announcer.
+- [ ] **Beginner's start camera (changed).** Now as in your recording: high behind the car, dropping in, then a close,
+      low turn round it, back behind at "3".
 - [ ] **Smaller scenery textures (new).** The road, walls, rock and trees use textures half the size. Anything that
       now looks wrong or too blurry? Say which course and where.
 - [ ] **Two crashes fixed.** A sound effect could stop the game early in a race ("cannot play stereo waveform"), and a

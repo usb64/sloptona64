@@ -534,6 +534,7 @@ static void run_race(int course, int watch, unsigned transmission) {
     race_set_lights(settings.weather == RENDER_NIGHT);
     sound_music_echo(settings.weather == RENDER_NIGHT);
     sound_rain(settings.weather == RENDER_RAIN);
+    sound_santa(settings.weather == RENDER_SNOW);
     render_actors("rom:/cars.act");
     {
         char scene[32], sky[32];
@@ -769,6 +770,11 @@ static void run_race(int course, int watch, unsigned transmission) {
             if (s.ticks < 2) lap_seen = s.lap;
             if (s.lap != lap_seen) { debugf("GAME lap %u at tick %lu\n", s.lap, (unsigned long)s.ticks); lap_seen = s.lap; }
         }
+        {   /* snow: Santa's "merry Christmas" as the player's crash camera starts */
+            static int crashed;
+            if (s.crash && !crashed) { debugf("GAME crash camera at tick %lu\n", (unsigned long)s.ticks); sound_santa_crash(); }
+            crashed = s.crash;
+        }
         report.cells_drawn = render_cells_drawn();
         const uint64_t r0 = get_ticks();
         overlay(&report);
@@ -907,6 +913,7 @@ static int run_attract(void) {
     race_set_lights(0);
     sound_music_echo(0);
     sound_rain(0);
+    sound_santa(0);
     render_actors(act);
     render_course(scene, sky);
     attract_course = attract_next[course];
@@ -1334,6 +1341,7 @@ int main(void) {
 #ifdef GAME_RESULTS_HOLD
             results_hold = 1;
 #endif
+            sound_santa(settings.weather == RENDER_SNOW);   /* the select's calls too */
             if (!select_run(&course, &transmission)) continue;
             run_race((int)course, 0, transmission);
             attract_course = course;   /* the attract goes on from the course raced, as the arcade's */
