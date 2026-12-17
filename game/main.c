@@ -934,12 +934,13 @@ static const struct { int course, script, accel; uint32_t tick; } bench_stops[] 
 };
 static const char *const bench_stop_names[] = { "Bgrd", "Blap", "Egrd", "E700", "Agrd" };
 #define BENCH_STOPS (sizeof bench_stops / sizeof bench_stops[0])
-static const char *const bench_names[] = { "base", "half scr", "no anim", "no objs" };
+static const char *const bench_names[] = { "base", "no submit", "no anim", "no objs" };
 #define BENCH_OPTS (sizeof bench_names / sizeof bench_names[0])
 static render_options_t bench_option(unsigned i) {
     render_options_t o = { 0 };
     switch (i) {   /* "cull all" (#24 at most) was dropped for the sound split's line: answered on the console, §0 */
-    case 1: o.half_screen = 1; break;                /* #25: half the pixels */
+    case 1: o.no_submit = 1; break;                  /* the objects prepared, not sent: plan row 45 ("half scr",
+                                                      * answered on the console, §0, made room for it) */
     case 2: break;                                   /* the moving scenery left out (race_set_clock, bench_measure) */
     case 3: o.no_objects = 1; break;                 /* every object: #28 at most */
     }

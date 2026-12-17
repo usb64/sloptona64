@@ -10,7 +10,8 @@
 ## 1. Benchmark: one photo
 - [ ] **One photo of the final table.** New since the last one: the race music is VADPCM and the frequent effects
       play from RAM (the `race` and `sound` lines should drop), a `ULC music` line (the old codec, to compare) and a
-      `night` line (the race with headlights and the music's echo), and `snow` and `rain` lines.
+      `night` line (the race with headlights and the music's echo), and `snow` and `rain` lines. The `half scr` row is now
+      `no submit` (the cars prepared but not drawn: it splits their cost).
 
 ## 2. In the game (`sloptona64-usa.z64`)
 - [ ] **Settings screen.** At power-on: SETTINGS, WEATHER NORMAL (blinking), PUSH START. Left and right (or A)

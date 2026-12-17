@@ -88,12 +88,15 @@ and ends on one table, four blocks of option by place:
 | CPU ms | building and submitting the frame, its waits left out |
 | wait ms | the CPU's waits: for a free framebuffer, or for the RDP to finish a frame it needs back |
 
-The options: base (the game as it is), half scr (half the pixels: what a
-lower 3D resolution could save), no anim (the moving scenery, the frame-counter
+The options: base (the game as it is), no submit (the cars and props lit,
+coloured and placed as usual but not sent to the RSP: base less no submit is
+what sending them costs, the RSP's and RDP's work and the CPU blocked on a full
+queue; no submit less no objs is the CPU's own work on them), no anim (the moving scenery, the frame-counter
 animations of Advanced and Expert, left out: what they cost), no objs (every
 object left out: what simpler cars could save at most). (`cull all`, every
 face culled from behind, was dropped on 17 December to make room for the
-sound split: the console answered it on 16 December, plan §0.) Where frame ms is well
+sound split: the console answered it on 16 December, plan §0; `half scr`, half
+the pixels, on 17 December for `no submit`: it saved 4 to 5 ms.) Where frame ms is well
 above both RDP and CPU, the two are waiting for each other (plan #27): wait ms
 says how much of it the CPU spends waiting.
 

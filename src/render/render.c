@@ -2147,7 +2147,7 @@ void render_begin(const render_frame_t *f) {
     /* The objects: per object a matrix and its recorded block, run directly
      * (blocks called from a block being recorded cost rdpq a new buffer each). */
     if (f->pool_count && !opt.no_scenery) submit_pools(f, m, eye, frame_count % POOL_RING);
-    if (!opt.no_objects) {
+    if (!opt.no_objects && !opt.no_submit) {
         submit_objects(frame_count);
         counts.objects = f->object_count;
     }

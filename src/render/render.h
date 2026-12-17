@@ -87,6 +87,9 @@ typedef struct {
                                  * loads cost (the most grouping them could save; the picture is wrong on purpose).
                                  * 1: everything, 2: the scenery only, 3: the objects only */
     uint8_t half_screen;        /* draw only the left 160 columns: what pixel fill costs */
+    uint8_t no_submit;          /* objects prepared (lit, coloured, their matrices) but not sent to the RSP: what
+                                 * sending them costs (the RSP, the RDP, the CPU blocked on a full queue) apart from
+                                 * the CPU's own work on them */
     uint8_t cull;               /* objects: the faces turned away are not drawn */
     uint8_t cull_scenery;       /* every scenery face culled from behind, two-sided ones too (the benchmark: what
                                  * #24 could save at most; two-sided faces seen from behind go missing) */
