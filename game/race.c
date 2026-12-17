@@ -598,6 +598,34 @@ static unsigned crew_parts(const uint16_t *catalog, unsigned catalog_count, rend
     return n;
 }
 
+/* Night: each car's headlights on the road ahead, in its shadow's frame (the ground under it), the cars nearer
+ * than GAME_POOL_DEPTH only (a pool farther is a few pixels the RDP still blends). */
+#ifndef GAME_POOL_DEPTH
+#define GAME_POOL_DEPTH 120.0f
+#endif
+#ifndef GAME_POOL_FORWARD
+#define GAME_POOL_FORWARD 1     /* the shadow frame's +z ahead of the car (-1: behind) */
+#endif
+enum { RACE_POOLS = 16 };
+static render_pool_t pools[RACE_POOLS];
+static int lights_on;
+void race_set_lights(int on) { lights_on = on; }
+
+static unsigned light_pools(const float view[12]) {
+    unsigned n = 0;
+    for (unsigned i = 0; lights_on && i < race.count && n < RACE_POOLS; ++i) {
+        if (i && !presentation.detail_level[i]) continue;
+        const nm_player_t *car = &race.cars[i].car;
+        float part[12];
+        if (!nm_intro_shadow_pose(math, car, part)) continue;   /* the player's too: its part 1 is not its shadow */
+        for (int a = 6; a < 9 && GAME_POOL_FORWARD < 0; ++a) part[a] = -part[a];
+        float *M = pools[n].matrix;
+        if (!nm_pose_compose(view, part, M) || M[11] < -20.0f || M[11] > GAME_POOL_DEPTH) continue;
+        pools[n++].kind = RENDER_POOL_HEADLIGHTS;
+    }
+    return n;
+}
+
 void race_frame(render_frame_t *f, const uint16_t *catalog, unsigned catalog_count, render_object_t *objects,
                 unsigned room) {
     memcpy(f->view, presentation.view, sizeof f->view);
@@ -624,6 +652,8 @@ void race_frame(render_frame_t *f, const uint16_t *catalog, unsigned catalog_cou
     f->object_count = world_parts(f->cells, catalog, catalog_count, objects, f->object_count, room);
     f->object_count = crew_parts(catalog, catalog_count, objects, f->object_count, room);
     f->object_count = clock_parts(catalog, catalog_count, objects, f->object_count, room);
+    f->pools = pools;
+    f->pool_count = light_pools(presentation.view);
 }
 
 /* The player's car body's place in the world (the free camera turns about it); 0 before a race. */

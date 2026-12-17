@@ -80,7 +80,23 @@ Music: **ULC quality 85** (`ULC_QUALITY`; 70 was used until December 2026: the s
 The music is mono (`--wav-mono`, the user's choice for speed: half the decoding;
 21 to 10 MB); effects and the engine keep their stereo placement.
 Effects: VADPCM, the cheapest to decode (about 8.5 MB), mono where the
-recording is. Cartridge total for audio: about 26 MB (32 kHz; below).
+recording is. Cartridge total for audio: about 35 MB (32 kHz; below).
+
+**Since 17 December the four race pieces (t03-t06, the looping ones) are
+VADPCM**, the rest of the music ULC (plan row 41). On the console the race
+spent 11.0 ms a frame on the music (benchmark, ULC): ULC unpacks its bitstream
+on the CPU and runs its transform as a high-priority RSP job the CPU waits
+for, where the mixer decodes VADPCM itself. The race pieces grow from 14.6 to
+23.1 MB (the ROM to 59.9 MB; the user's flash cart takes 64 MB; all the music
+as VADPCM, about 35 MB, would not fit). `u03.wav64`, the first minute of t03 as
+ULC, is the benchmark's comparison.
+
+The race's eleven most frequent kit notes (the arcade's sound log of the
+scripted Beginner race: tyre skids, scrapes, bumps; about 210 KB) are loaded
+resident at start-up (`WAV64_STREAMING_NONE`: VADPCM stays compressed in RAM
+and the mixer decodes it in place, each channel with its own decoder state):
+playing them streams nothing from the cartridge. The console's race spent 8.7
+ms a frame on the effects, streamed.
 
 ## Why not emulate the chips live
 

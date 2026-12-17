@@ -1,17 +1,27 @@
 # Console checklist
 
-## This batch (built from `dev`, December 17, fourth session): two ROMs
+## This batch (built from `dev`, December 17, fifth session): two ROMs
 
 | ROM | What |
 |---|---|
 | `sloptona64-bench-usa.z64` | The benchmark: boots straight into it, about six minutes, ends on one table |
-| `sloptona64-usa.z64` | The game |
+| `sloptona64-usa.z64` | The game: now opens on a settings screen (NIGHT) |
 
 ## 1. Benchmark: one photo
-- [x] Received 17 December (plan §0): the race is CPU-bound by the simulation and the sound; the per-normal lighting
-      was slower and is removed. The next benchmark ROM comes with the next batch.
+- [ ] **One photo of the final table.** New since the last one: the race music is VADPCM and the frequent effects
+      play from RAM (the `race` and `sound` lines should drop), a `ULC music` line (the old codec, to compare) and a
+      `night` line (the race with headlights and the music's echo).
 
 ## 2. In the game (`sloptona64-usa.z64`)
+- [ ] **Settings screen.** At power-on: SETTINGS, NIGHT OFF (blinking), PUSH START. Left, right or A flips it;
+      START goes on to the attract. Turned on, it should still be on after a power cycle (it is saved).
+- [ ] **Night race.** Darker scenery and cars with a blue tint, a dark sky with no clouds and a moon (on Beginner,
+      ahead and left at the start). Each car's headlights light the road ahead of it.
+- [ ] **Echo.** At night the race music has a quiet echo, leaning right. Too strong, too weak, or fine?
+- [ ] **Sound.** Any crackle, missing or cut-off skids, scrapes or bumps (these now play from RAM)?
+- [ ] Your impression of the frame rate at night against day.
+
+## 2b. From the last batch, not yet answered
 - [ ] **Start smoke (new).** On Advanced and Expert, hold the accelerator through the countdown: at GO
       the rear wheels should smoke for about a second. Does it look right (amount, how long, see-through)?
 - [ ] **Start screech.** At the same moment: do you hear the tyres screech? The arcade sends the same

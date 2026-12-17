@@ -18,4 +18,8 @@ void sound_engine_off(void);
 /* The benchmark's sound split: SOUND_MUTE_EFFECTS, SOUND_MUTE_ENGINE left silent (not mixed) until set to 0. */
 enum { SOUND_MUTE_EFFECTS = 1, SOUND_MUTE_ENGINE = 2 };
 void sound_mute(unsigned parts);
+/* The benchmark's codec comparison: the race piece t03 from its ULC copy (u03, its first minute) instead of VADPCM. */
+void sound_music_ulc(int on);
+/* Night: the music with an echo (a second, delayed stream on the music's free channel), from the next piece. */
+void sound_music_echo(int on);
 #endif

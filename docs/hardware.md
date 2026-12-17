@@ -107,7 +107,11 @@ dropped. The last line, `sound W: music X fx Y engine Z`: the same race three
 more times, without the music, without the effects, without the engine. W is
 the race's sound time a frame (ms); X, Y and Z what each part costs (W less the
 sound's time without it; they overlap, and a small negative number is noise).
-The benchmark takes about 5 minutes. **One
+`ULC music`: the race again with its piece from a ULC copy (the codec the music
+used before plan row 41) instead of VADPCM: its frame, sound time, dry and
+dropped against the `race` line. `night`: the race at night (plan row 42: the
+headlight pools and the music's echo), frame, objects, sound, dry, dropped.
+The benchmark takes about 6 minutes. **One
 photo of the table** is all it needs.
 
 ## 5. The CPU profile: where the frame's time goes, in one photo

@@ -9,7 +9,8 @@
  *   cull=N     the report's car culling at boot
  *   no_sky=1, no_zbuf=1, no_hud=1, no_textures=1, no_scenery=1, no_objects=1, half_screen=1
  *              the report's toggles, at boot
- *   one_texture=N  no texels loaded after the first: 1 everywhere, 2 the scenery only, 3 the objects only */
+ *   one_texture=N  no texels loaded after the first: 1 everywhere, 2 the scenery only, 3 the objects only
+ *   night=N    the settings screen's night switch, over what the EEPROM holds (with course: a night race) */
 void testopt_load(void);
 /* The switch's value, or fallback when the ROM does not set it. */
 int testopt(const char *name, int fallback);

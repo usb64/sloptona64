@@ -1,0 +1,88 @@
+/* The settings screen: game/game_settings.h. The course select's art (select.t2d) darkened behind the arcade's
+ * characters (the attract layer's atlas); one row a setting, from the table below. */
+#include <libdragon.h>
+#include <string.h>
+#include "game_settings.h"
+#include "screen2d.h"
+#include "attract_layer.h"
+#include "sound.h"
+
+game_settings_t settings;
+
+/* The rows: a label, its values' words and the byte it sets. A new condition (rain, fog) is a row here and its
+ * effect where the race is set up (main.c run_race). Words padded to one length so the line stays put. */
+typedef struct { const char *line[2]; uint8_t *value; } row_t;
+static const row_t rows[] = {
+    { { "NIGHT    OFF", "NIGHT    ON " }, &settings.night },
+};
+enum { ROWS = sizeof rows / sizeof rows[0] };
+
+enum { SETTINGS_AT = 2044 };   /* the 16 kbit EEPROM's last 4 bytes; the records end at 1744 */
+static const uint8_t MAGIC[3] = { 'S', 'E', 'T' };
+
+static int present(void) { return eeprom_present() == EEPROM_16K; }
+
+void settings_load(void) {
+    uint8_t b[4];
+    if (!present()) return;
+    eeprom_read_bytes(b, SETTINGS_AT, 4);
+    if (memcmp(b, MAGIC, 3)) return;
+    settings.night = b[3] & 1;
+    debugf("SETTINGS read: night %u\n", settings.night);
+}
+
+static void settings_save(void) {
+    if (!present()) return;
+    uint8_t b[4] = { MAGIC[0], MAGIC[1], MAGIC[2], (uint8_t)(settings.night & 1) };
+    eeprom_write_bytes(b, SETTINGS_AT, 4);
+}
+
+static void darken(uint8_t a) {
+    rdpq_set_mode_standard();
+    rdpq_mode_combiner(RDPQ_COMBINER_FLAT);
+    rdpq_mode_blender(RDPQ_BLENDER_MULTIPLY);
+    rdpq_set_prim_color(RGBA32(0, 0, 0, a));
+    rdpq_fill_rectangle(0, 0, 320, 240);
+}
+
+void settings_run(void) {
+    screen2d_t art;
+    const int have_art = screen2d_load(&art, "rom:/select.t2d");
+    if (!attract_layer_load()) { if (have_art) screen2d_free(&art); return; }
+    const game_settings_t before = settings;
+    unsigned at = 0, stick_armed = 1;
+    uint32_t frame = 0;
+    debugf("GAME settings\n");
+    for (;; ++frame) {
+        joypad_poll();
+        const joypad_buttons_t pressed = joypad_get_buttons_pressed(JOYPAD_PORT_1);
+        const joypad_inputs_t pad = joypad_get_inputs(JOYPAD_PORT_1);
+        int across = pressed.d_left || pressed.c_left ? -1 : pressed.d_right || pressed.c_right || pressed.a ? 1 : 0;
+        int down = pressed.d_up ? -1 : pressed.d_down ? 1 : 0;
+        if (stick_armed && (pad.stick_x <= -40 || pad.stick_x >= 40)) { across = pad.stick_x < 0 ? -1 : 1; stick_armed = 0; }
+        if (stick_armed && (pad.stick_y <= -40 || pad.stick_y >= 40)) { down = pad.stick_y > 0 ? -1 : 1; stick_armed = 0; }
+        if (pad.stick_x > -20 && pad.stick_x < 20 && pad.stick_y > -20 && pad.stick_y < 20) stick_armed = 1;
+        if (down) at = (at + ROWS + (unsigned)down) % ROWS;
+        if (across) *rows[at].value ^= 1;   /* two values a row, so either way flips it */
+        if (pressed.start) break;
+
+        render_begin_2d();
+        if (have_art) {
+            rdpq_set_mode_copy(false);
+            screen2d_draw(&art, 1, 0, 0);   /* the course select's back (select_screen.c ROLE_COURSE_BG) */
+            darken(170);
+        } else {
+            rdpq_set_mode_fill(RGBA32(0, 0, 0, 255));
+            rdpq_fill_rectangle(0, 0, 320, 240);
+        }
+        attract_layer_text("SETTINGS", 10);
+        for (unsigned r = 0; r < ROWS; ++r)   /* the chosen row blinks */
+            if (r != at || (frame & 16)) attract_layer_text(rows[r].line[*rows[r].value & 1], 20 + 4 * r);
+        attract_layer_text("PUSH START", 38);
+        render_end();
+        sound_update();
+    }
+    if (memcmp(&before, &settings, sizeof settings)) settings_save();
+    debugf("GAME settings: night %u\n", settings.night);
+    if (have_art) screen2d_free(&art);
+}

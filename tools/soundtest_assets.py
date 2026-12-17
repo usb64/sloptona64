@@ -34,6 +34,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 UPSTREAM_DN = os.path.join(HERE, "..", "extern", "daytona-arcade-recomp", "platform", "dreamcast-native")
 AUDIOCONV = os.path.join(os.environ.get("N64_INST", "/opt/libdragon"), "bin", "audioconv64")
 ULC_QUALITY = os.environ.get("ULC_QUALITY", "85")
+BENCH_ULC_TRACK = 3   # the scripted Beginner race's piece (game/main.c bench_race)
 # +3 dB over the board's level, with soft_limit's knee near full scale; render_audio writes 12 dB down (it keeps
 # the peaks the chip's 16-bit clamp cut, up to 7.9 dB over full scale), hence +15 dB from its files.
 GAIN_DB = 3 + 12
@@ -154,7 +155,16 @@ def main():
             data, rate = read_wav(src)
             write_wav(final, data * GAIN, rate)
         # Mono: half the decoding (the user's choice); effects and the engine keep their stereo placement.
-        convert(final, os.path.join(out, "music"), ["--wav-compress", "ulc,quality=" + ULC_QUALITY, "--wav-mono"] + RESAMPLE + loop_args)
+        # The race pieces (the looping ones) are VADPCM: the mixer decodes them on the RSP, where ULC unpacks on the CPU
+        # and waits for its RSP transform (the console's race spent 11 ms a frame on the music: plan row 41). The rest
+        # stays ULC: all of it as VADPCM would not fit in 64 MB.
+        codec = ["--wav-compress", "1"] if r["loops"] == "1" else ["--wav-compress", "ulc,quality=" + ULC_QUALITY]
+        convert(final, os.path.join(out, "music"), codec + ["--wav-mono"] + RESAMPLE + loop_args)
+        if track == BENCH_ULC_TRACK:   # the benchmark's comparison: its race's first minute as ULC, uNN.wav64
+            data, rate = read_wav(final)
+            short = os.path.join(work, "u%02d.wav" % track)
+            write_wav(short, data[:rate * 60], rate)
+            convert(short, os.path.join(out, "music"), ["--wav-compress", "ulc,quality=" + ULC_QUALITY, "--wav-mono"] + RESAMPLE)
         index.append(("M", "music/%s.wav64" % name, 1 if loop_args else 0, titles.get(track, name)))
         print("music", name, titles.get(track, ""), "loop" if loop_args else "")
 

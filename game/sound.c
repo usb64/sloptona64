@@ -19,6 +19,12 @@
 #include "audio/music_map.h"
 
 #define MUSIC_CH 0
+#define ECHO_CH 1       /* the music is mono (tools/soundtest_assets.py --wav-mono): its pair's second channel */
+/* Night's echo (sound_music_echo): the music again from its own stream, ECHO_DELAY behind, quieter and leaning
+ * right. One tap, no feedback: the RSP decodes the second stream (VADPCM), so it costs a stream's reads. */
+#ifndef ECHO_DELAY
+#define ECHO_DELAY 0.28f
+#endif
 #define FX_PAIRS 7
 #define ENGINE_CH (2 + 2 * FX_PAIRS)
 #define ENGINE_LAYERS 10
@@ -35,11 +41,22 @@ static struct {
     int up;
 } engine;
 
-static wav64_t *music;
+static wav64_t *music, *echo;
+static int echo_on, echo_waiting;
 static wav64_t *fx[FX_PAIRS];
 static uint32_t fx_started[FX_PAIRS], fx_command[FX_PAIRS], play_clock;
 static uint32_t *effects;          /* commands with a recording, sorted */
 static unsigned effect_count;
+/* The race's most frequent effects, kept in RAM (plan row 41): the arcade's sound log of the scripted Beginner race,
+ * kit notes played 3 to 34 times (tyre skids, scrapes, bumps), about 210 KB. Loaded resident (WAV64_STREAMING_NONE:
+ * VADPCM stays compressed, the mixer decodes it in place), so playing them streams nothing; the mixer keeps each
+ * channel's decoder state, so one file plays on several channels at once. The console's race spent 8.7 ms a frame
+ * on the effects, streamed. */
+static const uint32_t resident_keys[] = { 0x9e247f, 0x9e0b7f, 0x9e257f, 0x9e197f, 0x9e077f, 0x9e107f, 0x9e137f,
+                                          0x9e187f, 0x9e127f, 0x9e1f7f, 0x9e067f };
+#define RESIDENT (sizeof resident_keys / sizeof resident_keys[0])
+static wav64_t *resident[RESIDENT];
+static int music_ulc;   /* sound_music_ulc */
 
 static int cmp_u32(const void *a, const void *b) {
     const uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b;
@@ -179,14 +196,30 @@ void sound_init(void) {
     }
     fclose(f);
     qsort(effects, effect_count, sizeof *effects, cmp_u32);
+    for (unsigned i = 0; i < RESIDENT; ++i) {
+        if (!bsearch(&resident_keys[i], effects, effect_count, sizeof *effects, cmp_u32)) continue;
+        char path[40];
+        snprintf(path, sizeof path, "rom:/sfx/e%06lx.wav64", (unsigned long)resident_keys[i]);
+        resident[i] = wav64_load(path, &(wav64_loadparms_t){ .streaming_mode = WAV64_STREAMING_NONE });
+    }
     debugf("SOUND %u effects\n", effect_count);
 }
 
 static int music_off;
 
+static void echo_stop(void) {
+    if (echo) { mixer_ch_stop(ECHO_CH); wav64_close(echo); echo = NULL; }
+    echo_waiting = 0;
+}
+
 void sound_music_enable(int on) {
     music_off = !on;
-    if (music_off && music) { mixer_ch_stop(MUSIC_CH); wav64_close(music); music = NULL; }
+    if (music_off && music) { mixer_ch_stop(MUSIC_CH); wav64_close(music); music = NULL; echo_stop(); }
+}
+
+void sound_music_echo(int on) {
+    echo_on = on;
+    if (!on) echo_stop();
 }
 
 static void play_music(unsigned track, int loops) {
@@ -195,17 +228,24 @@ static void play_music(unsigned track, int loops) {
     (void)track; (void)loops; return;
 #endif
     if (music) { mixer_ch_stop(MUSIC_CH); wav64_close(music); music = NULL; }
+    echo_stop();
     char path[40];
-    snprintf(path, sizeof path, "rom:/music/t%02u.wav64", track);
+    /* The benchmark's ULC copy of its race piece (tools/soundtest_assets.py BENCH_ULC_TRACK: the first minute). */
+    snprintf(path, sizeof path, "rom:/music/%c%02u.wav64", music_ulc && track == 3 ? 'u' : 't', track);
     music = wav64_load(path, NULL);
     if (!music) return;
     wav64_set_loop(music, loops);
     wav64_play(music, MUSIC_CH);
+    if (echo_on && (echo = wav64_load(path, NULL))) { wav64_set_loop(echo, loops); echo_waiting = 1; }
 }
+
+void sound_music_ulc(int on) { music_ulc = on; }
 
 static void play_effect(uint32_t command, float volume) {
     if (muted & SOUND_MUTE_EFFECTS) return;
     unsigned slot = FX_PAIRS;
+    const wav64_t *res = NULL;
+    for (unsigned i = 0; i < RESIDENT && !res; ++i) if (resident_keys[i] == command) res = resident[i];
     /* A free pair that last played this effect has it open still: no file opened mid-race. */
     for (unsigned i = 0; i < FX_PAIRS; ++i)
         if (fx[i] && fx_command[i] == command && !mixer_ch_playing(2 + 2 * i)) {
@@ -219,6 +259,13 @@ static void play_effect(uint32_t command, float volume) {
     if (slot == FX_PAIRS) {
         slot = 0;
         for (unsigned i = 1; i < FX_PAIRS; ++i) if (fx_started[i] < fx_started[slot]) slot = i;
+    }
+    if (res) {   /* resident: the pair's channels only; a file it holds open stays for its next play */
+        mixer_ch_stop(2 + 2 * slot);
+        wav64_play((wav64_t *)res, 2 + 2 * slot);
+        mixer_ch_set_vol(2 + 2 * slot, volume, volume);
+        fx_started[slot] = ++play_clock;
+        return;
     }
     if (fx[slot]) { mixer_ch_stop(2 + 2 * slot); wav64_close(fx[slot]); fx[slot] = NULL; }
     char path[40];
@@ -266,6 +313,12 @@ void sound_update(void) {
     if (started && audio_get_queued_buffers() == 0) ++sound_underruns;
     started = 1;
     engine_update();
+    /* The echo starts once the music is ECHO_DELAY in (to a frame: both then run at the same rate). */
+    if (echo_waiting && music && mixer_ch_get_pos(MUSIC_CH) >= ECHO_DELAY * SOUND_ASSET_RATE) {
+        wav64_play(echo, ECHO_CH);
+        mixer_ch_set_vol(ECHO_CH, 0.18f, 0.32f);
+        echo_waiting = 0;
+    }
     mixer_try_play();
 #endif
 }

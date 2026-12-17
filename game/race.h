@@ -68,6 +68,8 @@ void race_set_world(int on);
 /* Whether race_frame draws the frame-counter animations (the moving scenery; 1 at start; the benchmark's
  * "no anim" row turns them off). */
 void race_set_clock(int on);
+/* Night: the cars' headlights on the road (race_frame's light pools); 0 at start. */
+void race_set_lights(int on);
 /* The sound board commands of the ticks since the last call (the arcade's 24-bit commands). */
 unsigned race_sound_commands(uint32_t *out, unsigned room);
 #endif

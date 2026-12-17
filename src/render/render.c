@@ -159,6 +159,16 @@ static int chunk_visible(const uint8_t *chunk, const float m[12], float f, float
     return behind < 8 && left < 8 && right < 8 && above < 8 && below < 8 && nearest < opt_far;
 }
 
+/* ---- Night (render_set_night) ------------------------------------------- */
+/* The scenery and the cars at a moonlit blue (of 256 a channel), the sky darker still. Applied to the vertex
+ * colours where they are made (cell_load; the objects' faces), the palettes left as they are (textured faces are
+ * texel x vertex colour), and to the sky's palette (load_sky): night costs nothing a frame but its light pools. */
+static int night;
+static const uint8_t NIGHT[3] = { 72, 84, 122 }, NIGHT_SKY[3] = { 26, 34, 74 };
+static inline void night_rgb(uint8_t *c, const uint8_t k[3]) {
+    for (int i = 0; i < 3; ++i) c[i] = (uint8_t)(c[i] * k[i] >> 8);
+}
+
 /* ---- Colours: the arcade's rasterizer arithmetic ------------------------- */
 static uint16_t rgba5551(uint8_t r, uint8_t g, uint8_t b, int opaque) {
     return (uint16_t)((r >> 3) << 11 | (g >> 3) << 6 | (b >> 3) << 1 | (opaque ? 1 : 0));
@@ -178,7 +188,9 @@ static void palette(const mat_rec_t *m, unsigned luma, uint16_t out[16]) {
 static uint32_t solid_rgba(const mat_rec_t *m, unsigned luma) {
     const uint8_t *ramps = m->ramps;
     const unsigned l = luma >> 2;
-    return (uint32_t)ramps[l] << 24 | (uint32_t)ramps[64 + l] << 16 | (uint32_t)ramps[128 + l] << 8 | 0xff;
+    uint8_t c[3] = { ramps[l], ramps[64 + l], ramps[128 + l] };
+    if (night) night_rgb(c, NIGHT);
+    return (uint32_t)c[0] << 24 | (uint32_t)c[1] << 16 | (uint32_t)c[2] << 8 | 0xff;
 }
 
 /* ---- Projection ------------------------------------------------------------ */
@@ -227,6 +239,11 @@ static struct {
 static color_t from5551(uint16_t c) {
     return RGBA32((c >> 11 & 31) * 255 / 31, (c >> 6 & 31) * 255 / 31, (c >> 1 & 31) * 255 / 31, 255);
 }
+static uint16_t night_sky5551(uint16_t c) {   /* a 5551 colour at NIGHT_SKY */
+    uint8_t k[3] = { (uint8_t)((c >> 11 & 31) << 3), (uint8_t)((c >> 6 & 31) << 3), (uint8_t)((c >> 1 & 31) << 3) };
+    night_rgb(k, NIGHT_SKY);
+    return (uint16_t)((k[0] >> 3) << 11 | (k[1] >> 3) << 6 | (k[2] >> 3) << 1 | (c & 1));
+}
 
 static void load_sky(const char *name) {
     int size;
@@ -234,6 +251,16 @@ static void load_sky(const char *name) {
     assertf(sky.file && !memcmp(sky.file, "SKY2", 4), "%s: not a sky file (SKY2)", name);
     const uint8_t *p = sky.file;
     sky.w = be16(p + 4); sky.sky_rows = be16(p + 6); sky.ground_w = be16(p + 8); sky.ground_rows = be16(p + 10);
+    if (night) {   /* the panorama's palette and fills (big-endian 5551, as the file holds them) */
+        for (unsigned i = 0; i < 256; ++i) {
+            const uint16_t c = night_sky5551(be16(sky.file + 32 + 2 * i));
+            sky.file[32 + 2 * i] = (uint8_t)(c >> 8); sky.file[33 + 2 * i] = (uint8_t)c;
+        }
+        for (unsigned at = 12; at <= 14; at += 2) {
+            const uint16_t c = night_sky5551(be16(sky.file + at));
+            sky.file[at] = (uint8_t)(c >> 8); sky.file[at + 1] = (uint8_t)c;
+        }
+    }
     sky.fill_sky = from5551(be16(p + 12)); sky.fill_ground = from5551(be16(p + 14));
     sky.aw = be16(p + 18); sky.a_sky_rows = be16(p + 20); sky.a_ground_w = be16(p + 22); sky.a_ground_rows = be16(p + 24);
     sky.tlut = (uint16_t *)(sky.file + 32);
@@ -263,6 +290,53 @@ static void sky_run(const surface_t *pages, unsigned page_w, int period, int u, 
     }
 }
 
+/* Night's sky: the panorama's sky rows (its clouds) left out for a gradient, dark above to a little lighter at the
+ * horizon, by the arcade's row v (so it follows the camera's pitch), and a moon at a fixed bearing. */
+static const uint8_t NIGHT_TOP[3] = { 4, 6, 22 }, NIGHT_HORIZON[3] = { 26, 34, 70 };
+#ifndef MOON_U
+#define MOON_U 700      /* its bearing, in the panorama's 2048 a turn: over the trees left of Beginner's start */
+#endif
+#ifndef MOON_V
+#define MOON_V 0.18f    /* its height, as a part of the sky rows from their top */
+#endif
+static color_t night_gradient(float t) {   /* t: 0 the top, 1 the horizon */
+    if (t < 0) t = 0;
+    if (t > 1) t = 1;
+    return RGBA32(NIGHT_TOP[0] + (int)((NIGHT_HORIZON[0] - NIGHT_TOP[0]) * t),
+                  NIGHT_TOP[1] + (int)((NIGHT_HORIZON[1] - NIGHT_TOP[1]) * t),
+                  NIGHT_TOP[2] + (int)((NIGHT_HORIZON[2] - NIGHT_TOP[2]) * t), 255);
+}
+
+/* A disc of spans centred at (cx, cy), radius r, in the current fill or blend mode. */
+static void disc(float cx, float cy, float r) {
+    for (int y = (int)floorf(cy - r); y <= (int)ceilf(cy + r); ++y) {
+        const float dy = y + 0.5f - cy, w2 = r * r - dy * dy;
+        if (w2 <= 0 || y < 0 || y >= 240) continue;
+        const float w = sqrtf(w2);
+        const int x0 = (int)lrintf(cx - w), x1 = (int)lrintf(cx + w);
+        if (x1 > 0 && x0 < 320 && x1 > x0) rdpq_fill_rectangle(x0 < 0 ? 0 : x0, y, x1 > 320 ? 320 : x1, y + 1);
+    }
+}
+
+static void draw_moon(int u0, uint16_t scroll, float k, float crop) {
+    int dx = (MOON_U - u0) & 2047;   /* arcade columns right of the screen's left edge */
+    if (dx > 1024) dx -= 2048;
+    const float cx = dx * (float)sky.w / sky.aw, va = 48 + MOON_V * sky.a_sky_rows;
+    const float cy = (float)(((int)lrintf(va) - (int)(scroll & 1023) + 1024) & 1023) * k - crop;
+    if (cx < -30 || cx > 350 || cy < -30 || cy > 270) return;
+    rdpq_set_mode_standard();
+    rdpq_mode_combiner(RDPQ_COMBINER_FLAT);
+    rdpq_mode_blender(RDPQ_BLENDER_MULTIPLY);
+    rdpq_set_prim_color(RGBA32(150, 160, 200, 28));   /* the halo */
+    disc(cx, cy, 20.0f);
+    disc(cx, cy, 14.0f);
+    rdpq_set_mode_fill(RGBA32(236, 236, 214, 255));
+    disc(cx, cy, 8.0f);
+    rdpq_set_mode_fill(RGBA32(204, 204, 186, 255));   /* two darker patches */
+    disc(cx - 2.5f, cy - 2.0f, 2.2f);
+    disc(cx + 2.5f, cy + 2.5f, 1.6f);
+}
+
 static void draw_sky(uint16_t heading5, uint16_t scroll) {
     /* The arcade's rows (y on its 384, v in the layer's 1024) to the N64's: scaled by 320/496 and the
      * middle 240 kept, as the scenery is (arcade_projection). */
@@ -287,7 +361,17 @@ static void draw_sky(uint16_t heading5, uint16_t scroll) {
         if (y0 < 0) { skip = -y0; y0 = 0; }
         if (y1 > 240) y1 = 240;
         if (y1 > y0) {
-            if (kind == 1 || kind == 2) {
+            if (night && (kind == 1 || (kind == 0 && v < 48) || (kind == 0 && v >= 672))) {
+                /* the gradient in bands of 4 rows (fill mode: one colour a rectangle) */
+                for (int yy = y0; yy < y1; yy += 4) {
+                    const float va = (yy + 2 + crop) / k - y + v;   /* the arcade's row v at this screen row */
+                    const float t = kind == 1 ? (va - 48) / sky.a_sky_rows : v >= 672 ? 0.0f : 0.0f;
+                    rdpq_set_mode_fill(night_gradient(t));
+                    rdpq_fill_rectangle(0, yy, 320, yy + 4 < y1 ? yy + 4 : y1);
+                }
+                rdpq_set_mode_copy(false);
+                rdpq_mode_tlut(TLUT_RGBA16);
+            } else if (kind == 1 || kind == 2) {
                 const int src_rows = kind == 1 ? sky.sky_rows : sky.ground_rows;
                 const int a_rows = kind == 1 ? sky.a_sky_rows : sky.a_ground_rows;
                 int t0 = (int)floorf((v - (kind == 1 ? 48 : sky_end)) * (float)src_rows / a_rows + 0.5f) + skip;
@@ -308,6 +392,7 @@ static void draw_sky(uint16_t heading5, uint16_t scroll) {
         }
         y += h; v = (v + h) & 1023;
     }
+    if (night) draw_moon(u0, scroll, k, crop);
     rdpq_mode_pop();
 }
 
@@ -1096,6 +1181,25 @@ static unsigned obj_count;
 #ifndef RENDER_RECOLOUR_DEPTH
 #define RENDER_RECOLOUR_DEPTH 8.0f
 #endif
+/* Object to world: the view's inverse (rigid) times M, then the mesh's units (inv). world = R^T (M p - t),
+ * scaled by RENDER_OBJECT_DEPTH and eye-relative, as the view is. */
+static void object_matrix(T3DMat4FP *out, const float M[12], const float m[12], const float eye[3], float inv) {
+    fm_mat4_t w;
+    for (int c = 0; c < 4; ++c) {
+        for (int r = 0; r < 3; ++r) {
+            float sum = 0;
+            for (int a = 0; a < 3; ++a) sum += m[r * 3 + a] * (c < 3 ? M[c * 3 + a] : M[9 + a] - m[9 + a]);
+            w.m[c][r] = c < 3 ? sum * inv : sum;
+        }
+        w.m[c][3] = c < 3 ? 0.0f : 1.0f;
+    }
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 3; ++c) w.m[c][r] *= RENDER_OBJECT_DEPTH;
+        w.m[3][r] = RENDER_OBJECT_DEPTH * (w.m[3][r] - eye[r]);
+    }
+    t3d_mat4_to_fixed(out, (T3DMat4 *)&w);
+}
+
 static void prepare_objects(const render_object_t *objects, unsigned count, const float m[12], const float eye[3],
                             uint32_t frame, const float lights[2][3], const uint16_t reflection[2]) {
     obj_count = 0;
@@ -1130,22 +1234,7 @@ static void prepare_objects(const render_object_t *objects, unsigned count, cons
         const float *M = objects[k].matrix;
         const float inv = 1.0f / (float)(1 << mesh.shift);
 
-        /* Object to world: the view's inverse (rigid) times M, then the
-         * mesh's units. world = R^T (M p - t). */
-        fm_mat4_t w;
-        for (int c = 0; c < 4; ++c) {
-            for (int r = 0; r < 3; ++r) {
-                float sum = 0;
-                for (int a = 0; a < 3; ++a) sum += m[r * 3 + a] * (c < 3 ? M[c * 3 + a] : M[9 + a] - m[9 + a]);
-                w.m[c][r] = c < 3 ? sum * inv : sum;
-            }
-            w.m[c][3] = c < 3 ? 0.0f : 1.0f;
-        }
-        for (int r = 0; r < 3; ++r) {
-            for (int c = 0; c < 3; ++c) w.m[c][r] *= RENDER_OBJECT_DEPTH;
-            w.m[3][r] = RENDER_OBJECT_DEPTH * (w.m[3][r] - eye[r]);   /* eye-relative, as the view is */
-        }
-        t3d_mat4_to_fixed(&mats[k], (T3DMat4 *)&w);
+        object_matrix(&mats[k], M, m, eye, inv);
 
         /* The light, the view position and the depth axis in object space. */
         const float *L = objects[k].light >= 1 && objects[k].light <= 2 ? lights[objects[k].light - 1] : Lv;
@@ -1224,7 +1313,9 @@ static void prepare_objects(const render_object_t *objects, unsigned count, cons
                 const unsigned scale = (255u << 16) / top;
                 for (unsigned fi = f0; fi < f0 + b.nface; ++fi) {
                     const uint32_t g = (act.lumas[fi] * scale) >> 16;
-                    colour_face(verts, &faces[fi], g << 24 | g << 16 | g << 8 | alpha);
+                    colour_face(verts, &faces[fi], night ? (g * NIGHT[0] >> 8) << 24 | (g * NIGHT[1] >> 8) << 16 |
+                                                           (g * NIGHT[2] >> 8) << 8 | alpha
+                                                         : g << 24 | g << 16 | g << 8 | alpha);
                 }
             } else {
                 for (unsigned fi = f0; fi < f0 + b.nface; ++fi)
@@ -1260,6 +1351,81 @@ static void submit_objects(uint32_t frame) {
     }
     t3d_state_set_depth_offset(0);
     STAT_MARK(2);
+}
+
+/* ---- Light pools (night) --------------------------------------------------- */
+/* Fans on the ground, drawn after the scenery without the depth test (the cars, drawn next, cover theirs),
+ * blended towards the light's colour by their shade alpha (the RDP's blender wraps past
+ * full instead of clamping, so no adding: overlapping pools only come closer to the light's colour). Corners
+ * in 1/POOL_UNIT of the world's units. Headlights: a wedge from the bumper along +z, brightest near; a lamp: a
+ * disc of 8 corners about its foot. */
+enum { POOL_UNIT = 64, POOL_MAX = 24, POOL_VERTS = 10, POOL_RING = 3 };   /* POOL_RING: the frame ring (RING) */
+static T3DVertPacked *pool_verts[2];    /* per kind: POOL_VERTS corners, uncached */
+static T3DMat4FP *pool_mats;            /* POOL_RING x POOL_MAX, uncached */
+static rspq_block_t *pool_block[2];
+
+static void pool_corner(T3DVertPacked *v, unsigned i, float x, float z, uint32_t rgba) {
+    int16_t *p = i & 1 ? v[i / 2].posB : v[i / 2].posA;
+    p[0] = (int16_t)(x * POOL_UNIT); p[1] = 0; p[2] = (int16_t)(z * POOL_UNIT);
+    *(i & 1 ? &v[i / 2].rgbaB : &v[i / 2].rgbaA) = rgba;
+}
+
+static void pools_init(void) {
+    if (pool_mats) return;
+    pool_mats = malloc_uncached(POOL_RING * POOL_MAX * sizeof(T3DMat4FP));
+    for (unsigned k = 0; k < 2; ++k) {
+        pool_verts[k] = malloc_uncached_aligned(16, POOL_VERTS / 2 * sizeof(T3DVertPacked));
+        memset(pool_verts[k], 0, POOL_VERTS / 2 * sizeof(T3DVertPacked));
+    }
+    /* Headlights: warm white. Rows across at z = 1.8 (the bumper), 7 and 20, the middle brightest (the chase
+     * camera is low: the road ahead is a thin strip on screen, so the pool runs long). */
+    const uint32_t hl = 0xfff0c800;
+    T3DVertPacked *h = pool_verts[0];
+    pool_corner(h, 0, -0.9f, 1.8f, hl | 0x80); pool_corner(h, 1, 0.9f, 1.8f, hl | 0x80);
+    pool_corner(h, 2, -2.6f, 7.0f, hl | 0x38); pool_corner(h, 3, 0.0f, 7.0f, hl | 0xa8);
+    pool_corner(h, 4, 2.6f, 7.0f, hl | 0x38);
+    pool_corner(h, 5, -5.0f, 20.0f, hl); pool_corner(h, 6, 0.0f, 20.0f, hl | 0x30); pool_corner(h, 7, 5.0f, 20.0f, hl);
+    pool_corner(h, 8, 0.0f, 1.8f, hl | 0x90); pool_corner(h, 9, 0.0f, 1.8f, hl | 0x90);
+    /* A lamp: pale sodium, a centre and 8 corners at radius 7. */
+    const uint32_t lp = 0xffe0a000;
+    T3DVertPacked *l = pool_verts[1];
+    pool_corner(l, 0, 0.0f, 0.0f, lp | 0x60);
+    for (unsigned i = 0; i < 8; ++i)
+        pool_corner(l, 1 + i, 7.0f * cosf(i * (float)M_PI / 4), 7.0f * sinf(i * (float)M_PI / 4), lp);
+    pool_corner(l, 9, 0.0f, 0.0f, lp | 0x60);
+    for (unsigned k = 0; k < 2; ++k) {
+        rspq_block_begin();
+        t3d_vert_load(pool_verts[k], 0, POOL_VERTS);
+        if (k == 0) {
+            t3d_tri_draw(0, 8, 3); t3d_tri_draw(8, 1, 3);
+            t3d_tri_draw(0, 3, 2); t3d_tri_draw(1, 4, 3);
+            t3d_tri_draw(2, 3, 6); t3d_tri_draw(2, 6, 5); t3d_tri_draw(3, 4, 6); t3d_tri_draw(4, 7, 6);
+        } else for (unsigned i = 0; i < 8; ++i) t3d_tri_draw(0, 1 + i, 1 + (i + 1) % 8);
+        t3d_tri_sync();
+        pool_block[k] = rspq_block_end();
+    }
+}
+
+static void submit_pools(const render_frame_t *f, const float m[12], const float eye[3], uint32_t slot) {
+    const unsigned n = f->pool_count < POOL_MAX ? f->pool_count : POOL_MAX;
+    if (!n) return;
+    pools_init();
+    rdpq_mode_push();
+    rdpq_mode_begin();
+    rdpq_mode_combiner(RDPQ_COMBINER_SHADE);
+    rdpq_mode_blender(RDPQ_BLENDER_MULTIPLY);
+    rdpq_mode_zbuf(false, false);   /* the ground's own depth hid most of a flat pool (banking, the road's rise) */
+    rdpq_mode_alphacompare(0);
+    rdpq_mode_end();
+    t3d_state_set_drawflags(T3D_FLAG_SHADED);
+    T3DMat4FP *mats = pool_mats + slot * POOL_MAX;
+    for (unsigned k = 0; k < n; ++k) {
+        object_matrix(&mats[k], f->pools[k].matrix, m, eye, 1.0f / POOL_UNIT);
+        t3d_matrix_push(&mats[k]);
+        rspq_block_run(pool_block[f->pools[k].kind != RENDER_POOL_HEADLIGHTS]);
+        t3d_matrix_pop(1);
+    }
+    rdpq_mode_pop();
 }
 
 /* ---- The frame ------------------------------------------------------------- */
@@ -1391,6 +1557,7 @@ static int cell_load(unsigned c, uint32_t frame) {
     if (!verts) { ++counts.skipped; return 0; }
     fseek(scene_file, scene_blob_at + lo, SEEK_SET);
     fread(verts, 1, bytes, scene_file);
+    if (night) for (uint32_t i = 0; i + 32 <= bytes; i += 32) { night_rgb(verts + i + 16, NIGHT); night_rgb(verts + i + 20, NIGHT); }
     data_cache_hit_writeback(verts, bytes);
     for (unsigned k = first; k < first + count; ++k) {
         const uint8_t *ch = chunk_table + 28 * k;
@@ -1426,6 +1593,13 @@ static void unload_course(void) {
     free(place); free(set_place); set_place = NULL; free_uncached(static_palettes); free_uncached(solid_vertices);
     free(file); file = NULL;
     free(sky.file); sky.file = NULL;
+}
+
+void render_set_night(int on) {
+    if (!on == !night) return;
+    rspq_wait();
+    night = on != 0;
+    if (act.file) instances_evict(0, 1);   /* the objects coloured again, at the new light */
 }
 
 void render_course(const char *scene, const char *sky_name) {
@@ -1660,6 +1834,7 @@ void render_begin(const render_frame_t *f) {
     }
     /* The objects: per object a matrix and its recorded block, run directly
      * (blocks called from a block being recorded cost rdpq a new buffer each). */
+    if (f->pool_count && !opt.no_scenery) submit_pools(f, m, eye, frame_count % POOL_RING);
     if (!opt.no_objects) {
         submit_objects(frame_count);
         counts.objects = f->object_count;

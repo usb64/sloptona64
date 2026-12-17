@@ -24,6 +24,12 @@ typedef struct {
     float matrix[12];
 } render_object_t;
 
+enum { RENDER_POOL_HEADLIGHTS, RENDER_POOL_LAMP };
+typedef struct {
+    uint8_t kind;
+    float matrix[12];
+} render_pool_t;
+
 typedef struct {
     float view[12];             /* world to view, column-major 3x4 */
     float focus;                /* the projection's focus, in the arcade's 496x384 pixels */
@@ -47,6 +53,11 @@ typedef struct {
     /* The cars' window reflection (upstream reflection.h): offsets to the s and t texture coordinates of the objects
      * with scroll set, in the arcade's units (1/8 texel, wrapping at 16 bits). */
     uint16_t reflection_s, reflection_t;
+    /* Light on the ground (night): per pool its kind and its frame to view (column-major 3x4, as an object's),
+     * the ground at y = 0, the pool's axis along +z from the origin (a car's headlights) or round about it (a
+     * lamp). Drawn over the scenery, under the objects. */
+    const render_pool_t *pools;
+    unsigned pool_count;
 } render_frame_t;
 
 /* Set the display up (320x240, 16-bit, three buffers) and load the actor
@@ -58,6 +69,8 @@ void render_actors(const char *actors);
 void render_begin_2d(void);
 /* Load a course's scenery (.scn) and sky (.sky), in place of the last one's (scene NULL: none). */
 void render_course(const char *scene, const char *sky);
+/* Night (1) or day (0) for the courses and actors loaded after it: colours darkened as they load. */
+void render_set_night(int on);
 /* Draw a frame's 3D part; the caller may draw 2D after it, then render_end. */
 void render_begin(const render_frame_t *frame);
 void render_end(void);
