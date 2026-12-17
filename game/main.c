@@ -1181,7 +1181,7 @@ int main(void) {
     const int test_course = testopt("course", -1);
     if (test_course >= 0) for (;;) run_race(test_course, testopt("script", 0), 0);
 #ifndef GAME_SELECT_ONLY
-    settings_run();
+    if (testopt("settings", 1)) settings_run();   /* settings=0: runs with no pad (an emulator) go past it */
 #endif
     for (;;) {
 #ifdef GAME_SELECT_ONLY

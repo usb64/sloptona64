@@ -229,6 +229,12 @@ static void play_music(unsigned track, int loops) {
 #endif
     if (music) { mixer_ch_stop(MUSIC_CH); wav64_close(music); music = NULL; }
     echo_stop();
+    /* The channel's ring freed for the new piece: the race pieces are VADPCM, the rest ULC, and libdragon's mixer
+     * (39d0d60) kept a ULC ring big enough for VADPCM, then checked it with the old stream's whole-frame margin in
+     * VADPCM's 9-byte units: "samplebuffer too small for margin" on the console, select to race. Changing the
+     * channel's limits is the mixer's way to free its ring (reallocated on play, a few times a game). */
+    mixer_ch_set_limits(MUSIC_CH, 16, SOUND_ASSET_RATE, 8);
+    mixer_ch_set_limits(MUSIC_CH, 16, SOUND_ASSET_RATE, 0);
     char path[40];
     /* The benchmark's ULC copy of its race piece (tools/soundtest_assets.py BENCH_ULC_TRACK: the first minute). */
     snprintf(path, sizeof path, "rom:/music/%c%02u.wav64", music_ulc && track == 3 ? 'u' : 't', track);
