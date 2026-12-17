@@ -342,10 +342,10 @@ uint64_t race_prof[4];
 #else
 #define RACE_MARK(i) do { } while (0)
 #endif
-/* The simulation's build (race_sim.c, plan row 54): 0 -O3 (as before), 1 -O2, 2 -Os. */
-static race_sim_fn *const race_sims[3] = { race_sim_o3, race_sim_o2, race_sim_os };
+/* The simulation's build (race_sim.c, plan row 54): 0 -O3 (as before), 1 -Os. */
+static race_sim_fn *const race_sims[2] = { race_sim_o3, race_sim_os };
 static unsigned race_sim_build;
-void race_set_sim_build(unsigned build) { race_sim_build = build < 3 ? build : 0; }
+void race_set_sim_build(unsigned build) { race_sim_build = build < 2 ? build : 0; }
 
 int race_tick(const race_input_t *in) {
 #ifdef GAME_PROFILE

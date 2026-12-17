@@ -545,8 +545,8 @@ GAME_CFLAGS := -Isrc/render -Isrc/platform -I$(GAME_GEN) -I$(HUD_ART) -I$(NATIVE
     -I$(NATIVE)/headers/attract-2d $(NATIVE_CFLAGS) -DGAME_COUNTRY=$(COUNTRY) $(FAR_OPPONENTS) $(NATIVE_MATH)
 $(BUILD_DIR)/game/attract_layer.o $(BUILD_DIR)/game/race.o: $(REGION_STAMP)
 $(BUILD_DIR)/game/%.o: CFLAGS += $(GAME_CFLAGS) $(GAMEFLAGS)
-# The per-tick simulation three times (game/race_sim.c, plan row 54): -O3, -O2 and -Os, picked at run time.
-RACE_SIM_OBJS := $(BUILD_DIR)/game/race_sim_o3.o $(BUILD_DIR)/game/race_sim_o2.o $(BUILD_DIR)/game/race_sim_os.o
+# The per-tick simulation twice (game/race_sim.c, plan row 54): -O3 and -Os, picked at run time.
+RACE_SIM_OBJS := $(BUILD_DIR)/game/race_sim_o3.o $(BUILD_DIR)/game/race_sim_os.o
 $(RACE_SIM_OBJS): $(BUILD_DIR)/game/race_sim_%.o: game/race_sim.c $(REGION_STAMP)
 	@mkdir -p $(dir $@)
 	@echo "    [CC] $< (-O$(subst o,,$*))"

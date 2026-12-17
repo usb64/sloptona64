@@ -498,8 +498,9 @@ static void block_cap_check(void) {
 }
 
 /* Whether `bytes` more can be allocated with HEAP_RESERVE to spare. libdragon asserts when a block being recorded
- * cannot grow, so what records blocks (cell_load, instance_get) asks first and skips its draw for the frame. */
-enum { HEAP_RESERVE = 64 * 1024 };
+ * cannot grow, so what records blocks (cell_load, instance_get) asks first and skips its draw for the frame. 64 KiB ran
+ * out once the simulation's second build (plan row 54) took 79 KiB of heap (ares, the benchmark's third race stage). */
+enum { HEAP_RESERVE = 160 * 1024 };
 static int heap_has(uint32_t bytes) {
     void *p = malloc(bytes + HEAP_RESERVE);
     free(p);
@@ -1278,8 +1279,19 @@ static struct instance *instance_get(unsigned mi, unsigned draw, uint32_t frame)
         if (!grown) return NULL;
         act.buffers[mi] = grown;
         struct instance *in = &act.buffers[mi][draw];
+        /* heap_has counts free bytes, not one free block: an allocation can still fail when the heap is broken up. */
+        void *vb[ACT_VERT_RING], *pb[ACT_VERT_RING];
+        int ok = 1;
         for (unsigned k = 0; k < ACT_VERT_RING; ++k) {
-            in->verts[k] = memalign(16, one);
+            vb[k] = memalign(16, one); pb[k] = memalign(16, npal * 32 + 16);
+            ok &= vb[k] && pb[k];
+        }
+        if (!ok) {
+            for (unsigned k = 0; k < ACT_VERT_RING; ++k) { free(vb[k]); free(pb[k]); }
+            return NULL;
+        }
+        for (unsigned k = 0; k < ACT_VERT_RING; ++k) {
+            in->verts[k] = vb[k];
             if (k) memcpy(in->verts[k], in->verts[0], one);
             else {   /* dma_read leaves the cache alone: the lines out before, invalidated after (16-aligned, x16) */
                 data_cache_hit_writeback_invalidate(in->verts[0], one);
@@ -1287,7 +1299,7 @@ static struct instance *instance_get(unsigned mi, unsigned draw, uint32_t frame)
                 data_cache_hit_invalidate(in->verts[0], one);
             }
             data_cache_hit_writeback(in->verts[k], one);
-            in->pals[k] = memalign(16, npal * 32 + 16);
+            in->pals[k] = pb[k];
             if (!act.split[mi]) act.split[mi] = mesh_splits(&mesh, in->verts[0]) ? 2 : 1;
             in->parts[k] = NULL; in->spheres[k] = NULL; in->block[k] = NULL;
             if (act.split[mi] == 2) {

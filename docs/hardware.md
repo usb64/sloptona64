@@ -120,14 +120,14 @@ scenery's textures at full size (plan row 47: the game now halves them), against
 the `race` line's `fr`. `night`: the race at night (plan row 42: the
 headlight pools and the music's echo), frame, objects, sound, dry, dropped.
 `snow` and `rain`: the same in snow (its falling flakes) and in rain (its
-streaks and fog sheets). The last line, `sim ex A near B tgp C O2 D Os E`: the
+streaks and fog sheets). The last line, `sim ex A near B tgp C Os D`: the
 simulation's ms a tick, each against the `race` line's `sim`: A every opponent
 stepped every tick (the arcade's way: what the far cars' coasting, plan row 29,
 saves); B with the near tier added (plan row 46: cars from 6 profiles ahead or 3
 behind step fully one tick in 2); C with the arcade's maths tables for divide,
-length and sine instead of the FPU (plan row 53: what native maths saves); D and E
-with the per-tick simulation built `-O2` and `-Os` instead of `-O3` (plan row 54:
-how its code fits the instruction cache; lower is better).
+length and sine instead of the FPU (plan row 53: what native maths saves); D with
+the per-tick simulation built `-Os` instead of `-O3` (plan row 54: how its code
+fits the instruction cache; lower is better).
 The benchmark takes about 10 minutes. **One
 photo of the table** is all it needs.
 
