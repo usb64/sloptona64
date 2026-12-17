@@ -1159,7 +1159,10 @@ static struct instance *instance_get(unsigned mi, unsigned draw, uint32_t frame)
         unsigned npal = 0;
         for (unsigned bi = 0; bi < mesh.nbatch; ++bi)
             npal += (mat_read(act.mats, act.data, abatch_at(mesh.first_batch + bi).material & 0x3fff).flags & MAT_TEXTURED) != 0;
-        const uint32_t need = ACT_VERT_RING * ((uint32_t)one + npal * 32 + 16 + mesh.nbatch * 160u + 512);
+        /* A mesh drawn in parts (or not yet known) records a block a batch: each at least rspq's and rdpq's smallest
+         * chunks, about 1 KiB (ares, scripted Beginner: out of memory at tick 4062 without this). */
+        const uint32_t parts = act.split[mi] != 1 ? mesh.nbatch * 1024u : 0;
+        const uint32_t need = ACT_VERT_RING * ((uint32_t)one + npal * 32 + 16 + mesh.nbatch * 160u + parts + 512);
         if (act_bytes + need > ACT_BUDGET || !heap_has(need)) instances_evict_idle(frame, 2);
         if (!heap_has(need)) return NULL;
         struct instance *grown = realloc(act.buffers[mi], (draw + 1) * sizeof *act.buffers[mi]);

@@ -20,8 +20,8 @@
 ## 2. In the game (`sloptona64-usa.z64`)
 - [ ] **Beginner's start (new).** During the rolling start the camera circles your car once, rising and drawing
       back mid-turn, then settles behind it as the race starts. Does the car stay in view, and is the handover smooth?
-- [ ] **A crash fixed.** A sound effect could stop the game early in a race ("cannot play stereo waveform"). If you saw
-      that, it should be gone.
+- [ ] **Two crashes fixed.** A sound effect could stop the game early in a race ("cannot play stereo waveform"), and a
+      long race could run out of memory ("Out of memory" in rdpq). If you saw either, it should be gone.
 - [ ] **Settings screen.** At power-on: SETTINGS, WEATHER NORMAL (blinking), PUSH START. Left and right (or A)
       step through NORMAL, NIGHT, SNOW, RAIN; START goes on to the attract. The choice is saved over a power cycle.
 - [ ] **Snow.** The grass, trees and ground white, the road and walls frosted, a grey sky the windows reflect, flakes

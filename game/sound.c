@@ -265,15 +265,13 @@ void sound_rain(int on) {
 #endif
 }
 
-/* An effect on pair slot (channels 2 + 2 * slot and the next). The pair is stopped first only when the waveform
- * changes: libdragon's mixer_ch_stop drops the second channel's stereo flag, and a replay of the same resident
- * stereo VADPCM waveform (its uuid unchanged) then arms that channel without the flag and asserts ("cannot play stereo
- * waveform on channel 4 because channel 5 is active": ares, scripted Beginner, tick 700). A new waveform sets both
- * channels up afresh, and the stop keeps a stereo effect's second channel from playing on under a mono one. */
-static const void *pair_wave[FX_PAIRS];
+/* An effect on pair slot (channels 2 + 2 * slot and the next). libdragon's mixer stops a channel at its waveform's
+ * end, which drops the second channel's stereo flag; replaying the same stereo VADPCM waveform (its uuid unchanged)
+ * skips the set-up that would raise the flag again and asserts ("cannot play stereo waveform on channel 4 because
+ * channel 5 is active": ares, scripted Beginner, tick 700). A cleared uuid makes the mixer set the pair up afresh. */
 static void fx_play(wav64_t *wave, unsigned slot, float volume) {
     const int ch = 2 + 2 * (int)slot;
-    if (pair_wave[slot] != wave) { mixer_ch_stop(ch); pair_wave[slot] = wave; }
+    if (wave->wave.channels == 2) wave->wave.__uuid = 0;
     wav64_play(wave, ch);
     mixer_ch_set_vol(ch, volume, volume);
 }
