@@ -93,7 +93,9 @@ coloured and placed as usual but not sent to the RSP: base less no submit is
 what sending them costs, the RSP's and RDP's work and the CPU blocked on a full
 queue; no submit less no objs is the CPU's own work on them), old sky (the sky drawn
 the old way, with rdpq_tex_blit: base less old sky is what plan row 50's faster
-sky saves; it replaced `no anim`, answered on 17 December), no objs (every
+sky saves; it replaced `no anim`, answered on 17 December), all anim (the moving
+scenery drawn at every distance, as before plan row 51: base less all anim is what
+drawing it only near saves), no objs (every
 object left out: what simpler cars could save at most). (`cull all`, every
 face culled from behind, was dropped on 17 December to make room for the
 sound split: the console answered it on 16 December, plan §0; `half scr`, half

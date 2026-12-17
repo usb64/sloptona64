@@ -1049,7 +1049,7 @@ static const struct { int course, script, accel; uint32_t tick; } bench_stops[] 
 };
 static const char *const bench_stop_names[] = { "Bgrd", "Blap", "Egrd", "E700", "Agrd" };
 #define BENCH_STOPS (sizeof bench_stops / sizeof bench_stops[0])
-static const char *const bench_names[] = { "base", "no submit", "old sky", "no objs" };
+static const char *const bench_names[] = { "base", "no submit", "old sky", "all anim", "no objs" };
 #define BENCH_OPTS (sizeof bench_names / sizeof bench_names[0])
 static render_options_t bench_option(unsigned i) {
     render_options_t o = { 0 };
@@ -1058,7 +1058,8 @@ static render_options_t bench_option(unsigned i) {
                                                       * answered on the console, §0, made room for it) */
     case 2: o.old_sky = 1; break;                    /* the sky as before plan row 50 (it replaced "no anim":
                                                       * answered on the console, §0) */
-    case 3: o.no_objects = 1; break;                 /* every object: #28 at most */
+    case 3: o.all_anim = 1; break;                   /* the moving scenery at every distance, as before plan row 51 */
+    case 4: o.no_objects = 1; break;                 /* every object: #28 at most */
     }
     return o;
 }

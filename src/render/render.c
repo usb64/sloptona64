@@ -1187,6 +1187,11 @@ static rspq_block_t *record_instance(unsigned mi, const uint8_t *verts, const ui
 #define RENDER_SPLIT_SIZE 60.0f
 #endif
 enum { PARTS_MAX = 64 };   /* a mask's bits */
+/* The moving scenery's parts farther than this (view depth, world units: a car about 2 of the arcade's 384 rows
+ * tall) are not drawn (plan row 51): flags, banners and boards a few pixels across, most of its cost. */
+#ifndef RENDER_ANIM_FAR
+#define RENDER_ANIM_FAR 120.0f
+#endif
 
 /* A batch on its own: every mode it needs set at its start and put back at its end, as it may follow any other. */
 static void record_parts(unsigned mi, const uint8_t *verts, const uint16_t *pals, unsigned npal, const uint16_t *mats,
@@ -1413,7 +1418,7 @@ static float view_focus, view_centre;
 
 /* The batches of an object in parts whose sphere reaches into the view (the arcade's 496 x 384 screen about its
  * centre, a margin round it), by M (object to view, rigid) and inv (the mesh's units). */
-static uint64_t parts_in_view(const float M[12], float inv, const float (*sph)[4], unsigned n) {
+static uint64_t parts_in_view(const float M[12], float inv, const float (*sph)[4], unsigned n, float far) {
     if (!view_focus) return n >= 64 ? ~0ull : (1ull << n) - 1;
     const float tx = 270.0f / view_focus, up = (384.0f - view_centre + 128.0f + 24.0f) / view_focus;
     const float down = (view_centre - 128.0f + 24.0f) / view_focus;
@@ -1424,7 +1429,7 @@ static uint64_t parts_in_view(const float M[12], float inv, const float (*sph)[4
         const float x = M[0] * c0 + M[3] * c1 + M[6] * c2 + M[9];
         const float y = M[1] * c0 + M[4] * c1 + M[7] * c2 + M[10];
         const float z = M[2] * c0 + M[5] * c1 + M[8] * c2 + M[11];
-        if (z < opt_near - r || fabsf(x) - r * kx > z * tx || y - r * ku > z * up || -y - r * kd > z * down) continue;
+        if (z < opt_near - r || z - r > far || fabsf(x) - r * kx > z * tx || y - r * ku > z * up || -y - r * kd > z * down) continue;
         mask |= 1ull << bi;
     }
     return mask;
@@ -1552,7 +1557,8 @@ static void prepare_objects(const render_object_t *objects, unsigned count, cons
         /* In parts: only the batches in view are drawn, and an object with none is not coloured either (coloured
          * again when next in view: its frame may have changed meanwhile). */
         if (in->parts[ring]) {
-            const uint64_t mask = parts_in_view(M, inv, (const float (*)[4])in->spheres[ring], mesh.nbatch);
+            const uint64_t mask = parts_in_view(M, inv, (const float (*)[4])in->spheres[ring], mesh.nbatch,
+                                                objects[k].anim && !opt.all_anim ? RENDER_ANIM_FAR : INFINITY);
             if (!mask) { if (reframe) in->coloured[ring] = 0; continue; }
             obj_parts[k] = in->parts[ring]; obj_nparts[k] = (uint8_t)mesh.nbatch; obj_mask[k] = mask;
         }

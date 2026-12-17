@@ -9,6 +9,9 @@
 BUILD_DIR = build
 include $(N64_INST)/include/n64.mk
 include extern/tiny3d/t3d.mk
+# libdragon fills every uninitialised local with a pattern on each call (n64.mk): a memset of the
+# gameplay's per-car arrays several times a tick, 3.7% of the race's CPU in the console's profile.
+N64_C_AND_CXX_FLAGS += -ftrivial-auto-var-init=uninitialized
 
 UPSTREAM := extern/daytona-arcade-recomp
 DN       := $(UPSTREAM)/platform/dreamcast-native

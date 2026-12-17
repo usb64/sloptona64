@@ -93,6 +93,7 @@ typedef struct {
     uint8_t half_screen;        /* draw only the left 160 columns: what pixel fill costs */
     uint8_t old_sky;            /* the panorama drawn with rdpq_tex_blit, as before plan row 50 (the benchmark's
                                  * comparison) */
+    uint8_t all_anim;           /* the moving scenery's parts drawn at every distance, as before plan row 51 */
     uint8_t no_submit;          /* objects prepared (lit, coloured, their matrices) but not sent to the RSP: what
                                  * sending them costs (the RSP, the RDP, the CPU blocked on a full queue) apart from
                                  * the CPU's own work on them */
