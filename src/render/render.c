@@ -165,6 +165,7 @@ static int chunk_visible(const uint8_t *chunk, const float m[12], float f, float
  * texel x vertex colour), and to the sky's palette (load_sky): night costs nothing a frame but its light pools. */
 static int night;
 static const uint8_t NIGHT[3] = { 72, 84, 122 }, NIGHT_SKY[3] = { 26, 34, 74 };
+static const uint8_t NIGHT_WINDOW[3] = { 30, 40, 84 };   /* draw_sky's NIGHT_HORIZON, a little brighter */
 static inline void night_rgb(uint8_t *c, const uint8_t k[3]) {
     for (int i = 0; i < 3; ++i) c[i] = (uint8_t)(c[i] * k[i] >> 8);
 }
@@ -175,6 +176,13 @@ static uint16_t rgba5551(uint8_t r, uint8_t g, uint8_t b, int opaque) {
 }
 
 /* The 16 colours of a textured material at light level `luma`. */
+/* Night: a window reflecting the open sky shows the night sky's colour, the panorama's clouds gone as from the sky
+ * (draw_sky): one colour a little above the horizon's, as the side windows mostly see the sky near it. */
+static void night_window_palette(const mat_rec_t *m, uint16_t out[16]) {
+    for (unsigned n = 0; n < 16; ++n)
+        out[n] = rgba5551(NIGHT_WINDOW[0], NIGHT_WINDOW[1], NIGHT_WINDOW[2], !((m->flags & MAT_CUTOUT) && n == 15));
+}
+
 static void palette(const mat_rec_t *m, unsigned luma, uint16_t out[16]) {
     const uint8_t *ramps = m->ramps, *lumas = ramps + 192;
     for (unsigned n = 0; n < 16; ++n) {
@@ -1308,12 +1316,15 @@ static void prepare_objects(const render_object_t *objects, unsigned count, cons
             if (mt.flags & MAT_TEXTURED) {
                 unsigned top = 1;
                 for (unsigned fi = f0; fi < f0 + b.nface; ++fi) if (act.lumas[fi] > top) top = act.lumas[fi];
-                palette(&mt, top, pals);
+                /* the night sky in the windows: its colour whole (the faces' shade untinted) */
+                const int sky = night && objects[k].scroll == 2;
+                if (sky) night_window_palette(&mt, pals);
+                else palette(&mt, top, pals);
                 pals += 16;
                 const unsigned scale = (255u << 16) / top;
                 for (unsigned fi = f0; fi < f0 + b.nface; ++fi) {
                     const uint32_t g = (act.lumas[fi] * scale) >> 16;
-                    colour_face(verts, &faces[fi], night ? (g * NIGHT[0] >> 8) << 24 | (g * NIGHT[1] >> 8) << 16 |
+                    colour_face(verts, &faces[fi], night && !sky ? (g * NIGHT[0] >> 8) << 24 | (g * NIGHT[1] >> 8) << 16 |
                                                            (g * NIGHT[2] >> 8) << 8 | alpha
                                                          : g << 24 | g << 16 | g << 8 | alpha);
                 }

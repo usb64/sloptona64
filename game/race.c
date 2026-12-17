@@ -483,7 +483,9 @@ static unsigned player_parts(const float view[12], const uint16_t *catalog, unsi
         if (part == NM_PLAYER_PART_GLASS) entry = nm_intro_window_models[0];
         if (entry < catalog_count && catalog[entry] != 0xffff && n < room) {
             out[n].mesh = tunnel_mesh(catalog[entry], part == NM_PLAYER_PART_GLASS && tunnel_windows[1]);
-            out[n].light = 0; out[n].scroll = part == NM_PLAYER_PART_GLASS; out[n].anim = 0;
+            /* the glass reflects the sky (2), or the tunnel (1) */
+            out[n].light = 0; out[n].scroll = part == NM_PLAYER_PART_GLASS ? (tunnel_windows[1] ? 1 : 2) : 0;
+            out[n].anim = 0;
             memcpy(out[n].matrix, matrices[part], 48);
             ++n;
         }
@@ -559,7 +561,7 @@ static unsigned car_parts(const float view[12], float focus, const uint16_t *cat
         if (phase >= 0) {
             EMIT(nm_intro_window_models[4 - drawn], M);
             if (n && out[n - 1].mesh == catalog[nm_intro_window_models[4 - drawn]]) {
-                out[n - 1].scroll = 1;   /* the reflection */
+                out[n - 1].scroll = tunnel_windows[0] ? 1 : 2;   /* the reflection: the tunnel's, or the sky's */
                 out[n - 1].mesh = tunnel_mesh(out[n - 1].mesh, tunnel_windows[0]);
             }
             EMIT(nm_intro_wheel_phase_models[phase], M);
