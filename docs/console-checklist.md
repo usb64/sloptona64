@@ -8,17 +8,8 @@
 | `sloptona64-usa.z64` | The game |
 
 ## 1. Benchmark: one photo
-- [ ] Run `sloptona64-bench-usa.z64` and leave it until the table appears (no pad needed, about 6 minutes).
-- [ ] **One photo of the whole table**, the two lines at the bottom included.
-
-What is new (docs/hardware.md §4): two `race` lines under the table, `new` (this batch as built) and `old`
-(the same race with this batch's car-lighting changes switched off). Compare their `fr` (frame ms) and `obj`
-(the cars' CPU ms). The last line: `fpu/tick` and `light ns A/B/C`, the cars' lighting maths in ns a face:
-A the old way (face by face), B the new way (once per distinct normal), C the new way without the shine.
-The very last line, `sound W: music X fx Y engine Z`, splits the race's sound time (ms a frame): W with
-everything, X, Y, Z what the music, the effects and the engine each cost.
-The emulator says B is slower than A; the console decides. (The last ROM's `light ns` numbers were wrong:
-a timer bug, now fixed.)
+- [x] Received 17 December (plan §0): the race is CPU-bound by the simulation and the sound; the per-normal lighting
+      was slower and is removed. The next benchmark ROM comes with the next batch.
 
 ## 2. In the game (`sloptona64-usa.z64`)
 - [ ] **Start smoke (new).** On Advanced and Expert, hold the accelerator through the countdown: at GO

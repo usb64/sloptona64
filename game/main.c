@@ -976,23 +976,18 @@ static void bench_measure(unsigned stop) {
  * show: the frame over a stretch of racing, the simulation's time a tick, the sound's, the times the audio ran dry
  * (sound_underruns: a click each), the ticks dropped. */
 enum { BENCH_RACE_TICKS = 2300 };
-/* Run in full twice: [0] the game as built, [1] "old": this batch's speed changes switched off
- * (render_options_t.far_recolour 1 and face_light 1, plan row 38), so one photo compares them over the same race.
- * obj: the objects' CPU ms a frame (lighting, colouring, submission; render_counts); fpu: FPU instructions emulated
- * a tick (fpu_ieee.c traps). Then the sound split, the same race: [2] no music, [3] no effects, [4] no engine; a
- * part's cost is [0]'s sound time less its own (the first 600 ticks alone understated the music by half: ares). */
-static struct { float frame_ms, sim_ms, sound_ms, obj_ms, fpu; unsigned dry, dropped; } bench_race_result[5];
-static const char *const bench_race_names[5] = { "new", "old", "no music", "no effects", "no engine" };
-static void bench_race(unsigned slot, uint32_t race_ticks) {
-    render_options_t o = options;
-    if (slot == 1) { o.far_recolour = 1; o.face_light = 1; }
-    render_set_options(&o);
-    sound_music_enable(slot != 2);   /* every stage with its music: the last one's end switched it off */
-    sound_mute(slot == 3 ? SOUND_MUTE_EFFECTS : slot == 4 ? SOUND_MUTE_ENGINE : 0);
+/* [0] the game as built; then the sound split, the same race: [1] no music, [2] no effects, [3] no engine; a part's
+ * cost is [0]'s sound time less its own (the first 600 ticks alone understated the music by half: ares). obj: the
+ * objects' CPU ms a frame (lighting, colouring, submission; render_counts). */
+static struct { float frame_ms, sim_ms, sound_ms, obj_ms; unsigned dry, dropped; } bench_race_result[4];
+static const char *const bench_race_names[4] = { "race", "no music", "no effects", "no engine" };
+static void bench_race(unsigned slot) {
+    const uint32_t race_ticks = BENCH_RACE_TICKS;
+    sound_music_enable(slot != 1);   /* every stage with its music: the last one's end switched it off */
+    sound_mute(slot == 2 ? SOUND_MUTE_EFFECTS : slot == 3 ? SOUND_MUTE_ENGINE : 0);
     render_course("rom:/course0.scn", "rom:/sky0.sky");
     if (!race_start("rom:", 0, 0)) { debugf("BENCH race start failed\n"); return; }
     const unsigned dry0 = sound_underruns;
-    const uint32_t fpu0 = fpu_ieee_stats().emulated;
     const uint64_t start = get_ticks();
     uint64_t ticks_done = 0, sim = 0, snd = 0, dropped = 0, obj = 0;
     uint32_t simulated = 0, frames = 0;
@@ -1038,17 +1033,15 @@ static void bench_race(unsigned slot, uint32_t race_ticks) {
     r->sim_ms = TIMER_MICROS(sim) / 1000.0f / (simulated ? simulated : 1);
     r->sound_ms = TIMER_MICROS(snd) / 1000.0f / frames;
     r->obj_ms = TIMER_MICROS(obj) / 1000.0f / frames;
-    r->fpu = (float)(fpu_ieee_stats().emulated - fpu0) / (simulated ? simulated : 1);
     r->dry = sound_underruns - dry0;
     r->dropped = (unsigned)dropped;
     race_stop();
     sound_engine_off();
     sound_music_enable(0);
     sound_mute(0);
-    render_set_options(&options);
-    debugf("BENCH race %s: frame %.1f ms, sim %.2f ms a tick, sound %.1f ms, objects %.2f ms, fpu %.2f a tick, dry %u, "
-           "dropped %u (%lu frames)\n", bench_race_names[slot], r->frame_ms, r->sim_ms, r->sound_ms, r->obj_ms, r->fpu,
-           r->dry, r->dropped, (unsigned long)frames);
+    debugf("BENCH race %s: frame %.1f ms, sim %.2f ms a tick, sound %.1f ms, objects %.2f ms, dry %u, dropped %u "
+           "(%lu frames)\n", bench_race_names[slot], r->frame_ms, r->sim_ms, r->sound_ms, r->obj_ms, r->dry, r->dropped,
+           (unsigned long)frames);
 }
 
 static void run_bench(void) {
@@ -1081,13 +1074,7 @@ static void run_bench(void) {
         bench_measure(s);
     }
     race_stop();
-    bench_race(1, 600);   /* a short race first, not shown: the first after the stops loads what the rest reuse */
-    bench_race(0, BENCH_RACE_TICKS);
-    bench_race(1, BENCH_RACE_TICKS);
-    for (unsigned k = 2; k < 5; ++k) bench_race(k, BENCH_RACE_TICKS);
-    float light_ns[3];
-    render_light_bench(light_ns);
-    debugf("BENCH light: %.0f ns a face (old), %.0f (specular), %.0f (none)\n", light_ns[0], light_ns[1], light_ns[2]);
+    for (unsigned k = 0; k < 4; ++k) bench_race(k);
     debugf("BENCH done\n");
     /* The table, for one photo: per option and stop, frame / RDP busy / CPU / wait, in ms. */
     for (;;) {
@@ -1110,20 +1097,17 @@ static void run_bench(void) {
                 }
                 rdpq_text_print(NULL, 1, 24, y, line); y += 8;
             }
-        }   /* 20 lines, then 4: the last baseline 203 */
-        for (unsigned r = 0; r < 2; ++r) {   /* the race stage: frame, sim a tick, objects, sound, dry, dropped */
-            const typeof(bench_race_result[0]) *b = &bench_race_result[r];
-            snprintf(line, sizeof line, "%s fr%.1f sim%.2f obj%.1f snd%.1f dry%u dr%u", bench_race_names[r], b->frame_ms,
-                     b->sim_ms, b->obj_ms, b->sound_ms, b->dry, b->dropped);
+        }   /* 20 lines, then 2 */
+        {   /* the race stage: frame, sim a tick, objects, sound, dry, dropped */
+            const typeof(bench_race_result[0]) *b = &bench_race_result[0];
+            snprintf(line, sizeof line, "race fr%.1f sim%.2f obj%.1f snd%.1f dry%u dr%u", b->frame_ms, b->sim_ms,
+                     b->obj_ms, b->sound_ms, b->dry, b->dropped);
             rdpq_text_print(NULL, 1, 24, y, line); y += 8;
         }
-        snprintf(line, sizeof line, "fpu/tick %.1f  light ns %.0f/%.0f/%.0f", bench_race_result[0].fpu, light_ns[0],
-                 light_ns[1], light_ns[2]);
-        rdpq_text_print(NULL, 1, 24, y, line); y += 8;
         /* The sound split, ms a frame: everything, then what the music, the effects and the engine each cost. */
         const float all = bench_race_result[0].sound_ms;
-        snprintf(line, sizeof line, "sound %.1f: music %.1f fx %.1f engine %.1f", all, all - bench_race_result[2].sound_ms,
-                 all - bench_race_result[3].sound_ms, all - bench_race_result[4].sound_ms);
+        snprintf(line, sizeof line, "sound %.1f: music %.1f fx %.1f engine %.1f", all, all - bench_race_result[1].sound_ms,
+                 all - bench_race_result[2].sound_ms, all - bench_race_result[3].sound_ms);
         rdpq_text_print(NULL, 1, 24, y, line);
         render_end();
     }

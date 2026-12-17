@@ -75,7 +75,7 @@ changed shows what that cost is.
 ## 4. The benchmark: every speed option in one photo
 
 `make game REGION=USA GAMEFLAGS=-DGAME_BENCH` builds a ROM that boots
-straight into the benchmark (no pad needed, about six minutes on a console).
+straight into the benchmark (no pad needed, about five minutes on a console).
 It stops the race at five places: Beginner's grid and mid-lap (the arcade's
 own run, replayed), Expert's grid and tick 700 (the bridge and its buildings),
 Advanced's grid. At each it draws the same frame 30 times under each option
@@ -98,25 +98,16 @@ above both RDP and CPU, the two are waiting for each other (plan #27): wait ms
 says how much of it the CPU spends waiting.
 
 Under the table, the race stage: the scripted Beginner race from its start,
-played as the game plays it (ticks on real time, at most 4 a frame, its sound
-and the HUD), 2300 ticks (about 40 s), with its music, twice after a short unmeasured warm-up:
-`new` is the game as built, `old` the same with this batch's speed changes
-switched off (plan row 38: the cars lit face by face, far cars relit every
-frame). Each line: `fr` the
+played as the game plays it (ticks on real time, at most 4 a frame, its music,
+effects and engine, and the HUD), 2300 ticks (about 40 s). `race`: `fr` the
 average frame, `sim` the simulation's time per tick, `obj` the objects' CPU
 time a frame (lighting, colouring, submission), `snd` the sound's per frame,
 `dry` the times the audio buffers ran out (a click each), `dr` the ticks
-dropped. The last line: `fpu/tick`, the FPU instructions the trap layer
-emulated a tick (denormals, NaNs: `src/platform/fpu_ieee.c`), then `light ns`:
-the cars' lighting arithmetic timed over every actor face, in ns a face, three
-ways: face by face (the old way), once a distinct normal with the specular
-highlight (the new way, plan row 38), and the same without the highlight (what
-a far car costs; `render_light_bench`; before row 38 its timer wrapped after
-91 s of uptime and the numbers were nonsense). The very last line, `sound
-W: music X fx Y engine Z`: the same race three more times, without the music,
-without the effects, without the engine. W is the `new` race's sound time a
-frame (ms); X, Y and Z what each part costs (W less the sound's time without
-it; a small negative number is noise). The benchmark takes about 6 minutes. **One
+dropped. The last line, `sound W: music X fx Y engine Z`: the same race three
+more times, without the music, without the effects, without the engine. W is
+the race's sound time a frame (ms); X, Y and Z what each part costs (W less the
+sound's time without it; they overlap, and a small negative number is noise).
+The benchmark takes about 5 minutes. **One
 photo of the table** is all it needs.
 
 ## 5. The CPU profile: where the frame's time goes, in one photo
