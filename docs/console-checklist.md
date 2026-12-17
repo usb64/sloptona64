@@ -20,6 +20,8 @@
 ## 2. In the game (`sloptona64-usa.z64`)
 - [ ] **Beginner's start (new).** During the rolling start the camera circles your car once, rising and drawing
       back mid-turn, then settles behind it as the race starts. Does the car stay in view, and is the handover smooth?
+- [ ] **Native maths (new, plan row 53).** Race a lap or two: the cars should drive, crash and spin as before (the
+  maths is now the console's own, not the arcade's tables). Say if anything handles differently.
 - [ ] **Moving scenery only near (new, plan row 51).** Advanced: the flags, banners and boards far down the track
   are left out and appear as you close in (about 120 units). Say if one pops in where you'd notice it.
 - [ ] **Floodlights (new).** Night on Beginner: the two light towers by the grandstand glow, and the track and grass in
