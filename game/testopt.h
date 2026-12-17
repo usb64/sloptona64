@@ -11,7 +11,8 @@
  *              the report's toggles, at boot
  *   one_texture=N  no texels loaded after the first: 1 everywhere, 2 the scenery only, 3 the objects only
  *   settings=0 no settings screen at boot (an emulator run has no pad to press START)
- *   night=N    the settings screen's night switch, over what the EEPROM holds (with course: a night race) */
+ *   weather=N  the settings screen's weather, over what the EEPROM holds: 0 normal, 1 night, 2 snow, 3 rain
+ *              (with course: a race in it) */
 void testopt_load(void);
 /* The switch's value, or fallback when the ROM does not set it. */
 int testopt(const char *name, int fallback);

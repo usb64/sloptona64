@@ -5,16 +5,21 @@
 | ROM | What |
 |---|---|
 | `sloptona64-bench-usa.z64` | The benchmark: boots straight into it, about six minutes, ends on one table |
-| `sloptona64-usa.z64` | The game: now opens on a settings screen (NIGHT) |
+| `sloptona64-usa.z64` | The game: now opens on a settings screen (WEATHER: normal, night, snow, rain) |
 
 ## 1. Benchmark: one photo
 - [ ] **One photo of the final table.** New since the last one: the race music is VADPCM and the frequent effects
       play from RAM (the `race` and `sound` lines should drop), a `ULC music` line (the old codec, to compare) and a
-      `night` line (the race with headlights and the music's echo).
+      `night` line (the race with headlights and the music's echo), and `snow` and `rain` lines.
 
 ## 2. In the game (`sloptona64-usa.z64`)
-- [ ] **Settings screen.** At power-on: SETTINGS, NIGHT OFF (blinking), PUSH START. Left, right or A flips it;
-      START goes on to the attract. Turned on, it should still be on after a power cycle (it is saved).
+- [ ] **Settings screen.** At power-on: SETTINGS, WEATHER NORMAL (blinking), PUSH START. Left and right (or A)
+      step through NORMAL, NIGHT, SNOW, RAIN; START goes on to the attract. The choice is saved over a power cycle.
+- [ ] **Snow.** The grass, trees and ground white, the road and walls frosted, a grey sky the windows reflect, flakes
+      falling past the camera. Too much white, too little, or flakes too sparse or too thick?
+- [ ] **Rain.** Darker wet scenery, a grey sky, rain streaks, and fog in the distance (far scenery and cars fade into
+      the sky). Is the fog too strong or too weak?
+- [ ] Frame rate in snow and rain against normal.
 - [ ] **Night race.** Darker scenery and cars with a blue tint, a dark sky with no clouds and a moon (on Beginner,
       ahead and left at the start). Each car's headlights light the road ahead of it.
 - [ ] **Echo.** At night the race music has a quiet echo, leaning right. Too strong, too weak, or fine?

@@ -159,15 +159,44 @@ static int chunk_visible(const uint8_t *chunk, const float m[12], float f, float
     return behind < 8 && left < 8 && right < 8 && above < 8 && below < 8 && nearest < opt_far;
 }
 
-/* ---- Night (render_set_night) ------------------------------------------- */
-/* The scenery and the cars at a moonlit blue (of 256 a channel), the sky darker still. Applied to the vertex
- * colours where they are made (cell_load; the objects' faces), the palettes left as they are (textured faces are
- * texel x vertex colour), and to the sky's palette (load_sky): night costs nothing a frame but its light pools. */
-static int night;
-static const uint8_t NIGHT[3] = { 72, 84, 122 }, NIGHT_SKY[3] = { 26, 34, 74 };
-static const uint8_t NIGHT_WINDOW[3] = { 30, 40, 84 };   /* draw_sky's NIGHT_HORIZON, a little brighter */
+/* ---- Weather (render_set_weather) ----------------------------------------- */
+/* Each applied where the colours are made (cell_load, the scenery's palettes, load_sky, the objects' faces), so it
+ * costs nothing a frame but what it draws (night's light pools, the snow and rain falling).
+ * Night: the scenery and the cars at a moonlit blue (of 256 a channel), the sky darker still, the palettes left as
+ * they are (textured faces are texel x vertex colour). Snow: the ground, grass, trees and earth (warm or green
+ * colours) under snow, greys (the road, concrete) frosted. Rain: the scenery darker, wet; the cars as they are.
+ * The sky's cloud rows give way to a gradient (draw_sky), which the cars' windows reflect. */
+static int weather, night;
+static const uint8_t NIGHT[3] = { 72, 84, 122 }, NIGHT_SKY[3] = { 26, 34, 74 }, RAIN[3] = { 176, 180, 190 };
+static const uint8_t SNOW_WHITE[3] = { 236, 240, 246 };
+/* Per weather (RENDER_CLEAR..RENDER_RAIN): the sky's gradient, its top and its horizon, and the windows' reflection
+ * (the horizon's colour, a little brighter: the side windows mostly see the sky near it). */
+static const uint8_t SKY_TOP[4][3] = { { 0 }, { 4, 6, 22 }, { 150, 154, 162 }, { 72, 76, 86 } };
+static const uint8_t SKY_HORIZON[4][3] = { { 0 }, { 26, 34, 70 }, { 198, 202, 208 }, { 122, 126, 134 } };
+static const uint8_t SKY_WINDOW[4][3] = { { 0 }, { 30, 40, 84 }, { 204, 208, 214 }, { 130, 134, 142 } };
 static inline void night_rgb(uint8_t *c, const uint8_t k[3]) {
     for (int i = 0; i < 3; ++i) c[i] = (uint8_t)(c[i] * k[i] >> 8);
+}
+static inline void snow_rgb(uint8_t *c) {
+    const int r = c[0], g = c[1], b = c[2];
+    int k = ((r > g ? r : g) - b) * 3;   /* warm or green over blue: ground, grass, trees, earth */
+    if (g * 10 < r * 7) k = 0;           /* saturated reds (paint) keep their colour */
+    if (k < 0) k = 0;
+    if (k > 192) k = 192;
+    const int a = 64 + k;                /* of 256: greys a quarter of the way to white */
+    for (int i = 0; i < 3; ++i) c[i] = (uint8_t)(c[i] + ((SNOW_WHITE[i] - c[i]) * a >> 8));
+}
+/* The scenery's colour (a vertex's, a palette's) in the weather. */
+static inline void scenery_rgb(uint8_t *c) {
+    if (weather == RENDER_NIGHT) night_rgb(c, NIGHT);
+    else if (weather == RENDER_SNOW) snow_rgb(c);
+    else if (weather == RENDER_RAIN) night_rgb(c, RAIN);
+}
+static uint16_t rgb_5551(const uint8_t c[3], uint16_t alpha) {
+    return (uint16_t)((c[0] >> 3) << 11 | (c[1] >> 3) << 6 | (c[2] >> 3) << 1 | (alpha & 1));
+}
+static void rgb_of_5551(uint16_t v, uint8_t c[3]) {
+    c[0] = (uint8_t)((v >> 11 & 31) << 3); c[1] = (uint8_t)((v >> 6 & 31) << 3); c[2] = (uint8_t)((v >> 1 & 31) << 3);
 }
 
 /* ---- Colours: the arcade's rasterizer arithmetic ------------------------- */
@@ -176,11 +205,11 @@ static uint16_t rgba5551(uint8_t r, uint8_t g, uint8_t b, int opaque) {
 }
 
 /* The 16 colours of a textured material at light level `luma`. */
-/* Night: a window reflecting the open sky shows the night sky's colour, the panorama's clouds gone as from the sky
- * (draw_sky): one colour a little above the horizon's, as the side windows mostly see the sky near it. */
-static void night_window_palette(const mat_rec_t *m, uint16_t out[16]) {
-    for (unsigned n = 0; n < 16; ++n)
-        out[n] = rgba5551(NIGHT_WINDOW[0], NIGHT_WINDOW[1], NIGHT_WINDOW[2], !((m->flags & MAT_CUTOUT) && n == 15));
+/* In weather, a window reflecting the open sky shows the weather's sky (SKY_WINDOW), the panorama's clouds gone as
+ * from the sky (draw_sky). */
+static void sky_window_palette(const mat_rec_t *m, uint16_t out[16]) {
+    const uint8_t *c = SKY_WINDOW[weather];
+    for (unsigned n = 0; n < 16; ++n) out[n] = rgba5551(c[0], c[1], c[2], !((m->flags & MAT_CUTOUT) && n == 15));
 }
 
 static void palette(const mat_rec_t *m, unsigned luma, uint16_t out[16]) {
@@ -247,10 +276,12 @@ static struct {
 static color_t from5551(uint16_t c) {
     return RGBA32((c >> 11 & 31) * 255 / 31, (c >> 6 & 31) * 255 / 31, (c >> 1 & 31) * 255 / 31, 255);
 }
-static uint16_t night_sky5551(uint16_t c) {   /* a 5551 colour at NIGHT_SKY */
-    uint8_t k[3] = { (uint8_t)((c >> 11 & 31) << 3), (uint8_t)((c >> 6 & 31) << 3), (uint8_t)((c >> 1 & 31) << 3) };
-    night_rgb(k, NIGHT_SKY);
-    return (uint16_t)((k[0] >> 3) << 11 | (k[1] >> 3) << 6 | (k[2] >> 3) << 1 | (c & 1));
+static uint16_t sky5551(uint16_t c) {   /* a colour of the panorama (its ground rows, its fills) in the weather */
+    uint8_t k[3];
+    rgb_of_5551(c, k);
+    if (weather == RENDER_NIGHT) night_rgb(k, NIGHT_SKY);
+    else scenery_rgb(k);
+    return rgb_5551(k, c);
 }
 
 static void load_sky(const char *name) {
@@ -259,13 +290,13 @@ static void load_sky(const char *name) {
     assertf(sky.file && !memcmp(sky.file, "SKY2", 4), "%s: not a sky file (SKY2)", name);
     const uint8_t *p = sky.file;
     sky.w = be16(p + 4); sky.sky_rows = be16(p + 6); sky.ground_w = be16(p + 8); sky.ground_rows = be16(p + 10);
-    if (night) {   /* the panorama's palette and fills (big-endian 5551, as the file holds them) */
+    if (weather) {   /* the panorama's palette and fills (big-endian 5551, as the file holds them) */
         for (unsigned i = 0; i < 256; ++i) {
-            const uint16_t c = night_sky5551(be16(sky.file + 32 + 2 * i));
+            const uint16_t c = sky5551(be16(sky.file + 32 + 2 * i));
             sky.file[32 + 2 * i] = (uint8_t)(c >> 8); sky.file[33 + 2 * i] = (uint8_t)c;
         }
         for (unsigned at = 12; at <= 14; at += 2) {
-            const uint16_t c = night_sky5551(be16(sky.file + at));
+            const uint16_t c = sky5551(be16(sky.file + at));
             sky.file[at] = (uint8_t)(c >> 8); sky.file[at + 1] = (uint8_t)c;
         }
     }
@@ -298,21 +329,19 @@ static void sky_run(const surface_t *pages, unsigned page_w, int period, int u, 
     }
 }
 
-/* Night's sky: the panorama's sky rows (its clouds) left out for a gradient, dark above to a little lighter at the
- * horizon, by the arcade's row v (so it follows the camera's pitch), and a moon at a fixed bearing. */
-static const uint8_t NIGHT_TOP[3] = { 4, 6, 22 }, NIGHT_HORIZON[3] = { 26, 34, 70 };
+/* The weather's sky: the panorama's sky rows (its clouds) left out for a gradient, SKY_TOP above to SKY_HORIZON, by
+ * the arcade's row v (so it follows the camera's pitch); at night a moon at a fixed bearing. */
 #ifndef MOON_U
 #define MOON_U 700      /* its bearing, in the panorama's 2048 a turn: over the trees left of Beginner's start */
 #endif
 #ifndef MOON_V
 #define MOON_V 0.18f    /* its height, as a part of the sky rows from their top */
 #endif
-static color_t night_gradient(float t) {   /* t: 0 the top, 1 the horizon */
+static color_t sky_gradient(float t) {   /* t: 0 the top, 1 the horizon */
     if (t < 0) t = 0;
     if (t > 1) t = 1;
-    return RGBA32(NIGHT_TOP[0] + (int)((NIGHT_HORIZON[0] - NIGHT_TOP[0]) * t),
-                  NIGHT_TOP[1] + (int)((NIGHT_HORIZON[1] - NIGHT_TOP[1]) * t),
-                  NIGHT_TOP[2] + (int)((NIGHT_HORIZON[2] - NIGHT_TOP[2]) * t), 255);
+    const uint8_t *a = SKY_TOP[weather], *b = SKY_HORIZON[weather];
+    return RGBA32(a[0] + (int)((b[0] - a[0]) * t), a[1] + (int)((b[1] - a[1]) * t), a[2] + (int)((b[2] - a[2]) * t), 255);
 }
 
 /* A disc of spans centred at (cx, cy), radius r, in the current fill or blend mode. */
@@ -369,12 +398,12 @@ static void draw_sky(uint16_t heading5, uint16_t scroll) {
         if (y0 < 0) { skip = -y0; y0 = 0; }
         if (y1 > 240) y1 = 240;
         if (y1 > y0) {
-            if (night && (kind == 1 || (kind == 0 && v < 48) || (kind == 0 && v >= 672))) {
+            if (weather && (kind == 1 || (kind == 0 && v < 48) || (kind == 0 && v >= 672))) {
                 /* the gradient in bands of 4 rows (fill mode: one colour a rectangle) */
                 for (int yy = y0; yy < y1; yy += 4) {
                     const float va = (yy + 2 + crop) / k - y + v;   /* the arcade's row v at this screen row */
                     const float t = kind == 1 ? (va - 48) / sky.a_sky_rows : v >= 672 ? 0.0f : 0.0f;
-                    rdpq_set_mode_fill(night_gradient(t));
+                    rdpq_set_mode_fill(sky_gradient(t));
                     rdpq_fill_rectangle(0, yy, 320, yy + 4 < y1 ? yy + 4 : y1);
                 }
                 rdpq_set_mode_copy(false);
@@ -1316,9 +1345,9 @@ static void prepare_objects(const render_object_t *objects, unsigned count, cons
             if (mt.flags & MAT_TEXTURED) {
                 unsigned top = 1;
                 for (unsigned fi = f0; fi < f0 + b.nface; ++fi) if (act.lumas[fi] > top) top = act.lumas[fi];
-                /* the night sky in the windows: its colour whole (the faces' shade untinted) */
-                const int sky = night && objects[k].scroll == 2;
-                if (sky) night_window_palette(&mt, pals);
+                /* the weather's sky in the windows: its colour whole (the faces' shade untinted) */
+                const int sky = weather && objects[k].scroll == 2;
+                if (sky) sky_window_palette(&mt, pals);
                 else palette(&mt, top, pals);
                 pals += 16;
                 const unsigned scale = (255u << 16) / top;
@@ -1435,6 +1464,129 @@ static void submit_pools(const render_frame_t *f, const float m[12], const float
         t3d_matrix_push(&mats[k]);
         rspq_block_run(pool_block[f->pools[k].kind != RENDER_POOL_HEADLIGHTS]);
         t3d_matrix_pop(1);
+    }
+    rdpq_mode_pop();
+}
+
+/* ---- Rain's fog ------------------------------------------------------------------- */
+/* Sheets across the view at FOG_DEPTH ahead, in the rain sky's horizon colour, blended by FOG_ALPHA and depth-tested
+ * without writing: each fogs only what lies behind it, so the scene fades into the sky by distance (beyond the second,
+ * about three quarters fog), the cars too. In view space (their matrix the view's own frame), from a little below the
+ * horizon up: what is nearer the camera is never behind them. The RDP's own fog would need two-cycle mode in every
+ * scenery block and the shade alpha they use for texture sets. */
+enum { FOG_PLANES = 2 };
+static const float FOG_DEPTH[FOG_PLANES] = { 90.0f, 200.0f };
+static const uint8_t FOG_ALPHA[FOG_PLANES] = { 72, 150 };
+static T3DVertPacked *fog_verts;
+static T3DMat4FP *fog_mats;
+static rspq_block_t *fog_block;
+
+static void fog_corner(unsigned i, float x, float y, float z, uint32_t rgba) {
+    T3DVertPacked *v = &fog_verts[i / 2];
+    int16_t *p = i & 1 ? v->posB : v->posA;
+    p[0] = (int16_t)(x * POOL_UNIT); p[1] = (int16_t)(y * POOL_UNIT); p[2] = (int16_t)(z * POOL_UNIT);
+    *(i & 1 ? &v->rgbaB : &v->rgbaA) = rgba;
+}
+
+static void submit_fog(const float m[12], const float eye[3], uint32_t frame) {
+    if (!fog_block) {
+        fog_mats = malloc_uncached(POOL_RING * sizeof(T3DMat4FP));
+        fog_verts = malloc_uncached_aligned(16, FOG_PLANES * 2 * sizeof(T3DVertPacked));
+        memset(fog_verts, 0, FOG_PLANES * 2 * sizeof(T3DVertPacked));
+        const uint8_t *c = SKY_HORIZON[RENDER_RAIN];
+        for (unsigned k = 0; k < FOG_PLANES; ++k) {
+            const float d = FOG_DEPTH[k];
+            const uint32_t rgba = (uint32_t)c[0] << 24 | (uint32_t)c[1] << 16 | (uint32_t)c[2] << 8 | FOG_ALPHA[k];
+            fog_corner(4 * k + 0, -1.4f * d, -0.25f * d, d, rgba); fog_corner(4 * k + 1, 1.4f * d, -0.25f * d, d, rgba);
+            fog_corner(4 * k + 2, 1.4f * d, 1.2f * d, d, rgba); fog_corner(4 * k + 3, -1.4f * d, 1.2f * d, d, rgba);
+        }
+        rspq_block_begin();
+        t3d_vert_load(fog_verts, 0, FOG_PLANES * 4);
+        for (unsigned k = 0; k < FOG_PLANES; ++k) { t3d_tri_draw(4 * k, 4 * k + 1, 4 * k + 2); t3d_tri_draw(4 * k, 4 * k + 2, 4 * k + 3); }
+        t3d_tri_sync();
+        fog_block = rspq_block_end();
+    }
+    static const float view_frame[12] = { 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 };   /* local = view space */
+    T3DMat4FP *mat = &fog_mats[frame % POOL_RING];
+    object_matrix(mat, view_frame, m, eye, 1.0f / POOL_UNIT);
+    rdpq_mode_push();
+    rdpq_mode_begin();
+    rdpq_mode_combiner(RDPQ_COMBINER_SHADE);
+    rdpq_mode_blender(RDPQ_BLENDER_MULTIPLY);
+    rdpq_mode_zbuf(!opt.no_zbuf, false);
+    rdpq_mode_zmode(ZMODE_STANDARD);
+    rdpq_mode_alphacompare(0);
+    rdpq_mode_end();
+    t3d_state_set_drawflags((opt.no_zbuf ? 0 : T3D_FLAG_DEPTH) | T3D_FLAG_SHADED);
+    t3d_matrix_push(mat);
+    rspq_block_run(fog_block);
+    t3d_matrix_pop(1);
+    rdpq_mode_pop();
+}
+
+/* ---- Snow and rain falling -------------------------------------------------- */
+/* FLAKES points in the world in a box about the camera, a little ahead of it, falling along the world's down (the
+ * view's, as the camera hardly rolls) and wrapped round the box: the car's motion streams them past as it does the
+ * scenery. Projected as the scenery is (arcade_projection, the race's fit) and drawn over the 3D, under the HUD,
+ * without depth (they are within FLAKE_BOX of the eye): snow as white points (1 to 3 pixels square), rain as
+ * see-through streaks. */
+enum { FLAKES = 320 };
+#define FLAKE_BOX 10.0f
+static float flakes[FLAKES][3];
+static int flakes_set;
+static uint32_t flake_seed = 0x9e3779b9u;
+static float flake_rand(void) {   /* -1..1 */
+    flake_seed = flake_seed * 1664525u + 1013904223u;
+    return (float)(flake_seed >> 8) * (2.0f / 16777216.0f) - 1.0f;
+}
+
+static void draw_precipitation(const render_frame_t *f, const float m[12], const float eye[3]) {
+    static uint64_t last;
+    const uint64_t now = get_ticks();
+    float dt = last ? TIMER_MICROS(now - last) * 1e-6f : 0.0f;
+    last = now;
+    if (dt > 0.1f) dt = 0.1f;
+    const int snow = weather == RENDER_SNOW;
+    float up[3], c[3];   /* the view's up and the box's centre, in the world */
+    for (int a = 0; a < 3; ++a) { up[a] = m[a * 3 + 1]; c[a] = eye[a] + m[a * 3 + 2] * (FLAKE_BOX - 2.0f); }
+    if (!flakes_set) {
+        for (unsigned i = 0; i < FLAKES; ++i) for (int a = 0; a < 3; ++a) flakes[i][a] = c[a] + FLAKE_BOX * flake_rand();
+        flakes_set = 1;
+    }
+    const float fall = (snow ? 1.8f : 16.0f) * dt;   /* world units (about a metre) a second */
+    const float s = 320.0f / 496.0f, oy = -(384.0f * s - 240.0f) * 0.5f, cy = (384.0f - f->centre_y) + 128.0f;
+    const float fo = f->focus * s;
+    rdpq_mode_push();
+    if (snow) rdpq_set_mode_fill(RGBA32(255, 255, 255, 255));
+    else {
+        rdpq_set_mode_standard();
+        rdpq_mode_combiner(RDPQ_COMBINER_FLAT);
+        rdpq_mode_blender(RDPQ_BLENDER_MULTIPLY);
+        rdpq_set_prim_color(RGBA32(196, 204, 218, 96));
+    }
+    for (unsigned i = 0; i < FLAKES; ++i) {
+        float *p = flakes[i], v[3];
+        for (int a = 0; a < 3; ++a) {
+            p[a] -= up[a] * fall;
+            const float d = p[a] - c[a];
+            if (d > FLAKE_BOX) p[a] -= 2.0f * FLAKE_BOX;
+            else if (d < -FLAKE_BOX) p[a] += 2.0f * FLAKE_BOX;
+        }
+        for (int r = 0; r < 3; ++r)
+            v[r] = m[r] * (p[0] - eye[0]) + m[3 + r] * (p[1] - eye[1]) + m[6 + r] * (p[2] - eye[2]);
+        if (v[2] < 0.6f) continue;
+        const float iz = 1.0f / v[2];
+        const int x = (int)(s * 248.0f + fo * v[0] * iz), y = (int)(oy + s * cy - fo * v[1] * iz);
+        if (x < 0 || x >= 319 || y < 0 || y >= 238) continue;
+        if (snow) {
+            const int w = v[2] < 3.0f ? 3 : v[2] < 10.0f ? 2 : 1;
+            rdpq_fill_rectangle(x, y, x + w, y + w);
+        } else {   /* a drop's fall in a frame or so, as a streak */
+            int len = (int)(fo * 0.5f * iz);
+            if (len < 2) len = 2;
+            if (len > 14) len = 14;
+            rdpq_fill_rectangle(x, y, x + 1, y + len > 240 ? 240 : y + len);
+        }
     }
     rdpq_mode_pop();
 }
@@ -1568,7 +1720,7 @@ static int cell_load(unsigned c, uint32_t frame) {
     if (!verts) { ++counts.skipped; return 0; }
     fseek(scene_file, scene_blob_at + lo, SEEK_SET);
     fread(verts, 1, bytes, scene_file);
-    if (night) for (uint32_t i = 0; i + 32 <= bytes; i += 32) { night_rgb(verts + i + 16, NIGHT); night_rgb(verts + i + 20, NIGHT); }
+    if (weather) for (uint32_t i = 0; i + 32 <= bytes; i += 32) { scenery_rgb(verts + i + 16); scenery_rgb(verts + i + 20); }
     data_cache_hit_writeback(verts, bytes);
     for (unsigned k = first; k < first + count; ++k) {
         const uint8_t *ch = chunk_table + 28 * k;
@@ -1606,10 +1758,11 @@ static void unload_course(void) {
     free(sky.file); sky.file = NULL;
 }
 
-void render_set_night(int on) {
-    if (!on == !night) return;
+void render_set_weather(int w) {
+    if (w == weather) return;
     rspq_wait();
-    night = on != 0;
+    weather = w;
+    night = w == RENDER_NIGHT;
     if (act.file) instances_evict(0, 1);   /* the objects coloured again, at the new light */
 }
 
@@ -1660,6 +1813,13 @@ void render_course(const char *scene, const char *sky_name) {
             palette(&m, p[4 + 4 * i + 2], static_palettes + (set_place[s2] + i) * 16);
         }
     }
+    if (weather == RENDER_SNOW)   /* white needs whiter texels: the vertex colours can only darken them */
+        for (uint32_t i = 0; i < npal * 16; ++i) {
+            uint8_t c[3];
+            rgb_of_5551(static_palettes[i], c);
+            snow_rgb(c);
+            static_palettes[i] = rgb_5551(c, static_palettes[i]);
+        }
     /* Texture loads first: the chunk blocks run them. */
     rspq_block_t **texs = calloc(nmat, sizeof *texs);
     for (uint32_t i = 0; i < nmat; ++i) {
@@ -1850,6 +2010,8 @@ void render_begin(const render_frame_t *f) {
         submit_objects(frame_count);
         counts.objects = f->object_count;
     }
+    if (weather == RENDER_RAIN && f->cells && f->fit == 0 && !opt.no_scenery) submit_fog(m, eye, frame_count);
+    if ((weather == RENDER_SNOW || weather == RENDER_RAIN) && f->cells && f->fit == 0) draw_precipitation(f, m, eye);
     PASS_MARK(3);
     SEGMENT(2);
     counts.cpu_ticks[2] += prepared;

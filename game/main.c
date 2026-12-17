@@ -428,9 +428,9 @@ static void run_race(int course, int watch, unsigned transmission) {
      * cells, still loaded while the old cars were freed, left too fragmented (ares: the third race in a row
      * crashed in load_actors on a failed malloc in four runs of five; five in a row since). */
     render_course(NULL, NULL);
-    render_set_night(settings.night);   /* before the cars and the course load: their colours are made then */
-    race_set_lights(settings.night);
-    sound_music_echo(settings.night);
+    render_set_weather(settings.weather);   /* before the cars and the course load: their colours are made then */
+    race_set_lights(settings.weather == RENDER_NIGHT);
+    sound_music_echo(settings.weather == RENDER_NIGHT);
     render_actors("rom:/cars.act");
     {
         char scene[32], sky[32];
@@ -794,7 +794,7 @@ static int run_attract(void) {
     snprintf(cam, sizeof cam, "rom:/intro%u.cam", course);
     snprintf(afr, sizeof afr, "rom:/intro%u.afr", course);
     render_course(NULL, NULL);   /* the last course out before the cars load (run_race) */
-    render_set_night(0);   /* the attract as the arcade shows it */
+    render_set_weather(RENDER_CLEAR);   /* the attract as the arcade shows it */
     race_set_lights(0);
     sound_music_echo(0);
     render_actors(act);
@@ -985,18 +985,20 @@ static void bench_measure(unsigned stop) {
 enum { BENCH_RACE_TICKS = 2300 };
 /* [0] the game as built; then the sound split, the same race: [1] no music, [2] no effects, [3] no engine; a part's
  * cost is [0]'s sound time less its own (the first 600 ticks alone understated the music by half: ares). [4] the race
- * piece from its ULC copy instead of VADPCM (plan row 41: the codec the console decides). [5] night (plan row 42:
+ * piece from its ULC copy instead of VADPCM (plan row 41: the codec the console decides). [6] snow, [7] rain (plan row 43:
+ * the flakes, the streaks and rain's fog sheets; their colours are made at load). [5] night (plan row 42:
  * its light pools and the music's echo stream; the colours are darkened at load, free a frame). obj: the objects' CPU ms a
  * frame (lighting, colouring, submission; render_counts). */
-static struct { float frame_ms, sim_ms, sound_ms, obj_ms; unsigned dry, dropped; } bench_race_result[6];
-static const char *const bench_race_names[6] = { "race", "no music", "no effects", "no engine", "ULC music", "night" };
+static struct { float frame_ms, sim_ms, sound_ms, obj_ms; unsigned dry, dropped; } bench_race_result[8];
+static const char *const bench_race_names[8] = { "race", "no music", "no effects", "no engine", "ULC music", "night", "snow",
+                                                  "rain" };
 static void bench_race(unsigned slot) {
     const uint32_t race_ticks = BENCH_RACE_TICKS;
     sound_music_enable(slot != 1);   /* every stage with its music: the last one's end switched it off */
     sound_mute(slot == 2 ? SOUND_MUTE_EFFECTS : slot == 3 ? SOUND_MUTE_ENGINE : 0);
     sound_music_ulc(slot == 4);
     render_course(NULL, NULL);
-    render_set_night(slot == 5);   /* before the course loads (its colours); the cars recoloured as drawn */
+    render_set_weather(slot == 5 ? RENDER_NIGHT : slot == 6 ? RENDER_SNOW : slot == 7 ? RENDER_RAIN : RENDER_CLEAR);   /* before the course loads */
     race_set_lights(slot == 5);
     sound_music_echo(slot == 5);
     render_course("rom:/course0.scn", "rom:/sky0.sky");
@@ -1091,9 +1093,9 @@ static void run_bench(void) {
         bench_measure(s);
     }
     race_stop();
-    for (unsigned k = 0; k < 6; ++k) bench_race(k);
+    for (unsigned k = 0; k < 8; ++k) bench_race(k);
     render_course(NULL, NULL);
-    render_set_night(0);
+    render_set_weather(RENDER_CLEAR);
     debugf("BENCH done\n");
     /* The table, for one photo: per option and stop, frame / RDP busy / CPU / wait, in ms. */
     for (;;) {
@@ -1135,7 +1137,13 @@ static void run_bench(void) {
             const typeof(bench_race_result[0]) *b = &bench_race_result[5];
             snprintf(line, sizeof line, "night fr%.1f obj%.1f snd%.1f dry%u dr%u", b->frame_ms, b->obj_ms, b->sound_ms,
                      b->dry, b->dropped);
-            rdpq_text_print(NULL, 1, 24, y, line);
+            rdpq_text_print(NULL, 1, 24, y, line); y += 8;
+            for (unsigned w = 6; w <= 7; ++w) {   /* snow and rain: what their flakes, streaks and fog add */
+                b = &bench_race_result[w];
+                snprintf(line, sizeof line, "%s fr%.1f obj%.1f snd%.1f dry%u dr%u", bench_race_names[w], b->frame_ms,
+                         b->obj_ms, b->sound_ms, b->dry, b->dropped);
+                rdpq_text_print(NULL, 1, 24, y, line); y += 8;
+            }
         }
         render_end();
     }
@@ -1173,7 +1181,7 @@ int main(void) {
     if (!hud_load("rom:/")) debugf("GAME no HUD art\n");
     save_load();
     settings_load();
-    settings.night = (uint8_t)testopt("night", settings.night);
+    settings.weather = (uint8_t)testopt("weather", settings.weather) & 3;
     if (!screen2d_load(&finish_art, "rom:/finish.t2d")) debugf("GAME no GOAL art\n");
 #ifdef GAME_BENCH
     run_bench();

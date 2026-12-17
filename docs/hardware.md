@@ -111,6 +111,8 @@ sound's time without it; they overlap, and a small negative number is noise).
 used before plan row 41) instead of VADPCM: its frame, sound time, dry and
 dropped against the `race` line. `night`: the race at night (plan row 42: the
 headlight pools and the music's echo), frame, objects, sound, dry, dropped.
+`snow` and `rain`: the same in snow (its falling flakes) and in rain (its
+streaks and fog sheets).
 The benchmark takes about 6 minutes. **One
 photo of the table** is all it needs.
 

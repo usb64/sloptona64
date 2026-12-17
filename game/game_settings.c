@@ -9,11 +9,11 @@
 
 game_settings_t settings;
 
-/* The rows: a label, its values' words and the byte it sets. A new condition (rain, fog) is a row here and its
- * effect where the race is set up (main.c run_race). Words padded to one length so the line stays put. */
-typedef struct { const char *line[2]; uint8_t *value; } row_t;
+/* The rows: each value's line and the byte it sets. A new setting is a row here and its effect where the race is set
+ * up (main.c run_race). Lines padded to one length so the label stays put. */
+typedef struct { const char *line[4]; uint8_t count, *value; } row_t;
 static const row_t rows[] = {
-    { { "NIGHT    OFF", "NIGHT    ON " }, &settings.night },
+    { { "WEATHER   NORMAL", "WEATHER   NIGHT ", "WEATHER   SNOW  ", "WEATHER   RAIN  " }, 4, &settings.weather },
 };
 enum { ROWS = sizeof rows / sizeof rows[0] };
 
@@ -27,13 +27,13 @@ void settings_load(void) {
     if (!present()) return;
     eeprom_read_bytes(b, SETTINGS_AT, 4);
     if (memcmp(b, MAGIC, 3)) return;
-    settings.night = b[3] & 1;
-    debugf("SETTINGS read: night %u\n", settings.night);
+    settings.weather = b[3] < 4 ? b[3] : 0;   /* the first saves held night as 1, RENDER_NIGHT */
+    debugf("SETTINGS read: weather %u\n", settings.weather);
 }
 
 static void settings_save(void) {
     if (!present()) return;
-    uint8_t b[4] = { MAGIC[0], MAGIC[1], MAGIC[2], (uint8_t)(settings.night & 1) };
+    uint8_t b[4] = { MAGIC[0], MAGIC[1], MAGIC[2], settings.weather };
     eeprom_write_bytes(b, SETTINGS_AT, 4);
 }
 
@@ -63,7 +63,7 @@ void settings_run(void) {
         if (stick_armed && (pad.stick_y <= -40 || pad.stick_y >= 40)) { down = pad.stick_y > 0 ? -1 : 1; stick_armed = 0; }
         if (pad.stick_x > -20 && pad.stick_x < 20 && pad.stick_y > -20 && pad.stick_y < 20) stick_armed = 1;
         if (down) at = (at + ROWS + (unsigned)down) % ROWS;
-        if (across) *rows[at].value ^= 1;   /* two values a row, so either way flips it */
+        if (across) *rows[at].value = (uint8_t)((*rows[at].value + rows[at].count + across) % rows[at].count);
         if (pressed.start) break;
 
         render_begin_2d();
@@ -77,12 +77,12 @@ void settings_run(void) {
         }
         attract_layer_text("SETTINGS", 10);
         for (unsigned r = 0; r < ROWS; ++r)   /* the chosen row blinks */
-            if (r != at || (frame & 16)) attract_layer_text(rows[r].line[*rows[r].value & 1], 20 + 4 * r);
+            if (r != at || (frame & 16)) attract_layer_text(rows[r].line[*rows[r].value % rows[r].count], 20 + 4 * r);
         attract_layer_text("PUSH START", 38);
         render_end();
         sound_update();
     }
     if (memcmp(&before, &settings, sizeof settings)) settings_save();
-    debugf("GAME settings: night %u\n", settings.night);
+    debugf("GAME settings: weather %u\n", settings.weather);
     if (have_art) screen2d_free(&art);
 }

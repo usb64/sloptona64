@@ -20,7 +20,7 @@ typedef struct {
     uint8_t light;              /* 0: the race's light; 1..2: the frame's lights[light - 1]; 3: the race's light,
                                  * coloured once (an object standing in the world: its colours need not follow the view) */
     uint8_t scroll;             /* 1: its texture shifted by the frame's reflection (the cars' windows); 2: the same,
-                                 * reflecting the open sky (at night its texture shows the night sky's colours) */
+                                 * reflecting the open sky (in weather its texture shows the weather's sky) */
     uint8_t anim, frame;        /* anim 1: an animated mesh (convert_actors.py OUT.anm), drawn at `frame` */
     float matrix[12];
 } render_object_t;
@@ -70,8 +70,10 @@ void render_actors(const char *actors);
 void render_begin_2d(void);
 /* Load a course's scenery (.scn) and sky (.sky), in place of the last one's (scene NULL: none). */
 void render_course(const char *scene, const char *sky);
-/* Night (1) or day (0) for the courses and actors loaded after it: colours darkened as they load. */
-void render_set_night(int on);
+/* The weather for the courses and actors loaded after it (their colours are made as they load): RENDER_CLEAR the
+ * arcade's, RENDER_NIGHT (and its light pools), RENDER_SNOW and RENDER_RAIN (and what falls by the camera). */
+enum { RENDER_CLEAR, RENDER_NIGHT, RENDER_SNOW, RENDER_RAIN };
+void render_set_weather(int w);
 /* Draw a frame's 3D part; the caller may draw 2D after it, then render_end. */
 void render_begin(const render_frame_t *frame);
 void render_end(void);

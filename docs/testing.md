@@ -20,8 +20,9 @@ texture in the scenery:
 python3 -I tools/test_opts.py sloptona64.z64 /tmp/t.z64 course=0 script=1 throttle=1 one_texture=2
 ```
 
-A night race: add `night=1` (the settings screen's switch, over what the EEPROM
-holds); with `freeze=700` the frame on Beginner shows the headlights and the moon.
+A race in weather: add `weather=N` (1 night, 2 snow, 3 rain: the settings screen's row, over what the EEPROM
+holds); with `freeze=700` the frame on Beginner shows it (the headlights and the moon, the snow, the rain's fog).
+`settings=0` skips the settings screen (no pad in ares).
 
 Two runs at once need two displays (`ARES_DISPLAY=:97` and `:98`); on four
 cores each then runs at about two thirds of its speed alone. The renderer's own
