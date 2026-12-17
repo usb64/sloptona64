@@ -816,6 +816,7 @@ static struct {
     struct instance **buffers;  /* per mesh, per draw in a frame (instance_get) */
     uint16_t *instances, *drawn;
     uint32_t *last_drawn;       /* per mesh: the frame it was last drawn in */
+    uint8_t *split;             /* per mesh: 0 not yet known, 1 drawn whole, 2 in parts (record_parts) */
     uint32_t max_objects, max_batches;
     uint16_t *pals;             /* ACT_RING x max_batches palettes */
     T3DMat4FP *matrices;        /* ACT_RING x max_objects */
@@ -972,6 +973,7 @@ static void load_actors(const char *mesh_name) {
     act.instances = calloc(act.nmesh, 2);
     act.drawn = calloc(act.nmesh, 2);
     act.last_drawn = calloc(act.nmesh, 4);
+    act.split = calloc(act.nmesh, 1);
     act.max_objects = RENDER_MAX_OBJECTS;
     act.max_batches = 0;
     for (uint32_t m = 0; m < act.nmesh; ++m) if (amesh_at(m).nbatch > act.max_batches) act.max_batches = amesh_at(m).nbatch;
@@ -997,6 +999,10 @@ struct instance {
     uint32_t coloured_at[ACT_VERT_RING];    /* the frame each buffer was last coloured */
     uint8_t frame[ACT_VERT_RING];   /* an animated mesh's frame each buffer holds */
     uint16_t *mats[ACT_VERT_RING];  /* an animated mesh whose materials change: those each block was recorded with */
+    /* A mesh drawn in parts (act.split 2): a block a batch in place of block[], and each batch's bounding sphere
+     * (centre, radius: the mesh's units) for the frame its vertices hold. */
+    rspq_block_t **parts[ACT_VERT_RING];
+    float (*spheres[ACT_VERT_RING])[4];
 };
 /* The instances' memory: past ACT_BUDGET, those of meshes not drawn in the last two frames go first (the attract
  * draws hundreds of meshes, some of hundreds of vertices, in a few seconds). */
@@ -1069,6 +1075,83 @@ static rspq_block_t *record_instance(unsigned mi, const uint8_t *verts, const ui
     return rspq_block_end();
 }
 
+/* Meshes larger than this (world units, their box's longest side) are drawn in parts: the moving scenery's world-wide
+ * meshes (Advanced's, Expert's: strips and areas hundreds of units long) were drawn whole wherever a sliver showed,
+ * every batch's palette and texture loaded and every face transformed: Advanced's grid, 4.5 ms of RDP for 2.4% of
+ * the screen (§0, 17 December; the screen in ares). */
+#ifndef RENDER_SPLIT_SIZE
+#define RENDER_SPLIT_SIZE 60.0f
+#endif
+enum { PARTS_MAX = 64 };   /* a mask's bits */
+
+/* A batch on its own: every mode it needs set at its start and put back at its end, as it may follow any other. */
+static void record_parts(unsigned mi, const uint8_t *verts, const uint16_t *pals, unsigned npal, const uint16_t *mats,
+                         rspq_block_t **out) {
+    const amesh_t mesh = amesh_at(mi);
+    const uint16_t *pal = pals;
+    for (unsigned bi = 0; bi < mesh.nbatch; ++bi) {
+        const abatch_t b = abatch_at(mesh.first_batch + bi);
+        const mat_rec_t mt = mat_read(act.mats, act.data, mats ? mats[bi] : b.material & 0x3fff);
+        const int decal = (b.material & 0x8000) != 0, glass = (mt.flags & MAT_GLASS) != 0;
+        rspq_block_begin();
+        rdpq_mode_begin();
+        rdpq_mode_filter(opt.point_filter ? FILTER_POINT : FILTER_BILINEAR);
+        rdpq_mode_zbuf(!opt.no_zbuf, !opt.no_zbuf && !decal && !glass);
+        rdpq_mode_zmode(decal ? ZMODE_DECAL : ZMODE_STANDARD);
+        rdpq_mode_alphacompare(1);
+        rdpq_mode_blender(glass ? RDPQ_BLENDER_MULTIPLY : 0);
+        rdpq_mode_end();
+        extra_drawflags = opt.cull || (b.material & ACT_ONE_SIDED) ? T3D_FLAG_CULL_FRONT : 0;
+        draw_state_t st = DRAW_STATE_INIT;
+        use_material(&st, &mt, 1, pal, pals + npal * 16);
+        if (mt.flags & MAT_TEXTURED) pal += 16;
+        t3d_vert_load((const T3DVertPacked *)(verts + b.first_vert * 16), 0, b.nverts);
+        const uint8_t *tri = act.data + b.tri_off;
+        for (unsigned t = 0; t < b.ntris; ++t, tri += 3) t3d_tri_draw(tri[0], tri[1], tri[2]);
+        block_cap();
+        t3d_tri_sync();
+        if (decal || glass) {
+            rdpq_mode_begin();
+            rdpq_mode_zbuf(!opt.no_zbuf, !opt.no_zbuf);
+            rdpq_mode_zmode(ZMODE_STANDARD);
+            rdpq_mode_blender(0);
+            rdpq_mode_end();
+        }
+        out[bi] = rspq_block_end();
+    }
+    extra_drawflags = 0;
+}
+
+/* Each batch's bounding sphere from the vertices a buffer holds (a box's centre, the farthest corner from it). */
+static void part_spheres(const amesh_t *mesh, const uint8_t *verts, float (*out)[4]) {
+    for (unsigned bi = 0; bi < mesh->nbatch; ++bi) {
+        const abatch_t b = abatch_at(mesh->first_batch + bi);
+        float lo[3] = { 1e30f, 1e30f, 1e30f }, hi[3] = { -1e30f, -1e30f, -1e30f };
+        for (unsigned v = b.first_vert; v < (unsigned)b.first_vert + b.nverts; ++v) {
+            const int16_t *p = (const int16_t *)(verts + (v >> 1) * 32 + 8 * (v & 1));
+            for (int a = 0; a < 3; ++a) { lo[a] = fminf(lo[a], p[a]); hi[a] = fmaxf(hi[a], p[a]); }
+        }
+        float r2 = 0;
+        for (int a = 0; a < 3; ++a) {
+            out[bi][a] = 0.5f * (lo[a] + hi[a]);
+            r2 += (hi[a] - out[bi][a]) * (hi[a] - out[bi][a]);
+        }
+        out[bi][3] = sqrtf(r2);
+    }
+}
+
+/* Whether a mesh is drawn in parts: its box's longest side (world units) past RENDER_SPLIT_SIZE. */
+static int mesh_splits(const amesh_t *mesh, const uint8_t *verts) {
+    if (mesh->nbatch < 2 || mesh->nbatch > PARTS_MAX) return 0;
+    float lo[3] = { 1e30f, 1e30f, 1e30f }, hi[3] = { -1e30f, -1e30f, -1e30f };
+    for (unsigned v = 0; v < mesh->nverts; ++v) {
+        const int16_t *p = (const int16_t *)(verts + (v >> 1) * 32 + 8 * (v & 1));
+        for (int a = 0; a < 3; ++a) { lo[a] = fminf(lo[a], p[a]); hi[a] = fmaxf(hi[a], p[a]); }
+    }
+    const float side = fmaxf(hi[0] - lo[0], fmaxf(hi[1] - lo[1], hi[2] - lo[2])) / (float)(1 << mesh->shift);
+    return side > RENDER_SPLIT_SIZE;
+}
+
 static struct instance *instance_get(unsigned mi, unsigned draw, uint32_t frame) {
     if (draw >= act.instances[mi]) {
         const amesh_t mesh = amesh_at(mi);
@@ -1093,7 +1176,14 @@ static struct instance *instance_get(unsigned mi, unsigned draw, uint32_t frame)
             }
             data_cache_hit_writeback(in->verts[k], one);
             in->pals[k] = memalign(16, npal * 32 + 16);
-            in->block[k] = record_instance(mi, in->verts[k], in->pals[k], npal, NULL);
+            if (!act.split[mi]) act.split[mi] = mesh_splits(&mesh, in->verts[0]) ? 2 : 1;
+            in->parts[k] = NULL; in->spheres[k] = NULL; in->block[k] = NULL;
+            if (act.split[mi] == 2) {
+                in->parts[k] = malloc(mesh.nbatch * sizeof *in->parts[k]);
+                in->spheres[k] = malloc(mesh.nbatch * sizeof *in->spheres[k]);
+                record_parts(mi, in->verts[k], in->pals[k], npal, NULL, in->parts[k]);
+                part_spheres(&mesh, in->verts[k], in->spheres[k]);
+            } else in->block[k] = record_instance(mi, in->verts[k], in->pals[k], npal, NULL);
             in->coloured[k] = 0;
             in->frame[k] = 0;
             in->mats[k] = NULL;
@@ -1121,7 +1211,10 @@ static void instances_evict_idle(uint32_t frame, uint32_t idle) {
         for (unsigned d = 0; d < act.instances[mi]; ++d) {
             struct instance *in = &act.buffers[mi][d];
             for (unsigned k = 0; k < ACT_VERT_RING; ++k) {
-                rspq_block_free(in->block[k]);
+                if (in->parts[k]) {
+                    for (unsigned bi = 0; bi < amesh_at(mi).nbatch; ++bi) rspq_block_free(in->parts[k][bi]);
+                    free(in->parts[k]); free(in->spheres[k]);
+                } else rspq_block_free(in->block[k]);
                 free(in->verts[k]);
                 free(in->pals[k]);
                 free(in->mats[k]);
@@ -1203,6 +1296,32 @@ static void reflection_shift(uint8_t *verts, const amesh_t *mesh, const uint16_t
  * framebuffer, so the CPU works while the RDP finishes the last frame; submit_objects queues them after the
  * scenery. */
 static rspq_block_t *obj_block[RENDER_MAX_OBJECTS];   /* per object: its block (NULL: not drawn) */
+/* An object drawn in parts: its batches' blocks, how many, and those in view (bit per batch). */
+static rspq_block_t **obj_parts[RENDER_MAX_OBJECTS];
+static uint8_t obj_nparts[RENDER_MAX_OBJECTS];
+static uint64_t obj_mask[RENDER_MAX_OBJECTS];
+/* The frame's view for the parts' test (render_begin): the focus and the centre row in the arcade's pixels; 0: no
+ * test (the screens fitted otherwise, whose objects are small). */
+static float view_focus, view_centre;
+
+/* The batches of an object in parts whose sphere reaches into the view (the arcade's 496 x 384 screen about its
+ * centre, a margin round it), by M (object to view, rigid) and inv (the mesh's units). */
+static uint64_t parts_in_view(const float M[12], float inv, const float (*sph)[4], unsigned n) {
+    if (!view_focus) return n >= 64 ? ~0ull : (1ull << n) - 1;
+    const float tx = 270.0f / view_focus, up = (384.0f - view_centre + 128.0f + 24.0f) / view_focus;
+    const float down = (view_centre - 128.0f + 24.0f) / view_focus;
+    const float kx = sqrtf(1.0f + tx * tx), ku = sqrtf(1.0f + up * up), kd = sqrtf(1.0f + down * down);
+    uint64_t mask = 0;
+    for (unsigned bi = 0; bi < n; ++bi) {
+        const float c0 = sph[bi][0] * inv, c1 = sph[bi][1] * inv, c2 = sph[bi][2] * inv, r = sph[bi][3] * inv;
+        const float x = M[0] * c0 + M[3] * c1 + M[6] * c2 + M[9];
+        const float y = M[1] * c0 + M[4] * c1 + M[7] * c2 + M[10];
+        const float z = M[2] * c0 + M[5] * c1 + M[8] * c2 + M[11];
+        if (z < opt_near - r || fabsf(x) - r * kx > z * tx || y - r * ku > z * up || -y - r * kd > z * down) continue;
+        mask |= 1ull << bi;
+    }
+    return mask;
+}
 static unsigned obj_count;
 
 /* Farther than this (a car about 9 of the arcade's 384 rows tall, under 6 of the N64's 240) its faces are lit
@@ -1246,6 +1365,7 @@ static void prepare_objects(const render_object_t *objects, unsigned count, cons
 #endif
     if (count > act.max_objects) count = act.max_objects;
     memset(obj_block, 0, count * sizeof *obj_block);
+    memset(obj_parts, 0, count * sizeof *obj_parts);
     obj_count = count;
     /* The vertex buffers of two frames ago must be free. */
     const unsigned ring = frame % ACT_VERT_RING, slot = frame % ACT_RING;
@@ -1311,10 +1431,23 @@ static void prepare_objects(const render_object_t *objects, unsigned count, cons
                     unsigned npal = 0;
                     for (unsigned bi = 0; bi < mesh.nbatch; ++bi)
                         npal += (mat_read(act.mats, act.data, amats[bi]).flags & MAT_TEXTURED) != 0;
-                    rspq_block_free(in->block[ring]);
-                    in->block[ring] = record_instance(mi, in->verts[ring], in->pals[ring], npal, amats);
+                    if (in->parts[ring]) {
+                        for (unsigned bi = 0; bi < mesh.nbatch; ++bi) rspq_block_free(in->parts[ring][bi]);
+                        record_parts(mi, in->verts[ring], in->pals[ring], npal, amats, in->parts[ring]);
+                    } else {
+                        rspq_block_free(in->block[ring]);
+                        in->block[ring] = record_instance(mi, in->verts[ring], in->pals[ring], npal, amats);
+                    }
                 }
             }
+            if (in->spheres[ring]) part_spheres(&mesh, in->verts[ring], in->spheres[ring]);   /* its points moved */
+        }
+        /* In parts: only the batches in view are drawn, and an object with none is not coloured either (coloured
+         * again when next in view: its frame may have changed meanwhile). */
+        if (in->parts[ring]) {
+            const uint64_t mask = parts_in_view(M, inv, (const float (*)[4])in->spheres[ring], mesh.nbatch);
+            if (!mask) { if (reframe) in->coloured[ring] = 0; continue; }
+            obj_parts[k] = in->parts[ring]; obj_nparts[k] = (uint8_t)mesh.nbatch; obj_mask[k] = mask;
         }
         const int spec = M[11] < RENDER_SPECULAR_DEPTH;
         if (in->coloured[ring] && !scroll && !reframe) {
@@ -1384,6 +1517,12 @@ static void submit_objects(uint32_t frame) {
     T3DMat4FP *mats = act.matrices + frame % ACT_RING * act.max_objects;
     t3d_state_set_depth_offset(RENDER_OBJECT_DEPTH_OFFSET);
     for (unsigned k = 0; k < obj_count; ++k) {
+        if (obj_parts[k]) {
+            t3d_matrix_push(&mats[k]);
+            for (unsigned bi = 0; bi < obj_nparts[k]; ++bi) if (obj_mask[k] >> bi & 1) rspq_block_run(obj_parts[k][bi]);
+            t3d_matrix_pop(1);
+            continue;
+        }
         if (!obj_block[k]) continue;
         t3d_matrix_push(&mats[k]);
         rspq_block_run(obj_block[k]);
@@ -1613,7 +1752,7 @@ static void unload_actors(void) {
     instances_evict(0, 1);
     fclose(act.vertex_file);
     free(act.file); free((void *)act.data); free(act.faces);
-    free(act.buffers); free(act.instances); free(act.drawn); free(act.last_drawn);
+    free(act.buffers); free(act.instances); free(act.drawn); free(act.last_drawn); free(act.split); act.split = NULL;
     free_uncached(act.matrices); free(act.lumas);
     if (act.anim_file) fclose(act.anim_file);
     for (uint32_t i = 0; i < act.nanim; ++i) free(act.anim[i].map);
@@ -1884,6 +2023,8 @@ void render_begin(const render_frame_t *f) {
     counts = (render_counts_t){ 0 };
     const uint64_t p0 = get_ticks();
     const uint16_t reflection[2] = { f->reflection_s, f->reflection_t };
+    view_focus = f->fit == 0 ? f->focus : 0.0f;   /* the parts' test: the race's projection */
+    view_centre = f->centre_y;
     if (!opt.no_objects) prepare_objects(f->objects, f->object_count, m, eye, frame_count, f->lights, reflection);
     const uint64_t w0 = get_ticks(), prepared = w0 - p0 - counts.wait_ticks, w0_wait = counts.wait_ticks;
     surface_t *fb = display_get();
