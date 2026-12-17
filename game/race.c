@@ -666,6 +666,12 @@ int race_player_point(float p[3]) {
     return 1;
 }
 
+/* The player's car's ground frame in the world (its shadow's pose: on the road under it, y up, z ahead); 0 before a
+ * race. */
+int race_player_ground(float pose[12]) {
+    return math && nm_intro_shadow_pose(math, &race.cars[0].car, pose);
+}
+
 void race_status(race_status_t *s) {
     const nm_player_t *car = &race.cars[0].car;
     s->ticks = race.ticks;
@@ -675,6 +681,7 @@ void race_status(race_status_t *s) {
     s->laps = road.total_laps;
     s->speed_index = car->speed_index;
     s->remaining = race.award.remaining;
+    s->intro = race.course == 0 && race.start_stage >= 0 && race.start_stage < 2;
 }
 
 void race_result(race_result_t *r) {

@@ -19,6 +19,7 @@ typedef struct {
     uint32_t ticks, remaining;
     int32_t speed_index;
     unsigned phase, rank, lap, laps;
+    int intro;              /* Beginner's rolling start before its view reset (nm_race_start_sequence's stage 2) */
 } race_status_t;
 
 /* Load course `course`'s packs from `root` and start a race (0: automatic), stopping any race before. */
@@ -33,6 +34,8 @@ void race_frame(render_frame_t *f, const uint16_t *catalog, unsigned catalog_cou
 void race_status(race_status_t *s);
 /* The player's car body's place in the world (the free camera's pivot); 0 if none. */
 int race_player_point(float p[3]);
+/* The player's car's ground frame (its shadow's pose: y up, z ahead), object to world; 0 before a race. */
+int race_player_ground(float pose[12]);
 /* At the finish handoff: what the results show. phase 27: a top-three finish (the podium first), 25: the
  * results straight away. rank from 0 (1st), clock the race's time in ticks, best the best lap's. */
 typedef struct {

@@ -342,35 +342,10 @@ static void run_podium(unsigned course, const race_result_t *rr) {
  * to every object (their matrices are already in view space). Every cell is named; the renderer loads only
  * those in view. shortcut: the sky turns with the yaw but not the pitch, so it is off at steep tilts; upgrade
  * by shifting its vertical scroll with the pitch. */
-static void freecam_apply(render_frame_t *f) {
+/* D(x) = R x + t applied to the view and every object (their matrices are in view space), the sky turned by yaw (the
+ * turn about the world's vertical), every cell named: the renderer loads only those in view. */
+static void rigid_apply(render_frame_t *f, const float R[3][3], const float t[3], float yaw) {
     static const uint32_t all_cells[8] = { ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u };
-    float p[3];
-    if (!freecam.on || !race_player_point(p)) return;
-    const float *V = f->view;
-    float q[3];
-    for (int a = 0; a < 3; ++a) q[a] = V[a] * p[0] + V[3 + a] * p[1] + V[6 + a] * p[2] + V[9 + a];
-    const float zoom = fmaxf(freecam.zoom, 3.0f - q[2]);   /* never inside the car */
-    /* The turn is about the world's vertical, not the view's (the arcade's camera looks down at the car: turning
-     * about its own y would roll the horizon): the world axis nearest the view's y, in view space. */
-    int up = 0;
-    for (int j = 1; j < 3; ++j) if (fabsf(V[3 * j + 1]) > fabsf(V[3 * up + 1])) up = j;
-    float u[3] = { V[3 * up], V[3 * up + 1], V[3 * up + 2] };
-    const float ul = sqrtf(u[0] * u[0] + u[1] * u[1] + u[2] * u[2]);
-    for (int a = 0; a < 3; ++a) u[a] /= ul;
-    const float c = cosf(freecam.yaw), s = sinf(freecam.yaw), k = 1.0f - c;
-    const float Y[3][3] = {   /* Rodrigues: the turn by yaw about u */
-        { c + u[0] * u[0] * k, u[0] * u[1] * k - u[2] * s, u[0] * u[2] * k + u[1] * s },
-        { u[1] * u[0] * k + u[2] * s, c + u[1] * u[1] * k, u[1] * u[2] * k - u[0] * s },
-        { u[2] * u[0] * k - u[1] * s, u[2] * u[1] * k + u[0] * s, c + u[2] * u[2] * k } };
-    /* Then the tilt about the view's x. Its y points down the screen: a positive pitch (the camera raised)
-     * turns the scene the other way. */
-    const float cp = cosf(-freecam.pitch), sp = sinf(-freecam.pitch);
-    const float X[3][3] = { { 1, 0, 0 }, { 0, cp, -sp }, { 0, sp, cp } };
-    float R[3][3];
-    for (int a = 0; a < 3; ++a)
-        for (int b = 0; b < 3; ++b) R[a][b] = X[a][0] * Y[0][b] + X[a][1] * Y[1][b] + X[a][2] * Y[2][b];
-    float t[3];   /* D(x) = R x + t */
-    for (int a = 0; a < 3; ++a) t[a] = q[a] - (R[a][0] * q[0] + R[a][1] * q[1] + R[a][2] * q[2]) + (a == 2 ? zoom : 0.0f);
     float *mats[RENDER_MAX_OBJECTS + 1];
     unsigned n = 0;
     mats[n++] = f->view;
@@ -382,9 +357,123 @@ static void freecam_apply(render_frame_t *f) {
                 out[3 * j + a] = R[a][0] * M[3 * j] + R[a][1] * M[3 * j + 1] + R[a][2] * M[3 * j + 2] + (j == 3 ? t[a] : 0.0f);
         memcpy(M, out, sizeof out);
     }
-    f->sky_heading5 = (uint16_t)((f->sky_heading5 + (int)(freecam.yaw * 2048.0f / 6.2831853f)) & 2047);
+    f->sky_heading5 = (uint16_t)((f->sky_heading5 + (int)(yaw * 2048.0f / 6.2831853f)) & 2047);
     f->cells = all_cells;
     f->frustum_cells = 1;
+}
+
+static void orbit_apply(render_frame_t *f, float yaw, float pitch, float zoom_to) {
+    float p[3];
+    if (!race_player_point(p)) return;
+    const float *V = f->view;
+    float q[3];
+    for (int a = 0; a < 3; ++a) q[a] = V[a] * p[0] + V[3 + a] * p[1] + V[6 + a] * p[2] + V[9 + a];
+    const float zoom = fmaxf(zoom_to, 3.0f - q[2]);   /* never inside the car */
+    /* The turn is about the world's vertical, not the view's (the arcade's camera looks down at the car: turning
+     * about its own y would roll the horizon): the world axis nearest the view's y, in view space. */
+    int up = 0;
+    for (int j = 1; j < 3; ++j) if (fabsf(V[3 * j + 1]) > fabsf(V[3 * up + 1])) up = j;
+    float u[3] = { V[3 * up], V[3 * up + 1], V[3 * up + 2] };
+    const float ul = sqrtf(u[0] * u[0] + u[1] * u[1] + u[2] * u[2]);
+    for (int a = 0; a < 3; ++a) u[a] /= ul;
+    const float c = cosf(yaw), s = sinf(yaw), k = 1.0f - c;
+    const float Y[3][3] = {   /* Rodrigues: the turn by yaw about u */
+        { c + u[0] * u[0] * k, u[0] * u[1] * k - u[2] * s, u[0] * u[2] * k + u[1] * s },
+        { u[1] * u[0] * k + u[2] * s, c + u[1] * u[1] * k, u[1] * u[2] * k - u[0] * s },
+        { u[2] * u[0] * k - u[1] * s, u[2] * u[1] * k + u[0] * s, c + u[2] * u[2] * k } };
+    /* Then the tilt about the view's x. Its y points down the screen: a positive pitch (the camera raised)
+     * turns the scene the other way. */
+    const float cp = cosf(-pitch), sp = sinf(-pitch);
+    const float X[3][3] = { { 1, 0, 0 }, { 0, cp, -sp }, { 0, sp, cp } };
+    float R[3][3];
+    for (int a = 0; a < 3; ++a)
+        for (int b = 0; b < 3; ++b) R[a][b] = X[a][0] * Y[0][b] + X[a][1] * Y[1][b] + X[a][2] * Y[2][b];
+    float t[3];   /* D(x) = R x + t */
+    for (int a = 0; a < 3; ++a) t[a] = q[a] - (R[a][0] * q[0] + R[a][1] * q[1] + R[a][2] * q[2]) + (a == 2 ? zoom : 0.0f);
+    rigid_apply(f, R, t, yaw);
+}
+static void freecam_apply(render_frame_t *f) {
+    if (freecam.on) orbit_apply(f, freecam.yaw, freecam.pitch, freecam.zoom);
+}
+
+/* Beginner's run-up (the rolling start until its view reset, INTRO_TICKS: 445 to 447 in ares with any input): the
+ * camera circles the player's car once, eased, rising and drawing back mid-turn, from a frame of its own about the
+ * car's ground frame (the arcade's start camera is far off: circling at its distance went through the trees). It
+ * blends from the arcade's camera over the first 15% and back into it over the last, so neither end cuts. */
+#define INTRO_TICKS 446.0f
+static void norm3(float v[3]) {
+    const float l = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    if (l > 0) for (int a = 0; a < 3; ++a) v[a] /= l;
+}
+static void cross3(const float a[3], const float b[3], float o[3]) {
+    o[0] = a[1] * b[2] - a[2] * b[1]; o[1] = a[2] * b[0] - a[0] * b[2]; o[2] = a[0] * b[1] - a[1] * b[0];
+}
+static float smooth01(float x) { x = fminf(fmaxf(x, 0.0f), 1.0f); return x * x * (3.0f - 2.0f * x); }
+
+static void intro_orbit(render_frame_t *f) {
+    race_status_t s;
+    race_status(&s);
+    float G[12];
+    if (!s.intro || !race_player_ground(G)) return;
+    const float u = fminf(s.ticks / INTRO_TICKS, 1.0f), lift = sinf(3.1415927f * u);
+    const float b = fminf(smooth01(u / 0.15f), smooth01((1.0f - u) / 0.15f));   /* the blend with the arcade's */
+    if (b <= 0) return;
+    const float *V = f->view;   /* world to view: R (row r = V[r], V[3 + r], V[6 + r]), t */
+    float X[3], Y[3], F[3], P[3];
+    for (int a = 0; a < 3; ++a) { X[a] = G[a]; Y[a] = G[3 + a]; F[a] = G[6 + a]; P[a] = G[9 + a]; }
+    norm3(X); norm3(Y); norm3(F);
+    /* The eye: behind the car at angle 0, round once; farther and higher mid-turn. */
+    /* An ellipse, near and high at the sides: the road is narrower than it is long, and a side view at the front-back
+     * distance went through the barriers. */
+    const float ang = 6.2831853f * smooth01(u), side = fabsf(sinf(ang));
+    const float dist = 5.0f + 2.5f * lift, high = 1.2f + 1.2f * lift + 2.0f * side;
+    float eye[3], z[3], y[3], x[3];
+    for (int a = 0; a < 3; ++a) {
+        eye[a] = P[a] + Y[a] * high + dist * (-cosf(ang) * F[a]) + 3.6f * sinf(ang) * X[a];
+        z[a] = P[a] + Y[a] * 0.7f - eye[a];
+    }
+    norm3(z);
+    /* The arcade view's own conventions: its y along or against the world's up, its handedness. */
+    const float vy[3] = { V[1], V[4], V[7] }, vz[3] = { V[2], V[5], V[8] }, vx[3] = { V[0], V[3], V[6] };
+    const float sy = vy[0] * Y[0] + vy[1] * Y[1] + vy[2] * Y[2] < 0 ? -1.0f : 1.0f;
+    float c[3];
+    cross3(vy, vz, c);
+    const int right = c[0] * vx[0] + c[1] * vx[1] + c[2] * vx[2] > 0;   /* x = y cross z */
+    const float d = sy * (Y[0] * z[0] + Y[1] * z[1] + Y[2] * z[2]);
+    for (int a = 0; a < 3; ++a) y[a] = sy * Y[a] - d * z[a];
+    norm3(y);
+    if (right) cross3(y, z, x); else cross3(z, y, x);
+    /* Blended with the arcade's camera: its rows and its eye, b of the way to the orbit's, made orthonormal again. */
+    float eyeV[3], Rb[3][3], eb[3];
+    for (int a = 0; a < 3; ++a) eyeV[a] = -(V[3 * a] * V[9] + V[3 * a + 1] * V[10] + V[3 * a + 2] * V[11]);
+    const float *rows_o[3] = { x, y, z }, *rows_v[3] = { vx, vy, vz };
+    for (int r = 0; r < 3; ++r) for (int a = 0; a < 3; ++a) Rb[r][a] = rows_v[r][a] + b * (rows_o[r][a] - rows_v[r][a]);
+    for (int a = 0; a < 3; ++a) eb[a] = eyeV[a] + b * (eye[a] - eyeV[a]);
+    norm3(Rb[2]);
+    const float dz = Rb[1][0] * Rb[2][0] + Rb[1][1] * Rb[2][1] + Rb[1][2] * Rb[2][2];
+    for (int a = 0; a < 3; ++a) Rb[1][a] -= dz * Rb[2][a];
+    norm3(Rb[1]);
+    if (right) cross3(Rb[1], Rb[2], Rb[0]); else cross3(Rb[2], Rb[1], Rb[0]);
+    /* D = new view times the old one's inverse, applied to the view and every object (as orbit_apply does). */
+    float Dr[3][3], Dt[3], tb[3];
+    for (int r = 0; r < 3; ++r) {
+        tb[r] = -(Rb[r][0] * eb[0] + Rb[r][1] * eb[1] + Rb[r][2] * eb[2]);
+        for (int k = 0; k < 3; ++k) Dr[r][k] = Rb[r][0] * rows_v[k][0] + Rb[r][1] * rows_v[k][1] + Rb[r][2] * rows_v[k][2];
+    }
+    for (int r = 0; r < 3; ++r) Dt[r] = tb[r] - (Dr[r][0] * V[9] + Dr[r][1] * V[10] + Dr[r][2] * V[11]);
+    /* The sky's turn: D's yaw about the world's up as the old view sees it (orbit_apply's sign). */
+    float up[3] = { vx[0] * Y[0] + vx[1] * Y[1] + vx[2] * Y[2], vy[0] * Y[0] + vy[1] * Y[1] + vy[2] * Y[2],
+                    vz[0] * Y[0] + vz[1] * Y[1] + vz[2] * Y[2] };
+    float h[3] = { 0, 0, 1 }, h2[3], cr[3];
+    const float hu = up[2];
+    for (int a = 0; a < 3; ++a) h[a] -= hu * up[a];
+    norm3(h);
+    for (int r = 0; r < 3; ++r) h2[r] = Dr[r][0] * h[0] + Dr[r][1] * h[1] + Dr[r][2] * h[2];
+    const float h2u = h2[0] * up[0] + h2[1] * up[1] + h2[2] * up[2];
+    for (int a = 0; a < 3; ++a) h2[a] -= h2u * up[a];
+    cross3(h, h2, cr);
+    const float yaw = atan2f(cr[0] * up[0] + cr[1] * up[1] + cr[2] * up[2], h[0] * h2[0] + h[1] * h2[1] + h[2] * h2[2]);
+    rigid_apply(f, Dr, Dt, yaw);
 }
 
 /* The pause (START during the race): the last tick's frame drawn again, dimmed, with PAUSE in the arcade's
@@ -620,6 +709,7 @@ static void run_race(int course, int watch, unsigned transmission) {
         const uint64_t c2 = get_ticks();
         render_frame_t f = { 0 };
         race_frame(&f, catalog, catalog_count, objects, RENDER_MAX_OBJECTS);
+        if (course == 0 && !freecam.on) intro_orbit(&f);
         freecam_apply(&f);
         sum_list += get_ticks() - c2;
         f.overlay = no_hud ? NULL : hud_overlay;
