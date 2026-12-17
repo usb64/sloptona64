@@ -396,10 +396,11 @@ static void freecam_apply(render_frame_t *f) {
     if (freecam.on) orbit_apply(f, freecam.yaw, freecam.pitch, freecam.zoom);
 }
 
-/* Beginner's run-up (the rolling start until its view reset, INTRO_TICKS: 445 to 447 in ares with any input): the
- * camera circles the player's car once, eased, rising and drawing back mid-turn, from a frame of its own about the
- * car's ground frame (the arcade's start camera is far off: circling at its distance went through the trees). It
- * blends from the arcade's camera over the first 15% and back into it over the last, so neither end cuts. */
+/* Beginner's run-up (the rolling start until its view reset, INTRO_TICKS: 445 to 447 in ares with any input): a camera
+ * of its own about the player's car's ground frame, on the path of the user's recording of the arcade: high behind,
+ * sinking in, then a close low turn round the car, handed back to the arcade's camera over the last 8%. (The arcade's
+ * keyed start camera that upstream reproduces follows other cars and, in the port, shows rock and road where the
+ * recording shows the cars: not yet understood; test switch orbit=0 shows it.) */
 #define INTRO_TICKS 446.0f
 static void norm3(float v[3]) {
     const float l = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
@@ -415,22 +416,34 @@ static void intro_orbit(render_frame_t *f) {
     race_status(&s);
     float G[12];
     if (!s.intro || !race_player_ground(G)) return;
-    const float u = fminf(s.ticks / INTRO_TICKS, 1.0f), lift = sinf(3.1415927f * u);
-    const float b = fminf(smooth01(u / 0.15f), smooth01((1.0f - u) / 0.15f));   /* the blend with the arcade's */
+    const float u = fminf(s.ticks / INTRO_TICKS, 1.0f);
+    const float b = smooth01((1.0f - u) / 0.08f);   /* the hand-over to the arcade's camera behind the car */
     if (b <= 0) return;
     const float *V = f->view;   /* world to view: R (row r = V[r], V[3 + r], V[6 + r]), t */
     float X[3], Y[3], F[3], P[3];
     for (int a = 0; a < 3; ++a) { X[a] = G[a]; Y[a] = G[3 + a]; F[a] = G[6 + a]; P[a] = G[9 + a]; }
     norm3(X); norm3(Y); norm3(F);
-    /* The eye: behind the car at angle 0, round once; farther and higher mid-turn. */
-    /* An ellipse, near and high at the sides: the road is narrower than it is long, and a side view at the front-back
-     * distance went through the barriers. */
-    const float ang = 6.2831853f * smooth01(u), side = fabsf(sinf(ang));
-    const float dist = 5.0f + 2.5f * lift, high = 1.2f + 1.2f * lift + 2.0f * side;
+    /* The path of the user's recording of the arcade (17 December): first high above and behind the car, sinking in
+     * behind it (u to 0.45); then a close, low turn round it, its left side, its front, its right side and behind
+     * again by the count's 3 (u 0.45 to 1). */
+    float ang, dist, high, look;
+    if (u < 0.45f) {
+        const float k = smooth01(u / 0.45f);
+        ang = -0.35f * (1.0f - k);
+        dist = 18.0f + (6.5f - 18.0f) * k;
+        high = 14.0f + (1.8f - 14.0f) * k;
+        look = 0.7f;
+    } else {
+        const float k = smooth01((u - 0.45f) / 0.55f), mid = sinf(3.1415927f * k);
+        ang = 6.2831853f * k;
+        dist = 6.5f - 2.8f * mid;   /* 3.7 at the front, nearly touching */
+        high = 1.8f - 1.1f * mid;   /* wheel height */
+        look = 0.7f - 0.2f * mid;
+    }
     float eye[3], z[3], y[3], x[3];
     for (int a = 0; a < 3; ++a) {
-        eye[a] = P[a] + Y[a] * high + dist * (-cosf(ang) * F[a]) + 3.6f * sinf(ang) * X[a];
-        z[a] = P[a] + Y[a] * 0.7f - eye[a];
+        eye[a] = P[a] + Y[a] * high + dist * (-cosf(ang) * F[a] - sinf(ang) * X[a]);
+        z[a] = P[a] + Y[a] * look - eye[a];
     }
     norm3(z);
     /* The arcade view's own conventions: its y along or against the world's up, its handedness. */
@@ -709,7 +722,7 @@ static void run_race(int course, int watch, unsigned transmission) {
         const uint64_t c2 = get_ticks();
         render_frame_t f = { 0 };
         race_frame(&f, catalog, catalog_count, objects, RENDER_MAX_OBJECTS);
-        if (course == 0 && !freecam.on) intro_orbit(&f);
+        if (course == 0 && !freecam.on && testopt("orbit", 1)) intro_orbit(&f);
         freecam_apply(&f);
         sum_list += get_ticks() - c2;
         f.overlay = no_hud ? NULL : hud_overlay;

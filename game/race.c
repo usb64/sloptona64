@@ -440,6 +440,20 @@ int race_tick(const race_input_t *in) {
     view_held = in->views;
     const char *why = nm_race_camera_pass(&race, &presentation, math, &scenery, &cameras, view_held);
     if (why) { debugf("RACE camera pass: %s\n", why); return 0; }
+#ifdef RACE_DEBUG_START_CAMERA
+    if (race.start_stage < 2 && race.shared.tick % 20 == 0) {
+        const float *V = presentation.view;
+        float e[3];
+        for (int a = 0; a < 3; ++a) e[a] = -(V[3 * a] * V[9] + V[3 * a + 1] * V[10] + V[3 * a + 2] * V[11]);
+        debugf("STARTCAM %lu eye %.1f %.1f %.1f", (unsigned long)race.shared.tick, e[0], e[1], e[2]);
+        static const unsigned ids[5] = { 0, 2, 3, 4, 7 };
+        for (unsigned k = 0; k < 5; ++k) {
+            const float *q = race.cars[ids[k]].car.boundary.ground.position;
+            debugf(" c%u %.1f %.1f %.1f", ids[k], q[0], q[1], q[2]);
+        }
+        debugf("\n");
+    }
+#endif
     hud_race_tick(&race, view_held);
     RACE_MARK(2);
     return 1;
