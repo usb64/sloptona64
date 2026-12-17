@@ -75,7 +75,7 @@ changed shows what that cost is.
 ## 4. The benchmark: every speed option in one photo
 
 `make game REGION=USA GAMEFLAGS=-DGAME_BENCH` builds a ROM that boots
-straight into the benchmark (no pad needed, about three minutes on a console).
+straight into the benchmark (no pad needed, about six minutes on a console).
 It stops the race at five places: Beginner's grid and mid-lap (the arcade's
 own run, replayed), Expert's grid and tick 700 (the bridge and its buildings),
 Advanced's grid. At each it draws the same frame 30 times under each option
@@ -88,18 +88,18 @@ and ends on one table, four blocks of option by place:
 | CPU ms | building and submitting the frame, its waits left out |
 | wait ms | the CPU's waits: for a free framebuffer, or for the RDP to finish a frame it needs back |
 
-The options: base (the game as it is), cull all (every scenery face and the
-cars' faces culled from behind: the most hidden faces could save, though the
-picture loses two-sided faces), half scr (half the pixels: what a
+The options: base (the game as it is), half scr (half the pixels: what a
 lower 3D resolution could save), no anim (the moving scenery, the frame-counter
 animations of Advanced and Expert, left out: what they cost), no objs (every
-object left out: what simpler cars could save at most). Where frame ms is well
+object left out: what simpler cars could save at most). (`cull all`, every
+face culled from behind, was dropped on 17 December to make room for the
+sound split: the console answered it on 16 December, plan §0.) Where frame ms is well
 above both RDP and CPU, the two are waiting for each other (plan #27): wait ms
 says how much of it the CPU spends waiting.
 
 Under the table, the race stage: the scripted Beginner race from its start,
 played as the game plays it (ticks on real time, at most 4 a frame, its sound
-and the HUD), 2300 ticks (about 40 s), twice after a short unmeasured warm-up:
+and the HUD), 2300 ticks (about 40 s), with its music, twice after a short unmeasured warm-up:
 `new` is the game as built, `old` the same with this batch's speed changes
 switched off (plan row 38: the cars lit face by face, far cars relit every
 frame). Each line: `fr` the
@@ -112,7 +112,11 @@ the cars' lighting arithmetic timed over every actor face, in ns a face, three
 ways: face by face (the old way), once a distinct normal with the specular
 highlight (the new way, plan row 38), and the same without the highlight (what
 a far car costs; `render_light_bench`; before row 38 its timer wrapped after
-91 s of uptime and the numbers were nonsense). **One
+91 s of uptime and the numbers were nonsense). The very last line, `sound
+W: music X fx Y engine Z`: the same race three more times, without the music,
+without the effects, without the engine. W is the `new` race's sound time a
+frame (ms); X, Y and Z what each part costs (W less the sound's time without
+it; a small negative number is noise). The benchmark takes about 6 minutes. **One
 photo of the table** is all it needs.
 
 ## 5. The CPU profile: where the frame's time goes, in one photo

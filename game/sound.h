@@ -15,4 +15,7 @@ void sound_update(void);
 extern unsigned sound_underruns;
 /* The engine's layers silent until the next race sends its controllers (a race's end). */
 void sound_engine_off(void);
+/* The benchmark's sound split: SOUND_MUTE_EFFECTS, SOUND_MUTE_ENGINE left silent (not mixed) until set to 0. */
+enum { SOUND_MUTE_EFFECTS = 1, SOUND_MUTE_ENGINE = 2 };
+void sound_mute(unsigned parts);
 #endif

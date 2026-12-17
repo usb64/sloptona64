@@ -111,6 +111,12 @@ static void engine_load(void) {
     debugf("SOUND engine: %u layers\n", ENGINE_LAYERS);
 }
 
+static unsigned muted;   /* sound_mute */
+void sound_mute(unsigned parts) {
+    muted = parts;
+    if (parts & SOUND_MUTE_ENGINE) sound_engine_off();
+}
+
 void sound_engine_off(void) {
     memset(engine.controls, 0, sizeof engine.controls);
     for (unsigned l = 0; l < ENGINE_LAYERS; ++l)
@@ -119,7 +125,7 @@ void sound_engine_off(void) {
 
 /* update_engines (upstream sfx.c engine_words): each layer's row from the controllers, once a frame. */
 static void engine_update(void) {
-    if (!engine.up) return;
+    if (!engine.up || (muted & SOUND_MUTE_ENGINE)) return;
     const unsigned rpm = engine.controls[0x17] & 127, slip = engine.controls[0x19] & 15, skid = engine.controls[0x37] & 15;
     for (unsigned l = 0; l < ENGINE_LAYERS; ++l) {
         unsigned row = rpm, level_row = rpm;
@@ -198,6 +204,7 @@ static void play_music(unsigned track, int loops) {
 }
 
 static void play_effect(uint32_t command, float volume) {
+    if (muted & SOUND_MUTE_EFFECTS) return;
     unsigned slot = FX_PAIRS;
     /* A free pair that last played this effect has it open still: no file opened mid-race. */
     for (unsigned i = 0; i < FX_PAIRS; ++i)
