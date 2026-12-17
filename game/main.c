@@ -1049,14 +1049,15 @@ static const struct { int course, script, accel; uint32_t tick; } bench_stops[] 
 };
 static const char *const bench_stop_names[] = { "Bgrd", "Blap", "Egrd", "E700", "Agrd" };
 #define BENCH_STOPS (sizeof bench_stops / sizeof bench_stops[0])
-static const char *const bench_names[] = { "base", "no submit", "no anim", "no objs" };
+static const char *const bench_names[] = { "base", "no submit", "old sky", "no objs" };
 #define BENCH_OPTS (sizeof bench_names / sizeof bench_names[0])
 static render_options_t bench_option(unsigned i) {
     render_options_t o = { 0 };
     switch (i) {   /* "cull all" (#24 at most) was dropped for the sound split's line: answered on the console, §0 */
     case 1: o.no_submit = 1; break;                  /* the objects prepared, not sent: plan row 45 ("half scr",
                                                       * answered on the console, §0, made room for it) */
-    case 2: break;                                   /* the moving scenery left out (race_set_clock, bench_measure) */
+    case 2: o.old_sky = 1; break;                    /* the sky as before plan row 50 (it replaced "no anim":
+                                                      * answered on the console, §0) */
     case 3: o.no_objects = 1; break;                 /* every object: #28 at most */
     }
     return o;
@@ -1067,7 +1068,6 @@ static void bench_measure(unsigned stop) {
     for (unsigned i = 0; i < BENCH_OPTS; ++i) {
         const render_options_t o = bench_option(i);
         render_set_options(&o);
-        race_set_clock(i != 2);
         uint64_t t0 = 0, cpu = 0, rdp = 0, wait = 0;
         uint32_t c[4];
         for (unsigned n = 0; n < BENCH_WARM + BENCH_FRAMES; ++n) {
@@ -1299,6 +1299,7 @@ int main(void) {
     render_set_small_textures(!testopt("full_tex", 0));   /* the scenery's textures halved across (plan row 47) */
     options.cull = (uint8_t)testopt("cull", 0);
     options.no_sky = (uint8_t)testopt("no_sky", 0);
+    options.old_sky = (uint8_t)testopt("old_sky", 0);   /* the sky as before plan row 50 (checking the new path) */
     options.no_zbuf = (uint8_t)testopt("no_zbuf", 0);
     options.one_texture = (uint8_t)testopt("one_texture", 0);
     options.no_textures = (uint8_t)testopt("no_textures", 0);

@@ -91,8 +91,9 @@ and ends on one table, four blocks of option by place:
 The options: base (the game as it is), no submit (the cars and props lit,
 coloured and placed as usual but not sent to the RSP: base less no submit is
 what sending them costs, the RSP's and RDP's work and the CPU blocked on a full
-queue; no submit less no objs is the CPU's own work on them), no anim (the moving scenery, the frame-counter
-animations of Advanced and Expert, left out: what they cost), no objs (every
+queue; no submit less no objs is the CPU's own work on them), old sky (the sky drawn
+the old way, with rdpq_tex_blit: base less old sky is what plan row 50's faster
+sky saves; it replaced `no anim`, answered on 17 December), no objs (every
 object left out: what simpler cars could save at most). (`cull all`, every
 face culled from behind, was dropped on 17 December to make room for the
 sound split: the console answered it on 16 December, plan §0; `half scr`, half

@@ -91,6 +91,8 @@ typedef struct {
                                  * loads cost (the most grouping them could save; the picture is wrong on purpose).
                                  * 1: everything, 2: the scenery only, 3: the objects only */
     uint8_t half_screen;        /* draw only the left 160 columns: what pixel fill costs */
+    uint8_t old_sky;            /* the panorama drawn with rdpq_tex_blit, as before plan row 50 (the benchmark's
+                                 * comparison) */
     uint8_t no_submit;          /* objects prepared (lit, coloured, their matrices) but not sent to the RSP: what
                                  * sending them costs (the RSP, the RDP, the CPU blocked on a full queue) apart from
                                  * the CPU's own work on them */

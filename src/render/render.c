@@ -319,6 +319,10 @@ static void load_sky(const char *name) {
 /* One run of panorama rows at screen rows y0.. (`rows` of them), from source
  * row t0 and column u (the source `period` wide, in `npages` pages of
  * `page_w`), copied 1:1 across the screen. */
+/* The panorama's rows t0.. of a run across the screen from row y0, in copy mode with the palette loaded. Each piece (a
+ * page, up to the period's wrap) goes as strips that fill TMEM's texel half: a load straight from the page and one
+ * rectangle a strip, two commands (plan row 50: rdpq_tex_blit worked each strip out afresh, about seven commands
+ * and its set-up: the console's report put the frame's start and sky at about 10 ms of CPU). */
 static void sky_run(const surface_t *pages, unsigned page_w, int period, int u, int t0, int rows, int y0) {
     int x = 0;
     u %= period;
@@ -327,7 +331,18 @@ static void sky_run(const surface_t *pages, unsigned page_w, int period, int u, 
         int w = 320 - x;
         if (w > (int)page_w - uu) w = (int)page_w - uu;
         if (w > period - at) w = period - at;
-        rdpq_tex_blit(&pages[page], x, y0, &(rdpq_blitparms_t){ .s0 = uu, .t0 = t0, .width = w, .height = rows });
+        if (opt.old_sky)
+            rdpq_tex_blit(&pages[page], x, y0, &(rdpq_blitparms_t){ .s0 = uu, .t0 = t0, .width = w, .height = rows });
+        else {
+            const int pitch = (w + 7) & ~7, step = 2048 / pitch;   /* CI8 with its palette: 2 KiB of texels */
+            rdpq_set_texture_image(&pages[page]);
+            rdpq_set_tile(TILE0, FMT_CI8, 0, pitch, NULL);
+            for (int r = 0; r < rows; r += step) {
+                const int n = rows - r < step ? rows - r : step;
+                rdpq_load_tile(TILE0, uu, t0 + r, uu + w, t0 + r + n);
+                rdpq_texture_rectangle(TILE0, x, y0 + r, x + w, y0 + r + n, uu, t0 + r);
+            }
+        }
         x += w;
     }
 }
