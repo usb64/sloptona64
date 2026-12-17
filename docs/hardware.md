@@ -115,8 +115,12 @@ used before plan row 41) instead of VADPCM: its frame, sound time, dry and
 dropped against the `race` line. `night`: the race at night (plan row 42: the
 headlight pools and the music's echo), frame, objects, sound, dry, dropped.
 `snow` and `rain`: the same in snow (its falling flakes) and in rain (its
-streaks and fog sheets).
-The benchmark takes about 6 minutes. **One
+streaks and fog sheets). The last line, `sim: exact AI X near AI Y fr Z`: the
+simulation's ms a tick with every opponent stepped every tick (the arcade's way:
+what the far cars' coasting, plan row 29, saves) and with the near tier added
+(plan row 46: cars from 6 profiles ahead or 3 behind step fully one tick in 2),
+against the `race` line's `sim`; Z is the near tier's frame.
+The benchmark takes about 8 minutes. **One
 photo of the table** is all it needs.
 
 ## 5. The CPU profile: where the frame's time goes, in one photo

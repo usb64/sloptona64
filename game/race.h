@@ -73,6 +73,12 @@ void race_set_world(int on);
 void race_set_clock(int on);
 /* Night: the cars' headlights on the road (race_frame's light pools); 0 at start. */
 void race_set_lights(int on);
+/* The opponents' steps (patch 0006): -1 every car every tick (the arcade's); 0 the far tier as built (15 profiles
+ * ahead, 5 behind: one full step in 4); 1 also a near tier: from RACE_NEAR_AHEAD profiles ahead or RACE_NEAR_BEHIND
+ * behind, one full step in 2, coasting between (plan row 46). Takes effect at once. */
+#define RACE_NEAR_AHEAD 6
+#define RACE_NEAR_BEHIND 3
+void race_set_coasting(int mode);
 /* The sound board commands of the ticks since the last call (the arcade's 24-bit commands). */
 unsigned race_sound_commands(uint32_t *out, unsigned room);
 #endif

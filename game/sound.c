@@ -265,6 +265,19 @@ void sound_rain(int on) {
 #endif
 }
 
+/* An effect on pair slot (channels 2 + 2 * slot and the next). The pair is stopped first only when the waveform
+ * changes: libdragon's mixer_ch_stop drops the second channel's stereo flag, and a replay of the same resident
+ * stereo VADPCM waveform (its uuid unchanged) then arms that channel without the flag and asserts ("cannot play stereo
+ * waveform on channel 4 because channel 5 is active": ares, scripted Beginner, tick 700). A new waveform sets both
+ * channels up afresh, and the stop keeps a stereo effect's second channel from playing on under a mono one. */
+static const void *pair_wave[FX_PAIRS];
+static void fx_play(wav64_t *wave, unsigned slot, float volume) {
+    const int ch = 2 + 2 * (int)slot;
+    if (pair_wave[slot] != wave) { mixer_ch_stop(ch); pair_wave[slot] = wave; }
+    wav64_play(wave, ch);
+    mixer_ch_set_vol(ch, volume, volume);
+}
+
 static void play_effect(uint32_t command, float volume) {
     if (muted & SOUND_MUTE_EFFECTS) return;
     unsigned slot = FX_PAIRS;
@@ -273,8 +286,7 @@ static void play_effect(uint32_t command, float volume) {
     /* A free pair that last played this effect has it open still: no file opened mid-race. */
     for (unsigned i = 0; i < FX_PAIRS; ++i)
         if (fx[i] && fx_command[i] == command && !mixer_ch_playing(2 + 2 * i)) {
-            wav64_play(fx[i], 2 + 2 * i);
-            mixer_ch_set_vol(2 + 2 * i, volume, volume);
+            fx_play(fx[i], i, volume);
             fx_started[i] = ++play_clock;
             return;
         }
@@ -285,9 +297,7 @@ static void play_effect(uint32_t command, float volume) {
         for (unsigned i = 1; i < FX_PAIRS; ++i) if (fx_started[i] < fx_started[slot]) slot = i;
     }
     if (res) {   /* resident: the pair's channels only; a file it holds open stays for its next play */
-        mixer_ch_stop(2 + 2 * slot);
-        wav64_play((wav64_t *)res, 2 + 2 * slot);
-        mixer_ch_set_vol(2 + 2 * slot, volume, volume);
+        fx_play((wav64_t *)res, slot, volume);
         fx_started[slot] = ++play_clock;
         return;
     }
@@ -296,8 +306,7 @@ static void play_effect(uint32_t command, float volume) {
     snprintf(path, sizeof path, "rom:/sfx/e%06lx.wav64", (unsigned long)command);
     fx[slot] = wav64_load(path, NULL);
     if (!fx[slot]) return;
-    wav64_play(fx[slot], 2 + 2 * slot);
-    mixer_ch_set_vol(2 + 2 * slot, volume, volume);
+    fx_play(fx[slot], slot, volume);
     fx_command[slot] = command;
     fx_started[slot] = ++play_clock;
 }

@@ -751,6 +751,11 @@ static void run_race(int course, int watch, unsigned transmission) {
         race_status_t s;
         race_status(&s);
         phase_now = s.phase;
+        {   /* each lap's end, for the AI's fidelity checks (the arcade's replay: lap 1 at clock 1135) */
+            static unsigned lap_seen;
+            if (s.ticks < 2) lap_seen = s.lap;
+            if (s.lap != lap_seen) { debugf("GAME lap %u at tick %lu\n", s.lap, (unsigned long)s.ticks); lap_seen = s.lap; }
+        }
         report.cells_drawn = render_cells_drawn();
         const uint64_t r0 = get_ticks();
         overlay(&report);
@@ -1082,9 +1087,11 @@ enum { BENCH_RACE_TICKS = 2300 };
  * the flakes, the streaks and rain's fog sheets; their colours are made at load). [5] night (plan row 42:
  * its light pools and the music's echo stream; the colours are darkened at load, free a frame). obj: the objects' CPU ms a
  * frame (lighting, colouring, submission; render_counts). */
-static struct { float frame_ms, sim_ms, sound_ms, obj_ms; unsigned dry, dropped; } bench_race_result[8];
-static const char *const bench_race_names[8] = { "race", "no music", "no effects", "no engine", "ULC music", "night", "snow",
-                                                  "rain" };
+static struct { float frame_ms, sim_ms, sound_ms, obj_ms; unsigned dry, dropped; } bench_race_result[10];
+/* [8] every opponent stepped every tick (the arcade's: what patch 0006's coasting saves, never measured on the console);
+ * [9] the near tier too (plan row 46). Their sim ms a tick against [0]'s. */
+static const char *const bench_race_names[10] = { "race", "no music", "no effects", "no engine", "ULC music", "night",
+                                                   "snow", "rain", "exact AI", "near AI" };
 static void bench_race(unsigned slot) {
     const uint32_t race_ticks = BENCH_RACE_TICKS;
     sound_music_enable(slot != 1);   /* every stage with its music: the last one's end switched it off */
@@ -1095,6 +1102,7 @@ static void bench_race(unsigned slot) {
     race_set_lights(slot == 5);
     sound_music_echo(slot == 5);
     sound_rain(slot == 7);
+    race_set_coasting(slot == 8 ? -1 : slot == 9 ? 1 : 0);
     render_course("rom:/course0.scn", "rom:/sky0.sky");
     if (!race_start("rom:", 0, 0)) { debugf("BENCH race start failed\n"); return; }
     const unsigned dry0 = sound_underruns;
@@ -1188,7 +1196,8 @@ static void run_bench(void) {
         bench_measure(s);
     }
     race_stop();
-    for (unsigned k = 0; k < 8; ++k) bench_race(k);
+    for (unsigned k = 0; k < 10; ++k) bench_race(k);
+    race_set_coasting(0);
     render_course(NULL, NULL);
     render_set_weather(RENDER_CLEAR);
     debugf("BENCH done\n");
@@ -1240,6 +1249,9 @@ static void run_bench(void) {
                 rdpq_text_print(NULL, 1, 24, y, line); y += 8;
             }
         }
+        snprintf(line, sizeof line, "sim: exact AI %.2f near AI %.2f fr%.1f", bench_race_result[8].sim_ms,
+                 bench_race_result[9].sim_ms, bench_race_result[9].frame_ms);   /* the 27th line: baseline 227 */
+        rdpq_text_print(NULL, 1, 24, y, line);
         render_end();
     }
 }
@@ -1260,6 +1272,7 @@ int main(void) {
     report_on = testopt("report", 0);
     no_hud = testopt("no_hud", 0);
     if (testopt("no_anim", 0)) race_set_clock(0);   /* the moving scenery left out (as the benchmark's row) */
+    race_set_coasting(testopt("coast", 1) - 1);   /* 0 the arcade's steps, 1 as built, 2 the near tier too */
     options.cull = (uint8_t)testopt("cull", 0);
     options.no_sky = (uint8_t)testopt("no_sky", 0);
     options.no_zbuf = (uint8_t)testopt("no_zbuf", 0);

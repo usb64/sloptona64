@@ -613,6 +613,19 @@ static render_pool_t pools[RACE_POOLS];
 static int lights_on;
 void race_set_lights(int on) { lights_on = on; }
 
+#ifdef NM_OPPONENT_TIERS_EXTERN
+/* The opponents' coasting tiers (patch 0006, plan row 46): far as the Makefile sets it; near off until set. */
+nm_opponent_tier_t nm_opponent_tiers[2] = { { NM_FAR_OPPONENT_PROFILES, NM_FAR_OPPONENT_BEHIND, NM_FAR_OPPONENT_PERIOD },
+                                            { 0, 0, 1 } };
+void race_set_coasting(int mode) {
+    nm_opponent_tiers[0].period = mode < 0 ? 1 : NM_FAR_OPPONENT_PERIOD;
+    nm_opponent_tiers[1] = mode > 0 ? (nm_opponent_tier_t){ RACE_NEAR_AHEAD, RACE_NEAR_BEHIND, 2 }
+                                    : (nm_opponent_tier_t){ 0, 0, 1 };
+}
+#else
+void race_set_coasting(int mode) { (void)mode; }
+#endif
+
 static unsigned light_pools(const float view[12]) {
     unsigned n = 0;
     for (unsigned i = 0; lights_on && i < race.count && n < RACE_POOLS; ++i) {

@@ -1,8 +1,8 @@
 diff --git a/platform/dreamcast-native/include/race_field.h b/platform/dreamcast-native/include/race_field.h
-index f70c054..4b07398 100644
+index f70c054..9c3bb05 100644
 --- a/platform/dreamcast-native/include/race_field.h
 +++ b/platform/dreamcast-native/include/race_field.h
-@@ -433,6 +433,46 @@ static inline int nm_race_opponent_step(nm_race_car_t *cars, unsigned count, uns
+@@ -433,6 +433,61 @@ static inline int nm_race_opponent_step(nm_race_car_t *cars, unsigned count, uns
   * Caller owns initialization, phase timers, early diagnostic/enable gates,
   * then traffic/collisions/event tail. A late failure stops the scene, without
   * rolling back earlier cars or shared writes. No scheduler or recorded poses. */
@@ -20,11 +20,26 @@ index f70c054..4b07398 100644
 +#ifndef NM_FAR_OPPONENT_BEHIND
 +#define NM_FAR_OPPONENT_BEHIND NM_FAR_OPPONENT_PROFILES
 +#endif
-+static inline int nm_race_opponent_far(const nm_race_car_t *cars,unsigned id) {
++/* The tiers, set at run time by the game (N64 plan row 46): [0] the far tier above; [1] a near tier, from nearer the
++ * player, stepping fully one tick in its period (1: off). A car takes the first tier it is beyond, ahead or behind.
++ * NM_OPPONENT_TIERS_EXTERN: the game defines the table (to change it per race); otherwise it is these constants. */
++typedef struct { int16_t ahead, behind; uint16_t period; } nm_opponent_tier_t;
++#ifdef NM_OPPONENT_TIERS_EXTERN
++extern nm_opponent_tier_t nm_opponent_tiers[2];
++#else
++static const nm_opponent_tier_t nm_opponent_tiers[2]={
++    {NM_FAR_OPPONENT_PROFILES,NM_FAR_OPPONENT_BEHIND,NM_FAR_OPPONENT_PERIOD},{0,0,1}};
++#endif
++/* The period an opponent steps fully at: 1 (every tick) near the player, crashing or spinning. */
++static inline unsigned nm_race_opponent_period(const nm_race_car_t *cars,unsigned id) {
 +    const nm_player_t *c=&cars[id].car;
-+    if(c->input_inhibit || c->boundary.damage.spin_ticks || c->boundary.damage.initial_inhibit) return 0;
++    if(c->input_inhibit || c->boundary.damage.spin_ticks || c->boundary.damage.initial_inhibit) return 1;
 +    const int gap=(int16_t)(uint16_t)((uint16_t)c->rank_key-(uint16_t)cars[0].car.rank_key);
-+    return gap<0 ? -gap>NM_FAR_OPPONENT_BEHIND : gap>NM_FAR_OPPONENT_PROFILES;
++    for(unsigned t=0;t<2;++t) {
++        const nm_opponent_tier_t *k=&nm_opponent_tiers[t];
++        if(k->period>1 && (gap<0 ? -gap>k->behind : gap>k->ahead)) return k->period;
++    }
++    return 1;
 +}
 +static inline int nm_race_opponent_coast(nm_race_car_t *car,const nm_race_shared_t *shared,
 +        const nm_drive_params_t *math,const nm_intro_speed_params_t *speed,const nm_road_pack_t *road,
@@ -49,12 +64,12 @@ index f70c054..4b07398 100644
  static inline int nm_race_movement_step(nm_race_car_t *cars,unsigned count,
          nm_race_shared_t *shared,uint8_t *rolling,uint32_t *start_flags,
          const nm_drive_params_t *math,const nm_intro_speed_params_t *speed,
-@@ -510,6 +550,10 @@ static inline int nm_race_movement_step(nm_race_car_t *cars,unsigned count,
+@@ -510,6 +565,10 @@ static inline int nm_race_movement_step(nm_race_car_t *cars,unsigned count,
                  (shared->visible_cells[cell>>5]>>(cell&31))&1,&car->car);
              if(!result) return 0;
              if(result==2) rolling[id]=0;
 +#ifdef NM_FAR_OPPONENT_PERIOD
-+        } else if(((shared->tick+id)%NM_FAR_OPPONENT_PERIOD) && nm_race_opponent_far(cars,id)) {
++        } else if((shared->tick+id)%nm_race_opponent_period(cars,id)) {
 +            if(!nm_race_opponent_coast(car,shared,math,speed,road,&opponent_marks)) return 0;
 +#endif
          } else if(!nm_race_opponent_step_inplace(cars,count,id,shared,math,speed,contact,road,paths+car->route,

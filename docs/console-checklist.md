@@ -1,10 +1,10 @@
 # Console checklist
 
-## This batch (built from `dev`, December 17, fifth session): two ROMs
+## This batch (built from `dev`, December 17, sixth session): two ROMs
 
 | ROM | What |
 |---|---|
-| `sloptona64-bench-usa.z64` | The benchmark: boots straight into it, about six minutes, ends on one table |
+| `sloptona64-bench-usa.z64` | The benchmark: boots straight into it, about eight minutes, ends on one table |
 | `sloptona64-usa.z64` | The game: now opens on a settings screen (WEATHER: normal, night, snow, rain) |
 
 ## 1. Benchmark: one photo
@@ -13,7 +13,15 @@
       `night` line (the race with headlights and the music's echo), and `snow` and `rain` lines. The `half scr` row is now
       `no submit` (the cars prepared but not drawn: it splits their cost).
 
+- [ ] New on the table's last line: `sim: exact AI X near AI Y`: the simulation's time a tick with every car
+      stepped every tick, and with nearer cars taking turns (plan row 46). Both are compared with the `race` line's
+      `sim`.
+
 ## 2. In the game (`sloptona64-usa.z64`)
+- [ ] **Beginner's start (new).** During the rolling start the camera circles your car once, rising and drawing
+      back mid-turn, then settles behind it as the race starts. Does the car stay in view, and is the handover smooth?
+- [ ] **A crash fixed.** A sound effect could stop the game early in a race ("cannot play stereo waveform"). If you saw
+      that, it should be gone.
 - [ ] **Settings screen.** At power-on: SETTINGS, WEATHER NORMAL (blinking), PUSH START. Left and right (or A)
       step through NORMAL, NIGHT, SNOW, RAIN; START goes on to the attract. The choice is saved over a power cycle.
 - [ ] **Snow.** The grass, trees and ground white, the road and walls frosted, a grey sky the windows reflect, flakes
