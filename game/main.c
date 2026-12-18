@@ -211,6 +211,7 @@ typedef struct {
     float fps, frame_ms, worst_ms, dropped_per_s;
     float sim_ms, draw_ms, wait_ms;             /* CPU: simulation, render submission, waiting for the RCP */
     float sound_ms, report_ms, flip_ms;         /* CPU: sound, this report, showing the frame */
+    unsigned sound_gap_ms;                      /* the longest time between the sound's refills (sound_gap_ms) */
     float list_ms, part_ms[4];                  /* draw's parts: the frame's objects listed (race_frame); render_counts */
     float rdp_clock_ms, rdp_busy_ms, rdp_pipe_ms, rdp_tmem_ms;
     float pass_ms[RENDER_PASSES];               /* the RDP per pass (render_pass_times) */
@@ -272,7 +273,8 @@ static void report_print(const report_t *r) {
 #define LINE(...) do { snprintf(line, sizeof line, __VA_ARGS__); rdpq_text_print(NULL, 1, 4, y, line); y += 11; } while (0)
     LINE("frame %.1f ms (worst %.1f), %.0f fps", r->frame_ms, r->worst_ms, r->fps);
     LINE("CPU: sim %.1f, draw %.1f, waiting %.1f ms", r->sim_ms, r->draw_ms, r->wait_ms);
-    LINE("CPU: sound %.1f (dry %u), report %.1f, flip %.1f ms", r->sound_ms, sound_underruns, r->report_ms, r->flip_ms);
+    LINE("CPU: snd %.1f dry %u gap %u, rep %.1f, flip %.1f ms", r->sound_ms, sound_underruns, r->sound_gap_ms,
+         r->report_ms, r->flip_ms);   /* gap: the longest ms between the sound's refills (dry past about 160) */
     LINE("draw: list %.1f sky %.1f scn %.1f car %.1f HUD %.1f", r->list_ms, r->part_ms[0], r->part_ms[1],
          r->part_ms[2], r->part_ms[3]);
     LINE("RDP: busy %.1f pipe %.1f tmem %.1f / %.1f ms", r->rdp_busy_ms, r->rdp_pipe_ms, r->rdp_tmem_ms,
@@ -632,6 +634,7 @@ static void run_race(int course, int watch, unsigned transmission) {
             const uint64_t sim_t0 = get_ticks();
 #endif
             const int r = race_tick(&input);
+            sound_top_up();   /* a busy stretch's ticks are up to 10 ms each: the music kept fed between them */
             input.shift = 0;   /* a press shifts once, on the frame's first tick */
             ++simulated;
 #ifdef GAME_SIM_BENCH
@@ -807,6 +810,7 @@ static void run_race(int course, int watch, unsigned transmission) {
             report.rdp_pipe_ms = sum_rdp[2] / 62.5e6f * per_frame_ms;
             report.rdp_tmem_ms = sum_rdp[3] / 62.5e6f * per_frame_ms;
             report.sound_ms = TIMER_MICROS(sum_sound) / 1000.0f / window_frames;
+            report.sound_gap_ms = sound_gap_ms; sound_gap_ms = 0;
             report.report_ms = TIMER_MICROS(sum_report) / 1000.0f / window_frames;
             report.flip_ms = TIMER_MICROS(sum_flip) / 1000.0f / window_frames;
             report.list_ms = TIMER_MICROS(sum_list) / 1000.0f / window_frames;
@@ -1132,6 +1136,7 @@ static void bench_race(unsigned slot) {
             const uint64_t t0 = get_ticks();
             const int r = race_tick(&in);
             sim += get_ticks() - t0;
+            sound_top_up();   /* as the game does (run_race) */
             ++simulated;
             if (r != 1) { debugf("BENCH race ended at tick %lu\n", (unsigned long)simulated); simulated = race_ticks; }
         }
@@ -1291,6 +1296,7 @@ int main(void) {
     fpu_ieee_init();
     joypad_init();
     render_init(NULL);
+    render_set_idle(sound_top_up);   /* the music fed while a busy frame loads cells and makes cars' instances */
     rdpq_text_register_font(1, rdpq_font_load_builtin(FONT_BUILTIN_DEBUG_MONO));
     load_catalog("rom:/cars.cat");
     sound_init();

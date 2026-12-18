@@ -66,6 +66,9 @@ typedef struct {
 /* Set the display up (320x240, 16-bit, three buffers) and load the actor
  * meshes (.act). Needs the Expansion Pak. */
 void render_init(const char *actors);
+/* Called between the long pieces of a frame's work (an object's instance made, a scenery cell read), outside any
+ * block being recorded (NULL: nothing): the sound's top-up. */
+void render_set_idle(void (*fn)(void));
 /* Load another set of actor meshes (.act) in place of the current one (NULL: none). */
 void render_actors(const char *actors);
 /* A frame of 2D only (title screens): attached, nothing drawn yet; the caller draws with rdpq, then render_end. */

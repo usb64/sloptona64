@@ -1118,6 +1118,10 @@ struct instance {
 enum { ACT_BUDGET = 1280 * 1024 };
 static uint32_t act_bytes;
 static void instances_evict_idle(uint32_t frame, uint32_t idle);
+/* Called after each long, uneven piece of a frame's work (an instance made, a cell read from the ROM), outside any
+ * block being recorded: the sound's top-up, so a busy frame does not run its buffers dry (render_set_idle). */
+static void (*idle_fn)(void);
+void render_set_idle(void (*fn)(void)) { idle_fn = fn; }
 
 /* The objects' triangles as tiny3d's triangle strips (plan row 57): one RSP command a batch in place of one a
  * triangle, and 2 bytes an index in place of 8 a triangle in every instance's blocks. A strip's triangle k is
@@ -1429,6 +1433,7 @@ static struct instance *instance_get(unsigned mi, unsigned draw, uint32_t frame)
         in->bytes = need + strip_bytes;
         act_bytes += in->bytes;
         act.instances[mi] = draw + 1;
+        if (idle_fn) idle_fn();
     }
     return &act.buffers[mi][draw];
 }
@@ -2124,6 +2129,7 @@ static int cell_load(unsigned c, uint32_t frame) {
     cc->bytes = h1.used > h0.used ? (uint32_t)(h1.used - h0.used) : bytes;
     cell_bytes += cc->bytes;
     ++cell_loads;
+    if (idle_fn) idle_fn();   /* a ROM read: the sound topped up (render_set_idle) */
     return 1;
 }
 

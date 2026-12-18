@@ -365,6 +365,25 @@ void sound_command(uint32_t command) {
 }
 
 unsigned sound_underruns;
+unsigned sound_gap_ms;
+
+/* The output's buffers refilled: mixed ahead as far as they hold. Counts the times they had all played (a click), and
+ * the longest wait between two refills (the report's `gap`: past about 160 ms, four 40 ms buffers run dry). */
+void sound_top_up(void) {
+#ifndef SOUND_OFF
+    static uint64_t last;
+    static int started;
+    const uint64_t now = get_ticks();
+    if (started) {
+        if (audio_get_queued_buffers() == 0) ++sound_underruns;
+        const unsigned gap = TIMER_MICROS(now - last) / 1000;
+        if (gap > sound_gap_ms) sound_gap_ms = gap;
+    }
+    started = 1;
+    last = now;
+    mixer_try_play();
+#endif
+}
 
 void sound_santa(int on) {
     static int present = -1;
@@ -381,9 +400,6 @@ void sound_santa_crash(void) {
 
 void sound_update(void) {
 #ifndef SOUND_OFF
-    static int started;
-    if (started && audio_get_queued_buffers() == 0) ++sound_underruns;
-    started = 1;
     /* Under "merry Christmas" the music at 25% (the engine's layers likewise, engine_update). */
     const float d = get_ticks() < duck_until ? 0.25f : 1.0f;
     if (d != duck) { duck = d; mixer_ch_set_vol(MUSIC_CH, d, d); }
@@ -394,6 +410,6 @@ void sound_update(void) {
         mixer_ch_set_vol(ECHO_CH, 0.18f, 0.32f);
         echo_waiting = 0;
     }
-    mixer_try_play();
+    sound_top_up();
 #endif
 }

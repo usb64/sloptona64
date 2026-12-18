@@ -11,8 +11,11 @@ void sound_command(uint32_t command);
 void sound_music_enable(int on);
 /* Keep the mixer fed; call at least once a frame. */
 void sound_update(void);
-/* How many times sound_update found every audio buffer played (the output ran dry: a click), since boot. */
-extern unsigned sound_underruns;
+/* Only the output's buffers refilled: between long pieces of a frame's work (the race's ticks, render_set_idle). */
+void sound_top_up(void);
+/* How many times a refill found every audio buffer played (the output ran dry: a click), since boot; the longest
+ * time between two refills, in ms, since it was last cleared (the report reads and clears it). */
+extern unsigned sound_underruns, sound_gap_ms;
 /* The engine's layers silent until the next race sends its controllers (a race's end). */
 void sound_engine_off(void);
 /* The benchmark's sound split: SOUND_MUTE_EFFECTS, SOUND_MUTE_ENGINE left silent (not mixed) until set to 0. */

@@ -21,6 +21,9 @@
       race's frame with the scenery's textures at full size (the game now halves them), against the `race` line's `fr`.
 
 ## 2. In the game (`sloptona64-usa.z64`)
+- [ ] **Music in busy stretches (new, 18 December).** Where it used to break up (many cars, complex scenery), does it
+      still? With Z+START open, the sound line's `gap` is the longest wait between refills: under about 160 ms the
+      music cannot run dry. A photo of the report at the worst spot says where it stands.
 - [ ] **Beginner's start (new).** During the rolling start the camera circles your car once, rising and drawing
       back mid-turn, then settles behind it as the race starts. Does the car stay in view, and is the handover smooth?
 - [ ] **Native maths (new, plan row 53).** Race a lap or two: the cars should drive, crash and spin as before (the
