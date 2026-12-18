@@ -498,13 +498,15 @@ static void block_cap_check(void) {
 }
 
 /* Whether `bytes` more can be allocated with HEAP_RESERVE to spare. libdragon asserts when a block being recorded
- * cannot grow, so what records blocks (cell_load, instance_get) asks first and skips its draw for the frame. 64 KiB ran
- * out once the simulation's second build (plan row 54) took 79 KiB of heap (ares, the benchmark's third race stage). */
-enum { HEAP_RESERVE = 160 * 1024 };
+ * cannot grow, so what records blocks (cell_load, instance_get) asks first and skips its draw for the frame. */
+enum { HEAP_RESERVE = 64 * 1024 };
 static int heap_has(uint32_t bytes) {
-    void *p = malloc(bytes + HEAP_RESERVE);
+    /* volatile: GCC removes a malloc that is only freed and takes the test as passed; inlined, this check was gone
+     * from every build until 17 December (the benchmark's out-of-memory asserts in ares, plan row 56). */
+    void *volatile p = malloc(bytes + HEAP_RESERVE);
+    const int ok = p != NULL;
     free(p);
-    return p != NULL;
+    return ok;
 }
 
 /* TILE0 as rdpq_tex_upload makes it for a CI4 texture at TMEM 0, repeating, with palette `palette`. */
@@ -1275,6 +1277,11 @@ static struct instance *instance_get(unsigned mi, unsigned draw, uint32_t frame)
         const uint32_t need = ACT_VERT_RING * ((uint32_t)one + npal * 32 + 16 + mesh.nbatch * 160u + parts + 512);
         if (act_bytes + need > ACT_BUDGET || !heap_has(need)) instances_evict_idle(frame, 2);
         if (!heap_has(need)) return NULL;
+#ifdef RENDER_DEBUG_HEAP
+        { const struct mallinfo h = mallinfo();
+          debugf("HEAP inst mesh %u batches %u split %u need %lu free %d arena %d\n", mi, (unsigned)mesh.nbatch,
+                 (unsigned)act.split[mi], (unsigned long)need, h.fordblks, h.arena); }
+#endif
         struct instance *grown = realloc(act.buffers[mi], (draw + 1) * sizeof *act.buffers[mi]);
         if (!grown) return NULL;
         act.buffers[mi] = grown;
@@ -1287,6 +1294,9 @@ static struct instance *instance_get(unsigned mi, unsigned draw, uint32_t frame)
             ok &= vb[k] && pb[k];
         }
         if (!ok) {
+#ifdef RENDER_DEBUG_HEAP
+            { const struct mallinfo h = mallinfo(); debugf("HEAP fail mesh %u free %d\n", mi, h.fordblks); }
+#endif
             for (unsigned k = 0; k < ACT_VERT_RING; ++k) { free(vb[k]); free(pb[k]); }
             return NULL;
         }
@@ -1317,6 +1327,9 @@ static struct instance *instance_get(unsigned mi, unsigned draw, uint32_t frame)
             }
             in->uv[k][0] = in->uv[k][1] = 0;   /* the file's texture coordinates: no reflection offset */
         }
+#ifdef RENDER_DEBUG_HEAP
+        { const struct mallinfo h = mallinfo(); debugf("HEAP inst done free %d\n", h.fordblks); }
+#endif
         in->bytes = need;
         act_bytes += need;
         act.instances[mi] = draw + 1;
