@@ -88,18 +88,13 @@ and ends on one table, four blocks of option by place:
 | CPU ms | building and submitting the frame, its waits left out |
 | wait ms | the CPU's waits: for a free framebuffer, or for the RDP to finish a frame it needs back |
 
-The options: base (the game as it is), no submit (the cars and props lit,
-coloured and placed as usual but not sent to the RSP: base less no submit is
-what sending them costs, the RSP's and RDP's work and the CPU blocked on a full
-queue; no submit less no objs is the CPU's own work on them), old sky (the sky drawn
-the old way, with rdpq_tex_blit: base less old sky is what plan row 50's faster
-sky saves; it replaced `no anim`, answered on 17 December), all anim (the moving
-scenery drawn at every distance, as before plan row 51: base less all anim is what
-drawing it only near saves), no objs (every
-object left out: what simpler cars could save at most). (`cull all`, every
-face culled from behind, was dropped on 17 December to make room for the
-sound split: the console answered it on 16 December, plan §0; `half scr`, half
-the pixels, on 17 December for `no submit`: it saved 4 to 5 ms.) Where frame ms is well
+The options: base (the game as it is), no objs (every object left out: what
+simpler cars could save at most), tri list (the objects' triangles sent to the
+RSP one command each, as before plan row 57: base less tri list is what drawing
+them as triangle strips saves; lower is better). Rows answered on the console
+and dropped: `no submit` (sending the objects is most of their cost: plan §0,
+18 December), `old sky` and `all anim` (rows 50 and 51, kept), and before them
+`cull all`, `half scr` and `no anim`. Where frame ms is well
 above both RDP and CPU, the two are waiting for each other (plan #27): wait ms
 says how much of it the CPU spends waiting.
 
@@ -122,9 +117,9 @@ row 46: cars from 6 profiles ahead or 3 behind step fully one tick in 2); C with
 the arcade's maths tables for divide, length and sine instead of the FPU (plan row
 53: what native maths saves); D with the per-tick simulation built `-Os` instead
 of `-O3` (plan row 54: how its code fits the instruction cache; lower is better).
-The table's rows answered on the console (18 December: no submit, old sky, all
-anim) and the race stages answered (the sound split, ULC music, night, full
-textures) are no longer run, so the table fits the screen: 16 lines.
+The race stages answered on the console (18 December: the sound split, ULC
+music, night, the textures' size) are no longer run, so the table fits the
+screen: 20 lines.
 The benchmark takes about 6 minutes. **One
 photo of the table** is all it needs.
 

@@ -8,6 +8,9 @@
 | `sloptona64-usa.z64` | The game: now opens on a settings screen (WEATHER: normal, night, snow, rain) |
 
 ## 1. Benchmark: one photo
+- [ ] **New (18 December): a `tri list` row** under `base` and `no objs`: the cars and props drawn the old way, one
+      RSP command a triangle. The game now draws them as triangle strips (plan row 57); `tri list` frames above
+      `base` mean the strips are faster.
 - [ ] **One photo of the final table.** New since the last one: the race music is VADPCM and the frequent effects
       play from RAM (the `race` and `sound` lines should drop), a `ULC music` line (the old codec, to compare) and a
       `night` line (the race with headlights and the music's echo), and `snow` and `rain` lines. The `half scr` row is now
@@ -30,8 +33,10 @@
       your car in a big crash: "merry Christmas", loud, with the music ducked. Other weathers keep the announcer.
 - [ ] **Beginner's start camera (changed).** Now as in your recording: high behind the car, dropping in, then a close,
       low turn round it, back behind at "3".
-- [ ] **Smaller scenery textures (new).** The road, walls, rock and trees use textures half the size. Anything that
-      now looks wrong or too blurry? Say which course and where.
+- [ ] **Scenery textures back to full size (18 December).** Halving them gained nothing on the console (plan row 47),
+      so the road, walls, rock and trees are sharp again.
+- [ ] **Cars drawn as triangle strips (new, plan row 57).** The cars, props and moving scenery should look exactly as
+      before. Say if any face is missing, a hole shows, or a part flickers.
 - [ ] **Two crashes fixed.** A sound effect could stop the game early in a race ("cannot play stereo waveform"), and a
       long race could run out of memory ("Out of memory" in rdpq). If you saw either, it should be gone.
 - [ ] **Settings screen.** At power-on: SETTINGS, WEATHER NORMAL (blinking), PUSH START. Left and right (or A)

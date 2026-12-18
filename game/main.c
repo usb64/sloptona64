@@ -1049,13 +1049,14 @@ static const struct { int course, script, accel; uint32_t tick; } bench_stops[] 
 };
 static const char *const bench_stop_names[] = { "Bgrd", "Blap", "Egrd", "E700", "Agrd" };
 #define BENCH_STOPS (sizeof bench_stops / sizeof bench_stops[0])
-static const char *const bench_names[] = { "base", "no objs" };
+static const char *const bench_names[] = { "base", "no objs", "tri list" };
 #define BENCH_OPTS (sizeof bench_names / sizeof bench_names[0])
 static render_options_t bench_option(unsigned i) {
     render_options_t o = { 0 };
     /* Answered on the console (§0, 18 December) and dropped, so the table fits the screen: "no submit" (row 45),
      * "old sky" (row 50), "all anim" (row 51). */
     if (i == 1) o.no_objects = 1;                    /* every object: #28 at most */
+    if (i == 2) o.tri_list = 1;                      /* the objects' triangles a command each, as before row 57 */
     return o;
 }
 static float bench_ms[BENCH_STOPS][BENCH_OPTS][4];   /* frame, RDP, CPU, wait */
@@ -1106,11 +1107,11 @@ enum { BENCH_RACE_TICKS = 2300 };
 static struct { float frame_ms, sim_ms, sound_ms, obj_ms; unsigned dry, dropped; } bench_race_result[13];
 /* [8] every opponent stepped every tick (the arcade's: what patch 0006's coasting saves, never measured on the console);
  * [9] the near tier too (plan row 46). Their sim ms a tick against [0]'s. */
-/* [10] the scenery's textures at full size (plan row 47: the game halves the 64-wide ones across). [11] the arcade's
+/* [10] the scenery's 64-wide textures halved across (plan row 47: no gain on the console, so the game keeps them whole). [11] the arcade's
  * TGP tables for divide, length and sine instead of the FPU (plan row 53); [12] the simulation built -Os
  * (race_sim.c, plan row 54): their sim ms a tick against [0]'s. */
 static const char *const bench_race_names[13] = { "race", "no music", "no effects", "no engine", "ULC music", "night",
-                                                   "snow", "rain", "exact AI", "near AI", "full tex", "tgp math",
+                                                   "snow", "rain", "exact AI", "near AI", "half tex", "tgp math",
                                                    "sim Os" };
 static void bench_race(unsigned slot) {
     const uint32_t race_ticks = BENCH_RACE_TICKS;
@@ -1123,7 +1124,7 @@ static void bench_race(unsigned slot) {
     sound_music_echo(slot == 5);
     sound_rain(slot == 7);
     race_set_coasting(slot == 8 ? -1 : slot == 9 ? 1 : 0);
-    render_set_small_textures(slot != 10);   /* before the course loads */
+    render_set_small_textures(slot == 10);   /* before the course loads */
     race_set_native_math(slot != 11);
     race_set_sim_build(slot == 12);
     render_course("rom:/course0.scn", "rom:/sky0.sky");
@@ -1226,7 +1227,7 @@ static void run_bench(void) {
     race_set_coasting(0);
     race_set_native_math(1);
     race_set_sim_build(0);
-    render_set_small_textures(1);
+    render_set_small_textures(0);
     render_course(NULL, NULL);
     render_set_weather(RENDER_CLEAR);
     debugf("BENCH done\n");
@@ -1251,7 +1252,7 @@ static void run_bench(void) {
                 }
                 rdpq_text_print(NULL, 1, 24, y, line); y += 8;
             }
-        }   /* 12 lines */
+        }   /* 16 lines */
         {   /* the race stage: frame, sim a tick, objects, sound, dry, dropped */
             const typeof(bench_race_result[0]) *b = &bench_race_result[0];
             snprintf(line, sizeof line, "race fr%.1f sim%.2f obj%.1f snd%.1f dry%u dr%u", b->frame_ms, b->sim_ms,
@@ -1265,7 +1266,7 @@ static void run_bench(void) {
             rdpq_text_print(NULL, 1, 24, y, line); y += 8;
         }
         snprintf(line, sizeof line, "sim ex%.2f near%.2f tgp%.2f Os %.2f", bench_race_result[8].sim_ms,
-                 bench_race_result[9].sim_ms, bench_race_result[11].sim_ms, bench_race_result[12].sim_ms);   /* the 16th line */
+                 bench_race_result[9].sim_ms, bench_race_result[11].sim_ms, bench_race_result[12].sim_ms);   /* the 20th line */
         rdpq_text_print(NULL, 1, 24, y, line);
         render_end();
     }
@@ -1290,7 +1291,7 @@ int main(void) {
     race_set_coasting(testopt("coast", 1) - 1);   /* 0 the arcade's steps, 1 as built, 2 the near tier too */
     race_set_native_math(!testopt("tgp_math", 0));
     race_set_sim_build((unsigned)testopt("sim_build", 0));   /* 0 -O3, 1 -Os (plan row 54) */   /* the arcade's tables for divide, length, sine (plan row 53) */
-    render_set_small_textures(!testopt("full_tex", 0));   /* the scenery's textures halved across (plan row 47) */
+    render_set_small_textures(testopt("small_tex", 0));   /* the scenery's textures halved across (plan row 47) */
     options.cull = (uint8_t)testopt("cull", 0);
     options.no_sky = (uint8_t)testopt("no_sky", 0);
     options.old_sky = (uint8_t)testopt("old_sky", 0);   /* the sky as before plan row 50 (checking the new path) */

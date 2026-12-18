@@ -76,7 +76,7 @@ void render_course(const char *scene, const char *sky);
  * arcade's, RENDER_NIGHT (and its light pools), RENDER_SNOW and RENDER_RAIN (and what falls by the camera). */
 enum { RENDER_CLEAR, RENDER_NIGHT, RENDER_SNOW, RENDER_RAIN };
 void render_set_weather(int w);
-/* The scenery's 64-texel textures halved along one axis at the next course load (1, the default) or full (0). */
+/* The scenery's 64-texel textures halved along one axis at the next course load (1) or full (0, the default). */
 void render_set_small_textures(int on);
 /* Draw a frame's 3D part; the caller may draw 2D after it, then render_end. */
 void render_begin(const render_frame_t *frame);
@@ -94,6 +94,7 @@ typedef struct {
     uint8_t old_sky;            /* the panorama drawn with rdpq_tex_blit, as before plan row 50 (the benchmark's
                                  * comparison) */
     uint8_t all_anim;           /* the moving scenery's parts drawn at every distance, as before plan row 51 */
+    uint8_t tri_list;           /* the objects' triangles sent one command each, as before plan row 57 (strips) */
     uint8_t no_submit;          /* objects prepared (lit, coloured, their matrices) but not sent to the RSP: what
                                  * sending them costs (the RSP, the RDP, the CPU blocked on a full queue) apart from
                                  * the CPU's own work on them */

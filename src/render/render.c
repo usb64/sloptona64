@@ -169,7 +169,7 @@ static int chunk_visible(const uint8_t *chunk, const float m[12], float f, float
  * colours) under snow, greys (the road, concrete) frosted. Rain: the scenery darker, wet; the cars as they are.
  * The sky's cloud rows give way to a gradient (draw_sky), which the cars' windows reflect. */
 static int weather, night;
-static int small_tex = 1;   /* the scenery's 64-texel textures halved along one axis at load (plan row 47) */
+static int small_tex;   /* the scenery's 64-texel textures halved along one axis at load (plan row 47: no gain, off) */
 static const uint8_t NIGHT[3] = { 72, 84, 122 }, NIGHT_SKY[3] = { 26, 34, 74 }, RAIN[3] = { 176, 180, 190 };
 static const uint8_t SNOW_WHITE[3] = { 236, 240, 246 };
 /* Per weather (RENDER_CLEAR..RENDER_RAIN): the sky's gradient, its top and its horizon, and the windows' reflection
@@ -924,6 +924,7 @@ static struct {
     uint16_t *instances, *drawn;
     uint32_t *last_drawn;       /* per mesh: the frame it was last drawn in */
     uint8_t *split;             /* per mesh: 0 not yet known, 1 drawn whole, 2 in parts (record_parts) */
+    uint16_t **strips;          /* per mesh with instances: its batches as triangle strips (mesh_strips), or NULL */
     uint32_t max_objects, max_batches;
     uint16_t *pals;             /* ACT_RING x max_batches palettes */
     T3DMat4FP *matrices;        /* ACT_RING x max_objects */
@@ -1081,6 +1082,7 @@ static void load_actors(const char *mesh_name) {
     act.drawn = calloc(act.nmesh, 2);
     act.last_drawn = calloc(act.nmesh, 4);
     act.split = calloc(act.nmesh, 1);
+    act.strips = calloc(act.nmesh, sizeof *act.strips);
     act.max_objects = RENDER_MAX_OBJECTS;
     act.max_batches = 0;
     for (uint32_t m = 0; m < act.nmesh; ++m) if (amesh_at(m).nbatch > act.max_batches) act.max_batches = amesh_at(m).nbatch;
@@ -1117,8 +1119,102 @@ enum { ACT_BUDGET = 1280 * 1024 };
 static uint32_t act_bytes;
 static void instances_evict_idle(uint32_t frame, uint32_t idle);
 
+/* The objects' triangles as tiny3d's triangle strips (plan row 57): one RSP command a batch in place of one a
+ * triangle, and 2 bytes an index in place of 8 a triangle in every instance's blocks. A strip's triangle k is
+ * (s[k], s[k+1], s[k+2]), every other one wound the other way (as tiny3d draws it); an index flagged 0x8000 starts a
+ * new strip. The faces are mostly quads with their own vertices: about 2.1 indices a triangle. */
+
+/* Extends a strip whose last edge is a, b and that holds an odd number of triangles: the triangles not yet used that
+ * continue it, wound as they are, appended to out. out NULL: counted only, `used` left as it was. */
+static unsigned strip_grow(const uint8_t *tri, unsigned ntris, uint8_t *used, unsigned a, unsigned b, int16_t *out) {
+    uint8_t took[256];
+    unsigned n = 0;
+    for (;;) {
+        const unsigned u = n & 1 ? a : b, v = n & 1 ? b : a;   /* the next triangle's shared edge, as it is wound */
+        unsigned j = 0, x = 0;
+        for (; j < ntris; ++j) {
+            const uint8_t *p = tri + 3 * j;
+            if (used[j]) continue;
+            if (p[0] == u && p[1] == v) { x = p[2]; break; }
+            if (p[1] == u && p[2] == v) { x = p[0]; break; }
+            if (p[2] == u && p[0] == v) { x = p[1]; break; }
+        }
+        if (j == ntris) break;
+        used[j] = 1;
+        took[n] = (uint8_t)j;
+        if (out) out[n] = (int16_t)x;
+        ++n;
+        a = b; b = x;
+    }
+    if (!out) for (unsigned i = 0; i < n; ++i) used[took[i]] = 0;
+    return n;
+}
+
+/* A batch's triangles (three vertex numbers each, at most 256) as strips, each started on the edge that makes it
+ * longest. out: room for 3 x ntris. Returns the indices written. */
+static unsigned strip_batch(const uint8_t *tri, unsigned ntris, int16_t *out) {
+    uint8_t used[256] = { 0 };
+    unsigned n = 0;
+    for (unsigned t = 0; t < ntris; ++t) {
+        if (used[t]) continue;
+        used[t] = 1;
+        unsigned r = 0, most = 0;
+        for (unsigned k = 0; k < 3; ++k) {
+            const unsigned len = strip_grow(tri, ntris, used, tri[3 * t + (k + 1) % 3], tri[3 * t + (k + 2) % 3], NULL);
+            if (len > most) { most = len; r = k; }
+        }
+        for (unsigned k = 0; k < 3; ++k) out[n + k] = tri[3 * t + (r + k) % 3];
+        if (n) out[n] = (int16_t)(out[n] | 0x8000);
+        n += 3;
+        n += strip_grow(tri, ntris, used, (uint16_t)out[n - 2], (uint16_t)out[n - 1], out + n);
+    }
+    return n;
+}
+
+/* tiny3d's vertex buffer (rsp_tiny3d.rspl): a strip's indices are read into its end, past the batch's vertices. */
+enum { T3D_VERT_SLOTS = 70, T3D_VERT_BYTES = 36 };
+
+/* A mesh's batches as strips: per batch its first index (counted from the start) and its count (0: drawn a triangle
+ * at a time, its indices not fitting beside its vertices), then the indices, converted for tiny3d
+ * (t3d_indexbuffer_convert), each batch's on 8 bytes (the RSP reads them by DMA as it draws). NULL: no memory. */
+static uint16_t *mesh_strips(const amesh_t *mesh, uint32_t *bytes) {
+    int16_t tmp[3 * 256];
+    uint16_t *s = NULL;
+    for (int pass = 0; pass < 2; ++pass) {
+        uint32_t at = (2u * mesh->nbatch + 3) & ~3u;   /* indices, from the start: the table first */
+        for (unsigned bi = 0; bi < mesh->nbatch; ++bi) {
+            const abatch_t b = abatch_at(mesh->first_batch + bi);
+            unsigned n = b.ntris <= 256 && b.nverts <= T3D_VERT_SLOTS ? strip_batch(act.data + b.tri_off, b.ntris, tmp) : 0;
+            if ((int)(2 * n + 8) > (T3D_VERT_SLOTS - (int)b.nverts) * T3D_VERT_BYTES) n = 0;   /* 8: the DMA's alignment */
+            if (pass) {
+                s[2 * bi] = (uint16_t)at;
+                s[2 * bi + 1] = (uint16_t)n;
+                memcpy(s + at, tmp, 2 * n);
+                t3d_indexbuffer_convert((int16_t *)(s + at), (int)n);
+            }
+            at += (n + 3) & ~3u;
+        }
+        if (!pass) {
+            *bytes = 2 * at;
+            if (!heap_has(*bytes) || !(s = memalign(16, *bytes))) return NULL;
+        }
+    }
+    data_cache_hit_writeback(s, *bytes);
+    return s;
+}
+
+/* A batch's triangles, recorded: as strips when the mesh has them, else one command a triangle. */
+static void draw_batch_tris(const uint16_t *strips, unsigned bi, const abatch_t *b) {
+    const unsigned n = strips ? strips[2 * bi + 1] : 0;
+    if (n) t3d_tri_draw_strip((int16_t *)(strips + strips[2 * bi]), (int)n);
+    else {
+        const uint8_t *tri = act.data + b->tri_off;
+        for (unsigned t = 0; t < b->ntris; ++t, tri += 3) t3d_tri_draw(tri[0], tri[1], tri[2]);
+    }
+}
+
 static rspq_block_t *record_instance(unsigned mi, const uint8_t *verts, const uint16_t *pals, unsigned npal,
-                                     const uint16_t *mats) {
+                                     const uint16_t *mats, const uint16_t *strips) {
     const amesh_t mesh = amesh_at(mi);
     rspq_block_begin();
     rdpq_mode_begin();
@@ -1166,8 +1262,7 @@ static rspq_block_t *record_instance(unsigned mi, const uint8_t *verts, const ui
         use_material(&st, &mt, 1, pal, pals + npal * 16);
         if (mt.flags & MAT_TEXTURED) pal += 16;
         t3d_vert_load((const T3DVertPacked *)(verts + b.first_vert * 16), 0, b.nverts);
-        const uint8_t *tri = act.data + b.tri_off;
-        for (unsigned t = 0; t < b.ntris; ++t, tri += 3) t3d_tri_draw(tri[0], tri[1], tri[2]);
+        draw_batch_tris(strips, bi, &b);
         block_cap();
         t3d_tri_sync();
     }
@@ -1198,7 +1293,7 @@ enum { PARTS_MAX = 64 };   /* a mask's bits */
 
 /* A batch on its own: every mode it needs set at its start and put back at its end, as it may follow any other. */
 static void record_parts(unsigned mi, const uint8_t *verts, const uint16_t *pals, unsigned npal, const uint16_t *mats,
-                         rspq_block_t **out) {
+                         const uint16_t *strips, rspq_block_t **out) {
     const amesh_t mesh = amesh_at(mi);
     const uint16_t *pal = pals;
     for (unsigned bi = 0; bi < mesh.nbatch; ++bi) {
@@ -1218,8 +1313,7 @@ static void record_parts(unsigned mi, const uint8_t *verts, const uint16_t *pals
         use_material(&st, &mt, 1, pal, pals + npal * 16);
         if (mt.flags & MAT_TEXTURED) pal += 16;
         t3d_vert_load((const T3DVertPacked *)(verts + b.first_vert * 16), 0, b.nverts);
-        const uint8_t *tri = act.data + b.tri_off;
-        for (unsigned t = 0; t < b.ntris; ++t, tri += 3) t3d_tri_draw(tri[0], tri[1], tri[2]);
+        draw_batch_tris(strips, bi, &b);
         block_cap();
         t3d_tri_sync();
         if (decal || glass) {
@@ -1300,6 +1394,8 @@ static struct instance *instance_get(unsigned mi, unsigned draw, uint32_t frame)
             for (unsigned k = 0; k < ACT_VERT_RING; ++k) { free(vb[k]); free(pb[k]); }
             return NULL;
         }
+        uint32_t strip_bytes = 0;   /* the mesh's strips, shared by its instances and freed with them */
+        if (!act.strips[mi] && !opt.tri_list) act.strips[mi] = mesh_strips(&mesh, &strip_bytes);
         for (unsigned k = 0; k < ACT_VERT_RING; ++k) {
             in->verts[k] = vb[k];
             if (k) memcpy(in->verts[k], in->verts[0], one);
@@ -1315,9 +1411,9 @@ static struct instance *instance_get(unsigned mi, unsigned draw, uint32_t frame)
             if (act.split[mi] == 2) {
                 in->parts[k] = malloc(mesh.nbatch * sizeof *in->parts[k]);
                 in->spheres[k] = malloc(mesh.nbatch * sizeof *in->spheres[k]);
-                record_parts(mi, in->verts[k], in->pals[k], npal, NULL, in->parts[k]);
+                record_parts(mi, in->verts[k], in->pals[k], npal, NULL, act.strips[mi], in->parts[k]);
                 part_spheres(&mesh, in->verts[k], in->spheres[k]);
-            } else in->block[k] = record_instance(mi, in->verts[k], in->pals[k], npal, NULL);
+            } else in->block[k] = record_instance(mi, in->verts[k], in->pals[k], npal, NULL, act.strips[mi]);
             in->coloured[k] = 0;
             in->frame[k] = 0;
             in->mats[k] = NULL;
@@ -1330,8 +1426,8 @@ static struct instance *instance_get(unsigned mi, unsigned draw, uint32_t frame)
 #ifdef RENDER_DEBUG_HEAP
         { const struct mallinfo h = mallinfo(); debugf("HEAP inst done free %d\n", h.fordblks); }
 #endif
-        in->bytes = need;
-        act_bytes += need;
+        in->bytes = need + strip_bytes;
+        act_bytes += in->bytes;
         act.instances[mi] = draw + 1;
     }
     return &act.buffers[mi][draw];
@@ -1360,6 +1456,8 @@ static void instances_evict_idle(uint32_t frame, uint32_t idle) {
         }
         free(act.buffers[mi]);
         act.buffers[mi] = NULL;
+        free(act.strips[mi]);
+        act.strips[mi] = NULL;
         act.instances[mi] = 0;
     }
 }
@@ -1570,10 +1668,10 @@ static void prepare_objects(const render_object_t *objects, unsigned count, cons
                         npal += (mat_read(act.mats, act.data, amats[bi]).flags & MAT_TEXTURED) != 0;
                     if (in->parts[ring]) {
                         for (unsigned bi = 0; bi < mesh.nbatch; ++bi) rspq_block_free(in->parts[ring][bi]);
-                        record_parts(mi, in->verts[ring], in->pals[ring], npal, amats, in->parts[ring]);
+                        record_parts(mi, in->verts[ring], in->pals[ring], npal, amats, act.strips[mi], in->parts[ring]);
                     } else {
                         rspq_block_free(in->block[ring]);
-                        in->block[ring] = record_instance(mi, in->verts[ring], in->pals[ring], npal, amats);
+                        in->block[ring] = record_instance(mi, in->verts[ring], in->pals[ring], npal, amats, act.strips[mi]);
                     }
                 }
             }
@@ -1903,6 +2001,7 @@ static void unload_actors(void) {
     fclose(act.vertex_file);
     free(act.file); free((void *)act.data); free(act.faces);
     free(act.buffers); free(act.instances); free(act.drawn); free(act.last_drawn); free(act.split); act.split = NULL;
+    free(act.strips);
     free_uncached(act.matrices); free(act.lumas);
     if (act.anim_file) fclose(act.anim_file);
     for (uint32_t i = 0; i < act.nanim; ++i) free(act.anim[i].map);
@@ -2372,7 +2471,7 @@ void render_set_options(const render_options_t *o) {
      * recorded again as they are next drawn. */
     const int rerecord = o->no_zbuf != opt.no_zbuf || o->point_filter != opt.point_filter ||
                          o->no_textures != opt.no_textures || o->one_texture != opt.one_texture || o->cull != opt.cull ||
-                         o->cull_scenery != opt.cull_scenery;
+                         o->cull_scenery != opt.cull_scenery || o->tri_list != opt.tri_list;
     if (o->one_texture != opt.one_texture) one_loaded = 0;
     opt = *o;
     opt_near = o->near > 0 ? o->near : RENDER_NEAR;
