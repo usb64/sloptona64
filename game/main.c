@@ -14,6 +14,7 @@
  * Dreamcast port does. The test switch throttle=1 (game/testopt.h; on in the
  * GAME_DEMO build) drives with the throttle held, for emulator runs without input. */
 #include <libdragon.h>
+#include <setjmp.h>
 #include <math.h>
 #include <string.h>
 #include <stdlib.h>
@@ -60,7 +61,7 @@ static void load_catalog(const char *name) {
     race_set_tunnel_twins((const uint16_t *)(twins + 4), ntwins);
 }
 
-/* Z+START: the report (overlay) on or off, for checks on a console
+/* L: the report (overlay) on or off, for checks on a console
  * (docs/hardware.md). While it is up, the D-pad's left and right pick one of
  * the toggles and up or down change it: each leaves out or simplifies one
  * cost, so its effect on the frame time shows. */
@@ -131,7 +132,7 @@ static struct { int on; float yaw, pitch, zoom; uint64_t last, note; } freecam;
  * recovery after a crash, the slot machine's reels; held, the CONDITION panel's zoom) is on D-pad left or right
  * while the report is hidden. Otherwise START is the arcade's, as on the cabinet. */
 static race_input_t read_pad(int *start_latch, int racing, int *pause) {
-    joypad_poll();
+    game_poll();
     const joypad_inputs_t in = joypad_get_inputs(JOYPAD_PORT_1);
     const joypad_buttons_t pressed = joypad_get_buttons_pressed(JOYPAD_PORT_1);
     race_input_t r = { 0 };
@@ -140,7 +141,7 @@ static race_input_t read_pad(int *start_latch, int racing, int *pause) {
     r.stick = (int8_t)(x > 127 ? 127 : x < -127 ? -127 : x);
     r.accel = in.btn.a ? 255 : 0;
     r.brake = (in.btn.b || in.btn.z) ? 255 : 0;
-    if (pressed.start && in.btn.z) {
+    if (pressed.l && !freecam.on) {   /* with the free camera on, L held is its zoom */
         report_on = !report_on; report_dirty = 1;
         options.pass_timing = (uint8_t)(report_on && !no_pass_timing);
         render_set_options(&options);
@@ -300,7 +301,7 @@ static void overlay(const report_t *r) {
         rdpq_set_mode_copy(false);
         rdpq_tex_blit(&report_surface, REPORT_X, REPORT_Y, NULL);
     }
-    /* Without the report nothing: the fps is in its first line (Z+START). */
+    /* Without the report nothing: the fps is in its first line (L). */
 }
 
 static render_object_t objects[RENDER_MAX_OBJECTS];
@@ -316,7 +317,7 @@ static void run_podium(unsigned course, const race_result_t *rr) {
     uint64_t start = get_ticks(), done = 0;
     int results = 0;
     for (;;) {
-        joypad_poll();
+        game_poll();
         const int start_held = joypad_get_buttons_held(JOYPAD_PORT_1).start;
         const uint64_t due = (uint64_t)(TIMER_MICROS(get_ticks() - start) * TICK_HZ / 1e6);
         for (unsigned k = 0; k < 4 && done < due; ++k, ++done) {
@@ -479,7 +480,7 @@ static void intro_orbit(render_frame_t *f) {
 }
 
 /* The pause (START during the race): the last tick's frame drawn again, dimmed, with PAUSE in the arcade's
- * characters; no ticks, the sound paused, the rumble off. START again resumes (Z+START still shows the report,
+ * characters; no ticks, the sound paused, the rumble off. START again resumes (L still shows the report,
  * which reads only on the next race frame). Returns the time paused, in ticks of get_ticks(). */
 static void pause_overlay(void *arg) {
     (void)arg;
@@ -495,9 +496,9 @@ static uint64_t run_pause(void) {
     game_rumble_stop();
     audio_pause(true);
     for (;;) {
-        joypad_poll();
+        game_poll();
         const joypad_buttons_t pressed = joypad_get_buttons_pressed(JOYPAD_PORT_1);
-        if (pressed.start && !joypad_get_buttons_held(JOYPAD_PORT_1).z) break;
+        if (pressed.start) break;
 #ifdef GAME_PAUSE_TEST
         if (TIMER_MICROS(get_ticks() - t0) > 3000000) break;
         { static unsigned shown; if (++shown == 10) debugf("GAME pause shown\n"); }
@@ -875,7 +876,7 @@ static void run_race(int course, int watch, unsigned transmission) {
 /* Attract (a course cinematic) and title in turn, as the cabinet without a credit; START (the coin and
  * the start button at once, as there are no coins here) goes to the course choice and the race. */
 static int start_pressed(void) {
-    joypad_poll();
+    game_poll();
     const joypad_buttons_t pressed = joypad_get_buttons_pressed(JOYPAD_PORT_1);
     return pressed.start || pressed.a;
 }
@@ -1005,7 +1006,8 @@ static int run_title(void) {
 /* USA's warning after the title, as a USA board shows it (attract phase 11: 320 ticks; tools/scene/convert_warning.py):
  * 1 when START ends it. */
 static int run_warning(void) {
-    screen2d_t warning;
+    static screen2d_t warning;
+    screen2d_free(&warning);   /* a run left by the reboot */
     if (!screen2d_load(&warning, "rom:/warning.t2d")) return 0;
     debugf("GAME warning\n");
     const uint64_t start = get_ticks();
@@ -1274,6 +1276,32 @@ static void run_bench(void) {
 }
 #endif
 
+/* Z+START: back to the settings screen from anywhere (game_poll, between frames), what the screen left freed. */
+static jmp_buf reboot;
+static int reboot_armed;
+void game_poll(void) {
+    joypad_poll();
+    if (reboot_armed && joypad_get_buttons_pressed(JOYPAD_PORT_1).start && joypad_get_buttons_held(JOYPAD_PORT_1).z)
+        longjmp(reboot, 1);
+}
+static void soft_reboot(void) {
+    debugf("GAME soft reboot\n");
+    rspq_wait();
+    audio_pause(false);
+    game_rumble_stop();
+    race_stop();
+    cinematic_close();
+    title_unload();
+    results_art_free();
+    sound_engine_off();
+    sound_mute(0);
+    sound_music_enable(0); sound_music_enable(1);
+    sound_music_echo(0);
+    sound_rain(0);
+    freecam.on = 0;
+    render_course(NULL, NULL);
+}
+
 int main(void) {
     stack_paint();
     debug_init_isviewer();
@@ -1323,6 +1351,8 @@ int main(void) {
     const int test_course = testopt("course", -1);
     if (test_course >= 0) for (;;) run_race(test_course, testopt("script", 0), 0);
 #ifndef GAME_SELECT_ONLY
+    if (setjmp(reboot)) soft_reboot();
+    reboot_armed = 1;
     if (testopt("settings", 1)) settings_run();   /* settings=0: runs with no pad (an emulator) go past it */
 #endif
     for (;;) {

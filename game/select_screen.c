@@ -19,6 +19,7 @@
 #include <math.h>
 #include <string.h>
 #include "select_screen.h"
+#include "game_settings.h"
 #include "screen2d.h"
 #include "render.h"
 #include "sound.h"
@@ -209,7 +210,8 @@ static void draw(const screen2d_t *art, const nm_select_t *s, uint32_t counter) 
 }
 
 int select_run(unsigned *course, unsigned *transmission) {
-    screen2d_t art;
+    static screen2d_t art;
+    screen2d_free(&art); cars_free();   /* a run left by the reboot */
     if (!screen2d_load(&art, "rom:/select.t2d")) return 0;
     if (art.data_count < 4) { screen2d_free(&art); return 0; }
     if (!cars_load()) debugf("GAME select: no cars for the transmission screen\n");
@@ -223,7 +225,7 @@ int select_run(unsigned *course, unsigned *transmission) {
     uint64_t ticks_done = 0;
     debugf("GAME select\n");
     for (;;) {
-        joypad_poll();
+        game_poll();
         const joypad_buttons_t pressed = joypad_get_buttons_pressed(JOYPAD_PORT_1);
         const joypad_inputs_t pad = joypad_get_inputs(JOYPAD_PORT_1);
         int step = pressed.d_left ? -1 : pressed.d_right ? 1 : 0;

@@ -28,16 +28,16 @@
       race's frame with the scenery's textures at full size (the game now halves them), against the `race` line's `fr`.
 
 ## 2. In the game (`sloptona64-usa.z64`)
-- [ ] **Time trial (new, 18 December).** SETTINGS, `TIME TRIAL ON`: each course with your car alone. With Z+START open,
+- [ ] **Time trial (new, 18 December).** SETTINGS, `TIME TRIAL ON`: each course with your car alone. With the L report open,
       the fps on each course, against a normal race at the same spots. Say if anything looks or sounds wrong (the
       start, the finish, the results).
-- [ ] **Expert (fixed, 18 December).** The course and your car should no longer vanish, and the Z+START report's
+- [ ] **Expert (fixed, 18 December).** The course and your car should no longer vanish, and the L report's
       `skipped` should stay 0. `block` is now the true largest free piece (it always read 4096 before). Say if it
       still crashes, with a photo of the crash screen if one shows.
 - [ ] **Rain's fog (changed).** It should look as before: the distance fading into grey. Say if a tall building, hill or
       tree shows a line where the fog stops, or the sky looks different.
 - [ ] **Music in busy stretches (new, 18 December).** Where it used to break up (many cars, complex scenery), does it
-      still? With Z+START open, the sound line's `gap` is the longest wait between refills: under about 160 ms the
+      still? With the L report open, the sound line's `gap` is the longest wait between refills: under about 160 ms the
       music cannot run dry. A photo of the report at the worst spot says where it stands.
 - [ ] **Beginner's start (new).** During the rolling start the camera circles your car once, rising and drawing
       back mid-turn, then settles behind it as the race starts. Does the car stay in view, and is the handover smooth?

@@ -48,7 +48,8 @@ static void darken(uint8_t a) {
 }
 
 void settings_run(void) {
-    screen2d_t art;
+    static screen2d_t art;
+    screen2d_free(&art);   /* a run left by the reboot */
     const int have_art = screen2d_load(&art, "rom:/select.t2d");
     if (!attract_layer_load()) { if (have_art) screen2d_free(&art); return; }
     const game_settings_t before = settings;
@@ -56,7 +57,7 @@ void settings_run(void) {
     uint32_t frame = 0;
     debugf("GAME settings\n");
     for (;; ++frame) {
-        joypad_poll();
+        game_poll();
         const joypad_buttons_t pressed = joypad_get_buttons_pressed(JOYPAD_PORT_1);
         const joypad_inputs_t pad = joypad_get_inputs(JOYPAD_PORT_1);
         int across = pressed.d_left || pressed.c_left ? -1 : pressed.d_right || pressed.c_right || pressed.a ? 1 : 0;

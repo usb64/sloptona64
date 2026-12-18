@@ -8,6 +8,7 @@
  * arcade's translated palette, focus 280 about (248, 208)), the record's rank and times, the countdown. The
  * RDP draws the models without a depth buffer, in upstream's order. */
 #include <libdragon.h>
+#include "game_settings.h"
 #include <math.h>
 #include <string.h>
 #include "name_screen.h"
@@ -251,6 +252,7 @@ void name_run(const race_record_result_t *record) {
     if (post.audio_command) sound_command(post.audio_command);
     if (!post.start_name) { debugf("GAME no record: no name entry\n"); return; }
     for (unsigned i = 0; i < 2; ++i) material_of[i] = (int)i;
+    screen2d_free(&art); free_models();   /* a run left by the reboot */
     if (!screen2d_load(&art, "rom:/name.t2d") || !load_models() || !nm_name_scene_init(&scene, &nm_name_layout_data)) {
         debugf("GAME name entry: no art\n");
         screen2d_free(&art); free_models();
@@ -262,7 +264,7 @@ void name_run(const race_record_result_t *record) {
     const uint64_t start = get_ticks();
     uint64_t done = 0;
     for (;;) {
-        joypad_poll();
+        game_poll();
         const joypad_inputs_t pad = joypad_get_inputs(JOYPAD_PORT_1);
         const joypad_buttons_t pressed = joypad_get_buttons_pressed(JOYPAD_PORT_1);
         int x = pad.stick_x * 127 / 80;

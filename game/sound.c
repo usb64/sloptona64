@@ -23,7 +23,7 @@
 /* Night's echo (sound_music_echo): the music again from its own stream, ECHO_DELAY behind, quieter and leaning
  * right. One tap, no feedback: the RSP decodes the second stream (VADPCM), so it costs a stream's reads. */
 #ifndef ECHO_DELAY
-#define ECHO_DELAY 0.28f
+#define ECHO_DELAY 0.34f
 #endif
 #define FX_PAIRS 7
 #define ENGINE_CH (2 + 2 * FX_PAIRS)
@@ -365,7 +365,7 @@ void sound_update(void) {
     /* The echo starts once the music is ECHO_DELAY in (to a frame: both then run at the same rate). */
     if (echo_waiting && music && mixer_ch_get_pos(MUSIC_CH) >= ECHO_DELAY * SOUND_ASSET_RATE) {
         wav64_play(echo, ECHO_CH);
-        mixer_ch_set_vol(ECHO_CH, 0.18f, 0.32f);
+        mixer_ch_set_vol(ECHO_CH, 0.32f, 0.55f);   /* made more noticeable (the user, 18 December) */
         echo_waiting = 0;
     }
     sound_top_up();

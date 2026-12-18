@@ -43,9 +43,9 @@ hits and rubs and the skids. After it: the podium (top three),
 the results, and with a top-six time the name entry (the stick picks a letter,
 A takes it). The best times are saved on the cartridge (16 kbit EEPROM: the
 flash cart must provide it; the log says "SAVE records written (read back
-equal)"). **Z+START** (hold Z, press START)
-shows the report (the frame rate is no longer shown without it), again hides
-it. It is updated every two seconds:
+equal)"). **L**
+shows the report (with the free camera on, L is its zoom instead) (the frame rate is no longer shown without it), again hides
+it. **Z+START** (hold Z, press START) restarts the game at the settings screen, from anywhere. The report is updated every two seconds:
 
 | line | meaning |
 |---|---|
