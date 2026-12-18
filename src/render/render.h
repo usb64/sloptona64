@@ -98,6 +98,7 @@ typedef struct {
                                  * comparison) */
     uint8_t all_anim;           /* the moving scenery's parts drawn at every distance, as before plan row 51 */
     uint8_t tri_list;           /* the objects' triangles sent one command each, as before plan row 57 (strips) */
+    uint8_t rain_fog;           /* rain's fog sheets: 0 bands about the horizon (plan row 59), 1 whole as before, 2 off */
     uint8_t no_submit;          /* objects prepared (lit, coloured, their matrices) but not sent to the RSP: what
                                  * sending them costs (the RSP, the RDP, the CPU blocked on a full queue) apart from
                                  * the CPU's own work on them */

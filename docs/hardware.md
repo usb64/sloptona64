@@ -89,12 +89,10 @@ and ends on one table, four blocks of option by place:
 | wait ms | the CPU's waits: for a free framebuffer, or for the RDP to finish a frame it needs back |
 
 The options: base (the game as it is), no objs (every object left out: what
-simpler cars could save at most), tri list (the objects' triangles sent to the
-RSP one command each, as before plan row 57: base less tri list is what drawing
-them as triangle strips saves; lower is better). Rows answered on the console
-and dropped: `no submit` (sending the objects is most of their cost: plan §0,
-18 December), `old sky` and `all anim` (rows 50 and 51, kept), and before them
-`cull all`, `half scr` and `no anim`. Where frame ms is well
+simpler cars could save at most). Rows answered on the console and dropped:
+`tri list` (the strips, plan row 57, kept), `no submit` (sending the objects is
+most of their cost: plan §0, 18 December), `old sky` and `all anim` (rows 50 and
+51, kept), and before them `cull all`, `half scr` and `no anim`. Where frame ms is well
 above both RDP and CPU, the two are waiting for each other (plan #27): wait ms
 says how much of it the CPU spends waiting.
 
@@ -108,18 +106,12 @@ dropped. The last line, `sound W: music X fx Y engine Z`: the same race three
 more times, without the music, without the effects, without the engine. W is
 the race's sound time a frame (ms); X, Y and Z what each part costs (W less the
 sound's time without it; they overlap, and a small negative number is noise).
-`snow` and `rain`: the race in snow (its falling flakes) and in rain (its streaks
-and fog sheets), frame, objects, sound, dry, dropped, against the `race` line. The
-last line, `sim ex A near B tgp C`: the simulation's ms a tick, each against
-the `race` line's `sim`: A every opponent stepped every tick (the arcade's way:
-what the far cars' coasting, plan row 29, saves); B with the near tier added (plan
-row 46: cars from 6 profiles ahead or 3 behind step fully one tick in 2); C with
-the arcade's maths tables for divide, length and sine instead of the FPU (plan row
-53: what native maths saves). (`Os`, the simulation built `-Os`, answered on 18
-December: 12% slower, the build dropped.)
-The race stages answered on the console (18 December: the sound split, ULC
-music, night, the textures' size) are no longer run, so the table fits the
-screen: 20 lines.
+The three `rain` lines: the race in rain (its streaks, fog sheets and sound),
+frame, objects, sound, dry, dropped, against the `race` line: `rain` as the game
+draws its fog (bands about the horizon, plan row 59), `rain oldfog` with the
+sheets whole as before, `rain nofog` without them. The race stages answered on the console (18 December: the sound split, ULC
+music, night, the textures' size, snow, the AI tiers, the maths, `-Os`) are no
+longer run: 16 lines.
 The benchmark takes about 6 minutes. **One
 photo of the table** is all it needs.
 

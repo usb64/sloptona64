@@ -174,7 +174,9 @@ static const uint8_t NIGHT[3] = { 72, 84, 122 }, NIGHT_SKY[3] = { 26, 34, 74 }, 
 static const uint8_t SNOW_WHITE[3] = { 236, 240, 246 };
 /* Per weather (RENDER_CLEAR..RENDER_RAIN): the sky's gradient, its top and its horizon, and the windows' reflection
  * (the horizon's colour, a little brighter: the side windows mostly see the sky near it). */
-static const uint8_t SKY_TOP[4][3] = { { 0 }, { 4, 6, 22 }, { 150, 154, 162 }, { 72, 76, 86 } };
+/* Rain's top: (72, 76, 86) as its two fog sheets left it (70% their colour, the horizon's), now that they stop above
+ * the horizon (submit_fog, plan row 59). */
+static const uint8_t SKY_TOP[4][3] = { { 0 }, { 4, 6, 22 }, { 150, 154, 162 }, { 107, 111, 120 } };
 static const uint8_t SKY_HORIZON[4][3] = { { 0 }, { 26, 34, 70 }, { 198, 202, 208 }, { 122, 126, 134 } };
 static const uint8_t SKY_WINDOW[4][3] = { { 0 }, { 30, 40, 84 }, { 204, 208, 214 }, { 130, 134, 142 } };
 static inline void night_rgb(uint8_t *c, const uint8_t k[3]) {
@@ -1866,37 +1868,45 @@ static void submit_pools(const render_frame_t *f, const float m[12], const float
  * about three quarters fog), the cars too. In view space (their matrix the view's own frame), from a little below the
  * horizon up: what is nearer the camera is never behind them. The RDP's own fog would need two-cycle mode in every
  * scenery block and the shade alpha they use for texture sets. */
+/* Each sheet a band about the horizon (plan row 59): whole, they were about 1.5 screens of blended, depth-read pixels a
+ * frame, most of it open sky (which they only tinted: SKY_TOP holds the tint now) and near road in front of them. What
+ * lies beyond a sheet shows within FOG_BELOW under the horizon (the ground, its slopes) and FOG_ABOVE[k] over it (hills,
+ * stands, trees). */
 enum { FOG_PLANES = 2 };
 static const float FOG_DEPTH[FOG_PLANES] = { 90.0f, 200.0f };
 static const uint8_t FOG_ALPHA[FOG_PLANES] = { 72, 150 };
-static T3DVertPacked *fog_verts;
+static const float FOG_ABOVE[FOG_PLANES] = { 0.6f, 0.4f }, FOG_BELOW = 0.12f;   /* sheet heights over the depth */
+static T3DVertPacked *fog_verts;   /* POOL_RING frames' corners: the RSP reads a frame's while the next is made */
 static T3DMat4FP *fog_mats;
-static rspq_block_t *fog_block;
 
-static void fog_corner(unsigned i, float x, float y, float z, uint32_t rgba) {
-    T3DVertPacked *v = &fog_verts[i / 2];
+static void fog_corner(T3DVertPacked *vs, unsigned i, float x, float y, float z, uint32_t rgba) {
+    T3DVertPacked *v = &vs[i / 2];
     int16_t *p = i & 1 ? v->posB : v->posA;
     p[0] = (int16_t)(x * POOL_UNIT); p[1] = (int16_t)(y * POOL_UNIT); p[2] = (int16_t)(z * POOL_UNIT);
     *(i & 1 ? &v->rgbaB : &v->rgbaA) = rgba;
 }
 
 static void submit_fog(const float m[12], const float eye[3], uint32_t frame) {
-    if (!fog_block) {
+    if (opt.rain_fog == 2) return;
+    if (!fog_mats) {
         fog_mats = malloc_uncached(POOL_RING * sizeof(T3DMat4FP));
-        fog_verts = malloc_uncached_aligned(16, FOG_PLANES * 2 * sizeof(T3DVertPacked));
-        memset(fog_verts, 0, FOG_PLANES * 2 * sizeof(T3DVertPacked));
-        const uint8_t *c = SKY_HORIZON[RENDER_RAIN];
-        for (unsigned k = 0; k < FOG_PLANES; ++k) {
-            const float d = FOG_DEPTH[k];
-            const uint32_t rgba = (uint32_t)c[0] << 24 | (uint32_t)c[1] << 16 | (uint32_t)c[2] << 8 | FOG_ALPHA[k];
-            fog_corner(4 * k + 0, -1.4f * d, -0.25f * d, d, rgba); fog_corner(4 * k + 1, 1.4f * d, -0.25f * d, d, rgba);
-            fog_corner(4 * k + 2, 1.4f * d, 1.2f * d, d, rgba); fog_corner(4 * k + 3, -1.4f * d, 1.2f * d, d, rgba);
+        fog_verts = malloc_uncached_aligned(16, POOL_RING * FOG_PLANES * 2 * sizeof(T3DVertPacked));
+        memset(fog_verts, 0, POOL_RING * FOG_PLANES * 2 * sizeof(T3DVertPacked));
+    }
+    T3DVertPacked *vs = fog_verts + frame % POOL_RING * FOG_PLANES * 2;
+    /* The world's up in view space (either sign): on a sheet at depth d the horizon is where up . (x, y, d) = 0. */
+    const float u0 = m[3], u1 = m[4], u2 = m[5];
+    const int band = !opt.rain_fog && fabsf(u1) > 0.5f;   /* else (the camera far off level) whole, as before */
+    const uint8_t *c = SKY_HORIZON[RENDER_RAIN];
+    for (unsigned k = 0; k < FOG_PLANES; ++k) {
+        const float d = FOG_DEPTH[k];
+        const uint32_t rgba = (uint32_t)c[0] << 24 | (uint32_t)c[1] << 16 | (uint32_t)c[2] << 8 | FOG_ALPHA[k];
+        for (unsigned i = 0; i < 4; ++i) {
+            const float x = (i == 0 || i == 3 ? -1.4f : 1.4f) * d;
+            const float y = band ? -(u2 * d + u0 * x) / u1 + (i < 2 ? -FOG_BELOW : FOG_ABOVE[k]) * d
+                                 : (i < 2 ? -0.25f : 1.2f) * d;
+            fog_corner(vs, 4 * k + i, x, y, d, rgba);
         }
-        rspq_block_begin();
-        t3d_vert_load(fog_verts, 0, FOG_PLANES * 4);
-        for (unsigned k = 0; k < FOG_PLANES; ++k) { t3d_tri_draw(4 * k, 4 * k + 1, 4 * k + 2); t3d_tri_draw(4 * k, 4 * k + 2, 4 * k + 3); }
-        t3d_tri_sync();
-        fog_block = rspq_block_end();
     }
     static const float view_frame[12] = { 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 };   /* local = view space */
     T3DMat4FP *mat = &fog_mats[frame % POOL_RING];
@@ -1911,7 +1921,9 @@ static void submit_fog(const float m[12], const float eye[3], uint32_t frame) {
     rdpq_mode_end();
     t3d_state_set_drawflags((opt.no_zbuf ? 0 : T3D_FLAG_DEPTH) | T3D_FLAG_SHADED);
     t3d_matrix_push(mat);
-    rspq_block_run(fog_block);
+    t3d_vert_load(vs, 0, FOG_PLANES * 4);
+    for (unsigned k = 0; k < FOG_PLANES; ++k) { t3d_tri_draw(4 * k, 4 * k + 1, 4 * k + 2); t3d_tri_draw(4 * k, 4 * k + 2, 4 * k + 3); }
+    t3d_tri_sync();
     t3d_matrix_pop(1);
     rdpq_mode_pop();
 }
