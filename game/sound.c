@@ -161,8 +161,8 @@ static void engine_update(void) {
         }
         if (!engine.playing[l] || !mixer_ch_playing(ch)) { mixer_ch_play(ch, &engine.wave[l]); engine.playing[l] = 1; }
         mixer_ch_set_freq(ch, engine.row[l][row].hz);
-        /* 3 dB down, as the recordings went 3 dB down (tools/soundtest_assets.py, GAIN_DB): the same balance. */
-        mixer_ch_set_vol(ch, level->left * (0.708f / 255.0f), level->right * (0.708f / 255.0f));
+        /* 6 dB down: 3 for the recordings' 3 dB (tools/soundtest_assets.py, GAIN_DB), 3 more (the user, 18 December). */
+        mixer_ch_set_vol(ch, level->left * (0.501f / 255.0f), level->right * (0.501f / 255.0f));
     }
 }
 

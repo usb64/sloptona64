@@ -138,5 +138,5 @@ alternative.
   +1.8 dB and the loudest calls +7.9 dB over the board's full scale.
   `tools/soundtest_assets.py` raises everything 3 dB (was 6, with a hard clip)
   and bends the rare peaks under full scale with a soft knee above 80%; the
-  calls that would still go over come down to fit. The engine is 3 dB down in
-  `game/sound.c` to keep the balance.
+  calls that would still go over come down to fit. The engine is 6 dB down in
+  `game/sound.c`: 3 to keep the balance, 3 more at the user's request.
