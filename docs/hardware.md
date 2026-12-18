@@ -113,22 +113,19 @@ dropped. The last line, `sound W: music X fx Y engine Z`: the same race three
 more times, without the music, without the effects, without the engine. W is
 the race's sound time a frame (ms); X, Y and Z what each part costs (W less the
 sound's time without it; they overlap, and a small negative number is noise).
-`ULC fr snd dry dr`: the race again with its piece from a ULC copy (the codec the
-music used before plan row 41) instead of VADPCM: its frame, sound time, dry and
-dropped against the `race` line; `tex fr` (the same line): the race's frame with the
-scenery's textures at full size (plan row 47: the game now halves them), against
-the `race` line's `fr`. `night`: the race at night (plan row 42: the
-headlight pools and the music's echo), frame, objects, sound, dry, dropped.
-`snow` and `rain`: the same in snow (its falling flakes) and in rain (its
-streaks and fog sheets). The last line, `sim ex A near B tgp C Os D`: the
-simulation's ms a tick, each against the `race` line's `sim`: A every opponent
-stepped every tick (the arcade's way: what the far cars' coasting, plan row 29,
-saves); B with the near tier added (plan row 46: cars from 6 profiles ahead or 3
-behind step fully one tick in 2); C with the arcade's maths tables for divide,
-length and sine instead of the FPU (plan row 53: what native maths saves); D with
-the per-tick simulation built `-Os` instead of `-O3` (plan row 54: how its code
-fits the instruction cache; lower is better).
-The benchmark takes about 10 minutes. **One
+`snow` and `rain`: the race in snow (its falling flakes) and in rain (its streaks
+and fog sheets), frame, objects, sound, dry, dropped, against the `race` line. The
+last line, `sim ex A near B tgp C Os D`: the simulation's ms a tick, each against
+the `race` line's `sim`: A every opponent stepped every tick (the arcade's way:
+what the far cars' coasting, plan row 29, saves); B with the near tier added (plan
+row 46: cars from 6 profiles ahead or 3 behind step fully one tick in 2); C with
+the arcade's maths tables for divide, length and sine instead of the FPU (plan row
+53: what native maths saves); D with the per-tick simulation built `-Os` instead
+of `-O3` (plan row 54: how its code fits the instruction cache; lower is better).
+The table's rows answered on the console (18 December: no submit, old sky, all
+anim) and the race stages answered (the sound split, ULC music, night, full
+textures) are no longer run, so the table fits the screen: 16 lines.
+The benchmark takes about 6 minutes. **One
 photo of the table** is all it needs.
 
 ## 5. The CPU profile: where the frame's time goes, in one photo

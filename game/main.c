@@ -1049,18 +1049,13 @@ static const struct { int course, script, accel; uint32_t tick; } bench_stops[] 
 };
 static const char *const bench_stop_names[] = { "Bgrd", "Blap", "Egrd", "E700", "Agrd" };
 #define BENCH_STOPS (sizeof bench_stops / sizeof bench_stops[0])
-static const char *const bench_names[] = { "base", "no submit", "old sky", "all anim", "no objs" };
+static const char *const bench_names[] = { "base", "no objs" };
 #define BENCH_OPTS (sizeof bench_names / sizeof bench_names[0])
 static render_options_t bench_option(unsigned i) {
     render_options_t o = { 0 };
-    switch (i) {   /* "cull all" (#24 at most) was dropped for the sound split's line: answered on the console, §0 */
-    case 1: o.no_submit = 1; break;                  /* the objects prepared, not sent: plan row 45 ("half scr",
-                                                      * answered on the console, §0, made room for it) */
-    case 2: o.old_sky = 1; break;                    /* the sky as before plan row 50 (it replaced "no anim":
-                                                      * answered on the console, §0) */
-    case 3: o.all_anim = 1; break;                   /* the moving scenery at every distance, as before plan row 51 */
-    case 4: o.no_objects = 1; break;                 /* every object: #28 at most */
-    }
+    /* Answered on the console (§0, 18 December) and dropped, so the table fits the screen: "no submit" (row 45),
+     * "old sky" (row 50), "all anim" (row 51). */
+    if (i == 1) o.no_objects = 1;                    /* every object: #28 at most */
     return o;
 }
 static float bench_ms[BENCH_STOPS][BENCH_OPTS][4];   /* frame, RDP, CPU, wait */
@@ -1224,7 +1219,10 @@ static void run_bench(void) {
         bench_measure(s);
     }
     race_stop();
-    for (unsigned k = 0; k < 13; ++k) bench_race(k);
+    /* The race stages still open: 1-5 and 10 (the sound split, ULC music, night, full textures) were answered on the
+     * console (§0, 18 December) and are not run. */
+    static const uint8_t bench_race_open[] = { 0, 6, 7, 8, 9, 11, 12 };
+    for (unsigned k = 0; k < sizeof bench_race_open; ++k) bench_race(bench_race_open[k]);
     race_set_coasting(0);
     race_set_native_math(1);
     race_set_sim_build(0);
@@ -1253,36 +1251,21 @@ static void run_bench(void) {
                 }
                 rdpq_text_print(NULL, 1, 24, y, line); y += 8;
             }
-        }   /* 20 lines, then 2 */
+        }   /* 12 lines */
         {   /* the race stage: frame, sim a tick, objects, sound, dry, dropped */
             const typeof(bench_race_result[0]) *b = &bench_race_result[0];
             snprintf(line, sizeof line, "race fr%.1f sim%.2f obj%.1f snd%.1f dry%u dr%u", b->frame_ms, b->sim_ms,
                      b->obj_ms, b->sound_ms, b->dry, b->dropped);
             rdpq_text_print(NULL, 1, 24, y, line); y += 8;
         }
-        /* The sound split, ms a frame: everything, then what the music, the effects and the engine each cost. */
-        const float all = bench_race_result[0].sound_ms;
-        snprintf(line, sizeof line, "sound %.1f: music %.1f fx %.1f engine %.1f", all, all - bench_race_result[1].sound_ms,
-                 all - bench_race_result[2].sound_ms, all - bench_race_result[3].sound_ms);
-        rdpq_text_print(NULL, 1, 24, y, line); y += 8;
-        snprintf(line, sizeof line, "ULC fr%.1f snd%.1f dry%u dr%u; tex fr%.1f", bench_race_result[4].frame_ms,
-                 bench_race_result[4].sound_ms, bench_race_result[4].dry, bench_race_result[4].dropped,
-                 bench_race_result[10].frame_ms);
-        rdpq_text_print(NULL, 1, 24, y, line); y += 8;
-        {   /* night: what its pools and echo add to the race line */
-            const typeof(bench_race_result[0]) *b = &bench_race_result[5];
-            snprintf(line, sizeof line, "night fr%.1f obj%.1f snd%.1f dry%u dr%u", b->frame_ms, b->obj_ms, b->sound_ms,
-                     b->dry, b->dropped);
+        for (unsigned w = 6; w <= 7; ++w) {   /* snow and rain: what their flakes, streaks and fog add */
+            const typeof(bench_race_result[0]) *b = &bench_race_result[w];
+            snprintf(line, sizeof line, "%s fr%.1f obj%.1f snd%.1f dry%u dr%u", bench_race_names[w], b->frame_ms,
+                     b->obj_ms, b->sound_ms, b->dry, b->dropped);
             rdpq_text_print(NULL, 1, 24, y, line); y += 8;
-            for (unsigned w = 6; w <= 7; ++w) {   /* snow and rain: what their flakes, streaks and fog add */
-                b = &bench_race_result[w];
-                snprintf(line, sizeof line, "%s fr%.1f obj%.1f snd%.1f dry%u dr%u", bench_race_names[w], b->frame_ms,
-                         b->obj_ms, b->sound_ms, b->dry, b->dropped);
-                rdpq_text_print(NULL, 1, 24, y, line); y += 8;
-            }
         }
         snprintf(line, sizeof line, "sim ex%.2f near%.2f tgp%.2f Os %.2f", bench_race_result[8].sim_ms,
-                 bench_race_result[9].sim_ms, bench_race_result[11].sim_ms, bench_race_result[12].sim_ms);   /* the 27th line: baseline 227 */
+                 bench_race_result[9].sim_ms, bench_race_result[11].sim_ms, bench_race_result[12].sim_ms);   /* the 16th line */
         rdpq_text_print(NULL, 1, 24, y, line);
         render_end();
     }

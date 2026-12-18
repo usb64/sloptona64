@@ -29,6 +29,39 @@ References used: libdragon preview `39d0d60` (the pinned build) and tiny3d
 
 ## 0. Console measurements
 
+### 18 December 2026 (build `f8236b4`, the user's photo of the benchmark)
+
+Benchmark (ms; stops Bgrd Blap Egrd E700 Agrd). The photo ends at the snow line: the table had grown past the screen
+(the `all anim` row's four lines), so the rain line and the `sim ex near tgp Os` line were not drawn. Fixed in the next
+benchmark ROM (answered rows and stages dropped).
+
+| Row | frame | RDP busy | CPU | wait |
+|---|---|---|---|---|
+| base | 37.7 42.9 37.9 35.4 41.3 | 24.4 29.6 22.8 24.1 28.3 | 19.9 33.1 16.3 16.1 18.8 | 16.5 8.3 19.5 17.3 21.2 |
+| no submit | 27.9 28.8 26.4 25.7 22.4 | 20.8 20.6 16.9 17.7 16.1 | 7.4 9.5 6.3 6.7 6.0 | 19.2 18.0 18.1 17.6 15.2 |
+| old sky | 37.8 42.7 37.8 34.7 41.6 | 24.6 29.7 22.6 24.3 28.6 | 28.4 35.8 23.3 18.2 33.1 | 8.3 5.6 12.3 15.4 6.8 |
+| all anim | 37.7 42.6 37.9 34.6 44.4 | 24.3 29.3 22.6 23.5 29.1 | 22.1 20.6 16.6 17.1 32.5 | 14.2 20.6 18.9 15.4 10.0 |
+| no objs | 28.0 28.1 25.9 25.6 21.7 | 21.0 19.6 16.7 17.9 15.7 | 6.1 6.8 5.2 6.0 5.2 | 20.6 19.1 18.9 18.0 15.2 |
+
+Race stage (scripted Beginner, 2300 ticks): **frame 55.1 ms (18 fps), sim 6.49 ms a tick, objects 13.6, sound 5.8,
+dry 0, 61 ticks dropped** (17 December: 66.6, 7.36, 8.6, 16.4, 184). Sound split: music 2.0, effects 2.4, engine 0.8.
+ULC music: frame 61.4, sound 12.3, 160 dropped. Full textures: frame 55.2. Night: frame 58.2, objects 10.3, sound 7.8,
+44 dropped. Snow (the line half cut off): about frame 55.4, sound 5.9, 95 dropped.
+
+- **The race went from 15 to 18 fps**: the sound from 16.4 to 5.8 ms a frame (row 41: VADPCM music, resident effects;
+  ULC costs 6.5 ms more: VADPCM stays), the simulation from 7.36 to 6.49 ms a tick (row 52's memset and row 53's
+  maths together; the `tgp` line, cut off, splits them). Native maths drives the scripted replay differently, so the
+  race stage is not the same race as the 17th's.
+- **The objects' cost is drawing them, not preparing them** (row 45): `no submit` frames equal `no objs` (within 0.7
+  ms). The CPU's own work on them is 0.7 to 2.7 ms (no submit less no objs); the rest of base's CPU time is the CPU
+  blocked on the RSP's queue. They cost 9.7 to 18.9 ms of frame and 3.6 to 12.2 of RDP: the rest, about 6 ms, is the
+  RSP's (tiny3d's vertices and triangles). Next for the objects: less RSP work a car.
+- **The sky** (row 50): frame unchanged, CPU 3 to 14 ms lower (old sky less base): the stops are bound by the RSP and
+  RDP, so the CPU it frees goes to waiting there; in a race it is CPU time for the simulation. Kept.
+- **The moving scenery near only** (row 51): Advanced's grid 44.4 to 41.3 ms (3.1 ms); the rest unchanged. Kept.
+- **Half-size scenery textures** (row 47): no change in the race (55.2 full, 55.1 half).
+- **Night** (row 42) costs 3.1 ms of frame: the music's echo 2.0 of it.
+
 ### 17 December 2026 (build `47b9017`, the user's photo of the benchmark)
 
 Benchmark (ms; stops Bgrd Blap Egrd E700 Agrd):
