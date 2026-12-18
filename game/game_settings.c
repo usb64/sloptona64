@@ -14,6 +14,7 @@ game_settings_t settings;
 typedef struct { const char *line[4]; uint8_t count, *value; } row_t;
 static const row_t rows[] = {
     { { "WEATHER   NORMAL", "WEATHER   NIGHT ", "WEATHER   SNOW  ", "WEATHER   RAIN  " }, 4, &settings.weather },
+    { { "TIME TRIAL   OFF", "TIME TRIAL    ON" }, 2, &settings.time_trial },
 };
 enum { ROWS = sizeof rows / sizeof rows[0] };
 
@@ -27,13 +28,14 @@ void settings_load(void) {
     if (!present()) return;
     eeprom_read_bytes(b, SETTINGS_AT, 4);
     if (memcmp(b, MAGIC, 3)) return;
-    settings.weather = b[3] < 4 ? b[3] : 0;   /* the first saves held night as 1, RENDER_NIGHT */
-    debugf("SETTINGS read: weather %u\n", settings.weather);
+    settings.weather = b[3] & 3;   /* the first saves held night as 1, RENDER_NIGHT */
+    settings.time_trial = b[3] >> 2 & 1;
+    debugf("SETTINGS read: weather %u, time trial %u\n", settings.weather, settings.time_trial);
 }
 
 static void settings_save(void) {
     if (!present()) return;
-    uint8_t b[4] = { MAGIC[0], MAGIC[1], MAGIC[2], settings.weather };
+    uint8_t b[4] = { MAGIC[0], MAGIC[1], MAGIC[2], (uint8_t)(settings.weather | settings.time_trial << 2) };
     eeprom_write_bytes(b, SETTINGS_AT, 4);
 }
 
@@ -83,6 +85,6 @@ void settings_run(void) {
         sound_update();
     }
     if (memcmp(&before, &settings, sizeof settings)) settings_save();
-    debugf("GAME settings: weather %u\n", settings.weather);
+    debugf("GAME settings: weather %u, time trial %u\n", settings.weather, settings.time_trial);
     if (have_art) screen2d_free(&art);
 }

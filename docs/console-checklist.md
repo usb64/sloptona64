@@ -28,6 +28,9 @@
       race's frame with the scenery's textures at full size (the game now halves them), against the `race` line's `fr`.
 
 ## 2. In the game (`sloptona64-usa.z64`)
+- [ ] **Time trial (new, 18 December).** SETTINGS, `TIME TRIAL ON`: each course with your car alone. With Z+START open,
+      the fps on each course, against a normal race at the same spots. Say if anything looks or sounds wrong (the
+      start, the finish, the results).
 - [ ] **Expert (fixed, 18 December).** The course and your car should no longer vanish, and the Z+START report's
       `skipped` should stay 0. `block` is now the true largest free piece (it always read 4096 before). Say if it
       still crashes, with a photo of the crash screen if one shows.

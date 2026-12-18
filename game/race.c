@@ -286,6 +286,10 @@ void race_stop(void) {
     started = 0;
 }
 
+/* The time trial (race_set_solo): read by upstream's step (patch 0010). */
+uint8_t nm_race_solo;
+void race_set_solo(int on) { nm_race_solo = on != 0; }
+
 int race_start(const char *root, unsigned course, unsigned gearbox) {
     char path[256];
     race_stop();
@@ -313,6 +317,10 @@ int race_start(const char *root, unsigned course, unsigned gearbox) {
         debugf("RACE the drive pack's shifter table is not the one expected: automatic\n");
         transmission = 0;
     }
+    /* Alone: the opponents left on the grid unstepped, undrawn, out of the interactions (patch 0010). Off
+     * Beginner the fewest cars upstream's scene takes (3), so every per-car pass runs over 3 in place of the grid's
+     * 20; Beginner's rolling-start camera is keyed on cars of the whole grid ("start camera" fails with 3). */
+    if (nm_race_solo && course && road.grid_count > 3) road.grid_count = 3;
     marks.count = road.profile_count - 1;
     marks.values = calloc(road.profile_count, 1);
     nm_steer_table_build(steer_table, NM_STEER_CURVE, NM_STEER_DEADZONE);
@@ -321,6 +329,7 @@ int race_start(const char *root, unsigned course, unsigned gearbox) {
 #ifdef NM_RACE_VIEW_DATA
     race.view_presets = nm_race_view_presets;
 #endif
+    if (nm_race_solo) race.cars[0].rank = 0;   /* no traffic pass ranks the player: first, the HUD's place */
     for (unsigned i = 0; i < race.count; ++i) { presentation.detail_order[i] = (uint8_t)i; presentation.detail_depth[i] = INT16_MAX; }
     const char *why = nm_race_camera_pass(&race, &presentation, math, &scenery, &cameras, view_held);
     if (why) { debugf("RACE initial camera pass: %s\n", why); return 0; }
@@ -555,6 +564,7 @@ static unsigned car_parts(const float view[12], float focus, const uint16_t *cat
             out[n].mesh = catalog[m_]; out[n].light = 0; out[n].scroll = 0; out[n].anim = 0; memcpy(out[n].matrix, (mtx), 48); ++n; } } while (0)
     for (unsigned ordinal = 0; ordinal < race.count; ++ordinal) {
         const unsigned i = presentation.detail_order[ordinal];
+        if (i && nm_race_solo) continue;
         const unsigned level = presentation.detail_level[i];
         if (i == 0) { n = player_parts(view, catalog, catalog_count, out, n, room); continue; }
         if (!level || i >= sizeof nm_intro_body_models / sizeof nm_intro_body_models[0]) continue;
@@ -698,7 +708,7 @@ static unsigned flood_pools(const float view[12], unsigned n) {
 static unsigned light_pools(const float view[12]) {
     unsigned n = flood_pools(view, 0);
     for (unsigned i = 0; lights_on && i < race.count && n < RACE_POOLS; ++i) {
-        if (i && !presentation.detail_level[i]) continue;
+        if (i && (nm_race_solo || !presentation.detail_level[i])) continue;
         const nm_player_t *car = &race.cars[i].car;
         float part[12];
         if (!nm_intro_shadow_pose(math, car, part)) continue;   /* the player's too: its part 1 is not its shadow */

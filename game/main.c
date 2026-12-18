@@ -533,6 +533,7 @@ static void run_race(int course, int watch, unsigned transmission) {
         options.pass_timing = (uint8_t)(report_on && !no_pass_timing);
         render_set_options(&options);
     }
+    race_set_solo(!watch && settings.time_trial);   /* the arcade's own run (watch) keeps its field */
     if (!race_start("rom:", course, transmission)) {
         debugf("GAME race start failed\n");
         return;
@@ -1319,6 +1320,7 @@ int main(void) {
     save_load();
     settings_load();
     settings.weather = (uint8_t)testopt("weather", settings.weather) & 3;
+    settings.time_trial = (uint8_t)testopt("time_trial", settings.time_trial) & 1;
     if (!screen2d_load(&finish_art, "rom:/finish.t2d")) debugf("GAME no GOAL art\n");
 #ifdef GAME_BENCH
     run_bench();

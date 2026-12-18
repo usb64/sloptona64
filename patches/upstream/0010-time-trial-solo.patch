@@ -1,0 +1,38 @@
+--- a/platform/dreamcast-native/include/race_field.h
++++ b/platform/dreamcast-native/include/race_field.h
+@@ -488,6 +488,15 @@
+     return nm_opponent_road_tail_inplace(math,road,c);
+ }
+ #endif
++/* N64 port, not the arcade: the game's time trial (NM_RACE_SOLO_EXTERN: the game sets nm_race_solo per race). The
++ * opponents stay where the grid put them, unstepped, and the caller leaves out the interactions with them
++ * (nm_race_scene_step): the player alone on the course. */
++#ifdef NM_RACE_SOLO_EXTERN
++extern uint8_t nm_race_solo;
++#define NM_RACE_SOLO nm_race_solo
++#else
++#define NM_RACE_SOLO 0
++#endif
+ static inline int nm_race_movement_step(nm_race_car_t *cars,unsigned count,
+         nm_race_shared_t *shared,uint8_t *rolling,uint32_t *start_flags,
+         const nm_drive_params_t *math,const nm_intro_speed_params_t *speed,
+@@ -552,7 +561,7 @@
+     /* Player updates wrap at logical count; opponents also read the terminal
+      * profile. This borrowed read-only view uses physical capacity, not wrap. */
+     const nm_road_marks_t opponent_marks={marks->values,mark_capacity,marks->timer};
+-    for(unsigned id=1;id<count;++id) {
++    for(unsigned id=1;id<(NM_RACE_SOLO ? 1u : count);++id) {
+         nm_race_car_t *car=cars+id;
+         shared->updating=(uint8_t)id;
+         if(rolling[id]) {
+--- a/platform/dreamcast-native/include/race_scene.h
++++ b/platform/dreamcast-native/include/race_scene.h
+@@ -353,7 +353,7 @@
+     if(pitting && !s->rolling[0] && preset && s->view>=2) nm_player_view_reset(math,&s->cars[0].car,restored,preset);
+     unsigned crash=s->cars[0].car.boundary.damage.auxiliary_request;
+     s->stage=NM_RACE_STAGE_INTERACTIONS;
+-    if(!nm_race_interactions_step(s->cars,s->count,&s->shared,&s->order,s->cooldowns,&s->passing,
++    if(!NM_RACE_SOLO && !nm_race_interactions_step(s->cars,s->count,&s->shared,&s->order,s->cooldowns,&s->passing,
+         &s->collisions,math,road,tick.award.penalty,collision_phase,record_flags,tick.active.dynamics.curve)) return 0;
+     crash|=s->cars[0].car.boundary.damage.auxiliary_request|
+         (!keyed && (s->cars[0].car.auxiliary_flags>>31));
