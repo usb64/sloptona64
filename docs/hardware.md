@@ -110,13 +110,13 @@ the race's sound time a frame (ms); X, Y and Z what each part costs (W less the
 sound's time without it; they overlap, and a small negative number is noise).
 `snow` and `rain`: the race in snow (its falling flakes) and in rain (its streaks
 and fog sheets), frame, objects, sound, dry, dropped, against the `race` line. The
-last line, `sim ex A near B tgp C Os D`: the simulation's ms a tick, each against
+last line, `sim ex A near B tgp C`: the simulation's ms a tick, each against
 the `race` line's `sim`: A every opponent stepped every tick (the arcade's way:
 what the far cars' coasting, plan row 29, saves); B with the near tier added (plan
 row 46: cars from 6 profiles ahead or 3 behind step fully one tick in 2); C with
 the arcade's maths tables for divide, length and sine instead of the FPU (plan row
-53: what native maths saves); D with the per-tick simulation built `-Os` instead
-of `-O3` (plan row 54: how its code fits the instruction cache; lower is better).
+53: what native maths saves). (`Os`, the simulation built `-Os`, answered on 18
+December: 12% slower, the build dropped.)
 The race stages answered on the console (18 December: the sound split, ULC
 music, night, the textures' size) are no longer run, so the table fits the
 screen: 20 lines.

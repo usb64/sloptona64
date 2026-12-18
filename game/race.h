@@ -83,7 +83,6 @@ void race_set_coasting(int mode);
 /* 1 (the game's default): divide, length and sine on the FPU; 0: the arcade's TGP tables (patch 0008). At once. */
 void race_set_native_math(int on);
 /* The per-tick simulation's build (race_sim.c, plan row 54): 0 -O3, 1 -Os. Takes effect at once. */
-void race_set_sim_build(unsigned build);
 /* The sound board commands of the ticks since the last call (the arcade's 24-bit commands). */
 unsigned race_sound_commands(uint32_t *out, unsigned room);
 #endif

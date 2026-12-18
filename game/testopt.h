@@ -14,7 +14,6 @@
  *              coast 3 ticks in 4; the default); 2 also the near tier (from 6 profiles ahead, 3 behind: 1 tick in 2)
  *   small_tex=1 the scenery's 64-wide textures halved across at load (plan row 47: no gain on the console)
  *   tgp_math=1 the arcade's TGP tables for divide, length and sine, not the FPU (plan row 53)
- *   sim_build=N the per-tick simulation built 0 -O3 (the default), 1 -Os (race_sim.c, plan row 54)
  *   no_anim=1  the moving scenery (the frame-counter animations) left out, as the benchmark's "no anim" row
  *   settings=0 no settings screen at boot (an emulator run has no pad to press START)
  *   weather=N  the settings screen's weather, over what the EEPROM holds: 0 normal, 1 night, 2 snow, 3 rain

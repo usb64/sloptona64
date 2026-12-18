@@ -342,10 +342,6 @@ uint64_t race_prof[4];
 #else
 #define RACE_MARK(i) do { } while (0)
 #endif
-/* The simulation's build (race_sim.c, plan row 54): 0 -O3 (as before), 1 -Os. */
-static race_sim_fn *const race_sims[2] = { race_sim_o3, race_sim_os };
-static unsigned race_sim_build;
-void race_set_sim_build(unsigned build) { race_sim_build = build < 2 ? build : 0; }
 
 int race_tick(const race_input_t *in) {
 #ifdef GAME_PROFILE
@@ -382,7 +378,7 @@ int race_tick(const race_input_t *in) {
     const uint32_t countdown = race.phase >= 20 && race.phase <= 24 ?
         nm_race_sound_countdown(race.phase, UINT32_C(1) << race.phase, race.start_stage,
             (int)road.profile_count - 1 - race.cars[0].car.phase[0], road.profile_count - 1) : 0;
-    const int result = race_sims[race_sim_build](&race, math, &nm_intro_speeds, &contact, &road, paths, &input,
+    const int result = race_sim_o3(&race, math, &nm_intro_speeds, &contact, &road, paths, &input,
         (race.counter_base + race.ticks) & 3u, &marks, road.profile_count, nm_intro_crash_sequences[0].rows,
         nm_intro_crash_sequences[0].count);
     RACE_MARK(0);

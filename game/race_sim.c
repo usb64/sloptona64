@@ -1,8 +1,6 @@
 /* The per-tick simulation (upstream's nm_race_scene_step: every car's movement, the traffic order, collisions, effects)
- * in a file of its own, built twice (the Makefile: race_sim_o3 and race_sim_os; -O2 was dropped: only 10% smaller
- * than -O3, and the heap needs the room). -O3 inlines everything: a car's step is more code than the VR4300's 16 KiB instruction cache, so it
- * may be fetched again from RDRAM for each of the 40 cars. The benchmark's race stage times each build (plan row 54);
- * race.c picks one at run time (race_set_sim_build). */
+ * in a file of its own, built -O3 (the Makefile). -Os, smaller against the VR4300's 16 KiB instruction cache, was 12%
+ * slower on the console (plan row 54: 7.43 against 6.63 ms a tick), and -O2 about as large as -O3. */
 #include "race_scene.h"
 #include "race_sim.h"
 
