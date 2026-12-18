@@ -115,8 +115,8 @@ void cinematic_frame(uint32_t index, render_frame_t *f, render_object_t *objects
     const uint32_t speed = travel < 2.0f ? (uint32_t)(travel * 225.0f) : 0;   /* a cut: no run */
     for (; phase_at < index; ++phase_at) phase = (uint16_t)(phase + ((phase_at + 1) % 8 == 0) - (speed >> 6));
     const int16_t heading = (int16_t)lrintf(atan2f(f->view[2], f->view[8]) * 10430.378f);
-    f->reflection_s = (uint16_t)(((uint32_t)(int32_t)heading >> 4) & 32767);
-    f->reflection_t = phase & 32767;
+    f->reflection_t = (uint16_t)(((uint32_t)(int32_t)heading >> 4) & 32767);
+    f->reflection_s = phase & 32767;   /* as the race's (race.c): the phase runs down the windows */
     f->objects = objects;
     /* The objects: frames are read in order (the stream is compressed); an earlier frame starts it again. */
     if (objects_file && index < objects_frames) {

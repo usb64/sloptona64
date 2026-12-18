@@ -736,10 +736,10 @@ void race_frame(render_frame_t *f, const uint16_t *catalog, unsigned catalog_cou
     f->cells = race.shared.visible_cells;
     f->sky_heading5 = (uint16_t)presentation.heading >> 5;
     f->sky_scroll = presentation.sky_scroll & 1023;
-    /* The heading's offset (reflection.h v_offset) moves the export's first texture coordinate, the speed's phase
-     * (u_offset) the second: the arcade's texture pairs are (V, U). Chosen against arcade frames 3280 and 4080 of
-     * the replayed run (the rear window nearer the arcade's than with the pairs as named, or with no reflection). */
-    f->reflection_s = presentation.reflection_v; f->reflection_t = presentation.reflection_u;
+    /* The speed's phase (reflection.h u_offset) moves the export's first texture coordinate, the heading's offset
+     * (v_offset) the second: driving straight, the windows' reflection runs down (the user, 18 December; the other
+     * way round it ran sideways). */
+    f->reflection_s = presentation.reflection_u; f->reflection_t = presentation.reflection_v;
     f->objects = objects;
     f->object_count = car_parts(presentation.view, f->focus, catalog, catalog_count, objects, room);
     f->object_count = signal_parts(f->focus, catalog, catalog_count, objects, f->object_count, room);
