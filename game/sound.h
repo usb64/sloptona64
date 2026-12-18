@@ -27,9 +27,4 @@ void sound_music_ulc(int on);
 void sound_music_echo(int on);
 /* Rain: its loop on a channel of its own, under the music, until sound_rain(0). */
 void sound_rain(int on);
-/* Snow: the announcer's calls (ae21xx) as Santa's "ho ho ho"s (tools/santa_sounds.py; when the ROM holds them, else
- * the announcer stays), until sound_santa(0). sound_santa_crash: "merry Christmas", loud, the music and engine ducked
- * under it (the player's crash; only while sound_santa is on). */
-void sound_santa(int on);
-void sound_santa_crash(void);
 #endif

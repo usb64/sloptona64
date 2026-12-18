@@ -31,6 +31,9 @@ them on your machine. Built ROMs hold converted game data: never share them.
   through the recompiled sound program and MAME's MultiPCM, then compressed
   for the cartridge; the engine's ten layers played live from the arcade's
   tables ([docs/audio.md](docs/audio.md)).
+- **Options** (a screen at boot): weather (normal, night with floodlights and
+  headlights, snow, rain with its sound and fog) and a time trial (your car
+  alone on the course, saving the opponents' CPU and drawing).
 - **Extras**: Rumble Pak, a free camera (R), and a speed report on screen
   (Z+START) with toggles for measuring what each part of the frame costs.
 

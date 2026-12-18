@@ -29,11 +29,6 @@
 #define ENGINE_CH (2 + 2 * FX_PAIRS)
 #define ENGINE_LAYERS 10
 #define RAIN_CH (ENGINE_CH + ENGINE_LAYERS)   /* the rain weather's loop (sound_rain) */
-/* Snow's Santa (sound_santa): its clips' cache keys, past every board command; the duck under "merry Christmas". */
-#define SANTA_KEY 0xff0000u
-static int santa;
-static float duck = 1.0f;
-static uint64_t duck_until;
 
 /* The engine (engine.eng): per layer its sample in the cartridge and its rows of rate and gains. */
 typedef struct { float hz; uint8_t left, right; uint16_t pad; } engine_row_t;
@@ -167,7 +162,7 @@ static void engine_update(void) {
         if (!engine.playing[l] || !mixer_ch_playing(ch)) { mixer_ch_play(ch, &engine.wave[l]); engine.playing[l] = 1; }
         mixer_ch_set_freq(ch, engine.row[l][row].hz);
         /* 3 dB down, as the recordings went 3 dB down (tools/soundtest_assets.py, GAIN_DB): the same balance. */
-        mixer_ch_set_vol(ch, level->left * (0.708f / 255.0f) * duck, level->right * (0.708f / 255.0f) * duck);
+        mixer_ch_set_vol(ch, level->left * (0.708f / 255.0f), level->right * (0.708f / 255.0f));
     }
 }
 
@@ -316,17 +311,6 @@ static void play_effect(uint32_t command, float volume, const char *path_for) {
     fx_started[slot] = ++play_clock;
 }
 
-/* The announcer's phrases (upstream's recipes/sfx-banks.txt: the start voices and the voices bank). Not ae216e/ae216f
- * nearby: the start signal's beep and drop. */
-static int announcer(uint32_t key) {
-    static const uint16_t ranges[][2] = { { 0x00, 0x01 }, { 0x05, 0x0c }, { 0x0f, 0x0f }, { 0x11, 0x11 }, { 0x14, 0x17 },
-                                          { 0x1a, 0x1a }, { 0x20, 0x31 }, { 0x33, 0x38 }, { 0x63, 0x6d }, { 0x70, 0x71 } };
-    if (key >> 8 != 0xae21) return 0;
-    for (unsigned i = 0; i < sizeof ranges / sizeof ranges[0]; ++i)
-        if ((key & 0xff) >= ranges[i][0] && (key & 0xff) <= ranges[i][1]) return 1;
-    return 0;
-}
-
 void sound_command(uint32_t command) {
 #ifdef SOUND_OFF
     (void)command; return;
@@ -347,16 +331,6 @@ void sound_command(uint32_t command) {
     uint32_t key = command <= 0xffff ? command << 8 | 0x7f : command;
     float volume = 1.0f;
     if (key >> 16 == 0x9e) { volume = (key & 0x7f) / 127.0f; key |= 0x7f; }
-    if (santa && announcer(key)) {   /* the countdown's three, two, one a "ho", GO a "ho ho ho", the rest in turn */
-        static unsigned turn;
-        const unsigned n = key >= 0xae2109 && key <= 0xae210b ? 0 : key == 0xae210c ? 1 : 1 + turn++ % 7;
-        char path[24];
-        snprintf(path, sizeof path, "rom:/santa/ho%u.wav64", n);
-        static unsigned logged;
-        if (logged++ < 8) debugf("SOUND %06lx: santa ho%u\n", (unsigned long)key, n);
-        play_effect(SANTA_KEY + n, 1.0f, path);
-        return;
-    }
     if (bsearch(&key, effects, effect_count, sizeof *effects, cmp_u32)) {
         static unsigned logged;
         if (logged++ < 16) debugf("SOUND %06lx: effect\n", (unsigned long)key);
@@ -385,24 +359,8 @@ void sound_top_up(void) {
 #endif
 }
 
-void sound_santa(int on) {
-    static int present = -1;
-    if (present < 0) { FILE *f = fopen("rom:/santa/ho0.wav64", "rb"); present = f != NULL; if (f) fclose(f); }
-    santa = on && present;
-}
-
-void sound_santa_crash(void) {
-    if (!santa) return;
-    debugf("SOUND santa: merry Christmas\n");
-    play_effect(SANTA_KEY + 8, 1.0f, "rom:/santa/merry.wav64");
-    duck_until = get_ticks() + TICKS_FROM_MS(1900);   /* the clip is 1.7 s */
-}
-
 void sound_update(void) {
 #ifndef SOUND_OFF
-    /* Under "merry Christmas" the music at 25% (the engine's layers likewise, engine_update). */
-    const float d = get_ticks() < duck_until ? 0.25f : 1.0f;
-    if (d != duck) { duck = d; mixer_ch_set_vol(MUSIC_CH, d, d); }
     engine_update();
     /* The echo starts once the music is ECHO_DELAY in (to a frame: both then run at the same rate). */
     if (echo_waiting && music && mixer_ch_get_pos(MUSIC_CH) >= ECHO_DELAY * SOUND_ASSET_RATE) {

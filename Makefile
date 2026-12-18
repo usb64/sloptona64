@@ -490,10 +490,6 @@ $(GAME_FS)/engine.eng: tools/render_audio/engine_layers
 # The rain weather's loop, synthesized from noise (no ROM data).
 $(GAME_FS)/rain.wav64: tools/rain_sound.py
 	python3 -I tools/rain_sound.py $(N64_AUDIOCONV) $(GAME_FS)
-# Snow's Santa voices from the user's recordings in assets/santa (docs/building.md; not in git): nothing without them.
-SANTA_SRC := $(wildcard assets/santa/hohoho.mp3 assets/santa/merry.mp3)
-$(GAME_FS)/santa/ho0.wav64: tools/santa_sounds.py $(SANTA_SRC)
-	python3 -I tools/santa_sounds.py $(N64_AUDIOCONV) assets/santa $(GAME_FS)
 $(GAME_FS)/index.txt: $(SOUNDTEST_FS)/index.txt
 	@mkdir -p $(GAME_FS)
 	rm -rf $(GAME_FS)/music $(GAME_FS)/sfx
@@ -526,8 +522,7 @@ $(GAME_FS)/test.opt:
 	@mkdir -p $(GAME_FS)
 	printf '%-255s\n' TESTOPT1 > $@
 $(BUILD_DIR)/game.dfs: $(GAME_FS)/test.opt
-$(BUILD_DIR)/game.dfs: $(GAME_FS)/cars.act $(GAME_FS)/drive.dnd $(GAME_FS)/course0.scn $(GAME_FS)/index.txt $(GAME_FS)/engine.eng $(GAME_FS)/rain.wav64 $(GAME_FS)/hud/hud.dp \
-    $(GAME_FS)/santa/ho0.wav64
+$(BUILD_DIR)/game.dfs: $(GAME_FS)/cars.act $(GAME_FS)/drive.dnd $(GAME_FS)/course0.scn $(GAME_FS)/index.txt $(GAME_FS)/engine.eng $(GAME_FS)/rain.wav64 $(GAME_FS)/hud/hud.dp
 GAME_GEN := $(BUILD_DIR)/game/gen
 $(GAME_GEN)/player_wheels.h: tools/native/player_wheels.py
 	@mkdir -p $(dir $@)
