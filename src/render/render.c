@@ -1412,7 +1412,7 @@ static struct instance *instance_get(unsigned mi, unsigned draw, uint32_t frame)
             for (unsigned k = 0; k < ACT_VERT_RING; ++k) { free(vb[k]); free(pb[k]); }
             return NULL;
         }
-        uint32_t strip_bytes = 0;   /* the mesh's strips, shared by its instances and freed with them */
+        uint32_t strip_bytes = 0;   /* the mesh's strips, shared by its instances; kept when they go (strips_free_unused) */
         if (!act.strips[mi] && !opt.tri_list) act.strips[mi] = mesh_strips(&mesh, &strip_bytes);
         for (unsigned k = 0; k < ACT_VERT_RING; ++k) {
             in->verts[k] = vb[k];
@@ -1475,10 +1475,16 @@ static void instances_evict_idle(uint32_t frame, uint32_t idle) {
         }
         free(act.buffers[mi]);
         act.buffers[mi] = NULL;
-        free(act.strips[mi]);
-        act.strips[mi] = NULL;
+        /* The strips stay unless all go: making them again cost every rebuild of a level of detail (the free
+         * camera rebuilt 3 to 10 times as often as the race's view, ares, 18 December). */
+        if (!idle) { free(act.strips[mi]); act.strips[mi] = NULL; }
         act.instances[mi] = 0;
     }
+}
+/* The strips of meshes with no instance left out, for room (heap_room). */
+static void strips_free_unused(void) {
+    for (uint32_t mi = 0; mi < act.nmesh; ++mi)
+        if (!act.instances[mi] && act.strips[mi]) { free(act.strips[mi]); act.strips[mi] = NULL; }
 }
 static void instances_evict(uint32_t frame, int all) { instances_evict_idle(frame, all ? 0 : ACT_IDLE_FRAMES); }
 
@@ -2123,6 +2129,8 @@ static void cells_evict(uint32_t frame, uint32_t need) {
 static int heap_room(uint32_t frame, uint32_t total, uint32_t largest) {
     if (heap_fits(total, largest)) return 1;
     instances_evict_idle(frame, 2);
+    if (heap_fits(total, largest)) return 1;
+    strips_free_unused();
     while (!heap_fits(total, largest))
         if (!cell_evict_oldest(frame)) return 0;
     return 1;
