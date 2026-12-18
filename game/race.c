@@ -491,12 +491,17 @@ static const uint32_t crash_bodies[2][16] = {
 
 /* The player's car as render/scene/practice.c draws it (nm_practice_render_player_car): its own part list
  * (player_parts.h) for the view's show bits, the body and hood the damage word picks (nm_player_damage_body,
- * nm_player_hood). Not yet: the glass's own RAM model (the opponents' is drawn) and the pit crew's wheels off. */
+ * nm_player_hood), as the pit's draw sees it: the wheels the crew has off left out (nm_pit_drawn_player). Not yet:
+ * the glass's own RAM model (the opponents' is drawn). */
 static unsigned player_parts(const float view[12], const uint16_t *catalog, unsigned catalog_count,
                              render_object_t *out, unsigned n, unsigned room) {
-    const nm_player_t *car = &race.cars[0].car;
+    static nm_player_t drawn_car;
+    unsigned wheels_off = 0;
+    const nm_player_t *car = nm_pit_drawn_player(&race.shared.pit, &race.cars[0].car, &drawn_car, &wheels_off);
     const unsigned show = nm_player_show((uint32_t)race.camera_frame.mode, race.camera_frame.eye);
-    const unsigned mask = nm_player_part_mask(show);
+    unsigned mask = nm_player_part_mask(show);
+    for (unsigned wheel = 0; wheel < 4; ++wheel)
+        if (wheels_off & (1u << nm_pit_wheel_bits[wheel])) mask &= ~(1u << (NM_PLAYER_PART_WHEEL + wheel));
     float matrices[NM_PLAYER_PARTS][12];
     if (!nm_player_parts_shown(math, car, view, player_wheel_offsets, show, matrices)) return n;
     for (unsigned part = 0; part < NM_PLAYER_PARTS; ++part) {
