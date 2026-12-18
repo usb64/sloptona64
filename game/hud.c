@@ -60,6 +60,7 @@ int hud_load(const char *root) {
     return 1;
 }
 
+extern uint8_t nm_race_solo;   /* game/race.c: the time trial */
 static const surface_t *small_sprite(unsigned sprite);
 
 void hud_race_start(const nm_race_scene_t *race, const nm_drive_params_t *math, unsigned course, unsigned manual) {
@@ -71,6 +72,7 @@ void hud_race_start(const nm_race_scene_t *race, const nm_drive_params_t *math, 
     hud_cars.manual = (uint8_t)manual;
     nm_hud_observe(race, &hud_race, &hud_cars);
     nm_hud_reset(&hud, &hud_race, &hud_cars);
+    if (nm_race_solo) memset(hud.count, NM_HUD_BLANK, sizeof hud.count);   /* time trial: no "/40" field */
     hud.course = course;
 }
 
@@ -154,6 +156,7 @@ void hud_draw(void) {
     int tlut_mode = -1;
     for (unsigned i = 0; i < count; ++i) {
         const nm_hud_quad_t *q = &quads[i];
+        if (nm_race_solo && q->sprite == NM_HUD_BIG_SLASH) continue;
         const nm_hud_sprite_t *p = nm_hud_sprites + q->sprite;
         const float sw = (float)nm_hud_sheets[q->sheet][0], sh = (float)nm_hud_sheets[q->sheet][1];
         float xy[4][2];

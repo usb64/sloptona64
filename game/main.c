@@ -681,6 +681,7 @@ static void run_race(int course, int watch, unsigned transmission) {
                         else { results = 1; results_start(&res, result.rank, result.clock, result.best, 0); }
                     }
                 }
+                if (results) sound_mute(SOUND_MUTE_ENGINE);   /* the results and GAME OVER without the engine */
             }
         }
         if (results) {
@@ -865,6 +866,7 @@ static void run_race(int course, int watch, unsigned transmission) {
     }
     race_stop();
     sound_engine_off();
+    sound_mute(0);   /* the engine back for the next race */
     game_rumble_stop();
     freecam.on = 0;
     if (podium) run_podium((unsigned)course, &result);

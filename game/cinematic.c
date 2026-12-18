@@ -1,6 +1,7 @@
 /* A recorded stretch of the arcade's attract: game/cinematic.h. */
 #include <libdragon.h>
 #include <string.h>
+#include <math.h>
 #include "cinematic.h"
 
 static uint32_t be32(const uint8_t *p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
@@ -19,7 +20,7 @@ static const char *objects_name;
 static FILE *objects_file;
 static uint32_t objects_frames, next_frame;
 static unsigned slots;
-static struct { uint16_t mesh; uint8_t exp; int32_t v[12]; } slot[RENDER_MAX_OBJECTS];
+static struct { uint16_t mesh; uint8_t exp, glass; int32_t v[12]; } slot[RENDER_MAX_OBJECTS];
 static uint8_t raw[AFR_RECORD];
 
 static int objects_rewind(void) {
@@ -72,6 +73,7 @@ static int decode_frame(void) {
         const int delta = (word & 0x8000) && k < slots && slot[k].mesh == (word & 0x7fff) && slot[k].exp == raw[2];
         slot[k].mesh = word & 0x7fff;
         slot[k].exp = raw[2];
+        slot[k].glass = raw[3];
         for (int i = 0; i < 9; ++i) {
             const int32_t d = (int16_t)be16(raw + 4 + 2 * i);
             slot[k].v[i] = delta ? slot[k].v[i] + d : d;
@@ -95,6 +97,26 @@ void cinematic_frame(uint32_t index, render_frame_t *f, render_object_t *objects
     f->cells = cells;
     f->sky_heading5 = be16(pf + 80); f->sky_scroll = be16(pf + 82);
     f->focus = bef(pf + 84); f->centre_y = 270.0f;
+    /* The windows' reflection (reflection.h), which the trace lacks, from the camera: the heading its yaw, the
+     * phase run by its speed (speed index about 225 x its travel a tick, as measured in a race). */
+    static uint16_t phase;
+    static uint32_t phase_at;
+    if (index < phase_at) phase = 0, phase_at = index;
+    float travel = 0;
+    if (index) {
+        const uint8_t *pp = pf - CAM_RECORD;
+        for (int q = 0; q < 3; ++q) {   /* the eye's move: world = -R^T t, per frame */
+            float d = 0;
+            for (int i = 0; i < 3; ++i) d += bef(pp + 4 * (3 * q + i)) * bef(pp + 36 + 4 * i) - f->view[3 * q + i] * f->view[9 + i];
+            travel += d * d;
+        }
+        travel = sqrtf(travel);
+    }
+    const uint32_t speed = travel < 2.0f ? (uint32_t)(travel * 225.0f) : 0;   /* a cut: no run */
+    for (; phase_at < index; ++phase_at) phase = (uint16_t)(phase + ((phase_at + 1) % 8 == 0) - (speed >> 6));
+    const int16_t heading = (int16_t)lrintf(atan2f(f->view[2], f->view[8]) * 10430.378f);
+    f->reflection_s = (uint16_t)(((uint32_t)(int32_t)heading >> 4) & 32767);
+    f->reflection_t = phase & 32767;
     f->objects = objects;
     /* The objects: frames are read in order (the stream is compressed); an earlier frame starts it again. */
     if (objects_file && index < objects_frames) {
@@ -105,7 +127,7 @@ void cinematic_frame(uint32_t index, render_frame_t *f, render_object_t *objects
         objects[k].mesh = slot[k].mesh;
         objects[k].light = 0;
         objects[k].anim = 0;
-        objects[k].scroll = 0;   /* shortcut: the attract's windows keep their base reflection; the trace has no offsets */
+        objects[k].scroll = slot[k].glass ? 2 : 0;
         const float unit = 1.0f / (float)(1u << slot[k].exp);
         for (int i = 0; i < 9; ++i) objects[k].matrix[i] = slot[k].v[i] * unit;
         for (int i = 9; i < 12; ++i) objects[k].matrix[i] = slot[k].v[i] * (1.0f / 64.0f);

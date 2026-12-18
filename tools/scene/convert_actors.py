@@ -61,7 +61,7 @@ OUT.afr (read in order, frame after frame), big-endian: "AFR3", frames, first
 frame, the most objects of any frame; per frame its object count (halfword) and
 per object the mesh (halfword; top bit: a delta from the same slot of the frame
 before, which held the same mesh and exponent), the exponent e (a byte, then a
-pad byte), the object-to-view matrix's rotation x 2^e (9 int16; e is 12 but for
+byte: 1 for a car's window glass, its reflection moved by the player), the object-to-view matrix's rotation x 2^e (9 int16; e is 12 but for
 objects scaled large) and translation in 1/64 units (3 int32), column-major as
 the camera path's. The Makefile compresses it (mkasset, LZ4) for asset_fopen.
 
@@ -234,7 +234,7 @@ def traced_objects(args):
         if checked[address]:
             continue
         used.setdefault(mesh, len(used))
-        per_frame[index].append((mesh, matrix))
+        per_frame[index].append((mesh, matrix, address < 0x10000))
     duplicates = sorted(a for a, d in checked.items() if d)
     return per_frame, used, duplicates, count, first
 
@@ -530,7 +530,7 @@ def main():
                  (len(table) + pad + len(blob)) // 1024))
         return
     # The frames.
-    frames = [[(mesh_number[a], m) for a, m in objs if a in mesh_number] for objs in per_frame]
+    frames = [[(mesh_number[a], m, g) for a, m, g in objs if a in mesh_number] for objs in per_frame]
     # AFR3: the frames in order (read sequentially, from an LZ4-compressed asset: Makefile, mkasset), each
     # object's matrix quantised (rotation x 2^e as int16, translation in 1/64 units as int32), as a delta from
     # the same slot of the frame before when it holds the same mesh (the top bit of the mesh number says so).
@@ -541,7 +541,7 @@ def main():
         max_objects = max(max_objects, len(objs))
         body += struct.pack(">H", len(objs))
         current = []
-        for slot, (mesh, m) in enumerate(objs):
+        for slot, (mesh, m, glass) in enumerate(objs):
             # The rotation's scale: 2^12 a unit, less for an object scaled large (Expert's backdrops).
             exp = 12
             while exp and max(abs(v) for v in m[:9]) * (1 << exp) > 32767:
@@ -554,10 +554,10 @@ def main():
             if slot < len(previous) and previous[slot][0] == (mesh, exp):
                 delta = [a - b for a, b in zip(values, previous[slot][1])]
                 if max(abs(v) for v in delta[:9]) <= 32767:
-                    body += struct.pack(">HBx9h3i", mesh | 0x8000, exp, *delta)
+                    body += struct.pack(">HBB9h3i", mesh | 0x8000, exp, glass, *delta)
                     current.append(((mesh, exp), values))
                     continue
-            body += struct.pack(">HBx9h3i", mesh, exp, *values)
+            body += struct.pack(">HBB9h3i", mesh, exp, glass, *values)
             current.append(((mesh, exp), values))
         previous = current
     with open(args.frames_output, "wb") as out:
