@@ -544,6 +544,8 @@ static unsigned player_parts(const float view[12], const uint16_t *catalog, unsi
 #ifndef GAME_LOD_TINY
 #define GAME_LOD_TINY 24.0f     /* opponents smaller than this: the level-1 body alone (no windows, wheels, shadow) */
 #endif
+static float lod_scale = 1.0f;   /* the opponents' heights above times this (race_set_lod_scale) */
+void race_set_lod_scale(float scale) { lod_scale = scale > 0 ? scale : 1.0f; }
 static unsigned car_parts(const float view[12], float focus, const uint16_t *catalog, unsigned catalog_count,
                           render_object_t *out, unsigned room) {
     unsigned n = 0, crash_shadows = 0;
@@ -571,10 +573,10 @@ static unsigned car_parts(const float view[12], float focus, const uint16_t *cat
         unsigned drawn = level;
         const float rows = M[11] > 0.1f ? 1.28f * focus / M[11] : 1e9f;
         if (i && rows < GAME_LOD_SKIP) continue;
-        if (i && rows < GAME_LOD_TINY) { EMIT(nm_intro_body_models[i][5], M); continue; }
+        if (i && rows < GAME_LOD_TINY * lod_scale) { EMIT(nm_intro_body_models[i][5], M); continue; }
         if (i && level >= 2) {
-            if (rows < GAME_LOD_LOW) drawn = 1;
-            else if (rows < GAME_LOD_MID && drawn > 2) drawn = 2;
+            if (rows < GAME_LOD_LOW * lod_scale) drawn = 1;
+            else if (rows < GAME_LOD_MID * lod_scale && drawn > 2) drawn = 2;
         }
         EMIT(nm_intro_body_models[i][6 - drawn], M);
         if (drawn <= 2 && car->boundary.damage.overlay_model) EMIT(nm_intro_crash_models[drawn - 1], M);

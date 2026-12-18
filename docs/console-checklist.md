@@ -8,6 +8,10 @@
 | `sloptona64-usa.z64` | The game: now opens on a settings screen (WEATHER: normal, night, snow, rain) |
 
 ## 1. Benchmark: one photo
+- [ ] **New (18 December, third photo's answer): `car lod`, `far 120` and `no HUD` lines** under `race` and `rain`
+      (the `rain oldfog` and `rain nofog` lines are gone: answered). Each is the race with one thing changed: the
+      opponents drawn a level lower from twice the distance, the scenery's small faces left out nearer (from 120 units in
+      place of 200), and no HUD. Their `fr` against `race`'s says what each would buy towards 30 fps.
 - [ ] **New (18 December, later): three `rain` lines** under `race`: rain as the game draws it now (its fog only in a
       band about the horizon), `rain oldfog` (the fog as before) and `rain nofog`. Their `fr` against each other says
       what the change saved and what fog still costs.
@@ -24,6 +28,9 @@
       race's frame with the scenery's textures at full size (the game now halves them), against the `race` line's `fr`.
 
 ## 2. In the game (`sloptona64-usa.z64`)
+- [ ] **Expert (fixed, 18 December).** The course and your car should no longer vanish, and the Z+START report's
+      `skipped` should stay 0. `block` is now the true largest free piece (it always read 4096 before). Say if it
+      still crashes, with a photo of the crash screen if one shows.
 - [ ] **Rain's fog (changed).** It should look as before: the distance fading into grey. Say if a tall building, hill or
       tree shows a line where the fog stops, or the sky looks different.
 - [ ] **Music in busy stretches (new, 18 December).** Where it used to break up (many cars, complex scenery), does it

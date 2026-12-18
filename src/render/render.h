@@ -99,6 +99,8 @@ typedef struct {
     uint8_t all_anim;           /* the moving scenery's parts drawn at every distance, as before plan row 51 */
     uint8_t tri_list;           /* the objects' triangles sent one command each, as before plan row 57 (strips) */
     uint8_t rain_fog;           /* rain's fog sheets: 0 bands about the horizon (plan row 59), 1 whole as before, 2 off */
+    uint16_t far_from;          /* scenery chunks this far or farther drawn without their small faces (0: from 200,
+                                 * convert_cells.py's FAR_DISTANCE, as built; the benchmark's `far 120` row, row 61) */
     uint8_t no_submit;          /* objects prepared (lit, coloured, their matrices) but not sent to the RSP: what
                                  * sending them costs (the RSP, the RDP, the CPU blocked on a full queue) apart from
                                  * the CPU's own work on them */
@@ -128,8 +130,9 @@ void render_counts(render_counts_t *counts);
 enum { RENDER_PASSES = 5 };
 unsigned render_pass_times(float ms[RENDER_PASSES]);
 
-/* Between frames: the cells and object instances the last frame did not draw out of memory (before a large load). */
-void render_trim(void);
+/* Between frames: the cells and object instances the last frame did not draw out of memory (before a large load);
+ * all: every one (drawn again from the ROM as the next frames need them). */
+void render_trim(int all);
 
 /* Cells drawn by the last render_begin. */
 unsigned render_cells_drawn(void);

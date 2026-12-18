@@ -82,6 +82,9 @@ void race_set_lights(int on);
 void race_set_coasting(int mode);
 /* 1 (the game's default): divide, length and sine on the FPU; 0: the arcade's TGP tables (patch 0008). At once. */
 void race_set_native_math(int on);
+/* The opponents' level-of-detail heights (car_parts: GAME_LOD_TINY, _LOW, _MID) times `scale`: 2 draws a car at a lower
+ * level from twice the distance (the benchmark's `car lod` row, plan row 61). 1: as built. */
+void race_set_lod_scale(float scale);
 /* The per-tick simulation's build (race_sim.c, plan row 54): 0 -O3, 1 -Os. Takes effect at once. */
 /* The sound board commands of the ticks since the last call (the arcade's 24-bit commands). */
 unsigned race_sound_commands(uint32_t *out, unsigned room);

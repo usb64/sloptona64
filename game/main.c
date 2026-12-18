@@ -654,8 +654,11 @@ static void run_race(int course, int watch, unsigned transmission) {
             if (finished) {
                 /* The results' art is read now (about 1 MB: not held through the race), into what the cells and
                  * cars out of view leave. */
-                render_trim();
-                const int have_results = results_art_load();
+                render_trim(0);
+                int have_results = results_art_load();
+                /* Expert's heap can be too full and broken up for it (ares, 18 December): everything the scene
+                 * holds freed, the art read first, the scene behind it read again into what is left. */
+                if (!have_results) { render_trim(1); have_results = results_art_load(); }
                 finished_at = get_ticks();
                 race_result(&result);
                 debugf("GAME result: %lu ticks simulated, clock %lu, rank %u, best lap %d\n", (unsigned long)simulated,
@@ -842,7 +845,7 @@ static void run_race(int course, int watch, unsigned transmission) {
             if (!report.heap_low || report.heap_free < report.heap_low) report.heap_low = report.heap_free;
             report.heap_block = 0;
             for (uint32_t size = 4u << 20; size >= 16384 && !report.heap_block; size >>= 1) {
-                void *probe = malloc(size);
+                void *volatile probe = malloc(size);   /* volatile: GCC drops a malloc only freed (heap_has) */
                 if (probe) { free(probe); report.heap_block = size; }
             }
             report.skipped = sum_skipped; sum_skipped = 0;
@@ -1094,17 +1097,20 @@ enum { BENCH_RACE_TICKS = 2300 };
  * the flakes, the streaks and rain's fog sheets; their colours are made at load). [5] night (plan row 42:
  * its light pools and the music's echo stream; the colours are darkened at load, free a frame). obj: the objects' CPU ms a
  * frame (lighting, colouring, submission; render_counts). */
-static struct { float frame_ms, sim_ms, sound_ms, obj_ms; unsigned dry, dropped; } bench_race_result[15];
+static struct { float frame_ms, sim_ms, sound_ms, obj_ms; unsigned dry, dropped; } bench_race_result[18];
 /* [8] every opponent stepped every tick (the arcade's: what patch 0006's coasting saves, never measured on the console);
  * [9] the near tier too (plan row 46). Their sim ms a tick against [0]'s. */
 /* [10] the scenery's 64-wide textures halved across (plan row 47: no gain on the console, so the game keeps them whole). [11] the arcade's
  * TGP tables for divide, length and sine instead of the FPU (plan row 53): its sim ms a tick against [0]'s. [12] the
  * simulation built -Os (plan row 54): answered on the console (12% slower) and the build dropped. */
 /* [13] rain with its fog sheets whole, as before plan row 59 (they now stop about the horizon); [14] rain without fog:
- * frame and objects against [7]'s. */
-static const char *const bench_race_names[15] = { "race", "no music", "no effects", "no engine", "ULC music", "night",
+ * answered on the console (the bands save 2.6 ms, the fog still costs 4.9). */
+/* Plan row 61, frame against [0]'s: [15] the opponents a level lower from twice the distance (race_set_lod_scale 2);
+ * [16] the scenery's small faces left out from 120 units in place of 200 (far_from); [17] the race without its HUD. */
+static const char *const bench_race_names[18] = { "race", "no music", "no effects", "no engine", "ULC music", "night",
                                                    "snow", "rain", "exact AI", "near AI", "half tex", "tgp math",
-                                                   "sim Os", "rain oldfog", "rain nofog" };
+                                                   "sim Os", "rain oldfog", "rain nofog", "car lod", "far 120",
+                                                   "no HUD" };
 static void bench_race(unsigned slot) {
     const uint32_t race_ticks = BENCH_RACE_TICKS;
     sound_music_enable(slot != 1);   /* every stage with its music: the last one's end switched it off */
@@ -1115,7 +1121,9 @@ static void bench_race(unsigned slot) {
     render_set_weather(slot == 5 ? RENDER_NIGHT : slot == 6 ? RENDER_SNOW : rain ? RENDER_RAIN : RENDER_CLEAR);   /* before the course loads */
     render_options_t o = options;
     o.rain_fog = slot == 13 ? 1 : slot == 14 ? 2 : 0;
+    o.far_from = slot == 16 ? 120 : 0;
     render_set_options(&o);
+    race_set_lod_scale(slot == 15 ? 2.0f : 1.0f);
     race_set_lights(slot == 5);
     sound_music_echo(slot == 5);
     sound_rain(rain);
@@ -1154,7 +1162,7 @@ static void bench_race(unsigned slot) {
         race_frame(&f, catalog, catalog_count, objects, RENDER_MAX_OBJECTS);
         static float overlay_centre;
         overlay_centre = f.centre_y;
-        f.overlay = hud_overlay; f.overlay_arg = &overlay_centre;
+        if (slot != 17) { f.overlay = hud_overlay; f.overlay_arg = &overlay_centre; }
         render_begin(&f);
         render_counts_t rc;
         render_counts(&rc);
@@ -1175,6 +1183,7 @@ static void bench_race(unsigned slot) {
     r->dropped = (unsigned)dropped;
     race_stop();
     render_set_options(&options);
+    race_set_lod_scale(1.0f);
     sound_engine_off();
     sound_music_enable(0);
     sound_mute(0);
@@ -1218,8 +1227,8 @@ static void run_bench(void) {
     }
     race_stop();
     /* The race stages still open: the rest (the sound split, ULC music, night, textures, snow, the AI tiers, the
-     * maths) were answered on the console (§0, 18 December) and are not run. */
-    static const uint8_t bench_race_open[] = { 0, 7, 13, 14 };
+     * maths, rain's fog) were answered on the console (§0, 18 December) and are not run. */
+    static const uint8_t bench_race_open[] = { 0, 7, 15, 16, 17 };
     for (unsigned k = 0; k < sizeof bench_race_open; ++k) bench_race(bench_race_open[k]);
     race_set_coasting(0);
     race_set_native_math(1);
@@ -1255,15 +1264,15 @@ static void run_bench(void) {
                      b->obj_ms, b->sound_ms, b->dry, b->dropped);
             rdpq_text_print(NULL, 1, 24, y, line); y += 8;
         }
-        static const uint8_t rains[3] = { 7, 13, 14 };
-        for (unsigned k = 0; k < 3; ++k) {   /* rain: its fog as now, as before, none */
-            const unsigned w = rains[k];
+        static const uint8_t stages[4] = { 7, 15, 16, 17 };
+        for (unsigned k = 0; k < 4; ++k) {   /* rain; the opponents' detail, the far scenery's, the HUD (row 61) */
+            const unsigned w = stages[k];
             const typeof(bench_race_result[0]) *b = &bench_race_result[w];
             snprintf(line, sizeof line, "%s fr%.1f obj%.1f snd%.1f dry%u dr%u", bench_race_names[w], b->frame_ms,
                      b->obj_ms, b->sound_ms, b->dry, b->dropped);
             rdpq_text_print(NULL, 1, 24, y, line); y += 8;
         }
-        /* 16 lines */
+        /* 17 lines */
         render_end();
     }
 }
@@ -1297,6 +1306,8 @@ int main(void) {
     options.no_scenery = (uint8_t)testopt("no_scenery", 0);
     options.no_objects = (uint8_t)testopt("no_objects", 0);
     options.half_screen = (uint8_t)testopt("half_screen", 0);
+    options.far_from = (uint16_t)testopt("far_from", 0);   /* the scenery's small faces left out from this far (row 61) */
+    race_set_lod_scale(testopt("car_lod", 100) / 100.0f);   /* percent: 200, the opponents a level lower from twice as far */
     fpu_ieee_init();
     joypad_init();
     render_init(NULL);

@@ -29,6 +29,25 @@ References used: libdragon preview `39d0d60` (the pinned build) and tiny3d
 
 ## 0. Console measurements
 
+### 18 December 2026, third photo and three race videos (build `9fbcac6`)
+
+| Row | frame | RDP busy | CPU |
+|---|---|---|---|
+| base | 37.3 42.3 37.7 34.4 41.0 | 24.9 30.3 23.4 23.9 28.8 | 21.6 19.7 16.3 15.2 19.6 |
+| no objs | 27.9 28.2 26.3 25.8 22.3 | | |
+
+Race stage: **race fr 56.4 sim 6.88 obj 14.3 snd 1.8 dry 0 dr 74**; rain fr 64.3 obj 17.1 snd 2.1 dr 229; rain oldfog
+fr 66.9 obj 18.3 dr 260; rain nofog fr 59.4 obj 13.5 dr 126.
+
+- **The music** (row 58): sound 5.4 to 1.8 ms a frame, dry 0. Kept.
+- **Rain's fog bands** (row 59) save 2.6 ms of frame over the whole sheets; fog still costs 4.9 ms. Kept.
+- **The videos** (Beginner, Advanced, Expert with Z+START open): frames 40 to 68 ms (15 to 25 fps); the RDP's pipe busy
+  95 to 98% of the frame (the RDP sets the pace); the scenery's pass 22 to 52 ms, the cars' 8 to 21; the music's
+  longest gap 25 to 59 ms, dry 0.
+- **Expert** (row 60): heap free down to 208 KiB, `skipped` 26 to 48 a window from 1'51" to 2'05" (the course and
+  the player's car gone), then a crash: an RSP timeout (`rspq_next_buffer`, 200 ms) in the sky's texture rectangles,
+  its crash screen out of memory for its own frame buffers.
+
 ### 18 December 2026, second photo (the benchmark with the `tri list` row: build `4284c83` or later)
 
 | Row | frame | RDP busy | CPU | wait |
@@ -387,7 +406,10 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
 
 ### What to do next, in order
 
-0. **Night (row 42) is in, with Beginner's floodlights (row 49).** **The next benchmark photo answers rows 41 and 42.** No benchmarks in
+0. **18 December, third photo (§0):** Expert's vanishing course and car fixed (row 60: the heap broken up, not
+   full); **the next photo answers row 61** (`car lod`, `far 120`, `no HUD` against `race`: what is left towards 30
+   fps, the RDP being the limit). Then: whichever of the three buys most, on as a default only with the user's say
+   (each is visible); the near AI tier is the user's call (deferred). **Night (row 42) is in, with Beginner's floodlights (row 49).** **The next benchmark photo answers rows 41 and 42.** No benchmarks in
    ares (the user, 17 December): it is for functional checks only.
    **The console's answer of 17 December is in §0.** The race is CPU-bound: the simulation takes 42% of every second,
    the sound 25%. Next, in order: (a) **the sound**: a benchmark row with a race piece as VADPCM against ULC (both in
@@ -614,6 +636,8 @@ Each finding goes in this table before any change.
 | 57 | The objects' RSP time (§0, 18 December: of the 10 to 19 ms the objects add to a frame, about 6 are the RSP's) | Each object triangle was an RSP command of its own (`t3d_tri_draw`, 8 bytes in each of an instance's blocks): the RSP fetched and dispatched a command a triangle. The faces are mostly quads with their own vertices | **Done, console to measure.** At a mesh's first instance its batches are made into tiny3d triangle strips (`mesh_strips` in render.c): one `t3d_tri_draw_strip` command a batch, 2 bytes an index, about 2.1 indices a triangle over the five actor files (a quad's two triangles as four indices), shared by the mesh's instances and freed with them. A batch's indices are read into the end of tiny3d's 70-vertex buffer: every batch fits (at most 64 vertices and 32 triangles); one that did not would be drawn a triangle at a time. Checked on the host (every batch's strips decode to its triangles, winding included) and in ares: Beginner's grid pixel-identical to the old path; tick 900 and Advanced's grid differ in 59 and 9 pixels on shared edges (the triangles drawn in another order). The benchmark's `tri list` row draws them the old way (`render_options_t.tri_list`) |
 | 58 | The music breaking up in busy stretches (the user, 18 December: "in intense areas with lots of cars/complex environments") | The audio's four 40 ms buffers were refilled twice a frame, after the ticks and after the frame; a frame that also read scenery cells from the ROM and made new cars' instances could outlast them | **Done, console to check.** `sound_top_up` (sound.c) refills the buffers alone, without the rest of the sound's update: after each race tick, and from the renderer after each cell read and each instance made (`render_set_idle`), never inside a block being recorded. No added delay to the sounds (the buffers are as many as before). The Z+START report's sound line gains `gap`: the longest ms between two refills in the last two seconds (dry past about 160). ares: Advanced and Beginner, 5000 ticks each, no fault |
 | 59 | Rain: 9.9 ms of frame over the clear race, 213 ticks dropped (§0, 18 December, second photo); the objects' CPU up 2.5 ms though rain's streaks cost what snow's flakes do: the CPU waiting on a busier RDP | Rain's two fog sheets were blended, depth-read rectangles from well under the horizon to the top of the screen: about 1.5 screens of read-modify-write pixels a frame, most of it open sky (which they only tinted towards the horizon's grey) and near road in front of them | **Done, console to measure.** Each sheet is now a band about the horizon, worked out each frame from the world's up in view space (`submit_fog`): from 0.12 of its depth under the horizon to 0.6 (the near sheet) or 0.4 (the far) over it, about 60% fewer pixels; whole as before when the camera is far off level. The sky's tint is baked into rain's sky colours instead (`SKY_TOP`). ares, the three courses in rain: about 3% of pixels change by more than 12 levels, none visibly. The benchmark's rain lines: `rain` (bands), `rain oldfog` (whole sheets), `rain nofog` (`render_options_t.rain_fog`) |
+| 60 | Expert: the course and the player's car vanishing for seconds, then a crash (the user's video, 18 December: the report's `skipped` 26 to 48 a window, heap free down to 208 KiB) | Memory was there but broken up: ares, Expert, at the skips: 1.07 MB free, the largest piece 60 to 170 KiB. The renderer's check asked for one piece the size of everything an instance or cell would allocate plus the 64 KiB reserve (a car needing 136 KiB asked for 200 in one piece; a 2 KiB one for 66), so it skipped with plenty free. Instances never freed idle cells, nor cells idle instances. The report's `block` probe was compiled away like row 56's (always 4096) | **Fixed.** `heap_fits` (render.c): the heap's free total for everything, one piece for the largest allocation and a block chunk after it (32 KiB); `heap_room` frees idle instances, then the cells drawn longest ago, until it fits. 256 KiB kept free (was 64). The report's `block` probe is `volatile`. The results' art no longer asserts when it does not fit: everything the scene holds is freed and the art read again (`render_trim(1)`; Expert needed it in ares). ares, Expert to the finish and the next race: skipped 0 throughout (was 84 to 119 a window), the heap's low 251 KiB. The crash (an RSP timeout in the sky's first commands, the crash screen itself out of memory) was not reproduced: console to check |
+| 61 | 30 fps: what is left to buy (the user, 18 December: "closer to 30 fps") | §0's videos: the RDP's pipe busy 95 to 98% of every frame in the race, so the RDP sets the pace; the race's frames 40 to 68 ms | **The benchmark measures three candidates against `race`** (frame ms, console to decide): `car lod`, the opponents a level lower from twice the distance (`race_set_lod_scale`, test switch `car_lod=200`); `far 120`, the scenery's small faces (under about 2 pixels at 200 units, convert_cells.py) left out from 120 units (`render_options_t.far_from`, test switch `far_from=120`); `no HUD`, what the HUD costs. Each is a visible compromise to weigh against its gain; none is on in the game |
 
 ### Execution order
 

@@ -106,12 +106,14 @@ dropped. The last line, `sound W: music X fx Y engine Z`: the same race three
 more times, without the music, without the effects, without the engine. W is
 the race's sound time a frame (ms); X, Y and Z what each part costs (W less the
 sound's time without it; they overlap, and a small negative number is noise).
-The three `rain` lines: the race in rain (its streaks, fog sheets and sound),
-frame, objects, sound, dry, dropped, against the `race` line: `rain` as the game
-draws its fog (bands about the horizon, plan row 59), `rain oldfog` with the
-sheets whole as before, `rain nofog` without them. The race stages answered on the console (18 December: the sound split, ULC
-music, night, the textures' size, snow, the AI tiers, the maths, `-Os`) are no
-longer run: 16 lines.
+Then four more lines, the same race with one thing changed, frame, objects,
+sound, dry, dropped, against the `race` line: `rain` (its streaks, its fog in
+bands about the horizon, its sound); `car lod`, the opponents drawn a level
+lower from twice the distance (plan row 61); `far 120`, the scenery's small
+faces left out from 120 units in place of 200; `no HUD`, the race without its
+HUD (what drawing the HUD costs). The race stages answered on the console (18
+December: the sound split, ULC music, night, the textures' size, snow, the AI
+tiers, the maths, `-Os`, rain's fog) are no longer run: 17 lines.
 The benchmark takes about 6 minutes. **One
 photo of the table** is all it needs.
 

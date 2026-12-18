@@ -37,7 +37,7 @@ int screen2d_load(screen2d_t *s, const char *path) {
         const uint32_t offset = be32(r + 10), bytes = 2 * w * h;
         if (body + offset + bytes > (uint32_t)size) { ok = 0; break; }
         void *pixels = malloc(bytes);
-        assertf(pixels, "%s: no memory for part %u (%lu bytes)", path, i, (unsigned long)bytes);
+        if (!pixels) { debugf("SCREEN2D %s: no memory for part %u (%lu bytes)\n", path, i, (unsigned long)bytes); ok = 0; break; }
         p->role = r[0];
         p->x = (int16_t)be16(r + 2);
         p->y = (int16_t)be16(r + 4);
@@ -48,7 +48,7 @@ int screen2d_load(screen2d_t *s, const char *path) {
         data_cache_hit_writeback(pixels, bytes);
     }
     fclose(f);
-    if (!ok) { debugf("SCREEN2D %s: truncated\n", path); screen2d_free(s); return 0; }
+    if (!ok) { debugf("SCREEN2D %s: not loaded\n", path); screen2d_free(s); return 0; }
     s->data_count = data_count;
     s->data = (const int16_t *)(s->file + 10 + 14 * count);   /* big-endian, as the CPU reads it */
     return 1;

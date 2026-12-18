@@ -19,6 +19,7 @@
 #include <math.h>
 #include <malloc.h>
 #include <rdpq_constants.h>
+#include <rspq_constants.h>
 
 /* tex: the scenery's materials have their texture load recorded once (render_course), run from each
  * batch that needs it; NULL: loaded with rdpq_tex_upload where used. */
@@ -499,15 +500,25 @@ static void block_cap_check(void) {
     if (!block_cap_ok) debugf("RENDER rdpq's block state is not as expected: block buffers uncapped\n");
 }
 
-/* Whether `bytes` more can be allocated with HEAP_RESERVE to spare. libdragon asserts when a block being recorded
- * cannot grow, so what records blocks (cell_load, instance_get) asks first and skips its draw for the frame. */
-enum { HEAP_RESERVE = 64 * 1024 };
-static int heap_has(uint32_t bytes) {
-    /* volatile: GCC removes a malloc that is only freed and takes the test as passed; inlined, this check was gone
-     * from every build until 17 December (the benchmark's out-of-memory asserts in ares, plan row 56). */
-    void *volatile p = malloc(bytes + HEAP_RESERVE);
-    const int ok = p != NULL;
-    free(p);
+/* libdragon asserts when a block being recorded cannot grow, so what records blocks (cell_load, instance_get) asks
+ * first (heap_fits) and skips its draw for the frame. */
+enum { HEAP_RESERVE = 256 * 1024 };   /* kept free: room for the heap to break up, and for the crash screen */
+
+/* Whether `total` bytes more, in pieces the largest of which is `largest`, can be allocated with HEAP_RESERVE to
+ * spare. The total is the heap's free bytes, wherever they are: on Expert the heap held a megabyte free in pieces of
+ * 60 to 170 KiB, and asking for one piece the size of the whole (plus the reserve) skipped a scenery cell or
+ * a car every few frames (ares, 18 December: the course and the player's car gone on the console). A long block
+ * grows by chunks of up to RSPQ_BLOCK_MAX_SIZE words: one such after the largest piece. */
+static int heap_fits(uint32_t total, uint32_t largest) {
+    heap_stats_t h;
+    sys_get_heap_stats(&h);
+    if (h.total - h.used < (int)(total + HEAP_RESERVE)) return 0;
+    /* volatile: GCC removes a malloc that is only freed and takes the test as passed (plan row 56). */
+    void *volatile a = malloc(largest);
+    void *volatile b = a ? malloc(RSPQ_BLOCK_MAX_SIZE * 4) : NULL;
+    const int ok = b != NULL;
+    free(b);
+    free(a);
     return ok;
 }
 
@@ -1120,6 +1131,7 @@ struct instance {
 enum { ACT_BUDGET = 1280 * 1024 };
 static uint32_t act_bytes;
 static void instances_evict_idle(uint32_t frame, uint32_t idle);
+static int heap_room(uint32_t frame, uint32_t total, uint32_t largest);
 /* Called after each long, uneven piece of a frame's work (an instance made, a cell read from the ROM), outside any
  * block being recorded: the sound's top-up, so a busy frame does not run its buffers dry (render_set_idle). */
 static void (*idle_fn)(void);
@@ -1202,7 +1214,7 @@ static uint16_t *mesh_strips(const amesh_t *mesh, uint32_t *bytes) {
         }
         if (!pass) {
             *bytes = 2 * at;
-            if (!heap_has(*bytes) || !(s = memalign(16, *bytes))) return NULL;
+            if (!heap_fits(*bytes, *bytes) || !(s = memalign(16, *bytes))) return NULL;
         }
     }
     data_cache_hit_writeback(s, *bytes);
@@ -1375,8 +1387,8 @@ static struct instance *instance_get(unsigned mi, unsigned draw, uint32_t frame)
          * chunks, about 1 KiB (ares, scripted Beginner: out of memory at tick 4062 without this). */
         const uint32_t parts = act.split[mi] != 1 ? mesh.nbatch * 1024u : 0;
         const uint32_t need = ACT_VERT_RING * ((uint32_t)one + npal * 32 + 16 + mesh.nbatch * 160u + parts + 512);
-        if (act_bytes + need > ACT_BUDGET || !heap_has(need)) instances_evict_idle(frame, 2);
-        if (!heap_has(need)) return NULL;
+        if (act_bytes + need > ACT_BUDGET || !heap_fits(need, one)) instances_evict_idle(frame, 2);
+        if (!heap_room(frame, need, one)) return NULL;
 #ifdef RENDER_DEBUG_HEAP
         { const struct mallinfo h = mallinfo();
           debugf("HEAP inst mesh %u batches %u split %u need %lu free %d arena %d\n", mi, (unsigned)mesh.nbatch,
@@ -1386,7 +1398,7 @@ static struct instance *instance_get(unsigned mi, unsigned draw, uint32_t frame)
         if (!grown) return NULL;
         act.buffers[mi] = grown;
         struct instance *in = &act.buffers[mi][draw];
-        /* heap_has counts free bytes, not one free block: an allocation can still fail when the heap is broken up. */
+        /* heap_fits tests the largest piece alone: another allocation can still fail when the heap is broken up. */
         void *vb[ACT_VERT_RING], *pb[ACT_VERT_RING];
         int ok = 1;
         for (unsigned k = 0; k < ACT_VERT_RING; ++k) {
@@ -2089,18 +2101,31 @@ static void cell_free(unsigned c) {
     cell_bytes -= cc->bytes;
 }
 
-/* The least recently drawn cells out until `need` more bytes fit, of those
- * the RDP has finished with (rdp_frames_done). */
+/* The cell drawn longest ago that the RDP has finished with (rdp_frames_done) out of memory: 0 if none can go. */
+static int cell_evict_oldest(uint32_t frame) {
+    int oldest = -1;
+    for (unsigned c = 0; c < 256; ++c)
+        if (cell_cache[c].verts && cell_cache[c].last_frame != frame && rdp_done_with(cell_cache[c].last_frame) &&
+            (oldest < 0 || cell_cache[c].last_frame < cell_cache[oldest].last_frame))
+            oldest = (int)c;
+    if (oldest < 0) return 0;
+    cell_free((unsigned)oldest);
+    return 1;
+}
+
+/* The least recently drawn cells out until `need` more bytes fit in CELL_BUDGET. */
 static void cells_evict(uint32_t frame, uint32_t need) {
-    while (cell_bytes + need > CELL_BUDGET) {
-        int oldest = -1;
-        for (unsigned c = 0; c < 256; ++c)
-            if (cell_cache[c].verts && cell_cache[c].last_frame != frame && rdp_done_with(cell_cache[c].last_frame) &&
-                (oldest < 0 || cell_cache[c].last_frame < cell_cache[oldest].last_frame))
-                oldest = (int)c;
-        if (oldest < 0) return;
-        cell_free((unsigned)oldest);
-    }
+    while (cell_bytes + need > CELL_BUDGET && cell_evict_oldest(frame)) {}
+}
+
+/* Room for `total` bytes in pieces of up to `largest` (heap_fits): the instances idle two frames out first, then the
+ * cells drawn longest ago, whichever made the room short (on Expert the cells' share grew until a car found none). */
+static int heap_room(uint32_t frame, uint32_t total, uint32_t largest) {
+    if (heap_fits(total, largest)) return 1;
+    instances_evict_idle(frame, 2);
+    while (!heap_fits(total, largest))
+        if (!cell_evict_oldest(frame)) return 0;
+    return 1;
 }
 
 /* Cell c ready to draw in frame `frame`: 0 if it has no chunks or no memory. */
@@ -2115,12 +2140,9 @@ static int cell_load(unsigned c, uint32_t frame) {
     const batch_rec_t b1 = batch_at(be16(last_chunk) + be16(last_chunk + 2) - 1);
     const uint32_t lo = b0.vert_off, bytes = b1.vert_off + b1.verts * 16u - lo;
     cells_evict(frame, bytes + bytes / 2);
+    if (!heap_room(frame, bytes + bytes / 2, bytes)) { ++counts.skipped; return 0; }
     heap_stats_t h0, h1;
     sys_get_heap_stats(&h0);
-    if (!heap_has(bytes + bytes / 2)) {
-        cells_evict(frame, CELL_BUDGET);    /* all that can go */
-        if (!heap_has(bytes + bytes / 2)) { ++counts.skipped; return 0; }
-    }
     uint8_t *verts = memalign(16, bytes);
     if (!verts) { ++counts.skipped; return 0; }
     fseek(scene_file, scene_blob_at + lo, SEEK_SET);
@@ -2405,7 +2427,7 @@ void render_begin(const render_frame_t *f) {
 #ifdef RENDER_NO_FAR_CUT
         rspq_block_run(chunks[k]);   /* checks: every chunk with all its faces, at any distance */
 #else
-        rspq_block_run(chunk_order[i].nearest > FAR_DISTANCE ? chunks_far[k] : chunks[k]);
+        rspq_block_run(chunk_order[i].nearest > (opt.far_from ? opt.far_from : FAR_DISTANCE) ? chunks_far[k] : chunks[k]);
 #endif
         t3d_matrix_pop(1);
     }
@@ -2472,12 +2494,12 @@ void render_end(void) {
 #endif
 }
 
-void render_trim(void) {
+void render_trim(int all) {
     if (!file) return;
     rspq_wait();
     for (unsigned c = 0; c < 256; ++c)
-        if (cell_cache[c].verts && cell_cache[c].last_frame + 1 != frame_count) cell_free(c);
-    if (act.file) instances_evict_idle(frame_count, 2);
+        if (cell_cache[c].verts && (all || cell_cache[c].last_frame + 1 != frame_count)) cell_free(c);
+    if (act.file) instances_evict_idle(frame_count, all ? 0 : 2);
 }
 
 unsigned render_cells_drawn(void) { return cells_drawn; }
