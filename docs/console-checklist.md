@@ -31,8 +31,8 @@
       front of the stands are lit. Too bright, too dim, or in the wrong place?
 - [ ] **Snow: Santa (new).** In snow the announcer is replaced by "ho ho ho"s (a single "ho" for 3, 2, 1). Flip
       your car in a big crash: "merry Christmas", loud, with the music ducked. Other weathers keep the announcer.
-- [ ] **Beginner's start camera (changed).** Now as in your recording: high behind the car, dropping in, then a close,
-      low turn round it, back behind at "3".
+- [ ] **Beginner's start camera (back to the first version, 18 December).** The camera circles your car once,
+      rising and drawing back mid-turn, then settles behind it as the race starts.
 - [ ] **Scenery textures back to full size (18 December).** Halving them gained nothing on the console (plan row 47),
       so the road, walls, rock and trees are sharp again.
 - [ ] **Cars drawn as triangle strips (new, plan row 57).** The cars, props and moving scenery should look exactly as
