@@ -4,8 +4,8 @@
 
 | ROM | Built at | What |
 |---|---|---|
-| `sloptona64-bench-usa.z64` | `633223e` | The benchmark: boots straight into it, about ten minutes, ends on one table (22 lines) |
-| `sloptona64-usa.z64` | `6f7358d` | The game: a settings screen at power-on (WEATHER, TIME TRIAL, 60 FPS MODE) |
+| `sloptona64-bench-usa.z64` | `5fc105c` | The benchmark: boots straight into it, about ten minutes, ends on one table (22 lines) |
+| `sloptona64-usa.z64` | `5fc105c` | The game: a settings screen at power-on (WEATHER, TIME TRIAL, 60 FPS MODE) |
 
 ## 1. Benchmark: one photo
 - [ ] **One photo of the final table.** The race lines now read `fr` (frame ms), `rdp` (the RDP busy, ms a frame),
@@ -18,6 +18,10 @@
       with the heap cleared. A line reading `start failed` means it happened again.
 
 ## 2. In the game (`sloptona64-usa.z64`)
+- [ ] **The attract runs live (new, 19 December).** Leave the game on the attract (no START): each course's
+      cinematic, the ranking and the V.R. demo should look as before, now computed instead of played back (the ROM
+      is 9 MB smaller). Let it loop a few times (Beginner, Advanced, Expert, again), then press START and race: no
+      crash, no missing cars or scenery? With the L report open in the race, its numbers as before.
 - [ ] **Z+START restarts (new, 19 December).** Hold Z and press START anywhere (a race, the pause, results, menus,
       the attract): the game goes back to the settings screen. Try it a few times in a row, then race: no crash, no
       missing sound or scenery?
