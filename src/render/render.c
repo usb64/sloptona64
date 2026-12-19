@@ -1479,9 +1479,12 @@ static void instances_evict_idle(uint32_t frame, uint32_t idle) {
         act.buffers[mi] = NULL;
         /* The strips stay unless all go: making them again cost every rebuild of a level of detail (the free
          * camera rebuilt 3 to 10 times as often as the race's view, ares, 18 December). */
-        if (!idle) { free(act.strips[mi]); act.strips[mi] = NULL; }
         act.instances[mi] = 0;
     }
+    /* All of them: the strips of every mesh, those whose instances went earlier too (kept above, they leaked
+     * 15 KiB a scene in the middle of the heap: ares, 19 December, the attract's third course found no room). */
+    if (!idle)
+        for (uint32_t mi = 0; mi < act.nmesh; ++mi) { free(act.strips[mi]); act.strips[mi] = NULL; }
 }
 /* The strips of meshes with no instance left out, for room (heap_room). */
 static void strips_free_unused(void) {

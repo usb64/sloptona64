@@ -36,12 +36,10 @@ appears. `make check` runs the self-test this way.
 
 `--shots TEXT PREFIX` takes a screenshot `PREFIX-WORD.png` after every new log
 line holding TEXT (WORD: the line's last word, then `-COUNT` if that name was taken), `ARES_SHOT_DELAY` seconds after
-it: many shots in one run. With `make game GAMEFLAGS="-DGAME_ATTRACT_SWEEP=50"`
-(and `-DGAME_ATTRACT_SWEEP_FROM=N` to start later) the attract's first cinematic
-holds every 50th frame for 2 s and logs `GAME attract hold INDEX`, so
-`--shots "GAME attract hold" DIR/n` shoots the cinematic frame by frame
-(`-DGAME_ATTRACT_HOLD=N` holds one). Index i is the arcade's frame 181 + i
-(`m2segment ... --dump-frames`, BGR).
+it: many shots in one run. The attract runs live (since 19 December) and logs
+`GAME attract tick N: phase P, ...` about every 2 s: `--shots "GAME attract tick" DIR/a`
+shoots it as it goes. (The recorded attract's `GAME_ATTRACT_SWEEP` and
+`GAME_ATTRACT_HOLD`, which held recorded frames, went with the recording.)
 
 ares needs a current build (the Ubuntu 24.04 package has no N64 core). On a
 system without SDL3, `tools/ares/ares-no-sdl3.patch` (with

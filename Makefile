@@ -331,9 +331,10 @@ $(COURSES:%=$(EXPORT)/world%/sources/objects.txt): $(EXPORT)/world%/sources/obje
 	    $(CURDIR)/$(EXPORT)/world$*/objects > /dev/null
 	python3 $(DN)/tools/prepare_world_objects.py sources $(M2IMAGES) $(EXPORT)/world$*/objects $(EXPORT)/$(CELLS_$*) \
 	    $(EXPORT)/world$*/sources --course $* > $(EXPORT)/world$*/report.json
-$(COURSES:%=$(GAME_FS)/intro%.cam): $(GAME_FS)/intro%.cam: tools/scene/camera_path.py $(ATTRACT)/attract9400.trace \
+# The attract's camera path: not in the ROM (the attract runs live); the views convert_cells.py lights faces by.
+$(COURSES:%=$(ATTRACT)/intro%.cam): $(ATTRACT)/intro%.cam: tools/scene/camera_path.py $(ATTRACT)/attract9400.trace \
     $(ATTRACT)/c%/objects.trace
-	@mkdir -p $(GAME_FS)
+	@mkdir -p $(ATTRACT)
 	python3 -I tools/scene/camera_path.py $(ATTRACT)/attract9400.trace $@ --phase 3,4,5,6,7 --course $* --tiles $(ATTRACT)/c$*/tiles
 # A scripted race per course (its inputs, its frames): the cars' positions, the views for the light side of a face.
 RACE_0 := games-A.txt 7500
@@ -344,21 +345,14 @@ $(COURSES:%=$(EXPORT)/race%.trace): $(EXPORT)/race%.trace:
 	$(M2SEGMENT) $(M2IMAGES) $(word 2,$(RACE_$*)) --inputs $(CURDIR)/$(COURSE_INPUTS)/$(word 1,$(RACE_$*)) \
 	    --trace-race $(CURDIR)/$@ > /dev/null
 $(COURSES:%=$(GAME_FS)/course%.scn): $(GAME_FS)/course%.scn: tools/scene/convert_cells.py \
-    $(EXPORT)/$$(CELLS_$$*)/manifest.json $(EXPORT)/$$(VIDEO_$$*)/palram.bin $(GAME_FS)/intro%.cam $(EXPORT)/world%/sources/objects.txt $(EXPORT)/race%.trace
-	python3 -I tools/scene/convert_cells.py $(EXPORT)/$(CELLS_$*) $(EXPORT)/$(VIDEO_$*) $(GAME_FS)/intro$*.cam $@ \
+    $(EXPORT)/$$(CELLS_$$*)/manifest.json $(EXPORT)/$$(VIDEO_$$*)/palram.bin $(ATTRACT)/intro%.cam $(EXPORT)/world%/sources/objects.txt $(EXPORT)/race%.trace
+	python3 -I tools/scene/convert_cells.py $(EXPORT)/$(CELLS_$*) $(EXPORT)/$(VIDEO_$*) $(ATTRACT)/intro$*.cam $@ \
 	    --world $(EXPORT)/world$*/sources $(EXPORT)/world$*/objects --race $(EXPORT)/race$*.trace
 $(COURSES:%=$(GAME_FS)/sky%.sky): $(GAME_FS)/sky%.sky: tools/scene/convert_sky.py $(EXPORT)/sky%/panorama.tga
 	@mkdir -p $(GAME_FS)
 	python3 -I tools/scene/convert_sky.py $(EXPORT)/sky$* $@
-# The attract's objects (OUT.afr compressed for asset_fopen: mkasset, LZ4).
-$(COURSES:%=$(GAME_FS)/intro%.act): $(GAME_FS)/intro%.act: tools/scene/convert_actors.py tools/scene/convert_cells.py \
-    $(ATTRACT)/c%/objects.trace $(EXPORT)/$$(CELLS_$$*)/manifest.json $(EXPORT)/$$(VIDEO_$$*)/palram.bin \
-    $(GAME_FS)/intro%.cam
-	python3 -I tools/scene/convert_actors.py $(ATTRACT)/c$*/models $(ATTRACT)/c$*/objects.trace $(EXPORT)/$(CELLS_$*) \
-	    $(EXPORT)/$(VIDEO_$*) $(GAME_FS)/intro$*.cam $@ $(ATTRACT)/intro$*.afr
-	$(N64_INST)/bin/mkasset -c 1 -o $(GAME_FS) $(ATTRACT)/intro$*.afr
 $(BUILD_DIR)/game.dfs: $(COURSES:%=$(GAME_FS)/course%.scn) $(COURSES:%=$(GAME_FS)/sky%.sky) \
-    $(COURSES:%=$(GAME_FS)/intro%.act) $(GAME_FS)/start1.sig $(GAME_FS)/start2.sig
+    $(GAME_FS)/start1.sig $(GAME_FS)/start2.sig
 # The standing start's signal (Advanced, Expert): each course's countdown traced in its scripted race, cut into a
 # table by race tick (tools/scene/convert_start.py table).
 $(EXPORT)/start1/objects.trace $(EXPORT)/start2/objects.trace: $(EXPORT)/start%/objects.trace:
@@ -547,7 +541,7 @@ $(RACE_SIM_OBJS): $(BUILD_DIR)/game/race_sim_%.o: game/race_sim.c $(REGION_STAMP
 	@echo "    [CC] $< (-O$(subst o,,$*))"
 	$(CC) -c $(CFLAGS) -O$(subst o,,$*) -DRACE_SIM_NAME=race_sim_$* -o $@ $<
 GAME_OBJS := $(BUILD_DIR)/game/race.o $(RACE_SIM_OBJS) $(BUILD_DIR)/game/sound.o $(BUILD_DIR)/game/hud.o $(BUILD_DIR)/game/testopt.o \
-    $(BUILD_DIR)/game/cinematic.o $(BUILD_DIR)/game/title_screen.o \
+    $(BUILD_DIR)/game/title_screen.o \
     $(BUILD_DIR)/game/screen2d.o $(BUILD_DIR)/game/select_screen.o $(BUILD_DIR)/game/results_screen.o \
     $(BUILD_DIR)/game/name_screen.o $(BUILD_DIR)/native/gameplay/name_scene.o $(BUILD_DIR)/game/save.o $(BUILD_DIR)/game/game_settings.o \
     $(BUILD_DIR)/game/quad3d.o $(BUILD_DIR)/game/attract_layer.o $(BUILD_DIR)/game/rumble.o \

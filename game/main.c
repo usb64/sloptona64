@@ -23,7 +23,6 @@
 #include "race.h"
 #include "sound.h"
 #include "rumble.h"
-#include "cinematic.h"
 #include "attract_layer.h"
 #include "title_screen.h"
 #include "select_screen.h"
@@ -905,7 +904,7 @@ static int start_pressed(void) {
 }
 
 /* The attract as the arcade loops it, one course at a time in its order (Beginner, Advanced, Expert): the course's
- * cinematic, its ranking over the cinematic's last shot and its V.R. demo race, recorded (game/cinematic.c), with the
+ * cinematic, its ranking over the cinematic's last shot and its V.R. demo race, run live (race_attract_start), with the
  * 2D layer over them (game/attract_layer.c), in real time (the arcade's 57.5 Hz frames). The title follows (run_title).
  * After a game the loop goes on from the course raced, as the arcade's does. 1 when START ends it. */
 #ifdef GAME_ATTRACT_COURSE
@@ -917,84 +916,75 @@ static const unsigned attract_next[3] = { 2, 0, 1 };   /* 0 -> 2 -> 1 -> 0 */
 
 static int run_attract(void) {
     const unsigned course = attract_course;
-    char act[24], scene[24], sky[24], cam[24], afr[24];
-    snprintf(act, sizeof act, "rom:/intro%u.act", course);
+    char scene[24], sky[24];
     snprintf(scene, sizeof scene, "rom:/course%u.scn", course);
     snprintf(sky, sizeof sky, "rom:/sky%u.sky", course);
-    snprintf(cam, sizeof cam, "rom:/intro%u.cam", course);
-    snprintf(afr, sizeof afr, "rom:/intro%u.afr", course);
     render_course(NULL, NULL);   /* the last course out before the cars load (run_race) */
     render_set_weather(RENDER_CLEAR);   /* the attract as the arcade shows it */
     race_set_lights(0);
     sound_music_echo(0);
     sound_rain(0);
-    render_actors(act);
+    /* The music first: its stream's buffers then come low in the heap, not between the course's blocks (left there,
+     * they outlived the attract and broke up the heap for the next course: ares, 19 December). */
+    sound_command(NM_MUSIC_ADVERTISE);
+    render_actors("rom:/cars.act");
     render_course(scene, sky);
     attract_course = attract_next[course];
-    if (!cinematic_open(cam, afr)) return 0;
+    /* Live, as the arcade runs it (upstream practice.c): the course's cinematic and ranking, then its V.R. demo,
+     * from the race's packs and cars (it was a recording of the arcade's: about 9 MB of the ROM). */
+    if (!race_attract_start("rom:", course)) {
+        debugf("GAME attract: course %u would not start\n", course);
+        render_actors(NULL);
+        render_course(NULL, NULL);
+        return 0;
+    }
     const int layer = attract_layer_load();
     if (layer) attract_layer_begin(course, race_records(course));
-    debugf("GAME attract: course %u, %lu frames\n", course, (unsigned long)cinematic_frames());
-    sound_command(NM_MUSIC_ADVERTISE);
+    debugf("GAME attract: course %u, live\n", course);
     const uint64_t start = get_ticks();
-    uint32_t ticked = 0;   /* the layer's ticks done */
+    uint64_t ticked = 0;
     uint32_t heap_at = 0, drawn = 0;
-    int started = 0;
-    for (;;) {
+    int started = 0, over = 0;
+    while (!over) {
         if (start_pressed()) { started = 1; break; }
-        const uint32_t frames = cinematic_frames();
-        uint32_t index = (uint32_t)(TIMER_MICROS(get_ticks() - start) * TICK_HZ / 1e6);
-#ifdef GAME_ATTRACT_SWEEP
-        /* screenshots: every GAME_ATTRACT_SWEEP-th frame of the cinematic from GAME_ATTRACT_SWEEP_FROM, each held
-         * 2 s (tools/run-ares.sh --shots) */
-#ifndef GAME_ATTRACT_SWEEP_FROM
-#define GAME_ATTRACT_SWEEP_FROM 0
-#endif
-        index = GAME_ATTRACT_SWEEP_FROM + (uint32_t)(TIMER_MICROS(get_ticks() - start) / 2000000) * GAME_ATTRACT_SWEEP;
-        {
-            static uint32_t shown = ~0u;
-            if (index != shown && index < frames) { shown = index; debugf("GAME attract hold %lu\n", (unsigned long)index); }
-        }
-#endif
-        if (index >= frames) break;
-#ifdef GAME_ATTRACT_HOLD
-        if (index >= GAME_ATTRACT_HOLD) {   /* screenshots: the cinematic held on one frame */
-            static int said;
-            if (!said++) debugf("GAME attract hold %u\n", (unsigned)GAME_ATTRACT_HOLD);
-            index = GAME_ATTRACT_HOLD;
-        }
-#endif
-#ifdef GAME_ATTRACT_START
-        if (index >= GAME_ATTRACT_START) { debugf("GAME attract: START at frame %lu\n", (unsigned long)index); started = 1; break; }
-#endif
-        for (; layer && ticked <= index; ++ticked) {
-            const unsigned phase = cinematic_phase(ticked);
+        const uint64_t due = (uint64_t)(TIMER_MICROS(get_ticks() - start) * TICK_HZ / 1e6);
+        for (unsigned k = 0; k < 4 && ticked < due && !over; ++k, ++ticked) {
+            const int r = race_attract_tick();
+            if (r != 1) { if (!r) debugf("GAME attract rejected at tick %lu\n", (unsigned long)ticked); over = 1; break; }
+            int last;
+            const unsigned phase = race_attract_phase(&last);
             static unsigned last_phase;
             if (phase != last_phase) { debugf("GAME attract phase %u\n", phase); last_phase = phase; }
-            attract_layer_tick(phase, ticked, phase == 5 && (ticked + 1 >= frames || cinematic_phase(ticked + 1) != 5));
+            if (layer) attract_layer_tick(phase, race_attract_counter(), last);
         }
+        if (ticked < due) ticked = due;   /* behind by more than 4: the rest dropped, as the race's */
         render_frame_t f = { 0 };
-        cinematic_frame(index, &f, objects);
+        race_frame(&f, catalog, catalog_count, objects, RENDER_MAX_OBJECTS);
         sound_update();
         render_begin(&f);
         if (layer) attract_layer_draw();   /* direct, not in the frame's recorded block (its memory) */
         render_end();
         sound_update();
         ++drawn;
-        if (index / 115 != heap_at) {   /* about every 2 s: the frames drawn in that time, the heap */
-            heap_at = index / 115;
+        if (ticked / 115 != heap_at) {   /* about every 2 s: the frames drawn in that time, the heap */
+            heap_at = (uint32_t)(ticked / 115);
             heap_stats_t heap;
             sys_get_heap_stats(&heap);
-            debugf("GAME attract frame %lu: %.1f fps, heap %d KiB used of %d\n", (unsigned long)index,
-                   drawn * TICK_HZ / 115.0, heap.used / 1024, heap.total / 1024);
+            debugf("GAME attract tick %lu: phase %u, %u frames, heap %d KiB used of %d\n", (unsigned long)ticked,
+                   race_attract_phase(NULL), drawn, heap.used / 1024, heap.total / 1024);
             drawn = 0;
         }
     }
-    cinematic_close();
-    /* The course and the recorded cars out before the next screen: Advanced's and Expert's leave too little
-     * of the heap for the select screen's art (out of memory on a console). */
+    race_stop();
+    /* The course and the cars out before the next screen: Advanced's and Expert's leave too little of the heap
+     * for the select screen's art (out of memory on a console). */
     render_actors(NULL);
     render_course(NULL, NULL);
+    {
+        heap_stats_t heap;
+        sys_get_heap_stats(&heap);
+        debugf("GAME attract over: heap %d KiB used\n", heap.used / 1024);   /* the same after every loop: no leak */
+    }
     return started;
 }
 
@@ -1347,7 +1337,6 @@ static void soft_reboot(void) {
     audio_pause(false);
     game_rumble_stop();
     race_stop();
-    cinematic_close();
     title_unload();
     results_art_free();
     sound_engine_off();
@@ -1396,6 +1385,7 @@ int main(void) {
     render_set_idle(sound_top_up);   /* the music fed while a busy frame loads cells and makes cars' instances */
     rdpq_text_register_font(1, rdpq_font_load_builtin(FONT_BUILTIN_DEBUG_MONO));
     load_catalog("rom:/cars.cat");
+    race_load_drive("rom:");   /* kept for good: below everything that comes and goes */
     sound_init();
     if (!hud_load("rom:/")) debugf("GAME no HUD art\n");
     save_load();

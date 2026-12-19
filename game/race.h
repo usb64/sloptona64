@@ -27,6 +27,16 @@ typedef struct {
 int race_start(const char *root, unsigned course, unsigned transmission);
 /* The race's course packs out of memory (the drive pack stays: every course shares it). */
 void race_stop(void);
+/* The attract, live (upstream practice.c): course's cinematic and ranking (1922 ticks), then its V.R. demo (834),
+ * from the course's packs and the race's catalogue. race_frame draws it (race_status and race_tick do not apply);
+ * race_stop ends it. race_attract_tick: one tick, 1 on, 2 over (the demo's end), 0 rejected. Its phase (3 to 7) and
+ * 5010b0 for the attract's 2D layer. */
+int race_attract_start(const char *root, unsigned course);
+/* The drive table, kept from boot (loaded first: a block loaded later and never freed broke up the heap). */
+int race_load_drive(const char *root);
+int race_attract_tick(void);
+unsigned race_attract_phase(int *last);
+uint32_t race_attract_counter(void);
 /* One gameplay tick: 1, 2 at the finish handoff, 0 if the simulation refused. */
 int race_tick(const race_input_t *in);
 /* The frame to draw after the last tick; the cars' parts go into objects. */

@@ -180,14 +180,19 @@ cd extern/daytona-arcade-recomp/platform/dreamcast-native && N=../../../../build
 The game boots into the arcade's flow: the attract, as the arcade loops it
 over the three courses in its order (Beginner, Advanced, Expert): each
 course's cinematic, its ranking table (the course's saved records) and its
-V.R. demo race, then the title. They are recordings of the arcade's own run
-without inputs (`m2segment --trace-race --trace-attract` to frame 9400, and
-per course `--trace-objects` and `--dump-2d` over its frames):
-`tools/scene/camera_path.py` (CAM4: the camera, the cells drawn, the sky's
-scroll and the phase of each frame) and `tools/scene/convert_actors.py` (the
-objects' meshes, and AFR3: every object's matrix each frame, quantised and
-delta-coded, compressed by `mkasset` and read in order through
-`asset_fopen`), `intro{0,1,2}.{cam,act,afr}`. The 2D layer over them is
+V.R. demo race, then the title. They run live, as the arcade runs them
+(since 19 December; they were recordings, about 9 MB of the ROM): upstream's
+attract scene (`include/intro_scene.h`, `nm_intro_scene_step`, each course's
+stages from the podium header's `nm_attract_courses`) and its V.R. demo
+(`include/vr_demo.h`), on the race's packs and cars (`race_attract_start`,
+`game/race.c`), drawn by `race_frame`. The arcade's attract trace
+(`m2segment --trace-race --trace-attract` to frame 9400, and per course
+`--trace-objects` and `--dump-2d` over its frames) still gives the camera
+path (`tools/scene/camera_path.py`, CAM4,
+`build/romdata/export/attract/intro{0,1,2}.cam`, not in the ROM), from which
+`convert_cells.py` takes the views that decide a face's lit side. The live
+camera matches that path (ares, 19 December: the eye within 0.01 units, the
+same focus). The 2D layer over them is
 upstream's port of the arcade's writers (`include/attract_2d.h`: the
 footer, the ranking's lines, the demo's text), set to free play (PUSH START
 BUTTON), its characters from upstream's `prepare_attract_2d.py`

@@ -30,6 +30,10 @@
 #include "shifter.h"
 #include "player_wheels.h"   /* generated: tools/native/player_wheels.py */
 #include "race_sim.h"
+#include "attract.h"
+#include "vr_demo.h"
+#include "frontend.h"
+#include "podium_data.h"     /* nm_attract_courses: each course's cinematic */
 
 static nm_race_scene_t race;
 static nm_intro_scene_t presentation;   /* only view, cells, detail, reflection: as practice.c */
@@ -111,6 +115,10 @@ static unsigned catalog_entry(uint32_t address);
 enum { WORLD_PLACED = 0x200, WORLD_SPIN = 0x400, WORLD_MESHES = 0x800 };
 static uint8_t *world_data;
 static unsigned world_rows;
+/* The live attract (race_attract_start): 1 its cinematic and ranking (phases 3 to 5: the intro scene, which is then
+ * the presentation itself), 2 its V.R. demo (phases 6 and 7: a race scene, drawn as a race without the HUD). */
+static int attract;
+static uint32_t attract_cells[16];   /* the cinematic's cell bitmaps (nm_scenery_bitmaps), each frame */
 static int world_on = 1, clock_on = 1;
 void race_set_world(int on) { world_on = on; }
 void race_set_clock(int on) { clock_on = on; }
@@ -168,7 +176,8 @@ static unsigned clock_parts(const uint16_t *catalog, unsigned catalog_count, ren
                             unsigned room) {
     if (!world_on || !clock_on || !clock_rows) return n;
     nm_clock_input_t in;
-    if (!nm_clock_scene_input(&in, &race, &presentation, 0, 0, race.shared.visible_cells)) return n;
+    if (!nm_clock_scene_input(&in, &race, &presentation, attract == 1, 0,
+                              attract == 1 ? attract_cells : race.shared.visible_cells)) return n;
     for (unsigned i = 0; i < clock_rows; ++i) {
         const uint8_t *at = clock_data + 8 + CLOCK_ROW * i;
         nm_clock_group_t g = { .cond = at[0], .near = at[1], .shift = at[2], .cell_count = at[3] };
@@ -192,13 +201,15 @@ static unsigned clock_parts(const uint16_t *catalog, unsigned catalog_count, ren
 static unsigned world_value(unsigned kind, unsigned cell) {
     const nm_player_t *player = &race.cars[0].car;
     const unsigned n = presentation.object_near_ticks[cell];
+    const int cinematic = attract == 1;   /* the attract's: the intro scene's ranks, reels and clock (practice.c) */
     switch (kind) {
-    case 1:  return race.start_flags & 1u ? 2u : (uint32_t)player->checkpoints.total_laps - player->lap.completed <= 1u;
+    case 1:  return cinematic ? 0u : race.start_flags & 1u ? 2u
+                              : (uint32_t)player->checkpoints.total_laps - player->lap.completed <= 1u;
     case 3:  return n & 255u;
     case 4:  return n % 25u / 8u;
-    case 5:  return ((race.ticks - 1u) >> 3) & 3u;
-    case 6: case 7: case 8: case 9: case 10: return race.order.rank[kind - 6];
-    case 11: case 12: case 13: return race.slot_machine.reel[kind - 11] & 63u;
+    case 5:  return ((cinematic ? presentation.ticks + 3u : race.ticks - 1u) >> 3) & 3u;
+    case 6: case 7: case 8: case 9: case 10: return cinematic ? presentation.rank_order[kind - 6] : race.order.rank[kind - 6];
+    case 11: case 12: case 13: return (cinematic ? presentation.slot_machine.reel[kind - 11] : race.slot_machine.reel[kind - 11]) & 63u;
     default: return 0;
     }
 }
@@ -275,6 +286,10 @@ static unsigned signal_parts(float focus, const uint16_t *catalog, unsigned cata
 void race_stop(void) {
     free(signal_data); free(signal_frames);
     signal_data = NULL; signal_frames = NULL;
+    /* The world and clock tables too: left between scenes they broke up the heap (ares, the attract's third course:
+     * the cars' faces found no block after the title). */
+    free(world_data); free(clock_data);
+    world_data = clock_data = NULL; world_rows = clock_rows = 0;
     if (!started) return;
     nm_contact_unload(&contact);
     nm_road_unload(&road);
@@ -284,22 +299,32 @@ void race_stop(void) {
     marks.values = NULL;
     memset(&race, 0, sizeof race);
     started = 0;
+    attract = 0;
 }
 
 /* The time trial (race_set_solo): read by upstream's step (patch 0010). */
 uint8_t nm_race_solo;
 void race_set_solo(int on) { nm_race_solo = on != 0; }
 
-int race_start(const char *root, unsigned course, unsigned gearbox) {
+/* The course's packs (drive table once, contact, road, visibility, the eight routes), its camera tables and the
+ * road marks: what a race and the attract share. */
+int race_load_drive(const char *root) {
+    if (math) return 1;
     char path[256];
-    race_stop();
-#define ASSET(kind, route) (nm_course_asset(path, sizeof path, root, course, kind, route) ? path : "")
-    if (!math) {
-        if (!(math = nm_drive_load(ASSET(NM_COURSE_DRIVE, 0)))) { debugf("RACE no drive pack\n"); return 0; }
-#ifdef NM_NATIVE_MATH
-        nm_native_math_init(math);
-#endif
+    if (!nm_course_asset(path, sizeof path, root, 0, NM_COURSE_DRIVE, 0) || !(math = nm_drive_load(path))) {
+        debugf("RACE no drive pack\n"); return 0;
     }
+#ifdef NM_NATIVE_MATH
+    nm_native_math_init(math);
+#endif
+    return 1;
+}
+
+static int course_packs(const char *root, unsigned course) {
+    char path[256];
+#define ASSET(kind, route) (nm_course_asset(path, sizeof path, root, course, kind, route) ? path : "")
+    if (!race_load_drive(root)) return 0;
+    started = 1;   /* from here race_stop unloads whatever loaded, a partial load too (the unloads take empty packs) */
     if (!nm_contact_load(&contact, ASSET(NM_COURSE_CONTACT, 0)) || !nm_road_load(&road, ASSET(NM_COURSE_ROAD, 0)) ||
         !nm_scenery_load(&scenery, ASSET(NM_COURSE_VISIBILITY, 0))) { debugf("RACE course packs\n"); return 0; }
     for (unsigned i = 0; i < 8; ++i)
@@ -311,8 +336,20 @@ int race_start(const char *root, unsigned course, unsigned gearbox) {
 #ifdef NM_RACE_VIEW_DATA
     cameras.pit_views = tables->pit_views;
 #endif
-    transmission = gearbox;
+    marks.count = road.profile_count - 1;
+    marks.values = calloc(road.profile_count, 1);
     tunnel_windows[0] = tunnel_windows[1] = 0;
+    memset(&last, 0, sizeof last);
+    command_count = 0;
+    ambient[0] = ambient[1] = 0;
+    return 1;
+}
+
+int race_start(const char *root, unsigned course, unsigned gearbox) {
+    race_stop();
+    if (!course_packs(root, course)) { race_stop(); return 0; }
+    const nm_race_course_start_t *tables = nm_race_course_starts + course;
+    transmission = gearbox;
     if (transmission && !nm_shifter_check(math->gear_selector)) {
         debugf("RACE the drive pack's shifter table is not the one expected: automatic\n");
         transmission = 0;
@@ -321,28 +358,111 @@ int race_start(const char *root, unsigned course, unsigned gearbox) {
      * Beginner the fewest cars upstream's scene takes (3), so every per-car pass runs over 3 in place of the grid's
      * 20; Beginner's rolling-start camera is keyed on cars of the whole grid ("start camera" fails with 3). */
     if (nm_race_solo && course && road.grid_count > 3) road.grid_count = 3;
-    marks.count = road.profile_count - 1;
-    marks.values = calloc(road.profile_count, 1);
     nm_steer_table_build(steer_table, NM_STEER_CURVE, NM_STEER_DEADZONE);
     if (!nm_race_scene_start_carried(&race, math, &contact, &road, paths, NM_DIFFICULTY_NORMAL, transmission, &marks,
-                                     road.profile_count, tables->pit, NULL)) { debugf("RACE start rejected\n"); return 0; }
+                                     road.profile_count, tables->pit, NULL)) { debugf("RACE start rejected\n"); race_stop(); return 0; }
 #ifdef NM_RACE_VIEW_DATA
     race.view_presets = nm_race_view_presets;
 #endif
     if (nm_race_solo) race.cars[0].rank = 0;   /* no traffic pass ranks the player: first, the HUD's place */
     for (unsigned i = 0; i < race.count; ++i) { presentation.detail_order[i] = (uint8_t)i; presentation.detail_depth[i] = INT16_MAX; }
     const char *why = nm_race_camera_pass(&race, &presentation, math, &scenery, &cameras, view_held);
-    if (why) { debugf("RACE initial camera pass: %s\n", why); return 0; }
-    memset(&last, 0, sizeof last);
-    command_count = 0;
-    ambient[0] = ambient[1] = 0;
+    if (why) { debugf("RACE initial camera pass: %s\n", why); race_stop(); return 0; }
     sound(nm_music_race[course & 3]);   /* the course's race music, as the game starts it */
     hud_race_start(&race, math, course, transmission);
     signal_load(course);
     world_load(course);
     clock_load(course);
-    started = 1;
     return 1;
+}
+
+/* ---- The attract, live: upstream's practice.c (practice_reset_attract, practice_attract_update, the V.R. demo:
+ * practice_demo_start, practice_demo_tick) on the course's packs, its cars from the race's catalogue. ---- */
+static nm_entity_pool_t pool;   /* the cars a scene leaves the next (frontend_pool.h): the arcade's from power-on */
+static int pool_ready;
+static nm_demo_t demo;
+static uint32_t demo_counter;   /* 5010b0 of the demo's phase-6 iteration */
+
+int race_attract_start(const char *root, unsigned course) {
+    race_stop();
+    if (course > 2 || !(NM_ATTRACT_COURSES >> course & 1u) || !nm_attract_courses[course].stages) return 0;
+    if (!course_packs(root, course)) { race_stop(); return 0; }
+    if (!pool_ready) { nm_frontend_pool_reset(&pool); pool_ready = 1; }
+    transmission = 0;   /* the attract's car is the automatic one (intro_scene.h curve 0) */
+    memset(&presentation, 0, sizeof presentation);
+    const nm_podium_course_t *graph = nm_attract_courses + course;
+    if (!nm_intro_scene_start_attract(&presentation, graph->stages, graph->count, math, &road, paths) ||
+        !nm_attract_carry_into_cinematic(&presentation, &pool, &road)) {
+        debugf("RACE attract start rejected\n"); race_stop(); return 0;
+    }
+    nm_intro_scene_light(&presentation, nm_race_course_starts[course].tunnel);
+    if (!nm_intro_scene_detail(&presentation, math, &scenery)) { debugf("RACE attract detail\n"); race_stop(); return 0; }
+    presentation.object_clock = 3;   /* 5010b0 at the cinematic's start after power-on: phase_clock = object_clock - 3 = 0 */
+    presentation.phase_clock = 0;    /* (intro_scene.h; practice_attract_start) */
+    world_load(course);
+    clock_load(course);
+    attract = 1;
+    return 1;
+}
+
+/* The V.R. demo's start (practice_demo_start): the race scene from the cinematic's cars, its view the cinematic's. */
+static int demo_start(void) {
+    demo_counter = presentation.object_clock + presentation.ticks + 1u;
+    nm_frontend_pool_from_intro(&pool, &presentation, &road);
+    if (!nm_demo_start(&race, &demo, math, &contact, &road, paths, presentation.count, pool.view, nm_race_view_presets,
+                       &marks, road.profile_count, &pool, demo_counter & 3u)) { debugf("RACE demo start rejected\n"); return 0; }
+    race.counter_base = demo_counter + 1u;
+    const char *why = nm_demo_view_start(&race, &presentation, math, &scenery, &cameras, &pool);
+    if (why) { debugf("RACE demo view: %s\n", why); return 0; }
+    attract = 2;
+    return 1;
+}
+
+int race_attract_tick(void) {
+    if (attract == 1) {
+        if (presentation.ticks >= NM_ATTRACT_TICKS) return demo_start() ? 1 : 0;
+        presentation.flags = UINT32_C(1) << nm_attract_phase(presentation.ticks);
+        if (!nm_intro_scene_step(&presentation, math, &contact, &road, paths) ||
+            !nm_intro_scene_detail(&presentation, math, &scenery)) { debugf("RACE attract tick rejected\n"); return 0; }
+        if (presentation.window_action) {   /* 6fe0 / 7008 in a tunnel of Advanced, as the race's */
+            if (presentation.window_action == NM_REFLECTION_TUNNEL) tunnel_windows[0] = tunnel_windows[1] = 1;
+            else { tunnel_windows[0] = 0; if (!presentation.window_others) tunnel_windows[1] = 0; }
+            presentation.window_action = 0;
+        }
+        return 1;
+    }
+    if (attract != 2) return 0;
+    if (race.ticks >= NM_DEMO_TICKS) {
+        nm_frontend_pool_from_race(&pool, &race, &presentation.cells);   /* what the next scene carries */
+        return 2;
+    }
+    const uint32_t frame = demo_counter + 1u + race.ticks;
+    if (!nm_demo_step(&race, &demo, math, &nm_intro_speeds, &contact, &road, paths, &marks, road.profile_count, frame & 3u,
+                      (uint8_t)(frame & 1u), nm_intro_crash_sequences[0].rows, nm_intro_crash_sequences[0].count,
+                      road.slot)) { debugf("RACE demo tick rejected\n"); return 0; }
+    const nm_player_t *car = &race.cars[0].car;
+    const nm_reflection_input_t reflection = { .frame = race.ticks - 1, .speed_index = (uint32_t)car->speed_index,
+        .flags = car->path_flags, .previous_flags = car->previous_path_flags, .heading = reflection_heading(car),
+        .course = race.course, .next_mode = race.phase, .active_mode = race.active_phase };
+    nm_reflection_update_t update;
+    if (!nm_reflection_step(&reflection, &presentation.reflection_phase, &update)) return 0;
+    if (update.action == NM_REFLECTION_TUNNEL) tunnel_windows[0] = tunnel_windows[1] = 1;
+    if (update.action == NM_REFLECTION_RESTORE) { tunnel_windows[0] = 0; if (!update.others_only) tunnel_windows[1] = 0; }
+    if (update.action == NM_REFLECTION_UV) { presentation.reflection_u = update.u_offset; presentation.reflection_v = update.v_offset; }
+    const char *why = nm_race_camera_pass(&race, &presentation, math, &scenery, &cameras, 0);
+    if (why) { debugf("RACE demo camera pass: %s\n", why); return 0; }
+    race.course = (uint8_t)road.slot;
+    return 1;
+}
+
+unsigned race_attract_phase(int *last) {
+    if (last) *last = attract == 1 && presentation.ticks == NM_ATTRACT_TICKS;   /* the cinematic's last tick */
+    if (attract == 1) return nm_attract_phase(presentation.ticks ? presentation.ticks - 1u : 0u);
+    return attract == 2 ? (race.ticks ? NM_DEMO_PHASE : 6u) : 0u;
+}
+
+uint32_t race_attract_counter(void) {
+    return attract == 1 ? presentation.object_clock + presentation.ticks : demo_counter + race.ticks;
 }
 
 #ifdef GAME_PROFILE
@@ -497,8 +617,11 @@ static unsigned player_parts(const float view[12], const uint16_t *catalog, unsi
                              render_object_t *out, unsigned n, unsigned room) {
     static nm_player_t drawn_car;
     unsigned wheels_off = 0;
-    const nm_player_t *car = nm_pit_drawn_player(&race.shared.pit, &race.cars[0].car, &drawn_car, &wheels_off);
-    const unsigned show = nm_player_show((uint32_t)race.camera_frame.mode, race.camera_frame.eye);
+    /* The attract's cinematic: its car 0 (the Hornet) with the keyed cameras' show bits, no pit (practice.c). */
+    const nm_player_t *car = attract == 1 ? &presentation.cars[0]
+                           : nm_pit_drawn_player(&race.shared.pit, &race.cars[0].car, &drawn_car, &wheels_off);
+    const unsigned show = attract == 1 ? nm_player_show(1u, 0u)
+                                       : nm_player_show((uint32_t)race.camera_frame.mode, race.camera_frame.eye);
     unsigned mask = nm_player_part_mask(show);
     for (unsigned wheel = 0; wheel < 4; ++wheel)
         if (wheels_off & (1u << nm_pit_wheel_bits[wheel])) mask &= ~(1u << (NM_PLAYER_PART_WHEEL + wheel));
@@ -528,7 +651,7 @@ static unsigned player_parts(const float view[12], const uint16_t *catalog, unsi
     /* Its contact effects (nm_car_effects: the standing start's wheelspin smoke, off-road dust, sparks), in
      * the body's frame; the smoke's checker faces are glass (drawn last, translucent). */
     nm_car_effect_t fx[NM_CAR_EFFECTS_MAX];
-    const unsigned effects = nm_car_effects(car, race.camera_frame.view, fx);
+    const unsigned effects = attract == 1 ? 0 : nm_car_effects(car, race.camera_frame.view, fx);   /* race only */
     float frame[12], M[12];
     if (effects && nm_car_effect_frame(math, car, show & NM_PLAYER_SHOW_WHEELS, matrices[NM_PLAYER_PART_BODY], frame))
         for (unsigned i = 0; i < effects && n < room; ++i) {
@@ -567,13 +690,22 @@ static unsigned car_parts(const float view[12], float focus, const uint16_t *cat
         const unsigned m_ = (model); \
         if (n < room && m_ < catalog_count && catalog[m_] != 0xffff) { \
             out[n].mesh = catalog[m_]; out[n].light = 0; out[n].scroll = 0; out[n].anim = 0; memcpy(out[n].matrix, (mtx), 48); ++n; } } while (0)
-    for (unsigned ordinal = 0; ordinal < race.count; ++ordinal) {
+    const unsigned count = attract == 1 ? presentation.count : race.count;
+    for (unsigned ordinal = 0; ordinal < count; ++ordinal) {
         const unsigned i = presentation.detail_order[ordinal];
-        if (i && nm_race_solo) continue;
+        if (i && nm_race_solo && !attract) continue;
         const unsigned level = presentation.detail_level[i];
+        /* The attract's special actors (spawn kind 2): their own model by the tick's phase, whatever the body's
+         * detail (render/scene/practice.c nm_practice_render_parts). */
+        if (attract == 1 && presentation.stages[presentation.stage].spawn[i].kind == 2) {
+            float part[12], P[12];
+            if (nm_intro_special_pose(math, &presentation.cars[i], part) && nm_pose_compose(view, part, P))
+                EMIT(nm_intro_special_phase_models[(presentation.ticks ? presentation.ticks - 1 : 0) & 7], P);
+            if (i == 0) continue;
+        }
         if (i == 0) { n = player_parts(view, catalog, catalog_count, out, n, room); continue; }
         if (!level || i >= sizeof nm_intro_body_models / sizeof nm_intro_body_models[0]) continue;
-        const nm_player_t *car = &race.cars[i].car;
+        const nm_player_t *car = attract == 1 ? &presentation.cars[i] : &race.cars[i].car;
         float body[12], M[12];
         if (!(i == 0 ? nm_player_part_pose(math, car, 0, body) : nm_intro_body_pose(math, car, body)) ||
             !nm_pose_compose(view, body, M)) continue;
@@ -729,16 +861,19 @@ void race_frame(render_frame_t *f, const uint16_t *catalog, unsigned catalog_cou
                 unsigned room) {
     memcpy(f->view, presentation.view, sizeof f->view);
     const nm_race_view_frame_t *frame = &race.camera_frame;
-    const int keyed = race.cars[0].car.camera_mode == 1;
+    const int keyed = attract == 1 || race.cars[0].car.camera_mode == 1;   /* the attract's camera is keyed */
     /* practice.c nm_practice_render_projection: a keyed camera's focus eases an eighth of the way to the reset
      * camera's (difference, times 2^-3, sum: single precision, in that order). */
     const float key = presentation.camera.focus, reset = nm_force_float(math->camera_reset_words[5]);
     f->focus = keyed ? key + (reset - key) * 0.125f : frame->valid ? frame->focus : 210.0f;
     if (!(f->focus > 0)) f->focus = 210.0f;
     int32_t offset = 0;
-    f->centre_y = frame->valid && nm_drive_round_i32(frame->centre, &offset) && offset >= -200 && offset <= 200
-        ? 320.0f + offset : 270.0f;
-    f->cells = race.shared.visible_cells;
+    f->centre_y = attract != 1 && frame->valid && nm_drive_round_i32(frame->centre, &offset) && offset >= -200 &&
+                  offset <= 200 ? 320.0f + offset : 270.0f;
+    if (attract == 1) {   /* the cinematic's cells (501520), as its detail pass chose them */
+        if (!nm_scenery_bitmaps(&presentation.cells, attract_cells)) memset(attract_cells, 0, sizeof attract_cells);
+        f->cells = attract_cells;
+    } else f->cells = race.shared.visible_cells;
     f->sky_heading5 = (uint16_t)presentation.heading >> 5;
     f->sky_scroll = presentation.sky_scroll & 1023;
     /* The speed's phase (reflection.h u_offset) moves the export's first texture coordinate, the heading's offset
@@ -747,6 +882,13 @@ void race_frame(render_frame_t *f, const uint16_t *catalog, unsigned catalog_cou
     f->reflection_s = presentation.reflection_u; f->reflection_t = presentation.reflection_v;
     f->objects = objects;
     f->object_count = car_parts(presentation.view, f->focus, catalog, catalog_count, objects, room);
+    if (attract) {   /* the course's chosen objects and the moving scenery; no signal, crew or night pools */
+        f->object_count = world_parts(f->cells, catalog, catalog_count, objects, f->object_count, room);
+        f->object_count = clock_parts(catalog, catalog_count, objects, f->object_count, room);
+        f->pools = pools;
+        f->pool_count = 0;
+        return;
+    }
     f->object_count = signal_parts(f->focus, catalog, catalog_count, objects, f->object_count, room);
     f->object_count = world_parts(f->cells, catalog, catalog_count, objects, f->object_count, room);
     f->object_count = crew_parts(catalog, catalog_count, objects, f->object_count, room);
