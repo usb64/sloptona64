@@ -389,17 +389,26 @@ Order: measure, then z-fighting and memory (correctness), then speed.
 Each step: ares against the frozen start-line frame (test switch `freeze`) and the
 race test (its hash only flags a gameplay change; see §6), then the console report.
 
-## 6. Hand-off for a new session (updated 18 December 2026)
+## 6. Hand-off for a new session (updated 19 December 2026, for a local session)
 
 ### Where things stand
 
-- **Branches.** The work is on `dev` (the user renamed it from `claude/n64-performance-optimization-7z4ozu` on 16 December). Each cloud session also pushes to its
-  own session branch (the user deletes those once merged) and fast-forwards `dev` to it.
-  `main` (the default branch; it was `n64-port-foundation` until the user renamed it on 16 December) was
-  fast-forwarded to the work branch that day at the user's request ("tidy everything up"); fast-forward it again
-  only when the user asks. Old session branches duplicate the work branch: the user deletes them on GitHub (a
-  session cannot).
-- **Latest work (newest first):** snow's Santa voices removed (row 48, the user, 18 December); the engine muted over
+- **Branches.** The work is on `dev` (renamed by the user from `claude/n64-performance-optimization-7z4ozu`, 16
+  December). A local session works on `dev` and pushes `dev`. Cloud sessions also pushed to a session branch of their
+  own (`claude/...`, the last one `claude/youthful-wright-ke633h`, the same commits as `dev`); the user deletes those
+  on GitHub. `main` is the default branch: fast-forward it to `dev` only when the user asks (last done 18 December, at
+  `cbf404f`).
+- **The user's notes for Claude.** Cloud sessions kept two notes in their own memory, which a local session may not
+  see; both are rules here too: no benchmarks or timing comparisons in ares (CLAUDE.md), and the near AI tier is
+  deferred (below, "What to do next").
+- **Latest work (newest first), 19 December:** `633223e` the benchmark splits the 60 fps mode (RDP busy and wait a
+  race line; `60 noHUD`, `60 s.6`, `60 noZ`, `60 notex`) and clears the heap before each stage (two stages' starts
+  failed on the console); `6f7358d` the 60 fps mode (row 63); `eb38c9a` the free camera's lag: the cars' strip tables
+  kept when their instances go (the free camera rebuilt them 3 to 10 times as often); `878bdbd` night's echo louder
+  and later (0.34 s, 0.32/0.55), the report on L, Z+START restarts at the settings screen from anywhere (`game_poll`,
+  a `longjmp` to `main`; each screen frees what an interrupted run left before loading); `4a58730` the pit crew's
+  wheels off the car (`nm_pit_drawn_player`); `acedec5` the windows' reflection runs down when driving straight (the
+  phase on the first texture coordinate); `073aa35` the engine 3 dB quieter. 18 December: snow's Santa voices removed (row 48, the user, 18 December); the engine muted over
   the results and GAME OVER; the attract's car windows reflect (window glass flagged in AFR3, the reflection driven
   by the camera); the time trial (row 62: the player alone, a settings row, no "/40" on the HUD); Expert's vanishing
   course and car fixed (row 60). Before: large meshes drawn in parts, the batches out of view skipped (row 44); rain's
@@ -426,23 +435,19 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
 
 ### What to do next, in order
 
-0. **18 December, third photo (§0):** Expert's vanishing course and car fixed (row 60: the heap broken up, not
-   full); **the next photo answers row 61** (`car lod`, `far 120`, `no HUD` against `race`: what is left towards 30
-   fps, the RDP being the limit). Then: whichever of the three buys most, on as a default only with the user's say
-   (each is visible); the near AI tier is the user's call (deferred). **Night (row 42) is in, with Beginner's floodlights (row 49).** **The next benchmark photo answers rows 41 and 42.** No benchmarks in
-   ares (the user, 17 December): it is for functional checks only.
-   **The console's answer of 17 December is in §0.** The race is CPU-bound: the simulation takes 42% of every second,
-   the sound 25%. Next, in order: (a) **the sound**: a benchmark row with a race piece as VADPCM against ULC (both in
-   the ROM) to see whether VADPCM music is cheaper on the console; VADPCM for the four race pieces (t03-t06) would
-   take the ROM from 50.7 to about 62 MB (all the music: about 66, over 64): asked the user whether the flash cart
-   takes 64 MB; the race's frequent effects resident in RAM instead of streamed (the engine's layers went from 26% to
-   9% of the race's CPU that way, docs/audio.md); (b) **the moving scenery** drawn only near (Advanced's grid: 6.9 ms);
-   (c) **the objects at the stops** (the CPU time may be the CPU blocked on the RSP's queue: a benchmark row with
-   the objects prepared but not submitted would split it): 14 to 21 ms of CPU with no relighting (find where: `RENDER_STATS` on a frozen
-   frame); (d) **the simulation**: the near opponents' full steps: **a near tier (row 46), measured by the
-   benchmark's new `sim:` line** (the game keeps the far tier alone until the photo; if near AI's sim is well under the
-   `race` line's, turn it on: `race_set_coasting(1)` in `run_race`). Also new: Beginner's run-up circles the player's
-   car (`intro_orbit` in `game/main.c`), and a stereo-effect crash fixed (row 46).
+0. **Waiting for the console's photo of the benchmark `633223e`** (sent 19 December). It answers:
+   - **row 63, the 60 fps mode** (40.0 ms on the last photo, the race 58.6): `60fps` against `60 noHUD`, `60 s.6`,
+     `60 noZ`, `60 notex`, now with `rdp` and `wt`. Its CPU is about 12 ms a frame, so the rest is the RSP and RDP.
+     Take the cut that buys most: the HUD (drawn cheaper, or fewer of its parts in the mode), a smaller picture, or,
+     if `noZ` pays, the scenery's chunks drawn back to front without the z-buffer (the cars then need care). If
+     `notex` pays most, simpler textures for the mode (one texture a material, or the textures' smallest mip). A
+     lower resolution for the race (display_init at 256x... with the HUD scaled) is the large step after that. The
+     user: the mode can be one course if that is easier (Beginner is what the benchmark measures).
+   - **row 61**, `car lod`, `far 120`, `no HUD` against `race` (the first two ran; `car lod` 57.2 against 58.6):
+     what is left towards 30 fps in the normal game; each is visible, so on by default only with the user's say.
+   - **The near AI tier** (row 46, about +1 fps on the console) is the user's call: deferred by the user on 18
+     December; offer it again only when they ask about speed.
+   Earlier answers are in §0. No benchmarks in ares (the user, 17 December): it is for functional checks only.
 1. **Speed work goes ahead without waiting** (the user, 16 December: "performance changes do not need to be based on
    z+start results. Instead make changes on your own, and when you need real-console results, give me a test rom that
    displays a results screen that I can send to you"). For console numbers, build the benchmark ROM (`GAME_BENCH`,
@@ -554,17 +559,22 @@ date), and are never committed. Commands, with `N64_INST=/opt/libdragon`:
 - **ares is a check, not the reference:** its RDP draws instantly, so RDP time comes only from the estimator
   (docs/testing.md, refit after each console bench) and the user's photos.
 
-### Setting up a fresh container
+### Setting up a fresh machine (local or cloud)
 
 Read `building.md` and `testing.md` first.
-- **Toolchain.** Build libdragon preview `39d0d60`'s toolchain into `N64_INST`, then libdragon and `extern/tiny3d`.
-- **ROM set.** It is not in the repo. Ask the user to upload `daytona93.zip` and `daytona.zip`. They must never be
-  committed.
+- **Toolchain.** Build libdragon preview `39d0d60`'s toolchain into `N64_INST` (cloud sessions used `/opt/libdragon`),
+  then libdragon and `extern/tiny3d`. `git submodule update --init --recursive`, then apply
+  `patches/upstream/*.patch` inside `extern/daytona-arcade-recomp` (`git apply ../../patches/upstream/*.patch`).
+- **ROM set.** It is not in the repo: the user's `daytona93.zip` and `daytona.zip`, under `roms/` (ignored). Never
+  committed, nor anything converted from it (`build/`, `assets/`, `*.z64` are ignored).
 - **Host build.** Upstream's host build needs `-DM2_GEN_ROOT` (not `M2_GEN_DIR`).
 - **Audio.** `make -C tools/render_audio`, create its output directories, render (building.md, Audio).
 - **Python.** The scene tools need pyelftools and numpy; PIL for screenshot checks.
-- **Emulator.** ares from source with the patches in `tools/ares/` (the RDP cost patch for `ARES_RDP_COST`).
-  `make check` and the race test's hash `8619a63dc931b76e`.
+- **Emulator.** ares from source with the patches in `tools/ares/` (the RDP cost patch for `ARES_RDP_COST`); set
+  `ARES` to its binary (cloud: `/home/user/ares/build/rundir/bin/ares`). `make check`, and the race test's hash
+  `8619a63dc931b76e`.
+- **Before a build with other flags**, `touch game/*.c src/render/render.c` (Make does not track `GAMEFLAGS`: a game
+  build once reused the benchmark's objects).
 
 ### Working with the user
 
@@ -581,8 +591,9 @@ Read `building.md` and `testing.md` first.
   of the player's own physics.
 - Commit and push when safe (a hook asks for it at each stop). Never commit ROM data, anything converted from it, or
   built ROMs.
-- The user turns the "ponytail" plugin mode off; its hooks turn it back on each session: ignore them and answer
-  normally.
+- The user switches the "ponytail" plugin mode themselves (`/ponytail off`, `lite`, `full`); follow the level they
+  last set.
+- The user builds and tests USA only; 32 kHz audio stays (decided 16 December).
 - The user tests on the console in sessions: batch what to check into the checklist, as few photos as possible.
 
 ## 7. Problems the user reported from the console (December 2026), and how to observe each
@@ -591,7 +602,7 @@ Observe first, then fix. The tools:
 - **Frozen frames.** The test switches `course` and `freeze` (`tools/test_opts.py`) in ares, with `--shot`.
 - **The arcade's own frame at the same tick.** Upstream `m2segment --dump-frames` (its `frame_NNNNN.rgb` bytes are blue, green, red, then a pad byte: read them as BGR, or the sky comes out red).
 - **RDP cost.** `RENDER_RDPLOG` with `tools/scene/rdp_cost.py`.
-- **Timing on the console.** The Z+START report.
+- **Timing on the console.** The L report (on Z+START before 19 December).
 
 Each finding goes in this table before any change.
 

@@ -43,9 +43,9 @@ hits and rubs and the skids. After it: the podium (top three),
 the results, and with a top-six time the name entry (the stick picks a letter,
 A takes it). The best times are saved on the cartridge (16 kbit EEPROM: the
 flash cart must provide it; the log says "SAVE records written (read back
-equal)"). **L**
-shows the report (with the free camera on, L is its zoom instead) (the frame rate is no longer shown without it), again hides
-it. **Z+START** (hold Z, press START) restarts the game at the settings screen, from anywhere. The report is updated every two seconds:
+equal)"). **L** shows the report (the frame rate is no longer shown without it) and again hides it; with the free
+camera on, L is its zoom instead. **Z+START** (hold Z, press START) restarts the game at the settings screen, from
+anywhere. The report is updated every two seconds:
 
 | line | meaning |
 |---|---|
@@ -98,23 +98,25 @@ says how much of it the CPU spends waiting.
 
 Under the table, the race stage: the scripted Beginner race from its start,
 played as the game plays it (ticks on real time, at most 4 a frame, its music,
-effects and engine, and the HUD), 2300 ticks (about 40 s). `race`: `fr` the
-average frame, `sim` the simulation's time per tick, `obj` the objects' CPU
-time a frame (lighting, colouring, submission), `snd` the sound's per frame,
-`dry` the times the audio buffers ran out (a click each), `dr` the ticks
-dropped. The last line, `sound W: music X fx Y engine Z`: the same race three
-more times, without the music, without the effects, without the engine. W is
-the race's sound time a frame (ms); X, Y and Z what each part costs (W less the
-sound's time without it; they overlap, and a small negative number is noise).
-Then four more lines, the same race with one thing changed, frame, objects,
-sound, dry, dropped, against the `race` line: `rain` (its streaks, its fog in
-bands about the horizon, its sound); `car lod`, the opponents drawn a level
-lower from twice the distance (plan row 61); `far 120`, the scenery's small
-faces left out from 120 units in place of 200; `no HUD`, the race without its
-HUD (what drawing the HUD costs). The race stages answered on the console (18
-December: the sound split, ULC music, night, the textures' size, snow, the AI
-tiers, the maths, `-Os`, rain's fog) are no longer run: 17 lines.
-The benchmark takes about 6 minutes. **One
+effects and engine, and the HUD), 2300 ticks (about 40 s). Each stage starts
+with every car instance freed (a failed race start reads `start failed`).
+`race`: `fr` the average frame, `rdp` the RDP's busy time a frame (0 in ares),
+`wt` the CPU's waits a frame (for a framebuffer, for the RDP), `sim` the
+simulation's time per tick, `obj` the objects' CPU time a frame (lighting,
+colouring, submission), `dr` the ticks dropped. Then the same race with one
+thing changed, each with `fr`, `rdp`, `wt`, `obj`, `snd` (the sound's time a
+frame) and `dr`, against `race`: `rain` (its streaks, its fog in bands about
+the horizon, its sound); `car lod`, the opponents drawn a level lower from
+twice the distance (plan row 61); `far 120`, the scenery's small faces left out
+from 120 units in place of 200; `no HUD`, the race without its HUD; `60fps`, the
+60 fps mode (plan row 63: the player alone, the picture at 80%, a flat sky,
+shorter draw distance); and the mode with one more cut each: `60 noHUD`,
+`60 s.6` (the picture at 60%), `60 noZ` (no z-buffer) and `60 notex` (no
+textures; these two measure only, the picture is wrong). The race stages
+answered on the console (the sound split, ULC music, night, the textures'
+size, snow, the AI tiers, the maths, `-Os`, rain's fog) are no longer run:
+22 lines.
+The benchmark takes about 10 minutes. **One
 photo of the table** is all it needs.
 
 ## 5. The CPU profile: where the frame's time goes, in one photo

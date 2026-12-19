@@ -1,33 +1,36 @@
 # Console checklist
 
-## This batch (built from `dev`, December 17, sixth session): two ROMs
+## This batch (built from `dev`, 19 December): two ROMs
 
-| ROM | What |
-|---|---|
-| `sloptona64-bench-usa.z64` | The benchmark: boots straight into it, about eight minutes, ends on one table |
-| `sloptona64-usa.z64` | The game: now opens on a settings screen (WEATHER: normal, night, snow, rain) |
+| ROM | Built at | What |
+|---|---|---|
+| `sloptona64-bench-usa.z64` | `633223e` | The benchmark: boots straight into it, about ten minutes, ends on one table (22 lines) |
+| `sloptona64-usa.z64` | `6f7358d` | The game: a settings screen at power-on (WEATHER, TIME TRIAL, 60 FPS MODE) |
 
 ## 1. Benchmark: one photo
-- [ ] **New (18 December, third photo's answer): `car lod`, `far 120` and `no HUD` lines** under `race` and `rain`
-      (the `rain oldfog` and `rain nofog` lines are gone: answered). Each is the race with one thing changed: the
-      opponents drawn a level lower from twice the distance, the scenery's small faces left out nearer (from 120 units in
-      place of 200), and no HUD. Their `fr` against `race`'s says what each would buy towards 30 fps.
-- [ ] **New (18 December, later): three `rain` lines** under `race`: rain as the game draws it now (its fog only in a
-      band about the horizon), `rain oldfog` (the fog as before) and `rain nofog`. Their `fr` against each other says
-      what the change saved and what fog still costs.
-- [ ] **New (18 December): a `tri list` row** under `base` and `no objs`: the cars and props drawn the old way, one
-      RSP command a triangle. The game now draws them as triangle strips (plan row 57); `tri list` frames above
-      `base` mean the strips are faster.
-- [ ] **One photo of the final table.** New since the last one: the race music is VADPCM and the frequent effects
-      play from RAM (the `race` and `sound` lines should drop), a `ULC music` line (the old codec, to compare) and a
-      `night` line (the race with headlights and the music's echo), and `snow` and `rain` lines. The `half scr` row is now
-      `no submit` (the cars prepared but not drawn: it splits their cost).
-
-- [ ] New on the table's last line: `sim exact X near Y; full tex fr Z`: the simulation's time a tick with every
-      car stepped every tick, and with nearer cars taking turns (plan row 46), against the `race` line's `sim`; and the
-      race's frame with the scenery's textures at full size (the game now halves them), against the `race` line's `fr`.
+- [ ] **One photo of the final table.** The race lines now read `fr` (frame ms), `rdp` (the RDP busy, ms a frame),
+      `wt` (the CPU waiting on the RDP), `obj`, `snd`, `dr` (ticks dropped).
+- [ ] **The 60 fps mode, split (new, 19 December; plan row 63).** `60fps` is the mode as built (40.0 ms on the last
+      photo). Four more lines, the mode with one more cut each: `60 noHUD` (no HUD), `60 s.6` (the picture at 60%
+      in place of 80%), `60 noZ` (no z-buffer) and `60 notex` (no textures). The last two are measures only (the
+      picture is wrong on purpose). Their `fr` and `rdp` against `60fps`'s say which cut the mode takes next.
+- [ ] **`far 120` and `no HUD` (fixed).** Their race starts failed on the last photo (zeros); each stage now starts
+      with the heap cleared. A line reading `start failed` means it happened again.
 
 ## 2. In the game (`sloptona64-usa.z64`)
+- [ ] **Z+START restarts (new, 19 December).** Hold Z and press START anywhere (a race, the pause, results, menus,
+      the attract): the game goes back to the settings screen. Try it a few times in a row, then race: no crash, no
+      missing sound or scenery?
+- [ ] **The report is on L now (19 December)**, no longer Z+START. With the free camera on, L stays its zoom.
+- [ ] **Pit stop wheels (new, 19 December).** In a pit stop the crew takes each wheel off (it disappears from the car)
+      and puts the new one on. Does it look right?
+- [ ] **Free camera (faster, 19 December).** It rebuilt the cars' strips over and over; that is fixed. Is it smoother?
+- [ ] **Night echo (stronger, 19 December)** and **the engine 3 dB quieter (18 December).** Right now, or too much?
+- [ ] **Window reflections (19 December).** Driving straight, they should run down the windows (they ran sideways),
+      in races and in the attract's cars (which now reflect too).
+- [ ] **Time trial: no "/40" (18 December)** next to your place on the HUD.
+- [ ] **No engine over the results and GAME OVER (18 December).**
+- [ ] **Snow's Santa voices are gone (18 December):** snow has the normal announcer.
 - [ ] **60 fps mode (new, 19 December).** SETTINGS, `60 FPS MODE ON`: each course with your car alone, the picture
       smaller in a black frame, a plain sky. With the L report open, its fps on each course; and the benchmark ROM's
       `60fps` line (its `fr` against 16.7 ms). Does anything else look broken, and is the normal game (mode off) as before?
@@ -67,7 +70,6 @@
 - [ ] Frame rate in snow and rain against normal.
 - [ ] **Night race.** Darker scenery and cars with a blue tint, a dark sky with no clouds and a moon (on Beginner,
       ahead and left at the start). Each car's headlights light the road ahead of it.
-- [ ] **Echo.** At night the race music has a quiet echo, leaning right. Too strong, too weak, or fine?
 - [ ] **Sound.** Any crackle, missing or cut-off skids, scrapes or bumps (these now play from RAM)?
 - [ ] Your impression of the frame rate at night against day.
 

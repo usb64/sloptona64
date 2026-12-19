@@ -10,18 +10,21 @@ same (same lines and speeds, lap times within a small margin). The renderer, sou
 ## Start here
 
 - `docs/performance-plan.md`. §0 has the latest console measurements; §6 is
-  the hand-off: where things stand, what to ask the user for next, and how to
-  set up a fresh container.
+  the hand-off: where things stand, what is waiting on the user's console, what
+  to do next, and how to set up a fresh machine (local or cloud).
+- `docs/console-checklist.md`: what the user checks with the last ROMs sent.
 - `docs/building.md` covers the full game build from the user's ROM set.
 - `docs/testing.md` covers ares, headless.
-- `docs/hardware.md` covers the console checks and the Z+START report.
+- `docs/hardware.md` covers the console checks, the benchmark (§4) and the L
+  report.
 
 ## Commands (with `N64_INST` set)
 
 - `make`: the self-test and audio-test ROMs. No ROM data needed.
 - `make check`: run those in ares (set `ARES` to the binary).
-- `make game`: `sloptona64.z64`. Needs the ROM set and the steps in
-  `building.md`.
+- `make game REGION=USA`: `sloptona64.z64`. Needs the ROM set and the steps in
+  `building.md`. `GAMEFLAGS=-DGAME_BENCH` builds the benchmark; Make does not
+  track `GAMEFLAGS`, so `touch game/*.c src/render/render.c` before switching.
 - `make racetest`: replays a recorded arcade race. Its hash
   (`8619a63dc931b76e` until gameplay first changes) only flags that gameplay
   changed: when a change is meant, update the expected hash in the same commit
@@ -31,8 +34,9 @@ same (same lines and speeds, lap times within a small margin). The renderer, sou
 
 - Never commit ROM data, anything converted from it, or built ROMs.
   `.gitignore` covers `build/`, `*.z64`, `roms/` and `assets/`.
-- Work on `dev` (renamed by the user from `claude/n64-performance-optimization-7z4ozu`). Fast-forward
+- Work on `dev` (renamed by the user from `claude/n64-performance-optimization-7z4ozu`) and push it. Fast-forward
   `main`, the default branch, only when the user asks.
+- The user builds and tests USA only (`REGION=USA`). 32 kHz audio stays. Built ROMs go in `out/` (ignored).
 - `STRICT_FP` (strict IEEE floating point) may be loosened anywhere a console
   measurement shows a gain. Keep the FPU trap layer, or something that does its
   job: without it the console stops on a NaN or denormal. Its results need not
@@ -47,3 +51,10 @@ same (same lines and speeds, lap times within a small margin). The renderer, sou
   decide. Don't run benchmarks or timing comparisons in ares (the user, 17
   December 2026: they don't reflect real-world results); ares is for functional
   checks only (self-test, race-test hash, screenshots, crashes).
+- The near AI tier (plan row 46, about +1 fps on the console) was deferred by
+  the user on 18 December 2026: leave it off; offer it again only when they ask
+  about speed.
+- Settings players see are rows of the boot settings screen
+  (`game/game_settings.c`, saved in the EEPROM's last byte: weather bits 0-1,
+  time trial bit 2, 60 fps mode bit 3). Modes such as the 60 fps mode change
+  nothing in the normal game: their cuts apply in their race only.

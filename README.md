@@ -3,9 +3,11 @@
 Daytona USA (Sega Model 2, 1993) on the Nintendo 64, for real hardware.
 
 **Status: playable on a console, being made faster.** All three courses race
-with the arcade's own gameplay, opponents, sound and screens. On a console it
-runs at about 24 to 29 fps in typical race views (the benchmark, December
-2026) and slower at crowded start lines; the goal is a steady 25 to 30.
+with the arcade's own gameplay, opponents, sound and screens. On a console a
+full 40-car race averages about 17 fps (the benchmark's scripted race,
+December 2026), 24 to 29 fps in lighter views; the goal is a steady 25 to 30.
+A time trial (your car alone) and a cut-down 60 fps mode (25 fps on the console
+so far, being worked on) run faster.
 
 No game data is in this repository, and none ever will be. You need your own
 MAME ROM sets (`daytona93` and `daytona`); the build converts everything from
@@ -36,8 +38,9 @@ them on your machine. Built ROMs hold converted game data: never share them.
   alone on the course, saving the opponents' CPU and drawing) and a 60 fps
   mode (the race cut down: no opponents, a smaller picture, plain sky, shorter
   draw distance; being measured on the console).
-- **Extras**: Z+START restarts at the options screen from anywhere; Rumble Pak, a free camera (R), and a speed report on screen
-  (L) with toggles for measuring what each part of the frame costs.
+- **Extras**: Z+START restarts at the options screen from anywhere; Rumble Pak;
+  a free camera (R); a speed report on screen (L) with toggles for measuring
+  what each part of the frame costs.
 
 Needs the Expansion Pak.
 
@@ -93,9 +96,10 @@ self-test compares 8,324 special-value results against x86-64 bit for bit.
 
 The plan, the console measurements and the open problems are in
 [docs/performance-plan.md](docs/performance-plan.md) (section 6 is the
-current state and what comes next). In short: more speed first (the cars'
-lighting, pixel fill), then the remaining details (Expert's birds and statue,
-smoke and sparks).
+current state and what comes next). In short: the 60 fps mode's next cuts,
+chosen from the benchmark's split of its frame; more speed for the full race
+(the RDP sets the pace: pixel fill and the scenery); then the remaining details
+(Expert's birds and statue, smoke and sparks).
 
 ## Repository
 
