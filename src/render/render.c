@@ -241,6 +241,7 @@ static uint32_t solid_rgba(const mat_rec_t *m, unsigned luma) {
  * x = 248 + f x / z and y = (384 - centre_y) + 128 - f y / z (raster.cpp
  * upstream); here at screen = o + s * arcade: the race's s = 320/496 with the
  * middle 240 rows kept, or a 2D screen's fit (RENDER_FIT). */
+static float view_scale;   /* opt.view_scale for this frame (render_begin) */
 static void arcade_projection(T3DMat4 *p, float f, float near, float far, int fit) {
     const float s = fit == 1 ? RENDER_FIT : 320.0f / 496.0f, t = fit == 1 ? RENDER_FIT : fit == 2 ? 240.0f / 384.0f : s;
     const float ox = fit == 1 ? RENDER_FIT_X : 0.0f, oy = fit == 1 ? RENDER_FIT_Y : fit == 2 ? 0.0f : -(384.0f * s - 240.0f) * 0.5f;
@@ -253,6 +254,7 @@ static void arcade_projection(T3DMat4 *p, float f, float near, float far, int fi
     p->m[2][2] = (far + near) / (far - near);
     p->m[3][2] = -2.0f * far * near / (far - near);
     p->m[2][3] = 1.0f;
+    if (view_scale > 0) { p->m[0][0] *= view_scale; p->m[2][0] *= view_scale; p->m[1][1] *= view_scale; p->m[2][1] *= view_scale; }
 }
 
 static void arcade_view(T3DMat4 *v, const float *m) {
@@ -2317,6 +2319,7 @@ void render_begin(const render_frame_t *f) {
     center[1] = f->centre_y;
     arcade_view(&view, m);
     view.m[3][0] = view.m[3][1] = view.m[3][2] = 0.0f;   /* the eye at the origin: positions go eye-relative */
+    view_scale = f->fit == 0 && opt.view_scale > 0 && opt.view_scale < 1 ? opt.view_scale : 0;
     arcade_projection(&proj, f->focus, opt_near, opt_far, f->fit);
     t3d_viewport_set_view_matrix(&viewport, &view);
     t3d_viewport_set_projection_matrix(&viewport, &proj);
@@ -2369,13 +2372,21 @@ void render_begin(const render_frame_t *f) {
     if (!opt.no_zbuf) t3d_screen_clear_depth();
     /* The background's copy mode and the fill: t3d_frame_start's mode (perspective, depth) restored after them,
      * not rdpq_set_mode_standard, which drops it (the select's cars were drawn affine). */
+    if (view_scale > 0) {   /* the frame black, the 3D clipped to its window */
+        const int ww = (int)(320 * view_scale), wh = (int)(240 * view_scale);
+        rdpq_mode_push();
+        rdpq_set_mode_fill(RGBA32(0, 0, 0, 255));
+        rdpq_fill_rectangle(0, 0, 320, 240);
+        rdpq_mode_pop();
+        rdpq_set_scissor((320 - ww) / 2, (240 - wh) / 2, (320 + ww) / 2, (240 + wh) / 2);
+    }
     if (f->background) {
         rdpq_mode_push();
         f->background(f->background_arg);
         rdpq_mode_pop();
     } else if (opt.no_sky) {
         rdpq_mode_push();
-        rdpq_set_mode_fill(RGBA32(0, 0, 0, 255));
+        rdpq_set_mode_fill(opt.sky_fill ? color_from_packed32(opt.sky_fill) : RGBA32(0, 0, 0, 255));
         rdpq_fill_rectangle(0, 0, 320, 240);
         rdpq_mode_pop();
     } else draw_sky(f->sky_heading5, f->sky_scroll);
@@ -2460,6 +2471,7 @@ void render_begin(const render_frame_t *f) {
     PASS_MARK(3);
     SEGMENT(2);
     counts.cpu_ticks[2] += prepared;
+    if (view_scale > 0) rdpq_set_scissor(0, 0, 320, 240);   /* the overlay over the whole screen */
     rspq_block_begin();
 #ifdef RENDER_STATS
     const uint64_t s1 = get_ticks();

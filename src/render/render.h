@@ -110,6 +110,9 @@ typedef struct {
     uint8_t guard_band;         /* tiny3d's guard band, 1..15 (0: its default, 2): larger clips fewer triangles */
     float far;                  /* projection far plane and scenery draw distance (0: the default, 800) */
     float near;                 /* near plane (0: the default) */
+    float view_scale;           /* the race's 3D picture scaled about the screen's centre (0: the whole screen), the
+                                 * rest black: fewer pixels filled (the 60 fps mode) */
+    uint32_t sky_fill;          /* with no_sky: the fill's colour (RGBA8888; 0: black) */
 } render_options_t;
 void render_set_options(const render_options_t *options);
 

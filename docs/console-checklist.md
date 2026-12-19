@@ -28,6 +28,9 @@
       race's frame with the scenery's textures at full size (the game now halves them), against the `race` line's `fr`.
 
 ## 2. In the game (`sloptona64-usa.z64`)
+- [ ] **60 fps mode (new, 19 December).** SETTINGS, `60 FPS MODE ON`: each course with your car alone, the picture
+      smaller in a black frame, a plain sky. With the L report open, its fps on each course; and the benchmark ROM's
+      `60fps` line (its `fr` against 16.7 ms). Does anything else look broken, and is the normal game (mode off) as before?
 - [ ] **Time trial (new, 18 December).** SETTINGS, `TIME TRIAL ON`: each course with your car alone. With the L report open,
       the fps on each course, against a normal race at the same spots. Say if anything looks or sounds wrong (the
       start, the finish, the results).
