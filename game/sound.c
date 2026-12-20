@@ -17,18 +17,17 @@
 #include <string.h>
 #include "sound.h"
 #include "audio/music_map.h"
+#include "room_reverb.h"
 
 #define MUSIC_CH 0
 #define ECHO_CH 1       /* the music is mono (tools/soundtest_assets.py --wav-mono): its pair's second channel */
-/* Night's echo (sound_music_echo): the music again from its own stream, ECHO_DELAY behind, quieter and leaning
- * right. One tap, no feedback: the RSP decodes the second stream (VADPCM), so it costs a stream's reads. */
-#ifndef ECHO_DELAY
-#define ECHO_DELAY 0.34f
-#endif
+/* Night's room (sound_music_echo, game/room_reverb.c): the music decoded again on the CPU through a stereo reverb,
+ * its left on ECHO_CH and its right on REVERB_R_CH (it replaced a single delayed copy of the music, 19 December). */
 #define FX_PAIRS 7
 #define ENGINE_CH (2 + 2 * FX_PAIRS)
 #define ENGINE_LAYERS 10
 #define RAIN_CH (ENGINE_CH + ENGINE_LAYERS)   /* the rain weather's loop (sound_rain) */
+#define REVERB_R_CH (RAIN_CH + 1)
 
 /* The engine (engine.eng): per layer its sample in the cartridge and its rows of rate and gains. */
 typedef struct { float hz; uint8_t left, right; uint16_t pad; } engine_row_t;
@@ -42,8 +41,8 @@ static struct {
     int up;
 } engine;
 
-static wav64_t *music, *echo;
-static int echo_on, echo_waiting;
+static wav64_t *music;
+static int echo_on;
 static wav64_t *fx[FX_PAIRS];
 static uint32_t fx_started[FX_PAIRS], fx_command[FX_PAIRS], play_clock;
 static uint32_t *effects;          /* commands with a recording, sorted */
@@ -178,11 +177,12 @@ void sound_init(void) {
     debugf("SOUND off\n"); return;   /* no audio at all: to measure what sound costs (GAMEFLAGS=-DSOUND_OFF) */
 #endif
     audio_init(SOUND_RATE, 4);
-    mixer_init(RAIN_CH + 1);
+    mixer_init(REVERB_R_CH + 1);
     wav64_init_compression(2);
     /* The recordings are at this rate (tools/soundtest_assets.py resamples them): played as they are. */
     for (int ch = 0; ch < 2 + 2 * FX_PAIRS; ++ch) mixer_ch_set_limits(ch, 16, SOUND_ASSET_RATE, 0);
     mixer_ch_set_limits(RAIN_CH, 16, SOUND_ASSET_RATE, 0);
+    room_reverb_init(ECHO_CH, REVERB_R_CH);
     mixer_set_vol(0.8f);
     engine_load();
     /* The effects the index lists: sfx/eCCCCCC.wav64, CCCCCC the command. */
@@ -209,10 +209,7 @@ void sound_init(void) {
 
 static int music_off;
 
-static void echo_stop(void) {
-    if (echo) { mixer_ch_stop(ECHO_CH); wav64_close(echo); echo = NULL; }
-    echo_waiting = 0;
-}
+static void echo_stop(void) { room_reverb_stop(); }
 
 void sound_music_enable(int on) {
     music_off = !on;
@@ -244,7 +241,7 @@ static void play_music(unsigned track, int loops) {
     if (!music) return;
     wav64_set_loop(music, loops);
     wav64_play(music, MUSIC_CH);
-    if (echo_on && (echo = wav64_load(path, NULL))) { wav64_set_loop(echo, loops); echo_waiting = 1; }
+    if (echo_on) room_reverb_start(path, loops);   /* in step: both from sample 0 (ULC pieces: none) */
 }
 
 void sound_music_ulc(int on) { music_ulc = on; }
@@ -362,12 +359,6 @@ void sound_top_up(void) {
 void sound_update(void) {
 #ifndef SOUND_OFF
     engine_update();
-    /* The echo starts once the music is ECHO_DELAY in (to a frame: both then run at the same rate). */
-    if (echo_waiting && music && mixer_ch_get_pos(MUSIC_CH) >= ECHO_DELAY * SOUND_ASSET_RATE) {
-        wav64_play(echo, ECHO_CH);
-        mixer_ch_set_vol(ECHO_CH, 0.32f, 0.55f);   /* made more noticeable (the user, 18 December) */
-        echo_waiting = 0;
-    }
     sound_top_up();
 #endif
 }

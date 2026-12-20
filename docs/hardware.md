@@ -108,14 +108,15 @@ thing changed, each with `fr`, `rdp`, `wt`, `obj`, `snd` (the sound's time a
 frame) and `dr`, against `race`: `rain` (its streaks, its fog in bands about
 the horizon, its sound); `car lod`, the opponents drawn a level lower from
 twice the distance (plan row 61); `far 120`, the scenery's small faces left out
-from 120 units in place of 200; `no HUD`, the race without its HUD; `60fps`, the
+from 120 units in place of 200; `no HUD`, the race without its HUD; `night`, the race at night (its music through the
+room reverb: docs/audio.md); `60fps`, the
 60 fps mode (plan row 63: the player alone, the picture at 80%, a flat sky,
 shorter draw distance); and the mode with one more cut each: `60 noHUD`,
 `60 s.6` (the picture at 60%), `60 noZ` (no z-buffer) and `60 notex` (no
 textures; these two measure only, the picture is wrong). The race stages
 answered on the console (the sound split, ULC music, night, the textures'
 size, snow, the AI tiers, the maths, `-Os`, rain's fog) are no longer run:
-22 lines.
+23 lines.
 The benchmark takes about 10 minutes. **One
 photo of the table** is all it needs.
 

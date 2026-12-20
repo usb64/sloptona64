@@ -540,7 +540,7 @@ $(RACE_SIM_OBJS): $(BUILD_DIR)/game/race_sim_%.o: game/race_sim.c $(REGION_STAMP
 	@mkdir -p $(dir $@)
 	@echo "    [CC] $< (-O$(subst o,,$*))"
 	$(CC) -c $(CFLAGS) -O$(subst o,,$*) -DRACE_SIM_NAME=race_sim_$* -o $@ $<
-GAME_OBJS := $(BUILD_DIR)/game/race.o $(RACE_SIM_OBJS) $(BUILD_DIR)/game/sound.o $(BUILD_DIR)/game/hud.o $(BUILD_DIR)/game/testopt.o \
+GAME_OBJS := $(BUILD_DIR)/game/race.o $(RACE_SIM_OBJS) $(BUILD_DIR)/game/sound.o $(BUILD_DIR)/game/room_reverb.o $(BUILD_DIR)/game/hud.o $(BUILD_DIR)/game/testopt.o \
     $(BUILD_DIR)/game/title_screen.o \
     $(BUILD_DIR)/game/screen2d.o $(BUILD_DIR)/game/select_screen.o $(BUILD_DIR)/game/results_screen.o \
     $(BUILD_DIR)/game/name_screen.o $(BUILD_DIR)/native/gameplay/name_scene.o $(BUILD_DIR)/game/save.o $(BUILD_DIR)/game/game_settings.o \

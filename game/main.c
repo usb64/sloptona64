@@ -970,8 +970,8 @@ static int run_attract(void) {
             heap_at = (uint32_t)(ticked / 115);
             heap_stats_t heap;
             sys_get_heap_stats(&heap);
-            debugf("GAME attract tick %lu: phase %u, %u frames, heap %d KiB used of %d\n", (unsigned long)ticked,
-                   race_attract_phase(NULL), drawn, heap.used / 1024, heap.total / 1024);
+            debugf("GAME attract tick %lu: phase %u, %lu frames, heap %d KiB used of %d\n", (unsigned long)ticked,
+                   race_attract_phase(NULL), (unsigned long)drawn, heap.used / 1024, heap.total / 1024);
             drawn = 0;
         }
     }
@@ -1272,7 +1272,7 @@ static void run_bench(void) {
     race_stop();
     /* The race stages still open: the rest (the sound split, ULC music, night, textures, snow, the AI tiers, the
      * maths, rain's fog) were answered on the console (§0, 18 December) and are not run. */
-    static const uint8_t bench_race_open[] = { 0, 7, 15, 16, 17, 18, 19, 20, 21, 22 };
+    static const uint8_t bench_race_open[] = { 0, 5, 7, 15, 16, 17, 18, 19, 20, 21, 22 };   /* 5: night's room reverb (19 December) */
     for (unsigned k = 0; k < sizeof bench_race_open; ++k) bench_race(bench_race_open[k]);
     race_set_coasting(0);
     race_set_native_math(1);
@@ -1308,7 +1308,7 @@ static void run_bench(void) {
                      b->wait_ms, b->sim_ms, b->obj_ms, b->dropped);
             rdpq_text_print(NULL, 1, 24, y, line); y += 8;
         }
-        static const uint8_t stages[] = { 7, 15, 16, 17, 18, 19, 20, 21, 22 };
+        static const uint8_t stages[] = { 5, 7, 15, 16, 17, 18, 19, 20, 21, 22 };
         for (unsigned k = 0; k < sizeof stages; ++k) {   /* rain; row 61's three; the 60 fps mode and its four (row 63) */
             const unsigned w = stages[k];
             const typeof(bench_race_result[0]) *b = &bench_race_result[w];
@@ -1317,7 +1317,7 @@ static void run_bench(void) {
                           b->frame_ms, b->rdp_ms, b->wait_ms, b->obj_ms, b->sound_ms, b->dropped);
             rdpq_text_print(NULL, 1, 24, y, line); y += 8;
         }
-        /* 22 lines */
+        /* 23 lines */
         render_end();
     }
 }

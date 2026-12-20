@@ -4,7 +4,7 @@
 
 | ROM | Built at | What |
 |---|---|---|
-| `sloptona64-bench-usa.z64` | `5fc105c` | The benchmark: boots straight into it, about ten minutes, ends on one table (22 lines) |
+| `sloptona64-bench-usa.z64` | `5fc105c` | The benchmark: boots straight into it, about ten minutes, ends on one table (23 lines) |
 | `sloptona64-usa.z64` | `5fc105c` | The game: a settings screen at power-on (WEATHER, TIME TRIAL, 60 FPS MODE) |
 
 ## 1. Benchmark: one photo
@@ -29,7 +29,9 @@
 - [ ] **Pit stop wheels (new, 19 December).** In a pit stop the crew takes each wheel off (it disappears from the car)
       and puts the new one on. Does it look right?
 - [ ] **Free camera (faster, 19 December).** It rebuilt the cars' strips over and over; that is fixed. Is it smoother?
-- [ ] **Night echo (stronger, 19 December)** and **the engine 3 dB quieter (18 December).** Right now, or too much?
+- [ ] **Night's music in an echoing room (new, 20 December).** In a night race the music now sounds as if played in a
+      large room (a reverb, in place of the single echo). Too much, too little, or fine? And the benchmark's `night` line:
+      its `fr` against `race`. **The engine 3 dB quieter (18 December):** right now?
 - [ ] **Window reflections (19 December).** Driving straight, they should run down the windows (they ran sideways),
       in races and in the attract's cars (which now reflect too).
 - [ ] **Time trial: no "/40" (18 December)** next to your place on the HUD.
