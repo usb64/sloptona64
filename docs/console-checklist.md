@@ -18,6 +18,9 @@
       with the heap cleared. A line reading `start failed` means it happened again.
 
 ## 2. In the game (`sloptona64-usa.z64`)
+- [ ] **Cones you can knock over (new, 20 December).** Drive into the traffic cones and props (Beginner's cones,
+      Advanced's and Expert's props): they fly and tumble, with their sound, then lie where they land. Do they stand on the
+      ground before you hit them, and does anything look wrong?
 - [ ] **The attract runs live (new, 19 December).** Leave the game on the attract (no START): each course's
       cinematic, the ranking and the V.R. demo should look as before, now computed instead of played back (the ROM
       is 9 MB smaller). Let it loop a few times (Beginner, Advanced, Expert, again), then press START and race: no

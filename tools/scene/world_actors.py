@@ -26,7 +26,7 @@ import os
 import shutil
 import struct
 
-CHOSEN_KINDS = {1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13}
+CHOSEN_KINDS = {1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14}   # 14: the props (CONE), posed by upstream's props
 SLOT_KINDS = {11, 12, 13}
 PLACED, SPIN, MESHES = 0x200, 0x400, 0x800
 

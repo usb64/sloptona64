@@ -120,38 +120,17 @@ def load_faces(cells):
     return [fc for path, mesh in zip(paths, meshes) for fc in mesh_faces(path, cell_of[mesh], mesh)]
 
 
-# The kinds of upstream's objects.txt (prepare_world_objects.py) baked into the scene: ALWAYS, BOARD, BEARING, CONE.
-# The rest (TURN, CREW, SCREEN, RANK, SLOT, CLOCK; a SPIN-flagged ALWAYS) animate: they need the race's state.
-BAKED_KINDS = (0, 2, 14)   # the race chooses the others (tools/scene/world_actors.py)
+# The kinds of upstream's objects.txt (prepare_world_objects.py) baked into the scene: ALWAYS, BEARING.
+# The rest (BOARD, TURN, CREW, SCREEN, RANK, SLOT, CLOCK, CONE; a SPIN-flagged ALWAYS) need the race's state.
+BAKED_KINDS = (0, 2)   # the race chooses the others (tools/scene/world_actors.py); the props fall (upstream's props)
 OBJECT_PLACED, OBJECT_SPIN = 0x200, 0x400
-
-
-def ground_height(faces, x, z):
-    """The lowest upward-facing scenery face under (x, z): the road where a second layer (a bridge, a wall top)
-    lies above it. 0 where there is none."""
-    heights = []
-    for fc in faces:
-        if fc["n"][1] < 0.5 and fc["n"][1] > -0.5:
-            continue
-        q = [p[:3] for p in fc["v"]]
-        if not (min(p[0] for p in q) <= x <= max(p[0] for p in q) and min(p[2] for p in q) <= z <= max(p[2] for p in q)):
-            continue
-        inside = False
-        for a, b in zip(q, q[-1:] + q[:-1]):
-            if (a[2] > z) != (b[2] > z) and x < (b[0] - a[0]) * (z - a[2]) / (b[2] - a[2]) + a[0]:
-                inside = not inside
-        if inside:
-            n = fc["n"]
-            heights.append(q[0][1] - (n[0] * (x - q[0][0]) + n[2] * (z - q[0][2])) / n[1])
-    return min(heights, default=0.0)
 
 
 def world_objects(sources, scenery):
     """The faces of the course's world objects outside the scenery table (the actor table: upstream's
     prepare_world_objects.py sources), each in the cell its actor stands in.
     shortcut: the glazing (BEARING) is always its variant 0, where the arcade picks one of 64 by the camera's
-    bearing; props (CONE) stand at rest and never fall. A prop's placement has its rest height only (the arcade finds the
-    ground when the prop starts), so it is lifted onto ground_height.
+    bearing.
     Choose them per frame at run time with the animated actors (#12 for the glazing's reflection)."""
     meshes = [int(p[0]) for p in rows(os.path.join(sources, "instances.txt"))]
     out = []
@@ -167,8 +146,6 @@ def world_objects(sources, scenery):
         if flags & OBJECT_PLACED:   # column-major 3x4: model to world
             m = np.array(list(map(float, fields[3].split())))
             rot, t = m[:9].reshape(3, 3).T, m[9:12]
-            if kind == 14:
-                t = t + (0, ground_height(scenery, t[0], t[2]), 0)
             for fc in faces:
                 fc["n"] = rot @ fc["n"]
                 fc["v"] = [tuple(rot @ np.array(q[:3]) + t) + q[3:] for q in fc["v"]]

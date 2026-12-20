@@ -34,6 +34,8 @@
 #include "vr_demo.h"
 #include "frontend.h"
 #include "podium_data.h"     /* nm_attract_courses: each course's cinematic */
+#include "props_scene.h"      /* the props (cones) that tumble when the player hits them */
+#include "props.h"
 
 static nm_race_scene_t race;
 static nm_intro_scene_t presentation;   /* only view, cells, detail, reflection: as practice.c */
@@ -216,6 +218,17 @@ static unsigned world_value(unsigned kind, unsigned cell) {
 
 /* The world objects of the cells drawn this frame (practice_object_place): a world-space mesh with the view; a
  * PLACED one with the view times its placement, times the turn about z of 256 x the cell's near ticks (SPIN). */
+/* A turn of `angle` about one axis of the model's frame (render/scene/practice.c practice_cone_rotate). */
+static void cone_rotate(float m[12], unsigned axis, int16_t angle) {
+    if (!angle) return;
+    const float turn = (float)(uint16_t)angle * (6.28318530717958647692f / 65536.0f), c = cosf(turn), sn = sinf(turn);
+    float *const a = m + (axis == 0 ? 3 : 0), *const b = m + (axis == 2 ? 3 : 6);
+    for (unsigned r = 0; r < 3; ++r) {
+        const float u = a[r], v = b[r];
+        if (axis == 1) { a[r] = u * c + v * sn; b[r] = v * c - u * sn; }
+        else { a[r] = u * c - v * sn; b[r] = u * sn + v * c; }
+    }
+}
 static unsigned world_parts(const uint32_t *cells, const uint16_t *catalog, unsigned catalog_count,
                             render_object_t *out, unsigned n, unsigned room) {
     if (!world_on || race.shared.pit.suspended) return n;   /* the pit suspends the world actors' rows (practice.c) */
@@ -226,10 +239,25 @@ static unsigned world_parts(const uint32_t *cells, const uint16_t *catalog, unsi
         memcpy(&flags, at + 2, 2); memcpy(&variant, at + 4, 2); memcpy(&first, at + 6, 2);
         const float *placement = flags & WORLD_PLACED ? (const float *)(at + 12) : NULL;
         at += 12 + (placement ? 48 : 0);
+        if (kind == NM_OBJECT_CONE) {   /* where the props' last tick drew it (render/scene/practice.c practice_cones) */
+            const nm_props_t *props = attract == 1 ? nm_props_intro() : nm_props_race();
+            if (props && variant < props->count) {
+                const nm_prop_t *c = props->cone + variant;
+                if (!c->drawn || n >= room || first >= catalog_count || catalog[first] == 0xffff) continue;
+                float model[12] = { 1, 0, 0, 0, 1, 0, 0, 0, 1, c->x, c->draw_y, c->z };
+                cone_rotate(model, 0, c->h54); cone_rotate(model, 2, c->h56); cone_rotate(model, 1, c->yaw);
+                cone_rotate(model, 2, c->he); cone_rotate(model, 1, c->hc); cone_rotate(model, 0, c->ha);
+                if (!nm_pose_compose(presentation.view, model, out[n].matrix)) continue;
+                out[n].mesh = catalog[first]; out[n].light = 0; out[n].scroll = 0; out[n].anim = 0;   /* it turns: lit anew */
+                ++n;
+                continue;
+            }
+        }
         if (!(cells[cell >> 5] >> (cell & 31) & 1u)) continue;
         const unsigned value = world_value(kind, cell);
         unsigned entry = first;
-        if (flags & WORLD_MESHES) { if (value > variant) continue; entry += value; }
+        if (kind == NM_OBJECT_CONE) {}   /* no props this scene: at rest, by its cell */
+        else if (flags & WORLD_MESHES) { if (value > variant) continue; entry += value; }
         else if (value != variant) continue;
         if (n >= room || entry >= catalog_count || catalog[entry] == 0xffff) continue;
         /* shortcut: coloured once, from the view it is first drawn in (the side test and specular of that view),
@@ -424,6 +452,7 @@ int race_attract_tick(void) {
         presentation.flags = UINT32_C(1) << nm_attract_phase(presentation.ticks);
         if (!nm_intro_scene_step(&presentation, math, &contact, &road, paths) ||
             !nm_intro_scene_detail(&presentation, math, &scenery)) { debugf("RACE attract tick rejected\n"); return 0; }
+        nm_props_intro_step(&presentation, math, &contact);
         if (presentation.window_action) {   /* 6fe0 / 7008 in a tunnel of Advanced, as the race's */
             if (presentation.window_action == NM_REFLECTION_TUNNEL) tunnel_windows[0] = tunnel_windows[1] = 1;
             else { tunnel_windows[0] = 0; if (!presentation.window_others) tunnel_windows[1] = 0; }
@@ -449,6 +478,7 @@ int race_attract_tick(void) {
     if (update.action == NM_REFLECTION_TUNNEL) tunnel_windows[0] = tunnel_windows[1] = 1;
     if (update.action == NM_REFLECTION_RESTORE) { tunnel_windows[0] = 0; if (!update.others_only) tunnel_windows[1] = 0; }
     if (update.action == NM_REFLECTION_UV) { presentation.reflection_u = update.u_offset; presentation.reflection_v = update.v_offset; }
+    (void)nm_props_race_step(&race, math, &contact);   /* no sound in the demo */
     const char *why = nm_race_camera_pass(&race, &presentation, math, &scenery, &cameras, 0);
     if (why) { debugf("RACE demo camera pass: %s\n", why); return 0; }
     race.course = (uint8_t)road.slot;
@@ -571,6 +601,10 @@ int race_tick(const race_input_t *in) {
     uint32_t cues[NM_PIT_CREW]; unsigned cue_count;
     if (!nm_race_scene_pit_crew(&race, cues, &cue_count)) return 0;
     for (unsigned i = 0; i < cue_count; ++i) if (race.shared.flags & NM_RACE_SOUND_GATE) sound(cues[i]);
+    {   /* the props (rows 75..86: after the pit crew, before the slot machine) */
+        const uint32_t hit = nm_props_race_step(&race, math, &contact);
+        if (race.shared.flags & NM_RACE_SOUND_GATE) sound(hit);
+    }
     sound(nm_race_scene_slot(&race, in->start));
     RACE_MARK(1);
     view_held = in->views;
