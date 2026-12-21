@@ -481,8 +481,9 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
 - **Waiting for the console:** rows 75 to 78, one photo of the benchmark (docs/hardware.md §4). `race` and `base` against
   §0's 32.9 and 22.9 to 26.7: the banks and the objects first; `objs last`: the second alone.
 - **`exact AI` against `race`:** the arcade's full AI for every car. If it costs under about 1 ms, take it
-  (`race_set_coasting(-1)` in `main`, `coast=0`): closer to the arcade. (The replayed race still does not end as the
-  arcade's with it: 39th, lap 1 at 1136 ticks for 1135, ares, 21 December; the native maths of row 53 differs in places.)
+  (`race_set_coasting(-1)` in `main`, `coast=0`): closer to the arcade. (ares, 21 December: with the arcade's own maths
+  tables too, `tgp_math=1`, the replayed race runs as the arcade's to its finish; with row 53's native maths it falls apart
+  later on, lap 1 at 1136 ticks for 1135.)
 - **The 60 fps mode:** `60fps`, `60 192`, `60 256` pick the picture's size; `60 d300` and `60 noHUD` whether fewer
   triangles or no HUD get it to 16.7.
 - Not worth more work: the cars' levels of detail, the far faces, the cars' textures (rows 61, 67), 2 x 2 chunks for the
