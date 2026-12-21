@@ -27,6 +27,8 @@ typedef struct {
 int race_start(const char *root, unsigned course, unsigned transmission);
 /* The race's course packs out of memory (the drive pack stays: every course shares it). */
 void race_stop(void);
+/* The course's collision data out of memory, after the last tick (race_frame needs none of it). */
+void race_free_contact(void);
 /* The attract, live (upstream practice.c): course's cinematic and ranking (1922 ticks), then its V.R. demo (834),
  * from the course's packs and the race's catalogue. race_frame draws it (race_status and race_tick do not apply);
  * race_stop ends it. race_attract_tick: one tick, 1 on, 2 over (the demo's end), 0 rejected. Its phase (3 to 7) and

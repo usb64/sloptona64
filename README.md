@@ -55,6 +55,10 @@ git clone --recursive https://github.com/usb64/sloptona64
 ```
 
 ```bash
+git -C sloptona64/extern/tiny3d apply "$PWD"/sloptona64/patches/tiny3d/*.patch
+```
+
+```bash
 make -C sloptona64/extern/tiny3d
 ```
 

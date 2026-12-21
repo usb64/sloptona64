@@ -1,0 +1,224 @@
+diff --git a/src/t3d/rsp/rsp_tiny3d.S b/src/t3d/rsp/rsp_tiny3d.S
+index 11ee729..10666e5 100644
+--- a/src/t3d/rsp/rsp_tiny3d.S
++++ b/src/t3d/rsp/rsp_tiny3d.S
+@@ -121,6 +121,7 @@
+     RSPQ_DefineCommand T3DCmd_TriSync, 4
+     RSPQ_DefineCommand T3DCmd_TriDraw_Strip, 8
+     RSPQ_DefineCommand T3DCmd_TriDraw_Seq, 8
++    RSPQ_DefineCommand T3DCmd_RdpSend, 8
+   RSPQ_EndOverlayHeader
+ 
+   RSPQ_BeginSavedState
+@@ -133,22 +134,22 @@
+     MATRIX_MV: .ds.b 64
+     .align 3
+     MATRIX_NORMAL: .ds.b 24
++    .align 3
++    NORM_SCALE_W: .half 65535, 65535, 65535, 0
+     .align 1
+     VERT_CONSTS: .half -32768, -32768, 0, -32768, -32513, 32767, 0, 0
+     .align 4
+     NORMAL_MASK_SHIFT: .half 63488, 2016, 31, 0, 1, 32, 2048, 0
+     .align 3
+     CLIPPING_PLANES: .byte 1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 0, 1, 1, 0, 0, -1, 0, 1, 0, -1
+-    .align 3
+-    SCREEN_SCALE: .half 0, 0, 0, 0, 0, 0, 0, 0
+-    .align 1
+-    SCREEN_OFFSET: .half 0, 0, 16383, -32513
+     .align 1
+     RDPQ_TRI_BUFF_OFFSET: .half 0
+     .align 1
+     SCREEN_UVGEN_SCALE: .half 0
+     .align 3
+-    NORM_SCALE_W: .half 65535, 65535, 65535, 0
++    SCREEN_SCALE: .half 0, 0, 0, 0, 0, 0, 0, 0
++    .align 1
++    SCREEN_OFFSET: .half 0, 0, 16383, -32513
+     .align 1
+     CLIP_RA: .half 0
+     .align 1
+@@ -815,6 +816,28 @@ T3DCmd_Patch:
+   sw $a2, 4($s4)                                     ## L:1185 |      4 | store(opcode1, dmemAddr, 4);
+   j DMAOut                                           ## L:1187 |      5 | DMAOut(size, rdramAddr, dmemAddr); ## Args: $t0, $s0, $s4
+   addiu $t0, $zero, 7                                ## L:1180 |     *7 | u16<$t0> size = 8 - 1;
++## By hand (not in rsp_tiny3d.rspl). $a0 low half: size - 1 in bytes (at most the clip buffers' 508), $a1: RDRAM address
++## of the RDP commands that follow this command in the queue. They are appended to the dynamic buffer the triangles go
++## to, so that a texture load between two draws needs neither a switch of the RDP's buffer (which waits for the RDP)
++## nor rdpq's overlay; then the queue goes on after them.
++T3DCmd_RdpSend:
++  ori $s4, $zero, %lo(CLIP_BUFFER_TMP)
++  andi $t0, $a0, 65535
++  jal DMAIn                                          ## leaves $s4 (the address is aligned)
++  or $s0, $zero, $a1
++  lhu $t0, %lo(RSPQ_DMEM_BUFFER  -6)($gp)            ## $ra points here: again after a switch, which destroys $t0
++  lw $s0, %lo(RDPQ_CURRENT + 0)
++  lw $a2, %lo(RDPQ_SENTINEL + 0)
++  addu $a0, $s0, $t0
++  sltu $at, $a0, $a2                                 ## the last byte before the sentinel?
++  beq $at, $zero, RDPQ_NextDynamicBuffer
++  addiu $a0, $a0, 1
++  addu $gp, $gp, $t0                                 ## the queue's read position, past the commands
++  addiu $gp, $gp, 1
++  jal DMAOutAsync
++  sw $a0, %lo(RDPQ_CURRENT)($zero)
++  j RDPQ_Triangle_Send_End
++  ori $ra, $zero, %lo(rspq_fetch_buffer)
+ 
+ OVERLAY_CODE_END:
+ 
+diff --git a/src/t3d/rsp/rsp_tiny3d_clipping.S b/src/t3d/rsp/rsp_tiny3d_clipping.S
+index 1c22574..cd663c8 100644
+--- a/src/t3d/rsp/rsp_tiny3d_clipping.S
++++ b/src/t3d/rsp/rsp_tiny3d_clipping.S
+@@ -124,6 +124,7 @@
+     RSPQ_DefineCommand RSPQ_Loop, 4
+     RSPQ_DefineCommand RSPQ_Loop, 4
+     RSPQ_DefineCommand RSPQ_Loop, 4
++    RSPQ_DefineCommand RSPQ_Loop, 4
+   RSPQ_EndOverlayHeader
+ 
+   RSPQ_BeginSavedState
+@@ -136,22 +137,22 @@
+     MATRIX_MV: .ds.b 64
+     .align 3
+     MATRIX_NORMAL: .ds.b 24
++    .align 3
++    NORM_SCALE_W: .half 65535, 65535, 65535, 0
+     .align 1
+     VERT_CONSTS: .half 32768, 32768, 0, 32768, 33023, 32767, 0, 0
+     .align 4
+     NORMAL_MASK_SHIFT: .half 63488, 2016, 31, 0, 1, 32, 2048, 0
+     .align 3
+     CLIPPING_PLANES: .byte 1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 0, 1, 1, 0, 0, -1, 0, 1, 0, -1
+-    .align 3
+-    SCREEN_SCALE: .half 0, 0, 0, 0, 0, 0, 0, 0
+-    .align 1
+-    SCREEN_OFFSET: .half 0, 0, 16383, 33023
+     .align 1
+     RDPQ_TRI_BUFF_OFFSET: .half 0
+     .align 1
+     SCREEN_UVGEN_SCALE: .half 0
+     .align 3
+-    NORM_SCALE_W: .half 65535, 65535, 65535, 0
++    SCREEN_SCALE: .half 0, 0, 0, 0, 0, 0, 0, 0
++    .align 1
++    SCREEN_OFFSET: .half 0, 0, 16383, 33023
+     .align 1
+     CLIP_RA: .half 0
+     .align 1
+diff --git a/src/t3d/rsp/rspq_triangle_rspl.inc b/src/t3d/rsp/rspq_triangle_rspl.inc
+index 2cc46ae..2a56d11 100644
+--- a/src/t3d/rsp/rspq_triangle_rspl.inc
++++ b/src/t3d/rsp/rspq_triangle_rspl.inc
+@@ -338,21 +338,24 @@ RDPQ_Triangle_Send_Async:
+   j LABEL_RDPQ_Triangle_Send_Async_0005              ## L:481  |      7 | dmaBusy = get_dma_busy();
+   nop                                                ## L:481  |     *9 | dmaBusy = get_dma_busy();
+   LABEL_RDPQ_Triangle_Send_Async_0009:
+-  lw $a0, %lo(RDPQ_DYNAMIC_BUFFERS + 4)              ## L:631  |     10 | rdramCur = load(RDPQ_DYNAMIC_BUFFERS, 4);
+-  sb $t3, 0($t4)                                     ## L:642  |     11 | @Barrier("cb-stash") store(prim_size:u8, color_dmem, 0x00); ## Barrier: 0x2
+-  lw $t1, %lo(RDPQ_DYNAMIC_BUFFERS + 0)              ## L:632  |     12 | u32<$t1> otherBuff = load(RDPQ_DYNAMIC_BUFFERS, 0);
+-  sw $a0, %lo(0 + RDPQ_DYNAMIC_BUFFERS)($zero)       ## L:633  |     13 | store(rdramCur, RDPQ_DYNAMIC_BUFFERS, 0);
+-  lui $at, 0x01                                      ## L:644  |     14 | rdramSentinel = rdramCur + 65536;
+-  sw $t1, %lo(4 + RDPQ_DYNAMIC_BUFFERS)($zero)       ## L:634  |     15 | store(otherBuff, RDPQ_DYNAMIC_BUFFERS, 4);
+-  or $a3, $zero, $ra                                 ## L:630  |     16 | u32<$a3> savedRA = RA;
+-  or $a1, $zero, $a0                                 ## L:645  |     17 | u32<$a1> rdramCurCopy = rdramCur;
+-  jal RSPQCmd_RdpSetBuffer                           ## L:646  |     18 | RSPQCmd_RdpSetBuffer(rdramCur, rdramCurCopy, rdramSentinel); ## Args: $a0, $a1, $a2
+-  addu $a2, $a0, $at                                 ## L:644  |    *20 | rdramSentinel = rdramCur + 65536;
+-  or $ra, $zero, $a3                                 ## L:654  |     21 | RA = savedRA;
+-  lbu $t3, 0($t4)                                    ## L:652  |     22 | @Barrier("cb-stash") prim_size:u8 = load(color_dmem, 0x00); ## Barrier: 0x2
+-  mtc0 $a0, COP0_DMA_RAMADDR                         ## L:651  |     23 | @Barrier("tri-out") set_dma_addr_rdram(rdramCur); ## Barrier: 0x1
+-  j LABEL_RDPQ_Triangle_Send_Async_000A              ## L:654  |     24 | RA = savedRA;
+-  addu $a0, $a0, $t3                                 ## L:653  |    *26 | rdramCur += prim_size;
++  or $a3, $zero, $ra                                 ## L:630  | u32<$a3> savedRA = RA;
++  jal RDPQ_NextDynamicBuffer                         ## (by hand: the switch as a function of its own, shared with T3DCmd_RdpSend)
++  sb $t3, 0($t4)                                     ## L:642  | @Barrier("cb-stash") store(prim_size:u8, color_dmem, 0x00);
++  or $ra, $zero, $a3                                 ## L:654  | RA = savedRA;
++  lbu $t3, 0($t4)                                    ## L:652  | @Barrier("cb-stash") prim_size:u8 = load(color_dmem, 0x00);
++  mtc0 $a0, COP0_DMA_RAMADDR                         ## L:651  | @Barrier("tri-out") set_dma_addr_rdram(rdramCur);
++  j LABEL_RDPQ_Triangle_Send_Async_000A
++  addu $a0, $a0, $t3                                 ## L:653  | rdramCur += prim_size;
++## Points the RDP at the other dynamic buffer: its start in $a0 (and RDPQ_CURRENT). Destroys $a1, $a2, $t0-$t3.
++RDPQ_NextDynamicBuffer:
++  lw $a0, %lo(RDPQ_DYNAMIC_BUFFERS + 4)              ## L:631  | rdramCur = load(RDPQ_DYNAMIC_BUFFERS, 4);
++  lw $t1, %lo(RDPQ_DYNAMIC_BUFFERS + 0)              ## L:632  | u32<$t1> otherBuff = load(RDPQ_DYNAMIC_BUFFERS, 0);
++  lui $at, 0x01                                      ## L:644  | rdramSentinel = rdramCur + 65536;
++  sw $a0, %lo(0 + RDPQ_DYNAMIC_BUFFERS)($zero)       ## L:633  | store(rdramCur, RDPQ_DYNAMIC_BUFFERS, 0);
++  sw $t1, %lo(4 + RDPQ_DYNAMIC_BUFFERS)($zero)       ## L:634  | store(otherBuff, RDPQ_DYNAMIC_BUFFERS, 4);
++  or $a1, $zero, $a0                                 ## L:645  | u32<$a1> rdramCurCopy = rdramCur;
++  j RSPQCmd_RdpSetBuffer                             ## L:646  | Args: $a0, $a1, $a2
++  addu $a2, $a0, $at                                 ## L:644  | rdramSentinel = rdramCur + 65536;
+ RDPQ_Triangle_Send_End:
+   ## hot-path cycles: 11
+   LABEL_RDPQ_Triangle_Send_End_000B:
+diff --git a/src/t3d/t3d.c b/src/t3d/t3d.c
+index 9ada7e1..ba2b46a 100644
+--- a/src/t3d/t3d.c
++++ b/src/t3d/t3d.c
+@@ -33,6 +33,9 @@ static_assert(RSP_T3D_BSS_CLIP_BUFFER_TMP + 2 * 176 <= RSP_T3D_BSS_CLIP_BUFFER_R
+ 
+ // @TODO: this could be handled to allow either alignment, but it is simpler to force this for now
+ 
++static_assert(RSP_T3D_BSS_TEMP_STATE_MEM_END - RSP_T3D_BSS_CLIP_BUFFER_TMP >= T3D_RDP_SEND_MAX * 4, "t3d_rdp_send: buffer too small");
++static_assert(RSP_T3D_CODE_RDPQ_NextDynamicBuffer < RSP_T3D_CODE_CLIPPING_CODE_TARGET, "Triangle functions must come before the clipping code!");
++
+ // the cull-flip patches sit inside the triangle code, which must never be swapped out by the clipping overlay
+ static_assert(RSP_T3D_CODE_TAG_CullFlipA < RSP_T3D_CODE_CLIPPING_CODE_TARGET, "Cull-Flip-A must come before the clipping code!");
+ static_assert(RSP_T3D_CODE_TAG_CullFlipB < RSP_T3D_CODE_CLIPPING_CODE_TARGET, "Cull-Flip-B must come before the clipping code!");
+@@ -523,6 +526,24 @@ void t3d_quad_draw_unindexed(uint32_t baseIndex, uint32_t quadCount) {
+   t3d_tri_draw_sequence(baseIndex, quadCount, true);
+ }
+ 
++void t3d_rdp_send(const uint32_t *cmds, uint32_t count)
++{
++  assertf(count > 0 && count <= T3D_RDP_SEND_MAX && count % 2 == 0, "t3d_rdp_send: bad count %lu", count);
++  __rdpq_autosync_use(AUTOSYNC_PIPE | AUTOSYNC_TILES | AUTOSYNC_TMEM(0));
++  if(rspq_block)__rdpq_block_reserve(RDPQ_WRITE_COUNT_UNKNOWN);
++
++  // The RSP fetches the commands with a DMA of their own: on 8 bytes, and in one piece with the command
++  if(rspq_cur_pointer + count + 3 > rspq_cur_sentinel)rspq_next_buffer();
++  if((uint32_t)rspq_cur_pointer & 4)rspq_noop();
++
++  rspq_write_t w = rspq_write_begin(T3D_RSP_ID, T3D_CMD_RDP_SEND, count + 2);
++  assertf(((uint32_t)w.first & 7) == 0, "t3d_rdp_send: queue not aligned");
++  rspq_write_arg(&w, count * 4 - 1);
++  rspq_write_arg(&w, PhysicalAddr(w.first + 2));
++  for(uint32_t i=0; i<count; ++i)rspq_write_arg(&w, cmds[i]);
++  rspq_write_end(&w);
++}
++
+ inline static void t3d_tri_draw_strip_generic(int16_t* indexBuff, int count, bool doSync)
+ {
+   uint32_t loadAddr = (uint32_t)PhysicalAddr(indexBuff);
+diff --git a/src/t3d/t3d.h b/src/t3d/t3d.h
+index 49473a3..d6c8656 100644
+--- a/src/t3d/t3d.h
++++ b/src/t3d/t3d.h
+@@ -37,7 +37,7 @@ enum T3DCmd {
+   T3D_CMD_TRI_SYNC     = 0xA,
+   T3D_CMD_TRI_STRIP    = 0xB,
+   T3D_CMD_TRI_SEQ      = 0xC,
+-  //                   = 0xD,
++  T3D_CMD_RDP_SEND     = 0xD,
+   //                   = 0xE,
+   //                   = 0xF,
+ };
+@@ -425,6 +425,18 @@ inline static void t3d_tri_sync() {
+   rspq_write(T3D_RSP_ID, T3D_CMD_TRI_SYNC, 0);
+ }
+ 
++/**
++ * Sends RDP commands (e.g. a texture load) in line with the triangles, through tiny3d's own overlay.
++ * In a recorded block, rdpq's functions put such commands into the block's static buffer, and each switch between
++ * that and the triangles' buffer waits until the RDP has caught up; SET_TEXTURE_IMAGE also needs rdpq's overlay.
++ * The commands go to the RDP as they are: the caller puts in the syncs they need, and rdpq does not know of them.
++ *
++ * @param cmds commands (copied into the queue or the block)
++ * @param count their 32-bit words, an even number, at most T3D_RDP_SEND_MAX
++ */
++void t3d_rdp_send(const uint32_t *cmds, uint32_t count);
++#define T3D_RDP_SEND_MAX (RSPQ_MAX_COMMAND_SIZE - 2)
++
+ /**
+  * Directly loads a matrix, overwriting the current stack position.
+  *

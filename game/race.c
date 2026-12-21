@@ -330,6 +330,10 @@ void race_stop(void) {
     attract = 0;
 }
 
+/* The course's collision data (up to 600 KiB) out of memory, once no more ticks are to run: room for the results' art
+ * and the scenery behind it. race_stop still ends the race. */
+void race_free_contact(void) { nm_contact_unload(&contact); }
+
 /* The time trial (race_set_solo): read by upstream's step (patch 0010). */
 uint8_t nm_race_solo;
 void race_set_solo(int on) { nm_race_solo = on != 0; }
@@ -891,6 +895,32 @@ static unsigned light_pools(const float view[12]) {
     return n;
 }
 
+/* The scenery cells of the view about a second on (NULL: not known), for the renderer to read before they are drawn: the
+ * follow camera's own choice (nm_scenery_select) for the car moved and turned as the course's first driving line is over
+ * its next AHEAD_ROWS rows (one a road profile, about 8 units; a car covers some 80 a second at speed). */
+static const uint32_t *cells_ahead(void) {
+    enum { AHEAD_ROWS = 12 };
+    static uint32_t bitmaps[16];
+    const nm_path_pack_t *line = &paths[0];
+    const nm_player_t *car = &race.cars[0].car;
+    const unsigned at = (uint16_t)car->phase[0];
+    if (!line->rows || at >= line->count) return NULL;
+    const unsigned to = (at + AHEAD_ROWS) % line->count;
+    const nm_path_row_t *a = &line->rows[at], *b = &line->rows[to];   /* the rows go on past the last: [1] is there */
+    const float turn = atan2f(b[0].xyz[0] - b[1].xyz[0], b[1].xyz[2] - b[0].xyz[2]) -
+                       atan2f(a[0].xyz[0] - a[1].xyz[0], a[1].xyz[2] - a[0].xyz[2]);
+    const int16_t heading = (int16_t)(presentation.heading + (int)(turn * (32768.0f / (float)M_PI)));
+    float from[2];
+    uint16_t cell;
+    nm_scenery_cells_t cells;
+    if (!nm_follow_scenery_origin(math, car, heading, from, &cell)) return NULL;
+    from[0] += b->xyz[0] - a->xyz[0]; from[1] += b->xyz[2] - a->xyz[2];
+    if (!nm_contact_scenery_cell(from[0], from[1], &cell) ||
+        !nm_scenery_select(&scenery, math, cell, to, from[0], from[1], heading, &cells) ||
+        !nm_scenery_bitmaps(&cells, bitmaps)) return NULL;
+    return bitmaps;
+}
+
 void race_frame(render_frame_t *f, const uint16_t *catalog, unsigned catalog_count, render_object_t *objects,
                 unsigned room) {
     memcpy(f->view, presentation.view, sizeof f->view);
@@ -908,7 +938,7 @@ void race_frame(render_frame_t *f, const uint16_t *catalog, unsigned catalog_cou
         if (!nm_scenery_bitmaps(&presentation.cells, attract_cells)) memset(attract_cells, 0, sizeof attract_cells);
         f->cells = attract_cells;
     } else f->cells = race.shared.visible_cells;
-    f->near_cells = f->cells + 8;   /* the near words follow the draw words (visibility.h nm_scenery_bitmaps) */
+    f->ahead_cells = attract ? NULL : cells_ahead();
     f->sky_heading5 = (uint16_t)presentation.heading >> 5;
     f->sky_scroll = presentation.sky_scroll & 1023;
     /* The speed's phase (reflection.h u_offset) moves the export's first texture coordinate, the heading's offset

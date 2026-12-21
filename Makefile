@@ -3,8 +3,8 @@
 #   make             the self-test ROM (ROM-free; see README.md)
 #   make check       build it and run it in ares (tools/run-ares.sh)
 #
-# Needs N64_INST (libdragon preview toolchain and library) and tiny3d built
-# in extern/tiny3d (make -C extern/tiny3d). See docs/building.md.
+# Needs N64_INST (libdragon preview toolchain and library) and tiny3d patched
+# (patches/tiny3d) and built in extern/tiny3d. See docs/building.md.
 
 BUILD_DIR = build
 include $(N64_INST)/include/n64.mk

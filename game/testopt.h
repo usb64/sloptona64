@@ -10,6 +10,7 @@
  *   no_sky=1, no_zbuf=1, no_hud=1, no_textures=1, no_scenery=1, no_objects=1, half_screen=1
  *              the report's toggles, at boot
  *   one_texture=N  no texels loaded after the first: 1 everywhere, 2 the scenery only, 3 the objects only
+ *   rdpq_loads=1   the batches' textures and palettes loaded by rdpq's commands in the blocks (before plan row 71)
  *   coast=N    the opponents' steps (race_set_coasting): 0 the arcade's, every car every tick; 1 as built (far cars
  *              coast 3 ticks in 4; the default); 2 also the near tier (from 6 profiles ahead, 3 behind: 1 tick in 2)
  *   small_tex=1 the scenery's 64-wide textures halved across at load (plan row 47: no gain on the console)

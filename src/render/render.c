@@ -15,15 +15,16 @@
 #include <libdragon.h>
 #include "render.h"
 #include <t3d/t3d.h>
+#ifndef T3D_RDP_SEND_MAX
+#error "extern/tiny3d lacks patches/tiny3d/0001-rdp-send.patch (docs/building.md)"
+#endif
 #include <string.h>
 #include <math.h>
 #include <malloc.h>
 #include <rdpq_constants.h>
 #include <rspq_constants.h>
 
-/* tex: the scenery's materials have their texture load recorded once (render_course), run from each
- * batch that needs it; NULL: loaded with rdpq_tex_upload where used. */
-typedef struct { uint16_t w, h, flags; const uint8_t *ramps, *texels; rspq_block_t *tex; uint8_t sx_shift, sy_shift; } mat_rec_t;
+typedef struct { uint16_t w, h, flags; const uint8_t *ramps, *texels; uint8_t sx_shift, sy_shift; } mat_rec_t;
 /* A batch (convert_cells.py, SCNA): `tris` counts its quads, `far` those drawn when its chunk is far away (its
  * larger faces come first). */
 typedef struct { uint8_t kind, luma; uint16_t material, verts, tris; uint32_t vert_off; uint16_t far, flags; } batch_rec_t;
@@ -84,27 +85,23 @@ static float bef(const uint8_t *p) { uint32_t v = be32(p); float f; memcpy(&f, &
 /* A material record of a table, its ramps and texels in `data`. */
 static mat_rec_t mat_read(const uint8_t *table, const uint8_t *data, uint32_t i) {
     const uint8_t *p = table + i * 16;
-    return (mat_rec_t){ be16(p), be16(p + 2), be16(p + 4), data + be32(p + 8), data + be32(p + 12), NULL, p[6], p[7] };
+    return (mat_rec_t){ be16(p), be16(p + 2), be16(p + 4), data + be32(p + 8), data + be32(p + 12), p[6], p[7] };
 }
-static rspq_block_t **tex_blocks;       /* the scenery materials' texture loads */
-static mat_rec_t mat_at(uint32_t i) {
-    mat_rec_t m = mat_read(mat_table, blob, i);
-    if (tex_blocks) m.tex = tex_blocks[i];
-    return m;
-}
+static mat_rec_t mat_at(uint32_t i) { return mat_read(mat_table, blob, i); }
 static batch_rec_t batch_at(uint32_t i) {
     const uint8_t *p = batch_table + i * 16;
     return (batch_rec_t){ p[0], p[1], be16(p + 2), be16(p + 4), be16(p + 6), be32(p + 8), be16(p + 12), be16(p + 14) };
 }
 
-/* The scene file stays open: its vertex section, in cell order after the
- * materials' data, is read a cell at a time (cell_load). */
-static FILE *scene_file;
-static uint32_t scene_blob_at;          /* the blob's offset in the file */
+/* The scene file's vertex section, in cell order after the materials' data, is read a cell at a time (cell_load): the
+ * blob's place in the ROM. */
+static pi_addr_t scene_rom;
 
 static void load_scene(const char *name) {
-    scene_file = fopen(name, "rb");
+    FILE *scene_file = fopen(name, "rb");
     assertf(scene_file, "%s missing", name);
+    scene_rom = dfs_rom_addr(strncmp(name, "rom:/", 5) ? name : name + 5);
+    assertf(scene_rom, "%s: no ROM address", name);
     uint8_t h[20];
     fread(h, 1, 20, scene_file);
     assertf(!memcmp(h, "SCNA", 4), "%s: not a scene file (SCNA: rebuild it)", name);
@@ -122,7 +119,8 @@ static void load_scene(const char *name) {
     assertf(file, "%s: out of memory", name);
     fseek(scene_file, 0, SEEK_SET);
     fread(file, 1, size, scene_file);
-    scene_blob_at = table;
+    fclose(scene_file);
+    scene_rom += table;
     inv_scale = bef(file + 16);
     const uint8_t *cam = file + 20;
     focus[0] = bef(cam + 48); focus[1] = bef(cam + 52); center[0] = bef(cam + 56); center[1] = bef(cam + 60);
@@ -524,6 +522,60 @@ static int heap_fits(uint32_t total, uint32_t largest) {
     return ok;
 }
 
+/* ---- Texture setups (plan row 71) ------------------------------------------ */
+/* A batch's palettes, textures and tiles as raw RDP commands, sent in one tiny3d command (t3d_rdp_send, of
+ * patches/tiny3d) in line with its triangles. Recorded with rdpq's own functions they went to the block's static
+ * buffer, and the RSP waited at each switch between that and the triangles' buffer for the RDP to catch up: the two
+ * took turns instead of working side by side. Each texture's address also went through rdpq's overlay: both programs
+ * and their data swapped twice a load. opt.rdpq_loads: that way still (the benchmark's comparison).
+ * The commands are rdpq's (rdpq_tex.c, rdpq_tlut), its syncs where a resource is in use (autosync). */
+enum { SETUP_WORDS = T3D_RDP_SEND_MAX & ~1 };
+typedef struct { uint32_t w[SETUP_WORDS]; unsigned n; uint8_t tiles, internal, tmem, pipe; } setup_t;
+#define SETUP_INIT { .n = 0, .tiles = 1, .internal = 0, .tmem = 1, .pipe = 1 }   /* in use, by the batch before */
+
+static void setup_send(setup_t *s) { if (s->n) t3d_rdp_send(s->w, s->n); s->n = 0; }
+static void setup_cmd(setup_t *s, uint32_t hi, uint32_t lo) {
+    if (s->n + 2 > SETUP_WORDS) setup_send(s);
+    s->w[s->n++] = hi; s->w[s->n++] = lo;
+}
+static void setup_image(setup_t *s, const void *data, unsigned width) {   /* RGBA16, as every load is made */
+    if (s->pipe) { setup_cmd(s, 0xe7000000, 0); s->pipe = 0; }
+    setup_cmd(s, 0xfd000000 | FMT_RGBA16 << 19 | (width - 1), PhysicalAddr(data));
+}
+static void setup_tile(setup_t *s, unsigned tile, unsigned format, unsigned tmem, unsigned pitch, uint32_t parms) {
+    if (s->tiles || (s->internal && tile == RDPQ_TILE_INTERNAL)) { setup_cmd(s, 0xe8000000, 0); s->tiles = s->internal = 0; }
+    setup_cmd(s, 0xf5000000 | format << 19 | (pitch / 8) << 9 | tmem / 8, tile << 24 | parms);
+}
+static void setup_load(setup_t *s, uint32_t hi, uint32_t lo) {   /* through the internal tile, then in use */
+    if (s->tmem) { setup_cmd(s, 0xe6000000, 0); s->tmem = 0; }
+    setup_cmd(s, hi, lo | RDPQ_TILE_INTERNAL << 24);
+    s->internal = 1;
+}
+#define TILE_NO_MASK (1u << 19 | 1u << 9)   /* clamped: a tile without a mask */
+
+/* n palettes from pals on, into TLUT slots 0..n-1. */
+static void setup_palettes(setup_t *s, const uint16_t *pals, unsigned n) {
+    const unsigned skip = (PhysicalAddr(pals) & 7) / 2;
+    setup_image(s, pals - skip, 256 + 4);
+    setup_tile(s, RDPQ_TILE_INTERNAL, FMT_I4, 0x800, 256 + 8, TILE_NO_MASK);
+    setup_load(s, 0xf0000000 | skip << 14, (skip + n * 16 - 1) << 14);
+}
+/* Tile `tile` for a material's CI4 texture at `tmem`, repeating, with palette `palette`; load: its texels too. */
+static void setup_texture(setup_t *s, unsigned tile, const mat_rec_t *m, unsigned tmem, unsigned palette, int load) {
+    const unsigned pitch = ((m->w / 2) + 7) & ~7, words = pitch / 8;
+    if (load) {
+        setup_image(s, m->texels, m->w / 4);
+        setup_tile(s, RDPQ_TILE_INTERNAL, FMT_RGBA16, tmem, 0, TILE_NO_MASK);
+    }
+    setup_tile(s, tile, FMT_CI4, tmem, pitch, palette << 20 |
+               (uint32_t)((m->flags & MAT_MIRROR_T) != 0) << 18 | (uint32_t)__builtin_ctz(m->h) << 14 |
+               (uint32_t)((m->flags & MAT_HALF_T) != 0) << 10 |
+               (uint32_t)((m->flags & MAT_MIRROR_S) != 0) << 8 | (uint32_t)__builtin_ctz(m->w) << 4 |
+               (uint32_t)((m->flags & MAT_HALF_S) != 0));
+    if (load) setup_load(s, 0xf3000000, (uint32_t)(m->w * m->h / 4 - 1) << 12 | (2048 + words - 1) / words);
+    setup_cmd(s, 0xf2000000, tile << 24 | (uint32_t)(m->w * 4 - 4) << 12 | (uint32_t)(m->h * 4 - 4));
+}
+
 /* TILE0 as rdpq_tex_upload makes it for a CI4 texture at TMEM 0, repeating, with palette `palette`. */
 static void set_render_tile(const mat_rec_t *m, int palette) {
     rdpq_set_tile(TILE0, FMT_CI4, 0, ((m->w / 2) + 7) & ~7, &(rdpq_tileparms_t){
@@ -566,11 +618,13 @@ static void use_material(draw_state_t *st, const mat_rec_t *mp, int modulate, co
         st->material = NULL;
     }
     if (!textured) return;
+    setup_t setup = SETUP_INIT;
     if (!(st->bank && pal >= st->bank && pal < st->bank + 16 * st->bank_n)) {
         int n = (int)(pal_end - pal) / 16;
         if (n > 16) n = 16;
         if (n < 1) n = 1;
-        rdpq_tex_upload_tlut((uint16_t *)pal, 0, n * 16);
+        if (opt.rdpq_loads) rdpq_tex_upload_tlut((uint16_t *)pal, 0, n * 16);
+        else setup_palettes(&setup, pal, (unsigned)n);
 #ifdef RENDER_MEMORY
         ++count_tlut;
 #endif
@@ -580,6 +634,15 @@ static void use_material(draw_state_t *st, const mat_rec_t *mp, int modulate, co
      * masks u and v by the size); its wrap bits only stop the bilinear
      * filter blending across the seam, which the RDP cannot do: here
      * every texture repeats. */
+    if (!opt.rdpq_loads) {
+        const int palette = (int)(pal - st->bank) / 16;
+        const int load = st->material != m.texels && !(ONE_TEX_OBJECTS && one_loaded);
+        if (load || st->palette != palette) setup_texture(&setup, TILE0, &m, 0, (unsigned)palette, load);
+        if (load) { one_loaded = ONE_TEX_OBJECTS; st->material = m.texels; }
+        st->palette = palette;
+        setup_send(&setup);
+        return;
+    }
     const rdpq_texparms_t parms = {
         .palette = (int)(pal - st->bank) / 16,
         .s = { .repeats = REPEAT_INFINITE, .mirror = (m.flags & MAT_MIRROR_S) != 0, .scale_log = (m.flags & MAT_HALF_S) ? 1 : 0 },
@@ -587,23 +650,9 @@ static void use_material(draw_state_t *st, const mat_rec_t *mp, int modulate, co
     };
     if (st->material != m.texels && !(ONE_TEX_OBJECTS && one_loaded)) {
         one_loaded = ONE_TEX_OBJECTS;
-#ifndef RENDER_ONE_TEXTURE
-        if (m.tex) {
-            /* The load as recorded (texture_block), which leaves TILE0 alone: its descriptor here,
-             * before the load. (Before, not after: rdpq loses its place in a recording block's
-             * RDP buffer when a nested block runs straight after a triangle command, and then
-             * allocates a new buffer for each next command.) */
-            set_render_tile(&m, parms.palette);
-            rdpq_set_tile_size(TILE0, 0, 0, m.w, m.h);
-            rspq_block_run(m.tex);
-            st->palette = parms.palette;
-        } else
-#endif
-        {
-            surface_t s = surface_make_linear((void *)m.texels, FMT_CI4, m.w, m.h);
-            rdpq_tex_upload(TILE0, &s, &parms);
-            st->palette = parms.palette;
-        }
+        surface_t s = surface_make_linear((void *)m.texels, FMT_CI4, m.w, m.h);
+        rdpq_tex_upload(TILE0, &s, &parms);
+        st->palette = parms.palette;
 #ifdef RENDER_STATS
         ++render_stat_uploads;
 #endif
@@ -654,7 +703,9 @@ static void use_set(draw_state_t *st, unsigned s, const uint16_t *pals) {
         st->mode = 3;
     }
     st->material = NULL; st->bank = NULL; st->palette = -1;
-    rdpq_tex_upload_tlut((uint16_t *)pals, 0, n * 16);
+    setup_t setup = SETUP_INIT;
+    if (opt.rdpq_loads) rdpq_tex_upload_tlut((uint16_t *)pals, 0, n * 16);
+    else setup_palettes(&setup, pals, n);
     const uint8_t *loaded[7];
     int addr[7], tmem = 0;
     for (unsigned i = 0; i < n; ++i) {
@@ -664,8 +715,12 @@ static void use_set(draw_state_t *st, unsigned s, const uint16_t *pals) {
         for (unsigned j = 0; j < i; ++j) if (loaded[j] == m.texels) at = addr[j];
         if (ONE_TEX_SCENERY && one_loaded) at = 0;   /* no load: whatever TMEM holds */
         loaded[i] = m.texels;
-        if (at < 0) {
-            one_loaded = ONE_TEX_SCENERY;
+        if (at < 0) one_loaded = ONE_TEX_SCENERY;
+        if (!opt.rdpq_loads) {
+            addr[i] = at < 0 ? tmem : at;
+            setup_texture(&setup, TILE0 + i, &m, (unsigned)addr[i], i, at < 0);
+            if (at < 0) tmem += pitch * m.h;
+        } else if (at < 0) {
             addr[i] = tmem;
             tmem += pitch * m.h;
             surface_t surf = surface_make_linear((void *)m.texels, FMT_CI4, m.w, m.h);
@@ -684,11 +739,9 @@ static void use_set(draw_state_t *st, unsigned s, const uint16_t *pals) {
             rdpq_set_tile_size(TILE0 + i, 0, 0, m.w, m.h);
         }
     }
+    setup_send(&setup);
 }
 
-/* A scenery material's texture load, recorded once: its texels into TMEM 0
- * (through TILE1: use_material sets TILE0, the one drawn with). No mode
- * change: alpha compare stays on (render_begin). */
 /* The scenery's 64-texel textures halved along one axis, in place in the scene file at load (plan row 47: half the
  * texture loads, blurrier close up). Each new texel stands for a pair: the palette index whose light level is nearest
  * the pair's mean (a material's 16 indices are levels of one colour ramp: palette()); a cutout's see-through index
@@ -766,15 +819,6 @@ static void halve_textures(uint32_t nmat) {
     }
     free(done);
     free(done_flag);
-}
-
-static rspq_block_t *texture_block(const mat_rec_t *m) {
-    rspq_block_begin();
-    surface_t s = surface_make_linear((void *)m->texels, FMT_CI4, m->w, m->h);
-    rdpq_tex_upload(TILE1, &s, &(rdpq_texparms_t){
-        .s = { .repeats = REPEAT_INFINITE, .mirror = (m->flags & MAT_MIRROR_S) != 0 },
-        .t = { .repeats = REPEAT_INFINITE, .mirror = (m->flags & MAT_MIRROR_T) != 0 } });
-    return rspq_block_end();
 }
 
 /* Static palettes and solid-colour vertices, computed once at load. */
@@ -1866,8 +1910,6 @@ static void pools_init(void) {
 
 static void submit_pools(const render_frame_t *f, const float m[12], const float eye[3], uint32_t slot) {
     const unsigned n = f->pool_count < POOL_MAX ? f->pool_count : POOL_MAX;
-    if (!n) return;
-    pools_init();
     rdpq_mode_push();
     rdpq_mode_begin();
     rdpq_mode_combiner(RDPQ_COMBINER_SHADE);
@@ -2034,6 +2076,28 @@ static rspq_block_t **chunks, **chunks_far;   /* per chunk: all its faces; witho
 static struct chunk_order { float nearest; uint32_t chunk; } *chunk_order;   /* the frame's chunks, nearest first */
 enum { FAR_DISTANCE = 200 };                    /* convert_cells.py's FAR_DISTANCE */
 static rspq_block_t *frame_blocks[RING];
+
+/* A frame's commands go to memory of their own first (one queue per frame in flight), then to the RSP as one call.
+ * libdragon's own queue holds 2 x 512 words: written there, the frame's commands ran no further ahead of the RSP than
+ * that, and the CPU stood in rspq_next_buffer for 12 to 17 ms of every race frame while the RSP drew (plan row 70).
+ * While a queue is open no block may be recorded, no sound mixed and nothing waited for (libdragon asserts). */
+static rspq_queue_t *frame_queue[RING];
+static void queue_open(uint32_t slot) {
+    if (opt.direct) return;
+    if (frame_queue[slot]) rspq_queue_clear(frame_queue[slot]);   /* its frame, RING ago, is drawn: a framebuffer is free */
+    else frame_queue[slot] = rspq_queue_create();
+    rspq_queue_switch(frame_queue[slot]);
+}
+/* What the open queue holds so far to the RSP; more: it stays open. (Closed around rspq_queue_run: run while open,
+ * libdragon 39d0d60 leaves the wrong rdpq state behind.) */
+static void queue_submit(uint32_t slot, int more) {
+    if (!opt.direct) {
+        rspq_queue_switch(NULL);
+        rspq_queue_run(frame_queue[slot]);
+    }
+    rspq_flush();
+    if (more && !opt.direct) rspq_queue_switch(frame_queue[slot]);
+}
 static uint32_t frame_count;
 static unsigned cells_drawn;
 
@@ -2086,7 +2150,7 @@ void render_init(const char *actors) {
     { heap_stats_t h; sys_get_heap_stats(&h); debugf("RENDER actors: heap %d KiB (faces %lu, blob %lu)\n", h.used / 1024,
         (unsigned long)act.nface, (unsigned long)act.vertex_base); }
 #endif
-    viewport = t3d_viewport_create();
+    viewport = t3d_viewport_create_buffered(RING);   /* the RSP reads a frame's matrices after the next is begun */
     /* tiny3d derives the frustum from projection x view whenever either is
      * set, so neither may be all zeros: seed both. */
     t3d_viewport_set_perspective(&viewport, T3D_DEG_TO_RAD(80.0f), 4.0f / 3.0f, RENDER_NEAR, 800.0f);
@@ -2101,7 +2165,9 @@ void render_init(const char *actors) {
  * (their vertices and blocks, as measured on the heap). A cell enters the
  * view a few at a time, so loading one costs a frame a few milliseconds. */
 enum { CELL_BUDGET = 1024 * 1024 };
-static struct cell_cache { uint8_t *verts; uint32_t lo, bytes, last_frame; } cell_cache[256];
+/* last_frame: the frame last drawn in (the RSP and RDP may still read it); wanted: the frame last drawn in or among the
+ * cells ahead. */
+static struct cell_cache { uint8_t *verts; uint32_t lo, bytes, last_frame, wanted; } cell_cache[256];
 static uint32_t cell_bytes, cell_loads;
 
 static void cell_free(unsigned c) {
@@ -2117,21 +2183,23 @@ static void cell_free(unsigned c) {
     cell_bytes -= cc->bytes;
 }
 
-/* The cell drawn longest ago that the RDP has finished with (rdp_frames_done) out of memory: 0 if none can go. */
-static int cell_evict_oldest(uint32_t frame) {
+/* The cell wanted longest ago that the RDP has finished with (rdp_frames_done) out of memory: 0 if none can go.
+ * spare: only one this frame neither draws nor expects ahead. */
+static int cell_evict_oldest(uint32_t frame, int spare) {
     int oldest = -1;
     for (unsigned c = 0; c < 256; ++c)
         if (cell_cache[c].verts && cell_cache[c].last_frame != frame && rdp_done_with(cell_cache[c].last_frame) &&
-            (oldest < 0 || cell_cache[c].last_frame < cell_cache[oldest].last_frame))
+            !(spare && cell_cache[c].wanted == frame) &&
+            (oldest < 0 || cell_cache[c].wanted < cell_cache[oldest].wanted))
             oldest = (int)c;
     if (oldest < 0) return 0;
     cell_free((unsigned)oldest);
     return 1;
 }
 
-/* The least recently drawn cells out until `need` more bytes fit in CELL_BUDGET. */
-static void cells_evict(uint32_t frame, uint32_t need) {
-    while (cell_bytes + need > CELL_BUDGET && cell_evict_oldest(frame)) {}
+/* The least recently wanted cells out until `need` more bytes fit in CELL_BUDGET. */
+static void cells_evict(uint32_t frame, uint32_t need, int spare) {
+    while (cell_bytes + need > CELL_BUDGET && cell_evict_oldest(frame, spare)) {}
 }
 
 /* Room for `total` bytes in pieces of up to `largest` (heap_fits): the instances idle two frames out first, then the
@@ -2142,36 +2210,36 @@ static int heap_room(uint32_t frame, uint32_t total, uint32_t largest) {
     if (heap_fits(total, largest)) return 1;
     strips_free_unused();
     while (!heap_fits(total, largest))
-        if (!cell_evict_oldest(frame)) return 0;
+        if (!cell_evict_oldest(frame, 0)) return 0;
     return 1;
 }
 
-/* Cell c ready to draw in frame `frame`: 0 if it has no chunks or no memory. */
-/* ahead: a load ahead of its need (prefetch_step), only if it fits as things are: nothing evicted for it. */
+/* Cell c ready to draw in frame `frame`: 0 if it has no chunks or no memory. ahead: a load ahead of its need
+ * (prefetch_step), only into spare room: no car's instance and no cell wanted now goes for it. */
 static int cell_load_mode(unsigned c, uint32_t frame, int ahead) {
     struct cell_cache *cc = &cell_cache[c];
     const unsigned first = be16(cell_table + 4 * c), count = be16(cell_table + 4 * c + 2);
     if (!count) return 0;
-    if (cc->verts) { cc->last_frame = frame; return 1; }
+    if (cc->verts) { cc->last_frame = cc->wanted = frame; return 1; }
     const uint8_t *last_chunk = chunk_table + 28 * (first + count - 1);
     const batch_rec_t b0 = batch_at(be16(chunk_table + 28 * first));
     const batch_rec_t b1 = batch_at(be16(last_chunk) + be16(last_chunk + 2) - 1);
     const uint32_t lo = b0.vert_off, bytes = b1.vert_off + b1.verts * 16u - lo;
+    cells_evict(frame, bytes + bytes / 2, ahead);
     if (ahead) {
-        if (cell_bytes + bytes + bytes / 2 > CELL_BUDGET || !heap_fits(bytes + bytes / 2, bytes)) return 0;
-    } else {
-        cells_evict(frame, bytes + bytes / 2);
-        if (!heap_room(frame, bytes + bytes / 2, bytes)) { ++counts.skipped; return 0; }
-    }
-    cc->last_frame = frame;
+        if (cell_bytes + bytes + bytes / 2 > CELL_BUDGET) return 0;
+        while (!heap_fits(bytes + bytes / 2, bytes)) if (!cell_evict_oldest(frame, 1)) return 0;
+    } else if (!heap_room(frame, bytes + bytes / 2, bytes)) { ++counts.skipped; return 0; }
     heap_stats_t h0, h1;
     sys_get_heap_stats(&h0);
     uint8_t *verts = memalign(16, bytes);
-    if (!verts) { ++counts.skipped; return 0; }
-    fseek(scene_file, scene_blob_at + lo, SEEK_SET);
-    fread(verts, 1, bytes, scene_file);
-    if (weather) for (uint32_t i = 0; i + 32 <= bytes; i += 32) { scenery_rgb(verts + i + 16); scenery_rgb(verts + i + 20); }
-    data_cache_hit_writeback(verts, bytes);
+    if (!verts) { if (!ahead) ++counts.skipped; return 0; }
+    cc->last_frame = ahead ? frame - RING : frame;   /* ahead: not drawn yet, so free to go */
+    cc->wanted = frame;
+    /* The ROM is read while the blocks are recorded: they hold the vertices' addresses, not their values. dma_read
+     * leaves the cache alone: the lines out before (16-aligned, x16), nothing reads them until it is done. */
+    data_cache_hit_writeback_invalidate(verts, bytes);
+    dma_read_async(verts, scene_rom + lo, bytes);
     for (unsigned k = first; k < first + count; ++k) {
         const uint8_t *ch = chunk_table + 28 * k;
         chunks[k] = record_cell(be16(ch), be16(ch + 2), verts, lo, 0);
@@ -2180,6 +2248,11 @@ static int cell_load_mode(unsigned c, uint32_t frame, int ahead) {
         for (unsigned i = be16(ch); i < be16(ch) + be16(ch + 2); ++i)
             tris += batch_at(i).tris * 2u;   /* quads (convert_cells.py) */
         chunk_tris[k] = (uint16_t)(tris > 65535 ? 65535 : tris);
+    }
+    dma_wait();
+    if (weather) {
+        for (uint32_t i = 0; i + 32 <= bytes; i += 32) { scenery_rgb(verts + i + 16); scenery_rgb(verts + i + 20); }
+        data_cache_hit_writeback(verts, bytes);
     }
     sys_get_heap_stats(&h1);
     cc->verts = verts; cc->lo = lo;
@@ -2191,18 +2264,26 @@ static int cell_load_mode(unsigned c, uint32_t frame, int ahead) {
 }
 static int cell_load(unsigned c, uint32_t frame) { return cell_load_mode(c, frame, 0); }
 
-/* Scenery read ahead of its need, while render_begin waits (render_set_wait): this frame's cells not yet loaded,
- * then its near cells (the arcade's next ones: render_frame_t.near_cells), one a call, none that would evict. */
-static uint32_t ahead_cells[16];
+/* Scenery read while render_begin waits: this frame's cells not yet loaded (the first 8 words), then those of the view
+ * about a second on (render_frame_t.ahead_cells), one a call. */
+static uint32_t waiting_cells[16];
 static unsigned ahead_loads;
+static void prefetch_plan(const uint32_t *now, const uint32_t *ahead) {
+    memset(waiting_cells, 0, sizeof waiting_cells);
+    if (now) memcpy(waiting_cells, now, 32);
+    if (ahead) memcpy(waiting_cells + 8, ahead, 32);
+    for (unsigned w = 0; w < 16; ++w)
+        for (uint32_t bits = waiting_cells[w]; bits; bits &= bits - 1)
+            cell_cache[(w & 7) * 32 + (unsigned)__builtin_ctz(bits)].wanted = frame_count;
+}
 static int prefetch_step(void) {
-    for (int w = 0; w < 16; ++w)
-        while (ahead_cells[w]) {
-            const int bit = __builtin_ctz(ahead_cells[w]);
-            ahead_cells[w] &= ahead_cells[w] - 1;
-            const unsigned c = (unsigned)((w & 7) * 32 + bit);
+    for (unsigned w = 0; w < 16; ++w)
+        while (waiting_cells[w]) {
+            const unsigned c = (w & 7) * 32 + (unsigned)__builtin_ctz(waiting_cells[w]);
+            waiting_cells[w] &= waiting_cells[w] - 1;
             if (cell_cache[c].verts || !be16(cell_table + 4 * c + 2)) continue;
-            if (cell_load_mode(c, frame_count, 1)) { ++ahead_loads; return 1; }
+            if (cell_load_mode(c, frame_count, 1)) { ahead_loads += w >= 8; return 1; }
+            memset(waiting_cells, 0, sizeof waiting_cells);   /* no room: none this frame */
         }
     return 0;
 }
@@ -2219,9 +2300,6 @@ static void unload_course(void) {
     free(chunk_tris); chunk_tris = NULL;
     free(chunk_order); chunk_order = NULL;
     free_uncached(chunk_mats); chunk_mats = NULL;
-    fclose(scene_file); scene_file = NULL;
-    for (uint32_t i = 0; i < nmat; ++i) if (tex_blocks[i]) rspq_block_free(tex_blocks[i]);
-    free(tex_blocks); tex_blocks = NULL;
     free(place); free(set_place); set_place = NULL; free_uncached(static_palettes); free_uncached(solid_vertices);
     free(file); file = NULL;
     free(sky.file); sky.file = NULL;
@@ -2296,13 +2374,6 @@ void render_course(const char *scene, const char *sky_name) {
             static_palettes[i] = rgb_5551(c, static_palettes[i]);
         }
     if (small_tex) halve_textures(nmat);
-    /* Texture loads first: the chunk blocks run them. */
-    rspq_block_t **texs = calloc(nmat, sizeof *texs);
-    for (uint32_t i = 0; i < nmat; ++i) {
-        const mat_rec_t m = mat_at(i);
-        if (m.flags & MAT_TEXTURED) texs[i] = texture_block(&m);
-    }
-    tex_blocks = texs;
     chunks = calloc(nchunk, sizeof *chunks);
     chunks_far = calloc(nchunk, sizeof *chunks_far);
     chunk_tris = calloc(nchunk, sizeof *chunk_tris);
@@ -2361,18 +2432,56 @@ void render_begin(const render_frame_t *f) {
     counts = (render_counts_t){ 0 };
     const uint64_t p0 = get_ticks();
     const uint16_t reflection[2] = { f->reflection_s, f->reflection_t };
-    /* the cells to read ahead in this frame's waits: its own (unless every cell is named), then its near ones */
-    memset(ahead_cells, 0, sizeof ahead_cells);
-    if (f->cells && !f->frustum_cells && !opt.no_scenery) memcpy(ahead_cells, f->cells, 32);
-    if (f->near_cells && !opt.no_scenery) memcpy(ahead_cells + 8, f->near_cells, 32);
+    if (f->cells && !f->frustum_cells && !opt.no_scenery) prefetch_plan(f->cells, f->ahead_cells);
+    else prefetch_plan(NULL, NULL);
     view_focus = f->fit == 0 ? f->focus : 0.0f;   /* the parts' test: the race's projection */
     view_centre = f->centre_y;
     if (!opt.no_objects) prepare_objects(f->objects, f->object_count, m, eye, frame_count, f->lights, reflection);
-    const uint64_t w0 = get_ticks(), prepared = w0 - p0 - counts.wait_ticks, w0_wait = counts.wait_ticks;
+    const uint64_t s0 = get_ticks(), prepared = s0 - p0 - counts.wait_ticks;
+    /* The scenery to draw, read from the ROM and recorded where it is not in memory. */
+    const uint32_t slot = frame_count % RING;
+    cells_drawn = 0;
+    unsigned ordered = 0;
+    for (int w = 0; w < 8 && f->cells && !opt.no_scenery; ++w) {
+        const uint32_t bits = f->cells[w];
+        for (int bit = 0; bit < 32; ++bit) {
+            const int c = w * 32 + bit;
+            if (!(bits >> bit & 1)) continue;
+            const unsigned first_chunk = be16(cell_table + 4 * c), chunk_count = be16(cell_table + 4 * c + 2);
+            if (f->frustum_cells) {   /* read from the ROM only what this view shows */
+                unsigned k = first_chunk;
+                float unused;
+                while (k < first_chunk + chunk_count && !chunk_visible(chunk_table + 28 * k, m, f->focus, f->centre_y, &unused)) ++k;
+                if (k == first_chunk + chunk_count) continue;
+            }
+            if (!cell_load((unsigned)c, frame_count)) continue;
+            ++cells_drawn;
+            for (unsigned k = first_chunk; k < first_chunk + chunk_count; ++k) {
+                const uint8_t *ch = chunk_table + 28 * k;
+                float nearest;
+                if (!chunk_visible(ch, m, f->focus, f->centre_y, &nearest)) continue;
+                chunk_matrix(&chunk_mats[slot * nchunk + k], k, eye);
+                unsigned at = ordered++;
+                for (; at && chunk_order[at - 1].nearest > nearest; --at) chunk_order[at] = chunk_order[at - 1];
+                chunk_order[at] = (struct chunk_order){ nearest, k };
+                ++counts.chunks; counts.static_tris += chunk_tris[k];
+#ifdef RENDER_STATS
+                for (unsigned i = be16(ch); i < be16(ch) + be16(ch + 2); ++i) {
+                    const batch_rec_t b = batch_at(i);
+                    if (b.kind == KIND_STATIC) { ++render_stat_batches; render_stat_tris += b.tris; }
+                }
+#endif
+            }
+        }
+    }
+    if (f->pool_count) pools_init();
+    prefetch_step();   /* one in every frame, waits or none: spread out, not two or three in the frame that needs them */
+    const uint64_t w0 = get_ticks(), picked = w0 - s0, w0_wait = counts.wait_ticks;
     surface_t *fb;
     if (wait_fn) while (!(fb = display_try_get())) { if (!prefetch_step()) wait_fn(); }   /* the wait put to use */
     else fb = display_get();
     counts.wait_ticks += get_ticks() - w0;
+    queue_open(slot);
     rdpq_attach(fb, display_get_zbuf());
     t3d_frame_start();
     /* tiny3d starts frames with the RDP's antialiasing, which reads the frame
@@ -2436,47 +2545,8 @@ void render_begin(const render_frame_t *f) {
     static uint8_t ambient[4] = { 0xff, 0xff, 0xff, 0xff };
     t3d_light_set_ambient(ambient);
     t3d_light_set_count(0);
-    const uint32_t slot = frame_count % RING;
-    cells_drawn = 0;
     /* The scenery's chunk blocks run directly (one command each), nearest first: the z-buffer then rejects
-     * the hidden pixels of what is behind before they are textured and written. The frame's
-     * 2D overlay goes into a block of its own, run once and freed when the slot
-     * comes round again: recording never waits for the RSP, so the CPU goes on
-     * (to the next gameplay ticks) while the RSP draws. */
-    unsigned ordered = 0;
-    for (int w = 0; w < 8 && f->cells && !opt.no_scenery; ++w) {
-        const uint32_t bits = f->cells[w];
-        for (int bit = 0; bit < 32; ++bit) {
-            const int c = w * 32 + bit;
-            if (!(bits >> bit & 1)) continue;
-            const unsigned first_chunk = be16(cell_table + 4 * c), chunk_count = be16(cell_table + 4 * c + 2);
-            if (f->frustum_cells) {   /* read from the ROM only what this view shows */
-                unsigned k = first_chunk;
-                float unused;
-                while (k < first_chunk + chunk_count && !chunk_visible(chunk_table + 28 * k, m, f->focus, f->centre_y, &unused)) ++k;
-                if (k == first_chunk + chunk_count) continue;
-            }
-            if (!cell_load((unsigned)c, frame_count)) continue;
-            ++cells_drawn;
-            for (unsigned k = first_chunk; k < first_chunk + chunk_count; ++k) {
-                const uint8_t *ch = chunk_table + 28 * k;
-                float nearest;
-                if (!chunk_visible(ch, m, f->focus, f->centre_y, &nearest)) continue;
-                chunk_matrix(&chunk_mats[slot * nchunk + k], k, eye);
-                unsigned at = ordered++;
-                for (; at && chunk_order[at - 1].nearest > nearest; --at) chunk_order[at] = chunk_order[at - 1];
-                chunk_order[at] = (struct chunk_order){ nearest, k };
-                ++counts.chunks; counts.static_tris += chunk_tris[k];
-#ifdef RENDER_STATS
-                for (unsigned i = be16(ch); i < be16(ch) + be16(ch + 2); ++i) {
-                    const batch_rec_t b = batch_at(i);
-                    if (b.kind == KIND_STATIC) { ++render_stat_batches; render_stat_tris += b.tris; }
-                }
-#endif
-            }
-        }
-    }
-    /* Run after all are loaded: a cell loaded this frame is not evicted in it (cells_evict). */
+     * the hidden pixels of what is behind before they are textured and written. */
     for (unsigned i = 0; i < ordered; ++i) {
         const unsigned k = chunk_order[i].chunk;
         t3d_matrix_push(&chunk_mats[slot * nchunk + k]);
@@ -2488,14 +2558,9 @@ void render_begin(const render_frame_t *f) {
         t3d_matrix_pop(1);
     }
     PASS_MARK(2);
+    queue_submit(slot, 1);   /* the RSP starts on it while the rest is written */
     SEGMENT(1);
-    if (frame_blocks[slot]) {
-        const uint64_t w1 = get_ticks();
-        wait_rdp_frame(frame_count - RING);
-        counts.wait_ticks += get_ticks() - w1;
-        rspq_block_free(frame_blocks[slot]);
-        frame_blocks[slot] = NULL;
-    }
+    counts.cpu_ticks[1] += picked;
     /* The objects: per object a matrix and its recorded block, run directly
      * (blocks called from a block being recorded cost rdpq a new buffer each). */
     if (f->pool_count && !opt.no_scenery) submit_pools(f, m, eye, frame_count % POOL_RING);
@@ -2509,6 +2574,16 @@ void render_begin(const render_frame_t *f) {
     SEGMENT(2);
     counts.cpu_ticks[2] += prepared;
     if (view_scale > 0) rdpq_set_scissor(0, 0, 320, 240);   /* the overlay over the whole screen */
+    queue_submit(slot, 0);
+    /* The 2D overlay goes into a block of its own, run once and freed when the slot comes round again: recording
+     * never waits for the RSP. */
+    if (frame_blocks[slot]) {
+        const uint64_t w1 = get_ticks();
+        wait_rdp_frame(frame_count - RING);
+        counts.wait_ticks += get_ticks() - w1;
+        rspq_block_free(frame_blocks[slot]);
+        frame_blocks[slot] = NULL;
+    }
     rspq_block_begin();
 #ifdef RENDER_STATS
     const uint64_t s1 = get_ticks();
@@ -2568,7 +2643,8 @@ void render_set_options(const render_options_t *o) {
      * recorded again as they are next drawn. */
     const int rerecord = o->no_zbuf != opt.no_zbuf || o->point_filter != opt.point_filter ||
                          o->no_textures != opt.no_textures || o->one_texture != opt.one_texture || o->cull != opt.cull ||
-                         o->cull_scenery != opt.cull_scenery || o->tri_list != opt.tri_list;
+                         o->cull_scenery != opt.cull_scenery || o->tri_list != opt.tri_list ||
+                         o->rdpq_loads != opt.rdpq_loads;
     if (o->one_texture != opt.one_texture) one_loaded = 0;
     opt = *o;
     opt_near = o->near > 0 ? o->near : RENDER_NEAR;

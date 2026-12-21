@@ -41,8 +41,8 @@ typedef struct {
                                  * 1: as RENDER_FIT (a 3D picture over a 2D screen fitted to the title-safe area);
                                  * 2: 320/496 across, 240/384 down (the arcade's monitor: the transmission screen) */
     const uint32_t *cells;      /* the draw bitmap of the 256 scenery cells (8 words, cell = word*32+bit) */
-    const uint32_t *near_cells; /* the cells next to come into view (8 words; NULL: none): read ahead in the frame's
-                                 * waits, with its own cells not yet loaded, when they fit without evicting */
+    const uint32_t *ahead_cells; /* the cells of the view about a second on (8 words; NULL: none): read in the frame's
+                                 * waits, after its own not yet loaded, into spare room */
     uint8_t frustum_cells;      /* load only the cells with a chunk in view (the free camera names every cell) */
     uint16_t sky_heading5;      /* the sky's horizontal scroll: heading >> 5 (0..2047) */
     uint16_t sky_scroll;        /* the sky's vertical scroll (0..1023) */
@@ -110,6 +110,10 @@ typedef struct {
     uint8_t no_submit;          /* objects prepared (lit, coloured, their matrices) but not sent to the RSP: what
                                  * sending them costs (the RSP, the RDP, the CPU blocked on a full queue) apart from
                                  * the CPU's own work on them */
+    uint8_t direct;             /* a frame's commands written straight to the RSP's queue, as before plan row 70: the
+                                 * CPU held to the RSP's pace (the benchmark's comparison) */
+    uint8_t rdpq_loads;         /* the batches' palettes and textures loaded by rdpq's commands in the recorded blocks,
+                                 * as before plan row 71 (the benchmark's comparison) */
     uint8_t cull;               /* objects: the faces turned away are not drawn */
     uint8_t cull_scenery;       /* every scenery face culled from behind, two-sided ones too (the benchmark: what
                                  * #24 could save at most; two-sided faces seen from behind go missing) */
@@ -147,7 +151,7 @@ void render_trim(int all);
 unsigned render_cells_drawn(void);
 /* Scenery cells read from the ROM so far, and those in memory now with their bytes. */
 unsigned render_cell_loads(void);
-/* Of those, the ones read ahead of their need in a frame's waits. */
+/* Of those, the ones read ahead of their need (render_frame_t.ahead_cells). */
 unsigned render_ahead_loads(void);
 unsigned render_cells_resident(uint32_t *bytes);
 #endif

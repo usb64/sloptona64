@@ -25,6 +25,23 @@ expects the latter; `patches/upstream/0001-daytona93-reva-sound.patch` adds
 the option `M2_DAYTONA93_REVA_SOUND` that accepts the former (the program
 upstream's native port based its sound work on).
 
+## tiny3d
+
+The renderer sends its texture loads through a command that
+`patches/tiny3d/0001-rdp-send.patch` adds to tiny3d's RSP program (plan row
+71). Apply it once, then build the library:
+
+```bash
+git -C extern/tiny3d apply "$PWD"/patches/tiny3d/*.patch
+```
+
+```bash
+make -C extern/tiny3d
+```
+
+After pulling a change to that patch: `git -C extern/tiny3d checkout .`, then
+both again.
+
 ## Upstream's host build
 
 In `extern/daytona-arcade-recomp` (its `extern/`, `roms/` and `build/` are
