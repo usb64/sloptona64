@@ -68,17 +68,17 @@ static int report_on;
 static int no_hud, toggle_at, report_dirty = 1;
 static render_options_t options;
 /* The 60 fps mode (settings.fps60): the race cut down as far as it goes. The player alone (no AI, no opponents),
- * clear weather, no moving scenery, props or pit crew; the 3D at 80% about the centre in a black frame (64% of the
- * pixels: the RDP sets the race's pace), a flat sky, draw distance 500, the scenery's small faces left out from 80,
- * the cars' back faces culled. The normal game is untouched: every cut is undone after the race. */
+ * clear weather, no moving scenery, props or pit crew; a smaller picture stretched over the whole screen by the video
+ * hardware (plan row 77: the RDP sets the race's pace), a flat sky, draw distance 500, the scenery's small faces left
+ * out from 80, the cars' back faces culled. The normal game is untouched: every cut is undone after the race. */
 static int fps60_on;
+static unsigned fps60_w = 160, fps60_h = 120;
 static void apply_options(void) {
     render_options_t o = options;
     if (fps60_on) {
-        if (!o.view_scale) o.view_scale = 0.8f;
         o.no_sky = 1;
         o.sky_fill = 0x6c9cd8ff;
-        o.far = 500.0f;
+        if (!o.far) o.far = 500.0f;
         o.far_from = 80;
         o.cull = 1;
     }
@@ -209,7 +209,7 @@ static race_input_t read_pad(int *start_latch, int racing, int *pause) {
 /* The finish's GOAL (the arcade's four letters, game/quad3d.c), over the HUD, about the race view's centre. */
 static screen2d_t finish_art;
 static void hud_overlay(void *arg) {
-    hud_draw();
+    hud_draw();   /* the HUD, the GOAL: at the picture's size */
     float poses[4][12];
     if (finish_art.file && race_finish(poses)) {
         const float centre_y = *(const float *)arg;
@@ -219,7 +219,7 @@ static void hud_overlay(void *arg) {
             if (letter) quad3d_draw(&letter->image, poses[part], 248.0f, 512.0f - centre_y, 255);
         }
     }
-    if (freecam.note && TIMER_MICROS(get_ticks() - freecam.note) < 1500000)
+    if (freecam.note && !fps60_on && TIMER_MICROS(get_ticks() - freecam.note) < 1500000)
         attract_layer_text(freecam.on ? "FREE CAMERA ON" : "FREE CAMERA OFF", 16);   /* under the HUD, clear of the car */
 }
 
@@ -377,6 +377,7 @@ static void rigid_apply(render_frame_t *f, const float R[3][3], const float t[3]
         memcpy(M, out, sizeof out);
     }
     f->sky_heading5 = (uint16_t)((f->sky_heading5 + (int)(yaw * 2048.0f / 6.2831853f)) & 2047);
+    f->far_cells = f->cells;    /* the race's own view, as far as ever; the rest near (it lagged: the user, 21 December) */
     f->cells = all_cells;
     f->ahead_cells = NULL;
     f->frustum_cells = 1;
@@ -507,9 +508,10 @@ static void pause_overlay(void *arg) {
     rdpq_set_prim_color(RGBA32(0, 0, 0, 144));
     rdpq_fill_rectangle(0, 0, display_get_width(), display_get_height());
 }
-static uint64_t run_pause(void) {
+static uint64_t run_pause(int course) {
     const uint64_t t0 = get_ticks();
     debugf("GAME paused\n");
+    render_resolution(320, 240);
     game_rumble_stop();
     audio_pause(true);
 #ifdef GAME_PAUSE_TEST
@@ -525,6 +527,7 @@ static uint64_t run_pause(void) {
 #endif
         render_frame_t f = { 0 };
         race_frame(&f, catalog, catalog_count, objects, RENDER_MAX_OBJECTS);
+        if (course == 0 && !freecam.on && testopt("orbit", 1)) intro_orbit(&f);   /* as the race's own frame */
         freecam_apply(&f);
         f.overlay = pause_overlay;
         render_begin(&f);
@@ -605,6 +608,7 @@ static void run_race(int course, int watch, unsigned transmission) {
         fps60_on = fps60;
         apply_options();
     }
+    if (fps60) hud_resolution(fps60_w, fps60_h); else hud_resolution(320, 240);
     race_set_solo(!watch && (settings.time_trial || fps60));   /* the arcade's own run (watch) keeps its field */
     if (!race_start("rom:", course, transmission)) {
         debugf("GAME race start failed\n");
@@ -665,7 +669,7 @@ static void run_race(int course, int watch, unsigned transmission) {
 #endif
         if (pause) {
             pause = 0;
-            const uint64_t paused = run_pause();
+            const uint64_t paused = run_pause(course);
             start += paused; window_start += paused; frame_start += paused;   /* no ticks due for the pause */
             continue;
         }
@@ -801,6 +805,9 @@ static void run_race(int course, int watch, unsigned transmission) {
         overlay_centre = f.centre_y;
         f.overlay_arg = &overlay_centre;
         if (results) { f.overlay = results_overlay; f.overlay_arg = &res; }   /* the HUD is off from the results on */
+        else if (fps60 && report_on) f.overlay = NULL;
+        /* The 60 fps mode's small picture; the results and the report (whose HUD is off: made for the small one) whole. */
+        if (fps60 && !results && !report_on) render_resolution(fps60_w, fps60_h); else render_resolution(320, 240);
 #ifdef GAME_PROFILE
         const uint64_t p2 = get_ticks();
 #endif
@@ -928,15 +935,16 @@ static void run_race(int course, int watch, unsigned transmission) {
             debugf("GAME parts ms: sim %.1f draw %.1f sound %.1f; list %.1f sky %.1f scn %.1f car %.1f HUD %.1f\n",
                    report.sim_ms, report.draw_ms, report.sound_ms, report.list_ms, report.part_ms[0], report.part_ms[1],
                    report.part_ms[2], report.part_ms[3]);
-            debugf("GAME tick %lu: %.1f fps, phase %u, lap %u, rank %u, speed %ld, %u objects, %u cells, %u read "
+            debugf("GAME tick %lu: %.1f fps, phase %u, lap %u, rank %u, speed %ld, %u objects, %u cells, %u tris, %u read "
                    "(%u ahead), %u skipped\n", (unsigned long)s.ticks, fps, s.phase, s.lap, s.rank + 1,
-                   (long)s.speed_index, f.object_count, render_cells_drawn(), render_cell_loads(), render_ahead_loads(),
+                   (long)s.speed_index, f.object_count, render_cells_drawn(), report.static_tris, render_cell_loads(), render_ahead_loads(),
                    sum_skipped);
             window_frames = 0; window_start = get_ticks();
         }
     }
     overlap.on = 0;
     race_stop();
+    render_resolution(320, 240);
     if (fps60) { fps60_on = 0; race_set_world(1); race_set_clock(!testopt("no_anim", 0)); apply_options(); }
     sound_engine_off();
     sound_mute(0);   /* the engine back for the next race */
@@ -1110,14 +1118,14 @@ static const struct { int course, script, accel; uint32_t tick; } bench_stops[] 
 };
 static const char *const bench_stop_names[] = { "Bgrd", "Blap", "Egrd", "E700", "Agrd" };
 #define BENCH_STOPS (sizeof bench_stops / sizeof bench_stops[0])
-static const char *const bench_names[] = { "base", "no objs", "rdpq cmds" };
+static const char *const bench_names[] = { "base", "no objs", "objs last" };
 #define BENCH_OPTS (sizeof bench_names / sizeof bench_names[0])
 static render_options_t bench_option(unsigned i) {
     render_options_t o = { 0 };
     /* Answered on the console (§0, 18 December) and dropped, so the table fits the screen: "no submit" (row 45),
      * "old sky" (row 50), "all anim" (row 51), "tri list" (row 57: the strips 0.1 to 1.1 ms faster). */
     if (i == 1) o.no_objects = 1;                    /* every object: #28 at most */
-    if (i == 2) o.rdpq_loads = 1;                    /* the blocks' RDP commands through rdpq (before plan row 71) */
+    if (i == 2) o.objects_last = 1;                  /* every object after the scenery (before plan row 76) */
     return o;
 }
 static float bench_ms[BENCH_STOPS][BENCH_OPTS][4];   /* frame, RDP, CPU, wait */
@@ -1165,7 +1173,7 @@ enum { BENCH_RACE_TICKS = 2300 };
  * the flakes, the streaks and rain's fog sheets; their colours are made at load). [5] night (plan row 42:
  * its light pools and the music's echo stream; the colours are darkened at load, free a frame). obj: the objects' CPU ms a
  * frame (lighting, colouring, submission; render_counts). */
-static struct { float frame_ms, sim_ms, sound_ms, obj_ms, rdp_ms, wait_ms; unsigned dry, dropped; } bench_race_result[27];
+static struct { float frame_ms, sim_ms, sound_ms, obj_ms, rdp_ms, wait_ms; unsigned dry, dropped; } bench_race_result[28];
 /* [8] every opponent stepped every tick (the arcade's: what patch 0006's coasting saves, never measured on the console);
  * [9] the near tier too (plan row 46). Their sim ms a tick against [0]'s. */
 /* [10] the scenery's 64-wide textures halved across (plan row 47: no gain on the console, so the game keeps them whole). [11] the arcade's
@@ -1173,6 +1181,9 @@ static struct { float frame_ms, sim_ms, sound_ms, obj_ms, rdp_ms, wait_ms; unsig
  * simulation built -Os (plan row 54): answered on the console (12% slower) and the build dropped. */
 /* [13] rain with its fog sheets whole, as before plan row 59 (they now stop about the horizon); [14] rain without fog:
  * answered on the console (the bands save 2.6 ms, the fog still costs 4.9). */
+/* 21 December, second table: [26] the objects all after the scenery (before plan row 76); [27] the free camera turned 60
+ * degrees (row 78); the 60 fps mode's picture is 160x120 (row 77), [20] 192x144 and [22] 256x192 in its place, [23] its
+ * draw distance 300 in place of 500. The notes below on [20], [22], [23] and [26] are the table before's. */
 /* Plan row 61, frame against [0]'s: [15] the opponents a level lower from twice the distance (race_set_lod_scale 2);
  * [16] the scenery's small faces left out from 120 units in place of 200 (far_from); [17] the race without its HUD.
  * [18] the 60 fps mode (apply_options' cuts, the player alone, no props or moving scenery): its frame against 16.7.
@@ -1183,12 +1194,12 @@ static struct { float frame_ms, sim_ms, sound_ms, obj_ms, rdp_ms, wait_ms; unsig
  * the frame's commands straight to the RSP's queue and no ticks in the waits; [25] the first of those alone (plan row
  * 70). [24] less [0] is what rows 68 and 70 give together, [25] less [0] row 70's share. [26] the render modes, textures
  * and palettes set by rdpq's commands in the blocks, as before row 71: less [0], what sending them in line gives. */
-static const char *const bench_race_names[27] = { "race", "no music", "no effects", "no engine", "ULC music", "night",
+static const char *const bench_race_names[28] = { "race", "no music", "no effects", "no engine", "ULC music", "night",
                                                    "snow", "rain", "exact AI", "near AI", "half tex", "tgp math",
                                                    "sim Os", "rain oldfog", "rain nofog", "car lod", "far 120",
-                                                   "no HUD", "60fps", "60 noHUD", "60 s.6", "60 noZ",
-                                                   "60 notex", "car 1tex",
-                                                   "old loop", "no queue", "rdpq cmds" };
+                                                   "no HUD", "60fps", "60 noHUD", "60 192", "60 noZ",
+                                                   "60 256", "60 d300",
+                                                   "old loop", "no queue", "objs last", "freecam" };
 static void bench_race(unsigned slot) {
     const uint32_t race_ticks = BENCH_RACE_TICKS;
     sound_music_enable(slot != 1);   /* every stage with its music: the last one's end switched it off */
@@ -1200,16 +1211,17 @@ static void bench_race(unsigned slot) {
     render_options_t o = options;
     o.rain_fog = slot == 13 ? 1 : slot == 14 ? 2 : 0;
     o.far_from = slot == 16 ? 120 : 0;
-    o.one_texture = slot == 23 ? 3 : 0;
     o.direct = slot == 24 || slot == 25;
-    o.rdpq_loads = slot == 26;
+    o.objects_last = slot == 26;
     render_set_options(&o);
-    fps60_on = slot >= 18 && slot <= 22;
+    fps60_on = slot >= 18 && slot <= 23;
+    const unsigned w = !fps60_on ? 320 : slot == 20 ? 192 : slot == 22 ? 256 : 160, h = w * 3 / 4;
+    render_resolution(w, h);
+    hud_resolution(w, h);
     if (fps60_on) {
         const render_options_t keep = options;
-        options.view_scale = slot == 20 ? 0.6f : 0.0f;   /* apply_options keeps a scale already set */
         options.no_zbuf = slot == 21;
-        options.no_textures = slot == 22;
+        options.far = slot == 23 ? 300.0f : 0.0f;   /* apply_options keeps a distance already set */
         apply_options();
         options = keep;
     }
@@ -1268,6 +1280,7 @@ static void bench_race(unsigned slot) {
         snd += get_ticks() - a0;
         render_frame_t f = { 0 };
         race_frame(&f, catalog, catalog_count, objects, RENDER_MAX_OBJECTS);
+        if (slot == 27) orbit_apply(&f, 1.05f, 0.0f, 0.0f);
         static float overlay_centre;
         overlay_centre = f.centre_y;
         if (slot != 17 && slot != 19) { f.overlay = hud_overlay; f.overlay_arg = &overlay_centre; }
@@ -1346,13 +1359,14 @@ static void run_bench(void) {
     race_stop();
     /* The race stages still open: the rest (the sound split, ULC music, night, textures, snow, the AI tiers, the
      * maths, rain's fog) were answered on the console (§0, 18 December) and are not run. */
-    static const uint8_t bench_race_open[] = { 0, 26, 25, 24, 5, 7, 15, 16, 17, 18, 19, 20, 21, 22, 23 };   /* 5: night's room reverb (19 December) */
+    static const uint8_t bench_race_open[] = { 0, 26, 8, 5, 7, 27, 18, 20, 22, 23, 19, 21 };
     for (unsigned k = 0; k < sizeof bench_race_open; ++k) bench_race(bench_race_open[k]);
     race_set_coasting(0);
     race_set_native_math(1);
     render_set_small_textures(0);
     render_course(NULL, NULL);
     render_set_weather(RENDER_CLEAR);
+    render_resolution(320, 240);
     debugf("BENCH done\n");
     /* The table, for one photo: per option and stop, frame / RDP busy / CPU, in ms. */
     for (;;) {
@@ -1382,8 +1396,8 @@ static void run_bench(void) {
                      b->wait_ms, b->sim_ms, b->obj_ms, b->dropped);
             rdpq_text_print(NULL, 1, 24, y, line); y += 8;
         }
-        static const uint8_t stages[] = { 26, 25, 24, 5, 7, 15, 16, 17, 18, 19, 20, 21, 22, 23 };
-        for (unsigned k = 0; k < sizeof stages; ++k) {   /* rain; row 61's three; the 60 fps mode and its four (row 63) */
+        static const uint8_t stages[] = { 26, 8, 5, 7, 27, 18, 20, 22, 23, 19, 21 };
+        for (unsigned k = 0; k < sizeof stages; ++k) {
             const unsigned w = stages[k];
             const typeof(bench_race_result[0]) *b = &bench_race_result[w];
             if (b->frame_ms < 0) snprintf(line, sizeof line, "%s start failed", bench_race_names[w]);
@@ -1391,7 +1405,7 @@ static void run_bench(void) {
                           b->frame_ms, b->rdp_ms, b->wait_ms, b->obj_ms, b->sound_ms, b->dropped);
             rdpq_text_print(NULL, 1, 24, y, line); y += 8;
         }
-        /* 27 lines: the last baseline at 227 */
+        /* 24 lines (27 fit: the last baseline at 227) */
         render_end();
     }
 }
@@ -1412,6 +1426,7 @@ static void soft_reboot(void) {
     audio_pause(false);
     game_rumble_stop();
     race_stop();
+    render_resolution(320, 240);
     title_unload();
     results_art_free();
     sound_engine_off();
@@ -1449,11 +1464,13 @@ int main(void) {
     options.no_zbuf = (uint8_t)testopt("no_zbuf", 0);
     options.one_texture = (uint8_t)testopt("one_texture", 0);
     options.rdpq_loads = (uint8_t)testopt("rdpq_loads", 0);
+    options.objects_last = (uint8_t)testopt("objects_last", 0);
     options.no_textures = (uint8_t)testopt("no_textures", 0);
     options.no_scenery = (uint8_t)testopt("no_scenery", 0);
     options.no_objects = (uint8_t)testopt("no_objects", 0);
     options.half_screen = (uint8_t)testopt("half_screen", 0);
     options.far_from = (uint16_t)testopt("far_from", 0);   /* the scenery's small faces left out from this far (row 61) */
+    { const int res = testopt("res60", 0); if (res) { fps60_w = (unsigned)res / 1000; fps60_h = (unsigned)res % 1000; } }   /* 160120 */
     race_set_lod_scale(testopt("car_lod", 100) / 100.0f);   /* percent: 200, the opponents a level lower from twice as far */
     fpu_ieee_init();
     joypad_init();

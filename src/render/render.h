@@ -44,6 +44,8 @@ typedef struct {
     const uint32_t *ahead_cells; /* the cells of the view about a second on (8 words; NULL: none): read in the frame's
                                  * waits, after its own not yet loaded, into spare room */
     uint8_t frustum_cells;      /* load only the cells with a chunk in view (the free camera names every cell) */
+    const uint32_t *far_cells;  /* with frustum_cells: the cells drawn out to the full distance, the arcade's own for this
+                                 * place; the others only to RENDER_FREE_FAR (NULL: every cell to the full distance) */
     uint16_t sky_heading5;      /* the sky's horizontal scroll: heading >> 5 (0..2047) */
     uint16_t sky_scroll;        /* the sky's vertical scroll (0..1023) */
     const render_object_t *objects;
@@ -114,17 +116,18 @@ typedef struct {
                                  * CPU held to the RSP's pace (the benchmark's comparison) */
     uint8_t rdpq_loads;         /* the batches' modes, palettes and textures set by rdpq's commands in the recorded blocks,
                                  * as before plan row 71 (the benchmark's comparison) */
+    uint8_t objects_last;       /* every object after the scenery, as before plan row 76 (the benchmark's comparison) */
     uint8_t cull;               /* objects: the faces turned away are not drawn */
     uint8_t cull_scenery;       /* every scenery face culled from behind, two-sided ones too (the benchmark: what
                                  * #24 could save at most; two-sided faces seen from behind go missing) */
     uint8_t guard_band;         /* tiny3d's guard band, 1..15 (0: its default, 2): larger clips fewer triangles */
     float far;                  /* projection far plane and scenery draw distance (0: the default, 800) */
     float near;                 /* near plane (0: the default) */
-    float view_scale;           /* the race's 3D picture scaled about the screen's centre (0: the whole screen), the
-                                 * rest black: fewer pixels filled (the 60 fps mode) */
     uint32_t sky_fill;          /* with no_sky: the fill's colour (RGBA8888; 0: black) */
 } render_options_t;
 void render_set_options(const render_options_t *options);
+/* The picture's size (at most 320x240, the size at the start), stretched over the whole screen: the 60 fps mode. */
+void render_resolution(unsigned width, unsigned height);
 
 /* What the last render_begin drew, and the CPU time it spent waiting (for a
  * free frame buffer, for the RSP to finish a frame in flight). */

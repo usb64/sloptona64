@@ -66,6 +66,10 @@ static const float RACE_LIGHT[3] = { -0.45f, -0.89f, -0.45f };
 /* render_set_options; the counters of render_counts. */
 static render_options_t opt;
 static float opt_near = RENDER_NEAR, opt_far = 800.0f;
+/* The free camera's distance for scenery the arcade does not show from the car's place (plan row 78). */
+#ifndef RENDER_FREE_FAR
+#define RENDER_FREE_FAR 200.0f
+#endif
 static render_counts_t counts;
 static uint16_t *chunk_tris;            /* per chunk: its static batches' triangles */
 
@@ -239,7 +243,6 @@ static uint32_t solid_rgba(const mat_rec_t *m, unsigned luma) {
  * x = 248 + f x / z and y = (384 - centre_y) + 128 - f y / z (raster.cpp
  * upstream); here at screen = o + s * arcade: the race's s = 320/496 with the
  * middle 240 rows kept, or a 2D screen's fit (RENDER_FIT). */
-static float view_scale;   /* opt.view_scale for this frame (render_begin) */
 static void arcade_projection(T3DMat4 *p, float f, float near, float far, int fit) {
     const float s = fit == 1 ? RENDER_FIT : 320.0f / 496.0f, t = fit == 1 ? RENDER_FIT : fit == 2 ? 240.0f / 384.0f : s;
     const float ox = fit == 1 ? RENDER_FIT_X : 0.0f, oy = fit == 1 ? RENDER_FIT_Y : fit == 2 ? 0.0f : -(384.0f * s - 240.0f) * 0.5f;
@@ -252,7 +255,6 @@ static void arcade_projection(T3DMat4 *p, float f, float near, float far, int fi
     p->m[2][2] = (far + near) / (far - near);
     p->m[3][2] = -2.0f * far * near / (far - near);
     p->m[2][3] = 1.0f;
-    if (view_scale > 0) { p->m[0][0] *= view_scale; p->m[2][0] *= view_scale; p->m[1][1] *= view_scale; p->m[2][1] *= view_scale; }
 }
 
 static void arcade_view(T3DMat4 *v, const float *m) {
@@ -1013,6 +1015,7 @@ static struct {
     struct instance **buffers;  /* per mesh, per draw in a frame (instance_get) */
     uint16_t *instances, *drawn;
     uint32_t *last_drawn;       /* per mesh: the frame it was last drawn in */
+    uint8_t *opaque;            /* per mesh: no glass in it */
     uint8_t *split;             /* per mesh: 0 not yet known, 1 drawn whole, 2 in parts (record_parts) */
     uint16_t **strips;          /* per mesh with instances: its batches as triangle strips (mesh_strips), or NULL */
     uint32_t max_objects, max_batches;
@@ -1172,6 +1175,13 @@ static void load_actors(const char *mesh_name) {
     act.drawn = calloc(act.nmesh, 2);
     act.last_drawn = calloc(act.nmesh, 4);
     act.split = calloc(act.nmesh, 1);
+    act.opaque = malloc(act.nmesh);
+    for (uint32_t m = 0; m < act.nmesh; ++m) {
+        const amesh_t mesh = amesh_at(m);
+        act.opaque[m] = 1;
+        for (unsigned bi = 0; bi < mesh.nbatch; ++bi)
+            if (mat_read(act.mats, act.data, abatch_at(mesh.first_batch + bi).material & 0x3fff).flags & MAT_GLASS) act.opaque[m] = 0;
+    }
     act.strips = calloc(act.nmesh, sizeof *act.strips);
     act.max_objects = RENDER_MAX_OBJECTS;
     act.max_batches = 0;
@@ -1618,6 +1628,8 @@ static rspq_block_t *obj_block[RENDER_MAX_OBJECTS];   /* per object: its block (
 static rspq_block_t **obj_parts[RENDER_MAX_OBJECTS];
 static uint8_t obj_nparts[RENDER_MAX_OBJECTS];
 static uint64_t obj_mask[RENDER_MAX_OBJECTS];
+static float obj_depth[RENDER_MAX_OBJECTS];
+static uint8_t obj_opaque[RENDER_MAX_OBJECTS];      /* nothing see-through in it (act.opaque) */
 /* The frame's view for the parts' test (render_begin): the focus and the centre row in the arcade's pixels; 0: no
  * test (the screens fitted otherwise, whose objects are small). */
 static float view_focus, view_centre;
@@ -1710,6 +1722,7 @@ static void prepare_objects(const render_object_t *objects, unsigned count, cons
         const float inv = 1.0f / (float)(1 << mesh.shift);
 
         object_matrix(&mats[k], M, m, eye, inv);
+        obj_depth[k] = M[11]; obj_opaque[k] = act.opaque[mi];
 
         /* The light, the view position and the depth axis in object space. */
         const float *L = objects[k].light >= 1 && objects[k].light <= 2 ? lights[objects[k].light - 1] : Lv;
@@ -1829,26 +1842,29 @@ static void prepare_objects(const render_object_t *objects, unsigned count, cons
     }
 }
 
-static void submit_objects(uint32_t frame) {
-#ifdef RENDER_STATS
-    uint64_t stat_t = get_ticks();
-#endif
-    T3DMat4FP *mats = act.matrices + frame % ACT_RING * act.max_objects;
-    t3d_state_set_depth_offset(RENDER_OBJECT_DEPTH_OFFSET);
+/* front: the objects with nothing see-through, nearest first, drawn before the scenery (plan row 76): what they hide is
+ * then rejected by its depth, neither textured nor written. Then, after the scenery, the rest: windows and shadows are
+ * blended over what is behind them. */
+static void submit_objects(uint32_t frame, int front) {
+    const T3DMat4FP *mats = act.matrices + frame % ACT_RING * act.max_objects;
+    uint16_t order[RENDER_MAX_OBJECTS];
+    unsigned n = 0;
     for (unsigned k = 0; k < obj_count; ++k) {
-        if (obj_parts[k]) {
-            t3d_matrix_push(&mats[k]);
-            for (unsigned bi = 0; bi < obj_nparts[k]; ++bi) if (obj_mask[k] >> bi & 1) rspq_block_run(obj_parts[k][bi]);
-            t3d_matrix_pop(1);
-            continue;
-        }
-        if (!obj_block[k]) continue;
+        if (!(obj_parts[k] || obj_block[k]) || (front && !obj_opaque[k])) continue;
+        unsigned at = n++;
+        if (front) for (; at && obj_depth[order[at - 1]] > obj_depth[k]; --at) order[at] = order[at - 1];
+        order[at] = (uint16_t)k;
+    }
+    t3d_state_set_depth_offset(RENDER_OBJECT_DEPTH_OFFSET);
+    for (unsigned i = 0; i < n; ++i) {
+        const unsigned k = order[i];
         t3d_matrix_push(&mats[k]);
-        rspq_block_run(obj_block[k]);
+        if (obj_parts[k]) { for (unsigned bi = 0; bi < obj_nparts[k]; ++bi) if (obj_mask[k] >> bi & 1) rspq_block_run(obj_parts[k][bi]); }
+        else rspq_block_run(obj_block[k]);
         t3d_matrix_pop(1);
+        obj_parts[k] = NULL; obj_block[k] = NULL;   /* drawn: not again after the scenery */
     }
     t3d_state_set_depth_offset(0);
-    STAT_MARK(2);
 }
 
 /* ---- Light pools (night) --------------------------------------------------- */
@@ -2113,7 +2129,7 @@ static void unload_actors(void) {
     instances_evict(0, 1);
     fclose(act.vertex_file);
     free(act.file); free((void *)act.data); free(act.faces);
-    free(act.buffers); free(act.instances); free(act.drawn); free(act.last_drawn); free(act.split); act.split = NULL;
+    free(act.buffers); free(act.instances); free(act.drawn); free(act.last_drawn); free(act.split); act.split = NULL; free(act.opaque); act.opaque = NULL;
     free(act.strips);
     free_uncached(act.matrices); free(act.lumas);
     if (act.anim_file) fclose(act.anim_file);
@@ -2125,6 +2141,16 @@ static void unload_actors(void) {
 void render_actors(const char *actors) {
     unload_actors();
     if (actors) load_actors(actors);
+}
+
+/* The picture's size from the next frame on, stretched over the whole screen by the video hardware (plan row 77).
+ * Below 320x240 only render_begin's 3D and what scales itself to display_get_width() draw right. */
+void render_resolution(unsigned w, unsigned h) {
+    if (display_get_width() == w && display_get_height() == h) return;
+    resolution_t r = RESOLUTION_320x240;
+    r.width = (int)w; r.height = (int)h;
+    display_change(r, DEPTH_16_BPP, 3, GAMMA_NONE, FILTERS_RESAMPLE);
+    t3d_viewport_set_area(&viewport, 0, 0, (int)w, (int)h);
 }
 
 void render_begin_2d(void) {
@@ -2142,7 +2168,16 @@ void render_begin_2d(void) {
 void render_init(const char *actors) {
     /* The arcade's scenery, cars and sky together need more than 4 MiB. */
     assertf(is_memory_expanded(), "This ROM needs the Expansion Pak (8 MiB of RAM).");
+    /* The three frame buffers in a 1 MB bank of RDRAM after the program's own (plan row 75): each bank keeps one row
+     * open, and beside .bss, the command queues and the RDP's lists the CPU and the RSP closed the row the RDP was
+     * drawing on. (libdragon puts the z-buffer in the last bank.) The room skipped is the heap's again after. */
+    enum { BANK = 1 << 20 };
+    void *volatile at = malloc(64);   /* volatile: GCC removes a malloc that is only freed */
+    const uint32_t gap = BANK - (PhysicalAddr(at) & (BANK - 1));
+    free(at);
+    void *volatile pad = malloc(gap);
     display_init(RESOLUTION_320x240, DEPTH_16_BPP, 3, GAMMA_NONE, FILTERS_RESAMPLE);
+    free(pad);
     rdpq_init();
     t3d_init((T3DInitParams){});
 #ifdef RENDER_MEMORY
@@ -2433,7 +2468,6 @@ void render_begin(const render_frame_t *f) {
     center[1] = f->centre_y;
     arcade_view(&view, m);
     view.m[3][0] = view.m[3][1] = view.m[3][2] = 0.0f;   /* the eye at the origin: positions go eye-relative */
-    view_scale = f->fit == 0 && opt.view_scale > 0 && opt.view_scale < 1 ? opt.view_scale : 0;
     arcade_projection(&proj, f->focus, opt_near, opt_far, f->fit);
     t3d_viewport_set_view_matrix(&viewport, &view);
     t3d_viewport_set_projection_matrix(&viewport, &proj);
@@ -2460,10 +2494,12 @@ void render_begin(const render_frame_t *f) {
             const int c = w * 32 + bit;
             if (!(bits >> bit & 1)) continue;
             const unsigned first_chunk = be16(cell_table + 4 * c), chunk_count = be16(cell_table + 4 * c + 2);
+            const float cell_far = f->far_cells && !(f->far_cells[w] >> bit & 1) ? RENDER_FREE_FAR : INFINITY;
             if (f->frustum_cells) {   /* read from the ROM only what this view shows */
                 unsigned k = first_chunk;
-                float unused;
-                while (k < first_chunk + chunk_count && !chunk_visible(chunk_table + 28 * k, m, f->focus, f->centre_y, &unused)) ++k;
+                float near;
+                while (k < first_chunk + chunk_count &&
+                       (!chunk_visible(chunk_table + 28 * k, m, f->focus, f->centre_y, &near) || near > cell_far)) ++k;
                 if (k == first_chunk + chunk_count) continue;
             }
             if (!cell_load((unsigned)c, frame_count)) continue;
@@ -2471,7 +2507,7 @@ void render_begin(const render_frame_t *f) {
             for (unsigned k = first_chunk; k < first_chunk + chunk_count; ++k) {
                 const uint8_t *ch = chunk_table + 28 * k;
                 float nearest;
-                if (!chunk_visible(ch, m, f->focus, f->centre_y, &nearest)) continue;
+                if (!chunk_visible(ch, m, f->focus, f->centre_y, &nearest) || nearest > cell_far) continue;
                 chunk_matrix(&chunk_mats[slot * nchunk + k], k, eye);
                 unsigned at = ordered++;
                 for (; at && chunk_order[at - 1].nearest > nearest; --at) chunk_order[at] = chunk_order[at - 1];
@@ -2533,14 +2569,6 @@ void render_begin(const render_frame_t *f) {
     if (!opt.no_zbuf) t3d_screen_clear_depth();
     /* The background's copy mode and the fill: t3d_frame_start's mode (perspective, depth) restored after them,
      * not rdpq_set_mode_standard, which drops it (the select's cars were drawn affine). */
-    if (view_scale > 0) {   /* the frame black, the 3D clipped to its window */
-        const int ww = (int)(320 * view_scale), wh = (int)(240 * view_scale);
-        rdpq_mode_push();
-        rdpq_set_mode_fill(RGBA32(0, 0, 0, 255));
-        rdpq_fill_rectangle(0, 0, 320, 240);
-        rdpq_mode_pop();
-        rdpq_set_scissor((320 - ww) / 2, (240 - wh) / 2, (320 + ww) / 2, (240 + wh) / 2);
-    }
     if (f->background) {
         rdpq_mode_push();
         f->background(f->background_arg);
@@ -2561,6 +2589,9 @@ void render_begin(const render_frame_t *f) {
     static uint8_t ambient[4] = { 0xff, 0xff, 0xff, 0xff };
     t3d_light_set_ambient(ambient);
     t3d_light_set_count(0);
+    const int objects = !opt.no_objects && !opt.no_submit;
+    if (objects && !f->pool_count && !opt.objects_last) submit_objects(frame_count, 1);   /* not at night: its light pools are
+                                                                * laid over the ground without a depth test */
     /* The scenery's chunk blocks run directly (one command each), nearest first: the z-buffer then rejects
      * the hidden pixels of what is behind before they are textured and written. */
     for (unsigned i = 0; i < ordered; ++i) {
@@ -2580,8 +2611,8 @@ void render_begin(const render_frame_t *f) {
     /* The objects: per object a matrix and its recorded block, run directly
      * (blocks called from a block being recorded cost rdpq a new buffer each). */
     if (f->pool_count && !opt.no_scenery) submit_pools(f, m, eye, frame_count % POOL_RING);
-    if (!opt.no_objects && !opt.no_submit) {
-        submit_objects(frame_count);
+    if (objects) {
+        submit_objects(frame_count, 0);
         counts.objects = f->object_count;
     }
     if (weather == RENDER_RAIN && f->cells && f->fit == 0 && !opt.no_scenery) submit_fog(m, eye, frame_count);
@@ -2589,7 +2620,6 @@ void render_begin(const render_frame_t *f) {
     PASS_MARK(3);
     SEGMENT(2);
     counts.cpu_ticks[2] += prepared;
-    if (view_scale > 0) rdpq_set_scissor(0, 0, 320, 240);   /* the overlay over the whole screen */
     queue_submit(slot, 0);
     /* The 2D overlay goes into a block of its own, run once and freed when the slot comes round again: recording
      * never waits for the RSP. */

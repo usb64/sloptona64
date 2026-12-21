@@ -1,17 +1,18 @@
 # Console checklist
 
-## This batch (built from `dev`, 21 December): two ROMs
+## This batch (built from `dev`, 21 December, second pair): two ROMs
 
-They replace the 19 December pair, which had no answers yet: everything asked about those is still below.
+They replace the earlier 21 December pair; what was not answered about it is still below.
 
 | ROM | Built at | What |
 |---|---|---|
-| `sloptona64-bench-usa.z64` | `92360ca` | The benchmark: boots straight into it, about ten minutes, ends on one table (27 lines) |
-| `sloptona64-usa.z64` | `92360ca` | The game: a settings screen at power-on (WEATHER, TIME TRIAL, 60 FPS MODE) |
+| `sloptona64-bench-usa.z64` | `COMMIT` | The benchmark: boots straight into it, about nine minutes, ends on one table (24 lines) |
+| `sloptona64-usa.z64` | `COMMIT` | The game: a settings screen at power-on (WEATHER, TIME TRIAL, 60 FPS MODE) |
 
-## 1. Benchmark: done
-- [x] The photo of 21 December: the race at 32.9 ms, 30 fps (it was 17). The table and what it decides are in
-      docs/performance-plan.md §0.
+## 1. Benchmark: one photo
+- [ ] **One photo of the final table.** The race lines read `fr` (frame ms), `r` (the RDP busy, ms a frame), `w` (the CPU
+      waiting), `o` (objects), `s` (sound), `d` (ticks dropped). The last table had `race` at 32.9 ms (30 fps) and
+      `60fps` at 24.6 (41 fps). What each line is: docs/hardware.md §4.
 
 ## 2. In the game (`sloptona64-usa.z64`)
 - [ ] **Frame rate (new, 21 December).** With the L report open, the fps on each course against what you remember: the
@@ -37,7 +38,10 @@ They replace the 19 December pair, which had no answers yet: everything asked ab
 - [ ] **The report is on L now (19 December)**, no longer Z+START. With the free camera on, L stays its zoom.
 - [ ] **Pit stop wheels (new, 19 December).** In a pit stop the crew takes each wheel off (it disappears from the car)
       and puts the new one on. Does it look right?
-- [ ] **Free camera (faster, 19 December).** It rebuilt the cars' strips over and over; that is fixed. Is it smoother?
+- [ ] **Free camera (faster, 21 December).** It drew all of the course in view, up to eight times the race's triangles;
+      scenery the race would not show now stops at 200 units. Is it smooth, and does anything near go missing?
+- [ ] **Cars against the road (new, 21 December).** Cars are now drawn before the scenery. Say if road or markings ever show
+      through a car or its wheels.
 - [ ] **Night's music in an echoing room (new, 20 December).** In a night race the music now sounds as if played in a
       large room (a reverb, in place of the single echo). Too much, too little, or fine? And the benchmark's `night` line:
       its `fr` against `race`. **The engine 3 dB quieter (18 December):** right now?
@@ -46,9 +50,10 @@ They replace the 19 December pair, which had no answers yet: everything asked ab
 - [ ] **Time trial: no "/40" (18 December)** next to your place on the HUD.
 - [ ] **No engine over the results and GAME OVER (18 December).**
 - [ ] **Snow's Santa voices are gone (18 December):** snow has the normal announcer.
-- [ ] **60 fps mode (new, 19 December).** SETTINGS, `60 FPS MODE ON`: each course with your car alone, the picture
-      smaller in a black frame, a plain sky. With the L report open, its fps on each course; and the benchmark ROM's
-      `60fps` line (its `fr` against 16.7 ms). Does anything else look broken, and is the normal game (mode off) as before?
+- [ ] **60 fps mode, full screen (new, 21 December).** SETTINGS, `60 FPS MODE ON`: the picture now fills the screen,
+      drawn at half the resolution and stretched. Does it feel close to 60, is it too blurry, can you read the HUD? (The
+      L report switches the picture back to full resolution, so its fps is not the mode's.) Is the normal game (mode off)
+      as before?
 - [ ] **Time trial (new, 18 December).** SETTINGS, `TIME TRIAL ON`: each course with your car alone. With the L report open,
       the fps on each course, against a normal race at the same spots. Say if anything looks or sounds wrong (the
       start, the finish, the results).

@@ -110,13 +110,14 @@ typedef struct {
     float ox, oy;           /* its corner from the element's place, arcade pixels */
 } small_t;
 static small_t small[NM_HUD_SPRITE_COUNT];
+static float kx = 1, ky = 1;    /* the picture's size over 320x240 (hud_resolution) */
 
 static const small_t *small_sprite(unsigned sprite) {
     small_t *out = &small[sprite];
     if (out->texels) return out;
     const nm_hud_sprite_t *p = nm_hud_sprites + sprite;
-    const float r = HUD_K / (float)p->scale;
-    const int W = (int)ceilf(p->width * r), H = (int)ceilf(p->height * r);
+    const float rx = HUD_K * kx / (float)p->scale, ry = HUD_K * ky / (float)p->scale;
+    const int W = (int)ceilf(p->width * rx), H = (int)ceilf(p->height * ry);
     uint16_t *const made = malloc_uncached_aligned(64, W * H * 2), *dst = made;
     const surface_t *sheet = &sheets[p->sheet];
     const uint8_t *texels = sheet->buffer;
@@ -126,7 +127,7 @@ static const small_t *small_sprite(unsigned sprite) {
             unsigned rs = 0, gs = 0, bs = 0, n = 0;
             for (int sy = 0; sy < 4; ++sy)
                 for (int sx = 0; sx < 4; ++sx) {
-                    int tx = (int)((x + (sx + 0.5f) / 4) / r), ty = (int)((y + (sy + 0.5f) / 4) / r);
+                    int tx = (int)((x + (sx + 0.5f) / 4) / rx), ty = (int)((y + (sy + 0.5f) / 4) / ry);
                     if (tx >= p->width) tx = p->width - 1;
                     if (ty >= p->height) ty = p->height - 1;
                     const unsigned ux = p->u + tx, uy = p->v + ty;
@@ -142,6 +143,17 @@ static const small_t *small_sprite(unsigned sprite) {
     return out;
 }
 static void small_sprites(void) { for (unsigned i = 0; i < NM_HUD_SPRITE_COUNT; ++i) small_sprite(i); }
+
+/* The HUD for a w x h picture (render_resolution), before hud_race_start: its sprites are made for one size. */
+void hud_resolution(unsigned w, unsigned h) {
+    if (kx == w / 320.0f && ky == h / 240.0f) return;
+    kx = w / 320.0f; ky = h / 240.0f;
+    rspq_wait();    /* the last frame may still draw them */
+    for (unsigned i = 0; i < NM_HUD_SPRITE_COUNT; ++i) {
+        if (small[i].texels) free_uncached(VirtualUncachedAddr(small[i].texels));
+        small[i].texels = 0;
+    }
+}
 
 /* The unturned sprites (nearly all of the HUD, 60 to 80 a frame) as raw RDP commands (plan row 73), four bands of a
  * sprite in one tiny3d command (t3d_rdp_send, of patches/tiny3d): rdpq_tex_upload_sub and
@@ -197,8 +209,8 @@ void hud_draw(void) {
         if (q->turn[0] == 1.0f && q->turn[1] == 0.0f) {
             if (tlut_mode) { rdpq_mode_tlut(TLUT_NONE); tlut_mode = 0; }
             const small_t *sm = small_sprite(q->sprite);
-            sprite_rects(sm, (int)floorf(SAFE_X0 + 0.5f + (q->at[0] + sm->ox - HUD_X0) * HUD_K),
-                             (int)floorf(SAFE_Y0 + 0.5f + (q->at[1] + sm->oy - HUD_Y0) * HUD_K));
+            sprite_rects(sm, (int)floorf((SAFE_X0 + (q->at[0] + sm->ox - HUD_X0) * HUD_K) * kx + 0.5f),
+                             (int)floorf((SAFE_Y0 + (q->at[1] + sm->oy - HUD_Y0) * HUD_K) * ky + 0.5f));
             continue;
         }
         /* Turned sprites (the map's markers, the needle): two triangles from the sheet, point sampled. */
@@ -214,7 +226,7 @@ void hud_draw(void) {
         rdpq_tex_upload_sub(TILE0, &sheets[q->sheet], &parms, p->u, p->v, p->u + p->width, p->v + p->height);
         float v[4][5];
         for (int c = 0; c < 4; ++c) {
-            v[c][0] = SAFE_X0 + (q->xy[c][0] - HUD_X0) * HUD_K; v[c][1] = SAFE_Y0 + (q->xy[c][1] - HUD_Y0) * HUD_K;
+            v[c][0] = (SAFE_X0 + (q->xy[c][0] - HUD_X0) * HUD_K) * kx; v[c][1] = (SAFE_Y0 + (q->xy[c][1] - HUD_Y0) * HUD_K) * ky;
             v[c][2] = q->uv[c][0] * sw; v[c][3] = q->uv[c][1] * sh; v[c][4] = 1.0f;
         }
         rdpq_triangle(&TRIFMT_TEX, v[0], v[1], v[3]);

@@ -35,7 +35,7 @@ them on your machine. Built ROMs hold converted game data: never share them.
 - **Options** (a screen at boot): weather (normal, night with floodlights and
   headlights, snow, rain with its sound and fog), a time trial (your car
   alone on the course, saving the opponents' CPU and drawing) and a 60 fps
-  mode (the race cut down: no opponents, a smaller picture, plain sky, shorter
+  mode (the race cut down: no opponents, half the resolution, plain sky, shorter
   draw distance; being measured on the console).
 - **Extras**: Z+START restarts at the options screen from anywhere; Rumble Pak;
   a free camera (R); a speed report on screen (L) with toggles for measuring

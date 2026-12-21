@@ -6,6 +6,8 @@
 
 /* Load the HUD art (hud/hud.dp, hud/sheet-N.dt under root). */
 int hud_load(const char *root);
+/* The picture's size the HUD is drawn at (render_resolution), before hud_race_start. */
+void hud_resolution(unsigned w, unsigned h);
 /* At the race's start, then after every tick (with the view buttons held). */
 void hud_race_start(const nm_race_scene_t *race, const nm_drive_params_t *math, unsigned course, unsigned manual);
 void hud_race_tick(const nm_race_scene_t *race, uint32_t views_held);

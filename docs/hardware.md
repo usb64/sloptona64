@@ -88,9 +88,9 @@ and ends on one table, three blocks of option by place:
 | CPU ms | building and submitting the frame, its waits left out |
 
 The options: base (the game as it is), no objs (every object left out: what
-simpler cars could save at most), rdpq cmds (the render modes and texture loads
-sent the old way, through rdpq: base should be well under it, plan row 71). Rows answered on the console and dropped:
-`tri list` (the strips, plan row 57, kept), `no submit` (sending the objects is
+simpler cars could save at most), objs last (every object drawn after the
+scenery, as before plan row 76: base should be under it). Rows answered on the console and dropped:
+`rdpq cmds` (row 71, kept), `tri list` (the strips, plan row 57, kept), `no submit` (sending the objects is
 most of their cost: plan §0, 18 December), `old sky` and `all anim` (rows 50 and
 51, kept), and before them `cull all`, `half scr` and `no anim`. Where frame ms is well
 above both RDP and CPU, the RSP is what takes the time, or the processors wait
@@ -105,23 +105,20 @@ with every car instance freed (a failed race start reads `start failed`).
 simulation's time per tick, `o` the objects' CPU time a frame (lighting,
 colouring, submission), `d` the ticks dropped. Then the same race with one
 thing changed, each with `fr`, `r`, `w`, `o`, `s` (the sound's time a
-frame) and `d`, against `race`: `rain` (its streaks, its fog in bands about
-the horizon, its sound); `car lod`, the opponents drawn a level lower from
-twice the distance (plan row 61); `far 120`, the scenery's small faces left out
-from 120 units in place of 200; `no HUD`, the race without its HUD; `night`, the race at night (its music through the
-room reverb: docs/audio.md); `60fps`, the
-60 fps mode (plan row 63: the player alone, the picture at 80%, a flat sky,
-shorter draw distance); and the mode with one more cut each: `60 noHUD`,
-`60 s.6` (the picture at 60%), `60 noZ` (no z-buffer) and `60 notex` (no
-textures; these two measure only, the picture is wrong). Four more show what the
-speed work of 21 December gives: `rdpq cmds` (row 71 undone), `no queue` (row
-70 undone), `old loop` (rows 68 and 70 undone), and `car 1tex` (every car on
-one texture, the picture wrong: the most that fewer texture loads could save,
-row 67). The race stages
-answered on the console (the sound split, ULC music, night, the textures'
-size, snow, the AI tiers, the maths, `-Os`, rain's fog) are no longer run:
-27 lines.
-The benchmark takes about 10 minutes. **One
+frame) and `d`, against `race`: `objs last`, every object drawn after the scenery
+(row 76 undone); `exact AI`, every opponent stepped every tick, as the arcade
+does (the far ones otherwise step fully one tick in 4, row 29); `night` (its
+light, its music through the room reverb: docs/audio.md); `rain` (its streaks,
+its fog, its sound); `freecam`, the free camera turned 60 degrees (row 78);
+`60fps`, the 60 fps mode (rows 63 and 77: the player alone, a 160x120 picture
+stretched over the screen, a flat sky, shorter draw distance); and the mode
+changed in one way each: `60 192` and `60 256` (a 192x144 and a 256x192
+picture), `60 d300` (draw distance 300 in place of 500), `60 noHUD`, `60 noZ`
+(no z-buffer: a measure only, the picture is wrong). The frame buffers' own
+memory bank (row 75) has no line: `base` and `race` against the table of
+21 December (plan §0) show it with row 76, less `objs last`.
+The stages answered on the console before are no longer run: 24 lines.
+The benchmark takes about 9 minutes. **One
 photo of the table** is all it needs.
 
 ## 5. The CPU profile: where the frame's time goes, in one photo
