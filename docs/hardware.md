@@ -100,12 +100,12 @@ Under the table, the race stage: the scripted Beginner race from its start,
 played as the game plays it (ticks on real time, at most 4 a frame, its music,
 effects and engine, and the HUD), 2300 ticks (about 40 s). Each stage starts
 with every car instance freed (a failed race start reads `start failed`).
-`race`: `fr` the average frame, `rdp` the RDP's busy time a frame (0 in ares),
-`wt` the CPU's waits a frame (for a framebuffer, for the RDP), `sim` the
-simulation's time per tick, `obj` the objects' CPU time a frame (lighting,
-colouring, submission), `dr` the ticks dropped. Then the same race with one
-thing changed, each with `fr`, `rdp`, `wt`, `obj`, `snd` (the sound's time a
-frame) and `dr`, against `race`: `rain` (its streaks, its fog in bands about
+`race`: `fr` the average frame, `r` the RDP's busy time a frame (0 in ares),
+`w` the CPU's waits a frame (for a framebuffer, for the RDP), `sim` the
+simulation's time per tick, `o` the objects' CPU time a frame (lighting,
+colouring, submission), `d` the ticks dropped. Then the same race with one
+thing changed, each with `fr`, `r`, `w`, `o`, `s` (the sound's time a
+frame) and `d`, against `race`: `rain` (its streaks, its fog in bands about
 the horizon, its sound); `car lod`, the opponents drawn a level lower from
 twice the distance (plan row 61); `far 120`, the scenery's small faces left out
 from 120 units in place of 200; `no HUD`, the race without its HUD; `night`, the race at night (its music through the

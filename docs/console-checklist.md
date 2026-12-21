@@ -10,8 +10,8 @@ They replace the 19 December pair, which had no answers yet: everything asked ab
 | `sloptona64-usa.z64` | `COMMIT` | The game: a settings screen at power-on (WEATHER, TIME TRIAL, 60 FPS MODE) |
 
 ## 1. Benchmark: one photo
-- [ ] **One photo of the final table.** The race lines read `fr` (frame ms), `rdp` (the RDP busy, ms a frame),
-      `wt` (the CPU waiting on the RDP), `obj`, `snd`, `dr` (ticks dropped).
+- [ ] **One photo of the final table.** The race lines read `fr` (frame ms), `r` (the RDP busy, ms a frame),
+      `w` (the CPU waiting on the RDP), `o` (objects), `s` (sound), `d` (ticks dropped).
 - [ ] **The speed work of 21 December (plan rows 67 to 74).** `race` was 58.6 ms (17 fps) on the last photo. Three
       lines undo one part each: `rdpq cmds` (the graphics chips no longer take turns), `no queue` (the CPU no longer
       waits for the RSP) and `old loop` (that, and the race simulated while the RDP draws). `night` against `race` is
@@ -20,7 +20,7 @@ They replace the 19 December pair, which had no answers yet: everything asked ab
 - [ ] **The 60 fps mode, split (new, 19 December; plan row 63).** `60fps` is the mode as built (40.0 ms on the last
       photo). Four more lines, the mode with one more cut each: `60 noHUD` (no HUD), `60 s.6` (the picture at 60%
       in place of 80%), `60 noZ` (no z-buffer) and `60 notex` (no textures). The last two are measures only (the
-      picture is wrong on purpose). Their `fr` and `rdp` against `60fps`'s say which cut the mode takes next.
+      picture is wrong on purpose). Their `fr` and `r` against `60fps`'s say which cut the mode takes next.
 - [ ] **`far 120` and `no HUD` (fixed).** Their race starts failed on the last photo (zeros); each stage now starts
       with the heap cleared. A line reading `start failed` means it happened again.
 

@@ -512,6 +512,9 @@ static uint64_t run_pause(void) {
     debugf("GAME paused\n");
     game_rumble_stop();
     audio_pause(true);
+#ifdef GAME_PAUSE_TEST
+    attract_layer_load();   /* settings=0 skips the screen that loads PAUSE's characters */
+#endif
     for (;;) {
         game_poll();
         const joypad_buttons_t pressed = joypad_get_buttons_pressed(JOYPAD_PORT_1);
@@ -1373,9 +1376,9 @@ static void run_bench(void) {
                 rdpq_text_print(NULL, 1, 24, y, line); y += 8;
             }
         }   /* 12 lines */
-        {   /* the race stage: frame, sim a tick, objects, sound, dry, dropped */
+        {   /* the race stage: frame, RDP, wait, sim a tick, objects, (sound,) dropped: 47 columns at most, 24 to 306 */
             const typeof(bench_race_result[0]) *b = &bench_race_result[0];
-            snprintf(line, sizeof line, "race fr%.1f rdp%.1f wt%.1f sim%.2f obj%.1f dr%u", b->frame_ms, b->rdp_ms,
+            snprintf(line, sizeof line, "race fr%.1f r%.1f w%.1f sim%.2f o%.1f d%u", b->frame_ms, b->rdp_ms,
                      b->wait_ms, b->sim_ms, b->obj_ms, b->dropped);
             rdpq_text_print(NULL, 1, 24, y, line); y += 8;
         }
@@ -1384,7 +1387,7 @@ static void run_bench(void) {
             const unsigned w = stages[k];
             const typeof(bench_race_result[0]) *b = &bench_race_result[w];
             if (b->frame_ms < 0) snprintf(line, sizeof line, "%s start failed", bench_race_names[w]);
-            else snprintf(line, sizeof line, "%s fr%.1f rdp%.1f wt%.1f obj%.1f snd%.1f dr%u", bench_race_names[w],
+            else snprintf(line, sizeof line, "%s fr%.1f r%.1f w%.1f o%.1f s%.1f d%u", bench_race_names[w],
                           b->frame_ms, b->rdp_ms, b->wait_ms, b->obj_ms, b->sound_ms, b->dropped);
             rdpq_text_print(NULL, 1, 24, y, line); y += 8;
         }

@@ -539,9 +539,10 @@ static int heap_fits(uint32_t total, uint32_t largest) {
 }
 
 /* Memory to spare: the cars' instances need no budget (Beginner's race never had less than 1.3 MB free, and held to
- * one it made 1,300 instances in 2,000 ticks, most of them made before). */
+ * one it made 1,300 instances in 2,000 ticks, most of them made before). At 768 KB the attract was left 288 KB free, and
+ * Beginner made as many instances as at 1 MB. */
 static int heap_roomy(void) {
-    enum { ROOMY = 768 * 1024 };
+    enum { ROOMY = 1024 * 1024 };
     if (heap_known <= ROOMY && frame_count - heap_counted > 8) heap_count();
     return heap_known > ROOMY;
 }
@@ -1483,7 +1484,11 @@ static struct instance *instance_get(unsigned mi, unsigned draw, uint32_t frame)
 #ifdef RENDER_DEBUG_HEAP
         { const struct mallinfo h = mallinfo(); debugf("HEAP inst done free %d\n", h.fordblks); }
 #endif
-        in->bytes = need + strip_bytes;
+        /* Not drawn in parts after all: the room asked for a block a batch goes back. Kept, a mesh's first instance counted
+         * as 17 KB on average for the 5 it takes (Beginner, 1,124 of them). */
+        const uint32_t spare = act.split[mi] == 1 ? ACT_VERT_RING * parts : 0;
+        heap_known += (int)spare;
+        in->bytes = need - spare + strip_bytes;
         act_bytes += in->bytes;
         act.instances[mi] = draw + 1;
         if (idle_fn) idle_fn();
