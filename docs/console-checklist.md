@@ -9,20 +9,9 @@ They replace the 19 December pair, which had no answers yet: everything asked ab
 | `sloptona64-bench-usa.z64` | `92360ca` | The benchmark: boots straight into it, about ten minutes, ends on one table (27 lines) |
 | `sloptona64-usa.z64` | `92360ca` | The game: a settings screen at power-on (WEATHER, TIME TRIAL, 60 FPS MODE) |
 
-## 1. Benchmark: one photo
-- [ ] **One photo of the final table.** The race lines read `fr` (frame ms), `r` (the RDP busy, ms a frame),
-      `w` (the CPU waiting on the RDP), `o` (objects), `s` (sound), `d` (ticks dropped).
-- [ ] **The speed work of 21 December (plan rows 67 to 74).** `race` was 58.6 ms (17 fps) on the last photo. Three
-      lines undo one part each: `rdpq cmds` (the graphics chips no longer take turns), `no queue` (the CPU no longer
-      waits for the RSP) and `old loop` (that, and the race simulated while the RDP draws). `night` against `race` is
-      the echo's cost, now cheaper; `no HUD` what the HUD still costs; `car 1tex` the most that fewer car textures could
-      save (the picture is wrong on purpose).
-- [ ] **The 60 fps mode, split (new, 19 December; plan row 63).** `60fps` is the mode as built (40.0 ms on the last
-      photo). Four more lines, the mode with one more cut each: `60 noHUD` (no HUD), `60 s.6` (the picture at 60%
-      in place of 80%), `60 noZ` (no z-buffer) and `60 notex` (no textures). The last two are measures only (the
-      picture is wrong on purpose). Their `fr` and `r` against `60fps`'s say which cut the mode takes next.
-- [ ] **`far 120` and `no HUD` (fixed).** Their race starts failed on the last photo (zeros); each stage now starts
-      with the heap cleared. A line reading `start failed` means it happened again.
+## 1. Benchmark: done
+- [x] The photo of 21 December: the race at 32.9 ms, 30 fps (it was 17). The table and what it decides are in
+      docs/performance-plan.md §0.
 
 ## 2. In the game (`sloptona64-usa.z64`)
 - [ ] **Frame rate (new, 21 December).** With the L report open, the fps on each course against what you remember: the
