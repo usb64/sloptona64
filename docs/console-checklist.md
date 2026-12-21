@@ -6,8 +6,8 @@ They replace the earlier 21 December pair; what was not answered about it is sti
 
 | ROM | Built at | What |
 |---|---|---|
-| `sloptona64-bench-usa.z64` | `COMMIT` | The benchmark: boots straight into it, about nine minutes, ends on one table (24 lines) |
-| `sloptona64-usa.z64` | `COMMIT` | The game: a settings screen at power-on (WEATHER, TIME TRIAL, 60 FPS MODE) |
+| `sloptona64-bench-usa.z64` | `3f5eb12` | The benchmark: boots straight into it, about nine minutes, ends on one table (24 lines) |
+| `sloptona64-usa.z64` | `3f5eb12` | The game: a settings screen at power-on (WEATHER, TIME TRIAL, 60 FPS MODE) |
 
 ## 1. Benchmark: one photo
 - [ ] **One photo of the final table.** The race lines read `fr` (frame ms), `r` (the RDP busy, ms a frame), `w` (the CPU
