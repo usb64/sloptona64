@@ -6,7 +6,7 @@
  * The sheets are the Dreamcast's twiddled 4-bit textures; they are untwiddled
  * into linear CI4 at load with upstream's own texel function. Each sprite is
  * a texture rectangle drawn from a copy reduced to its size on screen
- * (small_sprite), 1:1 on whole pixels, in the title-safe area (hud_place); turned ones (the map
+ * (small_sprite), 1:1 on whole pixels, in the title-safe area (HUD_K); turned ones (the map
  * markers, the needle) two triangles from the sheet, point sampled, with the
  * palette bank of its sheet. Not yet: the CONDITION panel's translucent
  * background. */
@@ -16,6 +16,7 @@
 #include "hud_game.h"
 #include "hud_scene.h"
 #include "render/ui/hud_draw.h"
+#include <t3d/t3d.h>
 
 static nm_hud_t hud;
 static nm_hud_race_t hud_race;
@@ -61,12 +62,12 @@ int hud_load(const char *root) {
 }
 
 extern uint8_t nm_race_solo;   /* game/race.c: the time trial */
-static const surface_t *small_sprite(unsigned sprite);
+static void small_sprites(void);
 
 void hud_race_start(const nm_race_scene_t *race, const nm_drive_params_t *math, unsigned course, unsigned manual) {
     /* Every reduced sprite now (115 KiB in all), not the first time each shows: building one mid-race cost
      * a frame up to 10 ms (a digit or a message appearing). */
-    if (loaded) for (unsigned i = 0; i < NM_HUD_SPRITE_COUNT; ++i) small_sprite(i);
+    if (loaded) small_sprites();
     memset(&hud_cars, 0, sizeof hud_cars);
     hud_cars.math = math;
     hud_cars.manual = (uint8_t)manual;
@@ -99,31 +100,27 @@ static void hud_sincos(uint16_t angle, float *sine, float *cosine) {
 enum { SAFE_X0 = 16, SAFE_X1 = 304, SAFE_Y0 = 12, SAFE_Y1 = 228, HUD_X0 = 24, HUD_X1 = 487, HUD_Y0 = 8 };
 #define HUD_K ((float)(SAFE_X1 - SAFE_X0) / (HUD_X1 - HUD_X0))
 
-static void hud_place(const nm_hud_quad_t *q, float out[4][2]) {
-    for (int c = 0; c < 4; ++c) {
-        out[c][0] = SAFE_X0 + (q->xy[c][0] - HUD_X0) * HUD_K;
-        out[c][1] = SAFE_Y0 + (q->xy[c][1] - HUD_Y0) * HUD_K;
-    }
-}
-
 /* Each sprite reduced once to the size it is drawn at, by averaging (4x4
  * samples a pixel; opaque where at least half the samples are), as RGBA16:
  * point sampling the arcade's art at 0.645 dropped whole rows and columns of
  * its thin strokes, which a CRT then blurs away. */
-static surface_t small[NM_HUD_SPRITE_COUNT];
+typedef struct {
+    uint32_t texels;        /* physical address, rows of w; 0: not made yet */
+    uint16_t w, h;
+    float ox, oy;           /* its corner from the element's place, arcade pixels */
+} small_t;
+static small_t small[NM_HUD_SPRITE_COUNT];
 
-static const surface_t *small_sprite(unsigned sprite) {
-    surface_t *out = &small[sprite];
-    if (out->buffer) return out;
+static const small_t *small_sprite(unsigned sprite) {
+    small_t *out = &small[sprite];
+    if (out->texels) return out;
     const nm_hud_sprite_t *p = nm_hud_sprites + sprite;
     const float r = HUD_K / (float)p->scale;
     const int W = (int)ceilf(p->width * r), H = (int)ceilf(p->height * r);
-    if (W <= 0 || H <= 0) return NULL;
-    *out = surface_alloc(FMT_RGBA16, W, H);
+    uint16_t *const made = malloc_uncached_aligned(64, W * H * 2), *dst = made;
     const surface_t *sheet = &sheets[p->sheet];
     const uint8_t *texels = sheet->buffer;
     const uint16_t *pal = tlut + NM_HUD_SHEET_BANK(p->sheet) * 16;
-    uint16_t *dst = out->buffer;
     for (int y = 0; y < H; ++y) {
         for (int x = 0; x < W; ++x) {
             unsigned rs = 0, gs = 0, bs = 0, n = 0;
@@ -138,68 +135,90 @@ static const surface_t *small_sprite(unsigned sprite) {
                     if (!(c & 1)) continue;
                     rs += c >> 11 & 31; gs += c >> 6 & 31; bs += c >> 1 & 31; ++n;
                 }
-            dst[y * (out->stride / 2) + x] = n >= 8 ? (uint16_t)((rs / n) << 11 | (gs / n) << 6 | (bs / n) << 1 | 1) : 0;
+            *dst++ = n >= 8 ? (uint16_t)((rs / n) << 11 | (gs / n) << 6 | (bs / n) << 1 | 1) : 0;
         }
     }
-    data_cache_hit_writeback(out->buffer, out->stride * H);
+    *out = (small_t){ PhysicalAddr(made), W, H, p->origin_x / (float)p->scale, p->origin_y / (float)p->scale };
     return out;
+}
+static void small_sprites(void) { for (unsigned i = 0; i < NM_HUD_SPRITE_COUNT; ++i) small_sprite(i); }
+
+/* The unturned sprites (nearly all of the HUD, 60 to 80 a frame) as raw RDP commands (plan row 73), four bands of a
+ * sprite in one tiny3d command (t3d_rdp_send, of patches/tiny3d): rdpq_tex_upload_sub and
+ * rdpq_texture_rectangle_scaled for each cost more than all the rest of the HUD's drawing. */
+enum { BAND_WORDS = 14, SEND_WORDS = T3D_RDP_SEND_MAX / BAND_WORDS * BAND_WORDS };
+static uint32_t words[SEND_WORDS];
+static unsigned word_count;
+static void bands_send(void) { if (word_count) t3d_rdp_send(words, word_count); word_count = 0; }
+/* rdpq does not know what the bands use: its next commands need the syncs. */
+static void bands_done(void) {
+    if (!word_count) return;
+    bands_send();
+    rdpq_sync_pipe(); rdpq_sync_tile(); rdpq_sync_load();
+}
+
+/* A whole sprite with its corner at (x, y), 1:1, in bands of rows that fit TMEM; what lies left of or above the
+ * screen is left out (a rectangle has no negative coordinates), the rest is the scissor's. */
+static void sprite_rects(const small_t *sm, int x, int y) {
+    const unsigned pitch = (sm->w * 2 + 7) & ~7u, rows = 4096 / pitch;
+    const int left = x < 0 ? -x : 0;
+    if (left >= sm->w || x >= 320) return;
+    for (unsigned r = y < 0 ? -y : 0; r < sm->h; r += rows) {
+        const int n = sm->h - r < rows ? sm->h - r : rows, top = y + (int)r;
+        if (top >= 240) return;
+        if (word_count == SEND_WORDS) bands_send();
+        uint32_t *w = words + word_count;
+        word_count += BAND_WORDS;
+        w[0] = 0xe8000000; w[1] = 0;                                                       /* SYNC_TILE */
+        w[2] = 0xe6000000; w[3] = 0;                                                       /* SYNC_LOAD */
+        w[4] = 0xfd000000 | FMT_RGBA16 << 19 | (sm->w - 1); w[5] = sm->texels;             /* SET_TEXTURE_IMAGE */
+        w[6] = 0xf5000000 | FMT_RGBA16 << 19 | (pitch / 8) << 9; w[7] = 1u << 19 | 1u << 9;   /* SET_TILE 0, clamped */
+        w[8] = 0xf4000000 | r << 2; w[9] = (sm->w - 1u) << 14 | (r + n - 1) << 2;          /* LOAD_TILE */
+        w[10] = 0xe4000000 | (uint32_t)(x + sm->w) << 14 | (uint32_t)(top + n) << 2;       /* TEXTURE_RECTANGLE */
+        w[11] = (uint32_t)(x + left) << 14 | (uint32_t)top << 2;
+        w[12] = (uint32_t)left << 21 | r << 5; w[13] = 1u << 26 | 1u << 10;
+    }
 }
 
 void hud_draw(void) {
     if (!loaded) return;
     static nm_hud_quad_t quads[NM_HUD_MAX_QUADS];
-    const unsigned count = nm_hud_quads(&hud, quads, hud_sincos);
+    const unsigned count = nm_hud_place(&hud, quads, hud_sincos, 0);   /* 0: an unturned sprite by its place alone */
     rdpq_set_mode_standard();
-    rdpq_mode_alphacompare(1);
-    rdpq_mode_filter(FILTER_POINT);
-    rdpq_mode_combiner(RDPQ_COMBINER_TEX);
-    int tlut_mode = -1;
+    rdpq_mode_begin();
+        rdpq_mode_alphacompare(1);
+        rdpq_mode_filter(FILTER_POINT);
+        rdpq_mode_combiner(RDPQ_COMBINER_TEX);
+    rdpq_mode_end();
+    int tlut_mode = 0;   /* 1: the sheets' palettes are in */
     for (unsigned i = 0; i < count; ++i) {
         const nm_hud_quad_t *q = &quads[i];
         if (nm_race_solo && q->sprite == NM_HUD_BIG_SLASH) continue;
+        if (q->turn[0] == 1.0f && q->turn[1] == 0.0f) {
+            if (tlut_mode) { rdpq_mode_tlut(TLUT_NONE); tlut_mode = 0; }
+            const small_t *sm = small_sprite(q->sprite);
+            sprite_rects(sm, (int)floorf(SAFE_X0 + 0.5f + (q->at[0] + sm->ox - HUD_X0) * HUD_K),
+                             (int)floorf(SAFE_Y0 + 0.5f + (q->at[1] + sm->oy - HUD_Y0) * HUD_K));
+            continue;
+        }
+        /* Turned sprites (the map's markers, the needle): two triangles from the sheet, point sampled. */
+        bands_done();
+        if (!tlut_mode) {
+            rdpq_mode_tlut(TLUT_RGBA16);
+            rdpq_tex_upload_tlut(tlut, 0, banks * 16 > 256 ? 256 : banks * 16);
+            tlut_mode = 1;
+        }
         const nm_hud_sprite_t *p = nm_hud_sprites + q->sprite;
         const float sw = (float)nm_hud_sheets[q->sheet][0], sh = (float)nm_hud_sheets[q->sheet][1];
-        float xy[4][2];
-        hud_place(q, xy);
-        const surface_t *sm = (q->turn[0] == 1.0f && q->turn[1] == 0.0f) ? small_sprite(q->sprite) : NULL;
-        if (sm) {
-            /* Corners 0 and 3 are opposite (bit 1: width, bit 0: height). The reduced sprite, about 1:1,
-             * in bands of rows that fit TMEM. */
-            if (tlut_mode != 0) { rdpq_mode_tlut(TLUT_NONE); tlut_mode = 0; }
-            float s0 = (q->uv[0][0] * sw - p->u) / p->width * sm->width, t0 = (q->uv[0][1] * sh - p->v) / p->height * sm->height;
-            float s1 = (q->uv[3][0] * sw - p->u) / p->width * sm->width, t1 = (q->uv[3][1] * sh - p->v) / p->height * sm->height;
-            if (fabsf(fabsf(xy[3][0] - xy[0][0]) - fabsf(s1 - s0)) < 1.0f && fabsf(fabsf(xy[3][1] - xy[0][1]) - fabsf(t1 - t0)) < 1.0f) {
-                /* At its own size (all but the stretched panel): whole texels on whole pixels, 1:1. */
-                s0 = roundf(s0); s1 = roundf(s1); t0 = roundf(t0); t1 = roundf(t1);
-                xy[0][0] = roundf(xy[0][0]); xy[0][1] = roundf(xy[0][1]);
-                xy[3][0] = xy[0][0] + copysignf(fabsf(s1 - s0), xy[3][0] - xy[0][0]);
-                xy[3][1] = xy[0][1] + copysignf(fabsf(t1 - t0), xy[3][1] - xy[0][1]);
-            }
-            const unsigned pitch = (sm->width * 2 + 7) & ~7u, rows = 4096 / pitch;
-            for (unsigned r = 0; r < sm->height; r += rows) {
-                const unsigned n = sm->height - r < rows ? sm->height - r : rows;
-                rdpq_tex_upload_sub(TILE0, sm, NULL, 0, r, sm->width, r + n);
-                const float ya = xy[0][1] + (xy[3][1] - xy[0][1]) * r / sm->height;
-                const float yb = xy[0][1] + (xy[3][1] - xy[0][1]) * (r + n) / sm->height;
-                rdpq_texture_rectangle_scaled(TILE0, xy[0][0], ya, xy[3][0], yb,
-                                              s0, t0 + (t1 - t0) * r / sm->height, s1, t0 + (t1 - t0) * (r + n) / sm->height);
-            }
-        } else {
-            /* Turned sprites (the map's markers, the needle): two triangles from the sheet, point sampled. */
-            if (tlut_mode != 1) {
-                rdpq_mode_tlut(TLUT_RGBA16);
-                rdpq_tex_upload_tlut(tlut, 0, banks * 16 > 256 ? 256 : banks * 16);
-                tlut_mode = 1;
-            }
-            rdpq_texparms_t parms = { .palette = (int)NM_HUD_SHEET_BANK(q->sheet) };
-            rdpq_tex_upload_sub(TILE0, &sheets[q->sheet], &parms, p->u, p->v, p->u + p->width, p->v + p->height);
-            float v[4][5];
-            for (int c = 0; c < 4; ++c) {
-                v[c][0] = xy[c][0]; v[c][1] = xy[c][1];
-                v[c][2] = q->uv[c][0] * sw; v[c][3] = q->uv[c][1] * sh; v[c][4] = 1.0f;
-            }
-            rdpq_triangle(&TRIFMT_TEX, v[0], v[1], v[3]);
-            rdpq_triangle(&TRIFMT_TEX, v[0], v[3], v[2]);
+        rdpq_texparms_t parms = { .palette = (int)NM_HUD_SHEET_BANK(q->sheet) };
+        rdpq_tex_upload_sub(TILE0, &sheets[q->sheet], &parms, p->u, p->v, p->u + p->width, p->v + p->height);
+        float v[4][5];
+        for (int c = 0; c < 4; ++c) {
+            v[c][0] = SAFE_X0 + (q->xy[c][0] - HUD_X0) * HUD_K; v[c][1] = SAFE_Y0 + (q->xy[c][1] - HUD_Y0) * HUD_K;
+            v[c][2] = q->uv[c][0] * sw; v[c][3] = q->uv[c][1] * sh; v[c][4] = 1.0f;
         }
+        rdpq_triangle(&TRIFMT_TEX, v[0], v[1], v[3]);
+        rdpq_triangle(&TRIFMT_TEX, v[0], v[3], v[2]);
     }
+    bands_done();
 }

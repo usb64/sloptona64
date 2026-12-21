@@ -53,7 +53,7 @@ anywhere. The report is updated every two seconds:
 | CPU: sim, draw, waiting | per frame: the race simulation, preparing the frame's drawing, waiting for the RCP (a free frame buffer, a frame still being drawn) |
 | CPU: snd (dry D gap G), rep, flip | per frame: music and effects (decoding waits for the RSP too), printing the report, showing the frame. D counts since boot the times the audio buffers were all played before the game refilled them (each one a click). G: the longest wait between two refills in the last two seconds, in ms; past about 160 the buffers (four of 40 ms) run dry |
 | draw: list, sky, scn, car, HUD | the parts of "draw", without their waits: listing the frame's objects, the frame's start and sky, the scenery, the cars (lighting and colouring them), the HUD |
-| RDP: busy, pipe, tmem / clock | the RDP's own counters per frame: busy with commands, its pixel pipeline busy, texture memory busy, out of the time measured. In ares these read 0: only a console has them |
+| RDP: busy, pipe, tmem / clock | the RDP's own counters per frame: `busy` is its work; `pipe` runs from a frame's first command to its last, the time the RDP waits for commands included; texture memory busy; out of the time measured. `pipe` well above `busy`: the RDP is kept waiting (plan row 71). In ares these read 0: only a console has them |
 | RDP passes | the RDP's time per frame in each pass: the sky (and the depth clear), the scenery, the cars, the frame's own block (the HUD), the end (the report) |
 | tris, chunks, objects | scenery triangles and chunks drawn, cars and parts drawn |
 | ticks dropped | game ticks skipped because frames took too long (the race slows down then) |
@@ -79,22 +79,22 @@ straight into the benchmark (no pad needed, about five minutes on a console).
 It stops the race at five places: Beginner's grid and mid-lap (the arcade's
 own run, replayed), Expert's grid and tick 700 (the bridge and its buildings),
 Advanced's grid. At each it draws the same frame 30 times under each option
-and ends on one table, four blocks of option by place:
+and ends on one table, three blocks of option by place:
 
 | block | what |
 |---|---|
 | frame ms | time from one frame to the next |
 | RDP busy ms | the RDP's busy counter (0 in ares, which does not model it) |
 | CPU ms | building and submitting the frame, its waits left out |
-| wait ms | the CPU's waits: for a free framebuffer, or for the RDP to finish a frame it needs back |
 
 The options: base (the game as it is), no objs (every object left out: what
-simpler cars could save at most). Rows answered on the console and dropped:
+simpler cars could save at most), rdpq cmds (the render modes and texture loads
+sent the old way, through rdpq: base should be well under it, plan row 71). Rows answered on the console and dropped:
 `tri list` (the strips, plan row 57, kept), `no submit` (sending the objects is
 most of their cost: plan §0, 18 December), `old sky` and `all anim` (rows 50 and
 51, kept), and before them `cull all`, `half scr` and `no anim`. Where frame ms is well
-above both RDP and CPU, the two are waiting for each other (plan #27): wait ms
-says how much of it the CPU spends waiting.
+above both RDP and CPU, the RSP is what takes the time, or the processors wait
+for each other (plan #27, row 71).
 
 Under the table, the race stage: the scripted Beginner race from its start,
 played as the game plays it (ticks on real time, at most 4 a frame, its music,
@@ -113,10 +113,14 @@ room reverb: docs/audio.md); `60fps`, the
 60 fps mode (plan row 63: the player alone, the picture at 80%, a flat sky,
 shorter draw distance); and the mode with one more cut each: `60 noHUD`,
 `60 s.6` (the picture at 60%), `60 noZ` (no z-buffer) and `60 notex` (no
-textures; these two measure only, the picture is wrong). The race stages
+textures; these two measure only, the picture is wrong). Four more show what the
+speed work of 21 December gives: `rdpq cmds` (row 71 undone), `no queue` (row
+70 undone), `old loop` (rows 68 and 70 undone), and `car 1tex` (every car on
+one texture, the picture wrong: the most that fewer texture loads could save,
+row 67). The race stages
 answered on the console (the sound split, ULC music, night, the textures'
 size, snow, the AI tiers, the maths, `-Os`, rain's fog) are no longer run:
-23 lines.
+27 lines.
 The benchmark takes about 10 minutes. **One
 photo of the table** is all it needs.
 

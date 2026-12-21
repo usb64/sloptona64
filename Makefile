@@ -534,6 +534,10 @@ GAME_CFLAGS := -Isrc/render -Isrc/platform -I$(GAME_GEN) -I$(HUD_ART) -I$(NATIVE
     -I$(NATIVE)/headers/attract-2d $(NATIVE_CFLAGS) -DGAME_COUNTRY=$(COUNTRY) $(FAR_OPPONENTS) $(NATIVE_MATH)
 $(BUILD_DIR)/game/attract_layer.o $(BUILD_DIR)/game/race.o: $(REGION_STAMP)
 $(BUILD_DIR)/game/%.o: CFLAGS += $(GAME_CFLAGS) $(GAMEFLAGS)
+# The HUD small (plan row 73): nearly all of it runs once a frame or a tick, and at -O3 its drawing alone was 16 KiB of
+# code, the whole instruction cache.
+$(BUILD_DIR)/game/hud.o: SIZE_CFLAGS := -Os
+$(BUILD_DIR)/game/%.o: CFLAGS += $(SIZE_CFLAGS)
 # The per-tick simulation at -O3 (game/race_sim.c, plan row 54: -Os was 12% slower on the console).
 RACE_SIM_OBJS := $(BUILD_DIR)/game/race_sim_o3.o
 $(RACE_SIM_OBJS): $(BUILD_DIR)/game/race_sim_%.o: game/race_sim.c $(REGION_STAMP)

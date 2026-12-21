@@ -1107,13 +1107,14 @@ static const struct { int course, script, accel; uint32_t tick; } bench_stops[] 
 };
 static const char *const bench_stop_names[] = { "Bgrd", "Blap", "Egrd", "E700", "Agrd" };
 #define BENCH_STOPS (sizeof bench_stops / sizeof bench_stops[0])
-static const char *const bench_names[] = { "base", "no objs" };
+static const char *const bench_names[] = { "base", "no objs", "rdpq cmds" };
 #define BENCH_OPTS (sizeof bench_names / sizeof bench_names[0])
 static render_options_t bench_option(unsigned i) {
     render_options_t o = { 0 };
     /* Answered on the console (§0, 18 December) and dropped, so the table fits the screen: "no submit" (row 45),
      * "old sky" (row 50), "all anim" (row 51), "tri list" (row 57: the strips 0.1 to 1.1 ms faster). */
     if (i == 1) o.no_objects = 1;                    /* every object: #28 at most */
+    if (i == 2) o.rdpq_loads = 1;                    /* the blocks' RDP commands through rdpq (before plan row 71) */
     return o;
 }
 static float bench_ms[BENCH_STOPS][BENCH_OPTS][4];   /* frame, RDP, CPU, wait */
@@ -1177,14 +1178,14 @@ static struct { float frame_ms, sim_ms, sound_ms, obj_ms, rdp_ms, wait_ms; unsig
  * [23] the cars' textures loaded once (one_texture 3: the picture wrong on purpose): the most fewer car texture loads
  * could save, to decide whether to merge the cars' textures (plan row 67). [24] the loop as the 19 December ROM had it:
  * the frame's commands straight to the RSP's queue and no ticks in the waits; [25] the first of those alone (plan row
- * 70). [24] less [0] is what rows 68 and 70 give together, [25] less [0] row 70's share. [26] the textures and
- * palettes loaded by rdpq's commands in the blocks, as before row 71: less [0], what sending them in line gives. */
+ * 70). [24] less [0] is what rows 68 and 70 give together, [25] less [0] row 70's share. [26] the render modes, textures
+ * and palettes set by rdpq's commands in the blocks, as before row 71: less [0], what sending them in line gives. */
 static const char *const bench_race_names[27] = { "race", "no music", "no effects", "no engine", "ULC music", "night",
                                                    "snow", "rain", "exact AI", "near AI", "half tex", "tgp math",
                                                    "sim Os", "rain oldfog", "rain nofog", "car lod", "far 120",
                                                    "no HUD", "60fps", "60 noHUD", "60 s.6", "60 noZ",
                                                    "60 notex", "car 1tex",
-                                                   "old loop", "no queue", "rdpq tex" };
+                                                   "old loop", "no queue", "rdpq cmds" };
 static void bench_race(unsigned slot) {
     const uint32_t race_ticks = BENCH_RACE_TICKS;
     sound_music_enable(slot != 1);   /* every stage with its music: the last one's end switched it off */
@@ -1350,16 +1351,16 @@ static void run_bench(void) {
     render_course(NULL, NULL);
     render_set_weather(RENDER_CLEAR);
     debugf("BENCH done\n");
-    /* The table, for one photo: per option and stop, frame / RDP busy / CPU / wait, in ms. */
+    /* The table, for one photo: per option and stop, frame / RDP busy / CPU, in ms. */
     for (;;) {
         render_begin_2d();
         rdpq_set_mode_fill(RGBA32(0, 0, 32, 255));
         rdpq_fill_rectangle(0, 0, 320, 240);
         rdpq_set_mode_standard();
-        static const char *const what[4] = { "frame ms", "RDP busy ms", "CPU ms", "wait ms" };
+        static const char *const what[3] = { "frame ms", "RDP busy ms", "CPU ms" };   /* the wait: in the log */
         char line[48];
         int y = 19;   /* baselines: inside the title-safe area (12..228) with the glyphs above them */
-        for (int k = 0; k < 4; ++k) {
+        for (int k = 0; k < 3; ++k) {
             int at = snprintf(line, sizeof line, "%-11s", what[k]);
             for (unsigned s = 0; s < BENCH_STOPS; ++s) at += snprintf(line + at, sizeof line - at, "%5s", bench_stop_names[s]);
             rdpq_text_print(NULL, 1, 24, y, line); y += 8;
@@ -1387,7 +1388,7 @@ static void run_bench(void) {
                           b->frame_ms, b->rdp_ms, b->wait_ms, b->obj_ms, b->sound_ms, b->dropped);
             rdpq_text_print(NULL, 1, 24, y, line); y += 8;
         }
-        /* 26 lines */
+        /* 27 lines: the last baseline at 227 */
         render_end();
     }
 }

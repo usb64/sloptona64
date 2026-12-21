@@ -457,14 +457,15 @@ static void draw_sky(uint16_t heading5, uint16_t scroll) {
 /* ---- Drawing --------------------------------------------------------------- */
 /* mode: 0 vertex colour, 1 texture, 2 texture times vertex colour. TMEM
  * holds 16 palettes: a bank of up to 16 consecutive palettes is loaded at
- * once and each batch selects its own, as loading a palette stalls the RDP. */
+ * once and each batch selects its own, as loading a palette stalls the RDP.
+ * material: the texels in TMEM, or a texture set's number + 1 (mode 3). surface: SURFACE_* bits. */
 typedef struct {
-    const void *material; int mode, palette;
+    const void *material; int mode, palette; unsigned surface;
     const uint16_t *bank; int bank_n;
 } draw_state_t;
 /* Added to the draw flags of the block being recorded: the objects' culling (record_instance). */
 static int extra_drawflags;
-#define DRAW_STATE_INIT { NULL, -1, -1, NULL, 0 }
+#define DRAW_STATE_INIT { NULL, -1, -1, 0, NULL, 0 }
 
 #ifdef RENDER_MEMORY
 static unsigned count_mode, count_tlut, count_tex, count_tile;
@@ -508,22 +509,45 @@ enum { HEAP_RESERVE = 256 * 1024 };   /* kept free: room for the heap to break u
  * spare. The total is the heap's free bytes, wherever they are: on Expert the heap held a megabyte free in pieces of
  * 60 to 170 KiB, and asking for one piece the size of the whole (plus the reserve) skipped a scenery cell or
  * a car every few frames (ares, 18 December: the course and the player's car gone on the console). A long block
- * grows by chunks of up to RSPQ_BLOCK_MAX_SIZE words: one such after the largest piece. */
-static int heap_fits(uint32_t total, uint32_t largest) {
+ * grows by chunks of up to RSPQ_BLOCK_MAX_SIZE words: one such after the largest piece.
+ * Counting the free bytes walks the heap's whole free list (about 0.5 ms), and the cars' levels of detail make some 60
+ * instances a second: 7% of the CPU in the race's first minute (plan row 74). So they are counted once a second or so,
+ * and what is asked for in between is taken off; what is freed is not added until the next count, which comes at once
+ * when the known bytes do not suffice. */
+static int heap_known;               /* the free bytes at the last count, less all asked for since */
+static uint32_t heap_counted;        /* the frame of it */
+static uint32_t frame_count;
+static void heap_count(void) {
     heap_stats_t h;
     sys_get_heap_stats(&h);
-    if (h.total - h.used < (int)(total + HEAP_RESERVE)) return 0;
+    heap_known = h.total - h.used; heap_counted = frame_count;
+}
+static int heap_fits(uint32_t total, uint32_t largest) {
+    const int need = (int)(total + HEAP_RESERVE);
+    if (heap_known < need || frame_count - heap_counted > 30) {
+        heap_count();
+        if (heap_known < need) return 0;
+    }
     /* volatile: GCC removes a malloc that is only freed and takes the test as passed (plan row 56). */
     void *volatile a = malloc(largest);
     void *volatile b = a ? malloc(RSPQ_BLOCK_MAX_SIZE * 4) : NULL;
     const int ok = b != NULL;
     free(b);
     free(a);
+    if (ok) heap_known -= (int)total;
     return ok;
 }
 
+/* Memory to spare: the cars' instances need no budget (Beginner's race never had less than 1.3 MB free, and held to
+ * one it made 1,300 instances in 2,000 ticks, most of them made before). */
+static int heap_roomy(void) {
+    enum { ROOMY = 768 * 1024 };
+    if (heap_known <= ROOMY && frame_count - heap_counted > 8) heap_count();
+    return heap_known > ROOMY;
+}
+
 /* ---- Texture setups (plan row 71) ------------------------------------------ */
-/* A batch's palettes, textures and tiles as raw RDP commands, sent in one tiny3d command (t3d_rdp_send, of
+/* A batch's render mode, palettes, textures and tiles as raw RDP commands, sent in one tiny3d command (t3d_rdp_send, of
  * patches/tiny3d) in line with its triangles. Recorded with rdpq's own functions they went to the block's static
  * buffer, and the RSP waited at each switch between that and the triangles' buffer for the RDP to catch up: the two
  * took turns instead of working side by side. Each texture's address also went through rdpq's overlay: both programs
@@ -552,6 +576,24 @@ static void setup_load(setup_t *s, uint32_t hi, uint32_t lo) {   /* through the 
     s->internal = 1;
 }
 #define TILE_NO_MASK (1u << 19 | 1u << 9)   /* clamped: a tile without a mask */
+
+/* The render mode of a batch: `mode` as draw_state_t's; decal: on other faces, at their depth; glass: half blended.
+ * What rdpq's mode functions make of render_begin's mode (no antialiasing, alpha compare) and use_material's. */
+enum { SURFACE_DECAL = 1, SURFACE_GLASS = 2 };
+#define COMBINER_SETS RDPQ_COMBINER1((TEX0, 0, SHADE, 0), (0, 0, 0, TEX0))   /* alpha: the texture's */
+static void setup_mode(setup_t *s, int mode, unsigned surface) {
+    const uint64_t cc = mode == 3 ? COMBINER_SETS : mode == 2 ? RDPQ_COMBINER_TEX_SHADE
+                      : mode == 1 ? RDPQ_COMBINER_TEX : RDPQ_COMBINER_SHADE;
+    const uint64_t som = SOM_CYCLE_1 | SOM_TEXTURE_PERSP | SOM_TF0_RGB | SOM_TF1_RGB | SOM_RGBDITHER_SQUARE |
+        SOM_ALPHADITHER_NONE | SOM_COVERAGE_DEST_ZAP | SOM_ALPHACOMPARE_THRESHOLD |
+        (mode ? SOM_TLUT_RGBA16 : SOM_TLUT_NONE) | (opt.point_filter ? SOM_SAMPLE_POINT : SOM_SAMPLE_BILINEAR) |
+        (opt.no_zbuf ? 0 : surface ? SOM_Z_COMPARE : SOM_Z_COMPARE | SOM_Z_WRITE) |
+        (surface & SURFACE_GLASS ? SOM_BLENDING | (RDPQ_BLENDER_MULTIPLY & SOM_BLEND0_MASK) : 0) |
+        (surface & SURFACE_DECAL ? SOM_ZMODE_DECAL : surface & SURFACE_GLASS ? SOM_ZMODE_TRANSPARENT : SOM_ZMODE_OPAQUE);
+    if (s->pipe) { setup_cmd(s, 0xe7000000, 0); s->pipe = 0; }
+    setup_cmd(s, 0xfc000000 | ((uint32_t)(cc >> 32) & 0xffffff), (uint32_t)cc);
+    setup_cmd(s, 0xef000000 | ((uint32_t)(som >> 32) & 0xffffff), (uint32_t)som);
+}
 
 /* n palettes from pals on, into TLUT slots 0..n-1. */
 static void setup_palettes(setup_t *s, const uint16_t *pals, unsigned n) {
@@ -591,8 +633,52 @@ static void set_render_tile(const mat_rec_t *m, int palette) {
 #define ONE_TEX_SCENERY (opt.one_texture == 1 || opt.one_texture == 2)
 static int one_loaded;
 
+/* opt.rdpq_loads: the modes through rdpq as well. The mode a recorded block starts with, and a surface's. */
+static void rdpq_surface(unsigned surface) {
+    rdpq_mode_begin();
+    rdpq_mode_zbuf(!opt.no_zbuf, !opt.no_zbuf && !surface);
+    rdpq_mode_zmode(surface & SURFACE_DECAL ? ZMODE_DECAL : ZMODE_STANDARD);
+    rdpq_mode_blender(surface & SURFACE_GLASS ? RDPQ_BLENDER_MULTIPLY : 0);
+    rdpq_mode_end();
+}
+
+static void block_modes(void) {
+    if (!opt.rdpq_loads) return;   /* each batch's own, whole */
+    rdpq_mode_begin();
+    rdpq_mode_filter(opt.point_filter ? FILTER_POINT : FILTER_BILINEAR);
+    rdpq_mode_alphacompare(1);
+    rdpq_mode_end();
+    rdpq_surface(0);
+}
+
+/* Render mode `mode` (draw_state_t's) on `surface`: into the setup, the triangles' flags with it. */
+static void use_mode(draw_state_t *st, setup_t *setup, int mode, unsigned surface) {
+    if (st->mode == mode && st->surface == surface) return;
+#ifdef RENDER_MEMORY
+    ++count_mode;
+#endif
+    if (!opt.rdpq_loads) setup_mode(setup, mode, surface);
+    else {
+        if (st->surface != surface) rdpq_surface(surface);
+        if (st->mode != mode) {
+            rdpq_mode_begin();
+            rdpq_mode_combiner(mode == 3 ? COMBINER_SETS : mode == 2 ? RDPQ_COMBINER_TEX_SHADE
+                               : mode == 1 ? RDPQ_COMBINER_TEX : RDPQ_COMBINER_SHADE);
+            rdpq_mode_tlut(mode ? TLUT_RGBA16 : TLUT_NONE);
+            rdpq_mode_end();
+        }
+    }
+    st->surface = surface;
+    if (st->mode == mode) return;
+    if (st->mode == 3) t3d_state_set_alpha_to_tile(false);
+    t3d_state_set_drawflags(extra_drawflags | (opt.no_zbuf ? 0 : T3D_FLAG_DEPTH) |
+                            (mode ? T3D_FLAG_TEXTURED : 0) | (mode != 1 ? T3D_FLAG_SHADED : 0));
+    if (mode == 3) t3d_state_set_alpha_to_tile(true);
+    st->mode = mode;
+}
+
 static void use_material(draw_state_t *st, const mat_rec_t *mp, int modulate, const uint16_t *pal,
-                         const uint16_t *pal_end) {
+                         const uint16_t *pal_end, unsigned surface) {
     mat_rec_t m = *mp;
 #ifdef RENDER_NO_TEX
     m.flags &= ~MAT_TEXTURED;
@@ -602,23 +688,9 @@ static void use_material(draw_state_t *st, const mat_rec_t *mp, int modulate, co
     if (m.flags & MAT_TEXTURED) { static const uint8_t *one; if (!one) one = m.texels; m.texels = one; m.w = m.h = 32; }
 #endif
     const int textured = (m.flags & MAT_TEXTURED) != 0;
-    const int mode = textured ? (modulate ? 2 : 1) : 0;
-    if (st->mode != mode) {
-#ifdef RENDER_MEMORY
-        ++count_mode;
-#endif
-        if (st->mode == 3) t3d_state_set_alpha_to_tile(false);
-        rdpq_mode_begin();
-        rdpq_mode_combiner(mode == 2 ? RDPQ_COMBINER_TEX_SHADE : mode == 1 ? RDPQ_COMBINER_TEX : RDPQ_COMBINER_SHADE);
-        rdpq_mode_tlut(textured ? TLUT_RGBA16 : TLUT_NONE);
-        rdpq_mode_end();
-        t3d_state_set_drawflags(extra_drawflags | (opt.no_zbuf ? 0 : T3D_FLAG_DEPTH) | (mode == 2 ? T3D_FLAG_TEXTURED | T3D_FLAG_SHADED
-                                                  : mode == 1 ? T3D_FLAG_TEXTURED : T3D_FLAG_SHADED));
-        st->mode = mode;
-        st->material = NULL;
-    }
-    if (!textured) return;
     setup_t setup = SETUP_INIT;
+    use_mode(st, &setup, textured ? (modulate ? 2 : 1) : 0, surface);
+    if (!textured) { setup_send(&setup); return; }
     if (!(st->bank && pal >= st->bank && pal < st->bank + 16 * st->bank_n)) {
         int n = (int)(pal_end - pal) / 16;
         if (n > 16) n = 16;
@@ -678,32 +750,14 @@ static void use_material(draw_state_t *st, const mat_rec_t *mp, int modulate, co
  * materials with the same texels), tile i the i-th material's (palette i),
  * and the vertices' alpha choosing the tile. One pipeline stall for the set
  * instead of one a material. */
-static void use_set(draw_state_t *st, unsigned s, const uint16_t *pals) {
+static void use_set(draw_state_t *st, unsigned s, const uint16_t *pals, unsigned surface) {
     const uint8_t *p = set_table + 32 * s;
     const unsigned n = p[0];
-    if (opt.no_textures) {
-        if (st->mode != 0) {
-            if (st->mode == 3) t3d_state_set_alpha_to_tile(false);
-            rdpq_mode_begin();
-            rdpq_mode_combiner(RDPQ_COMBINER_SHADE);
-            rdpq_mode_tlut(TLUT_NONE);
-            rdpq_mode_end();
-            t3d_state_set_drawflags(extra_drawflags | (opt.no_zbuf ? 0 : T3D_FLAG_DEPTH) | T3D_FLAG_SHADED);
-            st->mode = 0;
-        }
-        return;
-    }
-    if (st->mode != 3) {
-        rdpq_mode_begin();
-        rdpq_mode_combiner(RDPQ_COMBINER1((TEX0, 0, SHADE, 0), (0, 0, 0, TEX0)));   /* alpha: the texture's */
-        rdpq_mode_tlut(TLUT_RGBA16);
-        rdpq_mode_end();
-        t3d_state_set_drawflags(extra_drawflags | (opt.no_zbuf ? 0 : T3D_FLAG_DEPTH) | T3D_FLAG_TEXTURED | T3D_FLAG_SHADED);
-        t3d_state_set_alpha_to_tile(true);
-        st->mode = 3;
-    }
-    st->material = NULL; st->bank = NULL; st->palette = -1;
     setup_t setup = SETUP_INIT;
+    use_mode(st, &setup, opt.no_textures ? 0 : 3, surface);
+    const void *const id = (const void *)(uintptr_t)(s + 1);
+    if (opt.no_textures || st->material == id) { setup_send(&setup); return; }
+    st->material = id; st->bank = NULL; st->palette = -1;
     if (opt.rdpq_loads) rdpq_tex_upload_tlut((uint16_t *)pals, 0, n * 16);
     else setup_palettes(&setup, pals, n);
     const uint8_t *loaded[7];
@@ -828,13 +882,13 @@ static uint8_t *solid_vertices;         /* recoloured copies of solid batches' v
 static uint32_t *place;                 /* each batch's place in its buffer */
 
 static void draw_batch(draw_state_t *st, uint32_t i, const uint16_t *pal, const uint16_t *pal_end, const void *verts,
-                       int modulate, unsigned quads) {
+                       int modulate, unsigned quads, unsigned surface) {
     const batch_rec_t b = batch_at(i);
 #ifdef RENDER_STATS
     ++render_stat_batches; render_stat_tris += b.tris;
 #endif
     const mat_rec_t m = mat_at(b.material);
-    use_material(st, &m, modulate, pal, pal_end);
+    use_material(st, &m, modulate, pal, pal_end, surface);
     /* Four vertices a quad (convert_cells.py): one command for the batch. */
     t3d_vert_load((const T3DVertPacked *)verts, 0, quads * 4);
     t3d_quad_draw_unindexed(0, quads);
@@ -846,13 +900,8 @@ static void draw_batch(draw_state_t *st, uint32_t i, const uint16_t *pal, const 
  * `far` quads (the chunk seen from beyond FAR_DISTANCE). */
 static rspq_block_t *record_cell(uint32_t first, uint32_t count, const uint8_t *verts, uint32_t lo, int far) {
     rspq_block_begin();
-    rdpq_mode_begin();
-    rdpq_mode_filter(opt.point_filter ? FILTER_POINT : FILTER_BILINEAR);
-    rdpq_mode_zbuf(!opt.no_zbuf, !opt.no_zbuf);
-    rdpq_mode_alphacompare(1);
-    rdpq_mode_end();
+    block_modes();
     draw_state_t st = DRAW_STATE_INIT;
-    int in_decal = 0, in_glass = 0;
     const int outer_flags = extra_drawflags;
     for (uint32_t i = first; i < first + count; ++i) {
         const batch_rec_t b = batch_at(i);
@@ -869,27 +918,9 @@ static rspq_block_t *record_cell(uint32_t first, uint32_t count, const uint8_t *
         }
         /* shortcut: glass is drawn with its chunk, so scenery in a later chunk behind it covers it; a glass pass
          * after all the cells if that shows on the console. */
-        if (b.kind == KIND_GLASS && !in_glass) {
-            rdpq_mode_begin();
-            rdpq_mode_zbuf(!opt.no_zbuf, false);
-            rdpq_mode_zmode(ZMODE_STANDARD);
-            rdpq_mode_blender(RDPQ_BLENDER_MULTIPLY);
-            rdpq_mode_end();
-            in_glass = 1; in_decal = 0;
-        }
-        /* A chunk's decals come after its other batches (convert_cells.py sorts by kind). */
-        if (KIND_IS_DECAL(b.kind) && !in_decal) {
-            rdpq_mode_begin();
-            rdpq_mode_zbuf(!opt.no_zbuf, false);
-            rdpq_mode_zmode(ZMODE_DECAL);
-            rdpq_mode_end();
-            in_decal = 1;
-        }
+        const unsigned surface = (KIND_IS_DECAL(b.kind) ? SURFACE_DECAL : 0) | (b.kind == KIND_GLASS ? SURFACE_GLASS : 0);
         if (KIND_IS_SET(b.kind)) {
-            if (st.material != (const void *)(uintptr_t)(b.material + 1) || st.mode != 3) {
-                use_set(&st, b.material, static_palettes + set_place[b.material] * 16);
-                st.material = (const void *)(uintptr_t)(b.material + 1);
-            }
+            use_set(&st, b.material, static_palettes + set_place[b.material] * 16, surface);
             t3d_vert_load((const T3DVertPacked *)(verts + (b.vert_off - lo)), 0, quads * 4);
             t3d_quad_draw_unindexed(0, quads);
             t3d_tri_sync();
@@ -900,16 +931,10 @@ static rspq_block_t *record_cell(uint32_t first, uint32_t count, const uint8_t *
         /* Static batches carry their faces' colours in their vertices (convert_cells.py): solid ones
          * exactly, textured ones as each face's light over the palette's. */
         if (m.flags & MAT_TEXTURED)
-            draw_batch(&st, i, static_palettes + place[i] * 16, static_palettes_end, verts + (b.vert_off - lo), 1, quads);
-        else draw_batch(&st, i, NULL, NULL, verts + (b.vert_off - lo), 0, quads);
+            draw_batch(&st, i, static_palettes + place[i] * 16, static_palettes_end, verts + (b.vert_off - lo), 1, quads, surface);
+        else draw_batch(&st, i, NULL, NULL, verts + (b.vert_off - lo), 0, quads, surface);
     }
-    if (in_decal || in_glass) {
-        rdpq_mode_begin();
-        rdpq_mode_zbuf(!opt.no_zbuf, !opt.no_zbuf);
-        rdpq_mode_zmode(ZMODE_STANDARD);
-        if (in_glass) rdpq_mode_blender(0);
-        rdpq_mode_end();
-    }
+    if (opt.rdpq_loads && st.surface) rdpq_surface(0);
     if (st.mode == 3) t3d_state_set_alpha_to_tile(false);   /* the cars' vertices' alpha is not a tile */
     if (extra_drawflags != outer_flags) {   /* no culling left on for what is drawn after the block */
         extra_drawflags = outer_flags;
@@ -1177,11 +1202,12 @@ struct instance {
     rspq_block_t **parts[ACT_VERT_RING];
     float (*spheres[ACT_VERT_RING])[4];
 };
-/* The instances' memory: past ACT_BUDGET, those of meshes not drawn in the last two frames go first (the attract
- * draws hundreds of meshes, some of hundreds of vertices, in a few seconds). */
+/* The instances' memory: past ACT_BUDGET with the heap not roomy (heap_roomy), those of the meshes drawn longest ago
+ * go, two frames idle at least (the attract draws hundreds of meshes, some of hundreds of vertices, in seconds). */
 enum { ACT_BUDGET = 1280 * 1024 };
 static uint32_t act_bytes;
 static void instances_evict_idle(uint32_t frame, uint32_t idle);
+static int instances_evict_oldest(uint32_t frame);
 static int heap_room(uint32_t frame, uint32_t total, uint32_t largest);
 /* Called after each long, uneven piece of a frame's work (an instance made, a cell read from the ROM), outside any
  * block being recorded: the sound's top-up, so a busy frame does not run its buffers dry (render_set_idle). */
@@ -1286,14 +1312,8 @@ static rspq_block_t *record_instance(unsigned mi, const uint8_t *verts, const ui
                                      const uint16_t *mats, const uint16_t *strips) {
     const amesh_t mesh = amesh_at(mi);
     rspq_block_begin();
-    rdpq_mode_begin();
-    rdpq_mode_filter(opt.point_filter ? FILTER_POINT : FILTER_BILINEAR);
-    rdpq_mode_zbuf(!opt.no_zbuf, !opt.no_zbuf);
-    rdpq_mode_zmode(ZMODE_STANDARD);
-    rdpq_mode_alphacompare(1);
-    rdpq_mode_end();
+    block_modes();
     draw_state_t st = DRAW_STATE_INIT;
-    int in_decal = 0, in_glass = 0;
     /* Every face of the actors winds the same way about its normal (checked over the catalogue's 29637), so
      * the side facing away can be culled: tiny3d's "front" under this projection (in ares, CULL_BACK leaves
      * the cars' insides and CULL_FRONT the picture as it was). One-sided batches (bit 14) always, as the arcade
@@ -1311,37 +1331,17 @@ static rspq_block_t *record_instance(unsigned mi, const uint8_t *verts, const ui
         }
         /* Decals (faces on other faces: liveries) after the rest of the mesh,
          * where the depth equals what is there. */
-        const int decal = (b.material & 0x8000) != 0;
-        if (decal != in_decal) {
-            rdpq_mode_begin();
-            rdpq_mode_zbuf(!opt.no_zbuf, !opt.no_zbuf && !decal);
-            rdpq_mode_zmode(decal ? ZMODE_DECAL : ZMODE_STANDARD);
-            rdpq_mode_end();
-            in_decal = decal;
-        }
         /* Glass (the arcade draws it on every other pixel) last in the mesh: half blended over what is drawn,
-         * depth compared but not written, as the scenery's (draw_chunk). Its vertices carry alpha 0x80. */
-        if ((mt.flags & MAT_GLASS) && !in_glass) {
-            rdpq_mode_begin();
-            rdpq_mode_zbuf(!opt.no_zbuf, false);
-            rdpq_mode_blender(RDPQ_BLENDER_MULTIPLY);
-            rdpq_mode_end();
-            in_glass = 1;
-        }
-        use_material(&st, &mt, 1, pal, pals + npal * 16);
+         * depth compared but not written, as the scenery's. Its vertices carry alpha 0x80. */
+        const unsigned surface = (b.material & 0x8000 ? SURFACE_DECAL : 0) | (mt.flags & MAT_GLASS ? SURFACE_GLASS : 0);
+        use_material(&st, &mt, 1, pal, pals + npal * 16, surface);
         if (mt.flags & MAT_TEXTURED) pal += 16;
         t3d_vert_load((const T3DVertPacked *)(verts + b.first_vert * 16), 0, b.nverts);
         draw_batch_tris(strips, bi, &b);
         block_cap();
         t3d_tri_sync();
     }
-    if (in_decal || in_glass) {
-        rdpq_mode_begin();
-        rdpq_mode_zbuf(!opt.no_zbuf, !opt.no_zbuf);
-        rdpq_mode_zmode(ZMODE_STANDARD);
-        if (in_glass) rdpq_mode_blender(0);
-        rdpq_mode_end();
-    }
+    if (opt.rdpq_loads && st.surface) rdpq_surface(0);
     extra_drawflags = 0;
     return rspq_block_end();
 }
@@ -1368,30 +1368,18 @@ static void record_parts(unsigned mi, const uint8_t *verts, const uint16_t *pals
     for (unsigned bi = 0; bi < mesh.nbatch; ++bi) {
         const abatch_t b = abatch_at(mesh.first_batch + bi);
         const mat_rec_t mt = mat_read(act.mats, act.data, mats ? mats[bi] : b.material & 0x3fff);
-        const int decal = (b.material & 0x8000) != 0, glass = (mt.flags & MAT_GLASS) != 0;
+        const unsigned surface = (b.material & 0x8000 ? SURFACE_DECAL : 0) | (mt.flags & MAT_GLASS ? SURFACE_GLASS : 0);
         rspq_block_begin();
-        rdpq_mode_begin();
-        rdpq_mode_filter(opt.point_filter ? FILTER_POINT : FILTER_BILINEAR);
-        rdpq_mode_zbuf(!opt.no_zbuf, !opt.no_zbuf && !decal && !glass);
-        rdpq_mode_zmode(decal ? ZMODE_DECAL : ZMODE_STANDARD);
-        rdpq_mode_alphacompare(1);
-        rdpq_mode_blender(glass ? RDPQ_BLENDER_MULTIPLY : 0);
-        rdpq_mode_end();
+        block_modes();
         extra_drawflags = opt.cull || (b.material & ACT_ONE_SIDED) ? T3D_FLAG_CULL_FRONT : 0;
         draw_state_t st = DRAW_STATE_INIT;
-        use_material(&st, &mt, 1, pal, pals + npal * 16);
+        use_material(&st, &mt, 1, pal, pals + npal * 16, surface);
         if (mt.flags & MAT_TEXTURED) pal += 16;
         t3d_vert_load((const T3DVertPacked *)(verts + b.first_vert * 16), 0, b.nverts);
         draw_batch_tris(strips, bi, &b);
         block_cap();
         t3d_tri_sync();
-        if (decal || glass) {
-            rdpq_mode_begin();
-            rdpq_mode_zbuf(!opt.no_zbuf, !opt.no_zbuf);
-            rdpq_mode_zmode(ZMODE_STANDARD);
-            rdpq_mode_blender(0);
-            rdpq_mode_end();
-        }
+        if (opt.rdpq_loads && surface) rdpq_surface(0);
         out[bi] = rspq_block_end();
     }
     extra_drawflags = 0;
@@ -1438,7 +1426,7 @@ static struct instance *instance_get(unsigned mi, unsigned draw, uint32_t frame)
          * chunks, about 1 KiB (ares, scripted Beginner: out of memory at tick 4062 without this). */
         const uint32_t parts = act.split[mi] != 1 ? mesh.nbatch * 1024u : 0;
         const uint32_t need = ACT_VERT_RING * ((uint32_t)one + npal * 32 + 16 + mesh.nbatch * 160u + parts + 512);
-        if (act_bytes + need > ACT_BUDGET || !heap_fits(need, one)) instances_evict_idle(frame, 2);
+        while (act_bytes + need > ACT_BUDGET && !heap_roomy() && instances_evict_oldest(frame)) {}
         if (!heap_room(frame, need, one)) return NULL;
 #ifdef RENDER_DEBUG_HEAP
         { const struct mallinfo h = mallinfo();
@@ -1507,29 +1495,31 @@ static struct instance *instance_get(unsigned mi, unsigned draw, uint32_t frame)
  * through many: each car's levels of detail, the wrecks), long after the RSP
  * last read them. */
 enum { ACT_IDLE_FRAMES = 60 };
-static void instances_evict_idle(uint32_t frame, uint32_t idle) {
-    for (uint32_t mi = 0; mi < act.nmesh; ++mi) {
-        if (!act.instances[mi] || (idle && (frame - act.last_drawn[mi] < idle ||
-                                            !rdp_done_with(act.last_drawn[mi])))) continue;
-        for (unsigned d = 0; d < act.instances[mi]; ++d) {
-            struct instance *in = &act.buffers[mi][d];
-            for (unsigned k = 0; k < ACT_VERT_RING; ++k) {
-                if (in->parts[k]) {
-                    for (unsigned bi = 0; bi < amesh_at(mi).nbatch; ++bi) rspq_block_free(in->parts[k][bi]);
-                    free(in->parts[k]); free(in->spheres[k]);
-                } else rspq_block_free(in->block[k]);
-                free(in->verts[k]);
-                free(in->pals[k]);
-                free(in->mats[k]);
-            }
-            act_bytes -= in->bytes;
+static int mesh_idle(uint32_t mi, uint32_t frame, uint32_t idle) {
+    return act.instances[mi] && (!idle || (frame - act.last_drawn[mi] >= idle && rdp_done_with(act.last_drawn[mi])));
+}
+static void mesh_evict(uint32_t mi) {
+    for (unsigned d = 0; d < act.instances[mi]; ++d) {
+        struct instance *in = &act.buffers[mi][d];
+        for (unsigned k = 0; k < ACT_VERT_RING; ++k) {
+            if (in->parts[k]) {
+                for (unsigned bi = 0; bi < amesh_at(mi).nbatch; ++bi) rspq_block_free(in->parts[k][bi]);
+                free(in->parts[k]); free(in->spheres[k]);
+            } else rspq_block_free(in->block[k]);
+            free(in->verts[k]);
+            free(in->pals[k]);
+            free(in->mats[k]);
         }
-        free(act.buffers[mi]);
-        act.buffers[mi] = NULL;
-        /* The strips stay unless all go: making them again cost every rebuild of a level of detail (the free
-         * camera rebuilt 3 to 10 times as often as the race's view, ares, 18 December). */
-        act.instances[mi] = 0;
+        act_bytes -= in->bytes;
     }
+    free(act.buffers[mi]);
+    act.buffers[mi] = NULL;
+    /* The strips stay unless all go: making them again cost every rebuild of a level of detail (the free
+     * camera rebuilt 3 to 10 times as often as the race's view, ares, 18 December). */
+    act.instances[mi] = 0;
+}
+static void instances_evict_idle(uint32_t frame, uint32_t idle) {
+    for (uint32_t mi = 0; mi < act.nmesh; ++mi) if (mesh_idle(mi, frame, idle)) mesh_evict(mi);
     /* All of them: the strips of every mesh, those whose instances went earlier too (kept above, they leaked
      * 15 KiB a scene in the middle of the heap: ares, 19 December, the attract's third course found no room). */
     if (!idle)
@@ -1541,6 +1531,15 @@ static void strips_free_unused(void) {
         if (!act.instances[mi] && act.strips[mi]) { free(act.strips[mi]); act.strips[mi] = NULL; }
 }
 static void instances_evict(uint32_t frame, int all) { instances_evict_idle(frame, all ? 0 : ACT_IDLE_FRAMES); }
+/* The mesh drawn longest ago out, two frames idle at least: 0 if there is none. */
+static int instances_evict_oldest(uint32_t frame) {
+    uint32_t oldest = act.nmesh;
+    for (uint32_t mi = 0; mi < act.nmesh; ++mi)
+        if (mesh_idle(mi, frame, 2) && (oldest == act.nmesh || (int32_t)(act.last_drawn[mi] - act.last_drawn[oldest]) < 0)) oldest = mi;
+    if (oldest == act.nmesh) return 0;
+    mesh_evict(oldest);
+    return 1;
+}
 
 /* The light of a face (lighting.h upstream). Lo: the race light, To: the
  * object-to-view translation, Z: the view's depth axis, all in the object's
@@ -1692,7 +1691,7 @@ static void prepare_objects(const render_object_t *objects, unsigned count, cons
     /* Meshes idle for ACT_IDLE_FRAMES go only once the instances hold half the budget: freed at 60 idle frames
      * with room to spare, the field's levels of detail were rebuilt over and over (ares, the scripted Beginner
      * race: 10 to 140 a 2 s window, 0.5 to 4.5 ms a frame; instances 300 to 770 KiB). */
-    if (frame % 16 == 0 && act_bytes > ACT_BUDGET / 2) instances_evict(frame, 0);
+    if (frame % 16 == 0 && act_bytes > ACT_BUDGET / 2 && !heap_roomy()) instances_evict(frame, 0);
 
     float Lv[3];
     for (int a = 0; a < 3; ++a) Lv[a] = m[a] * RACE_LIGHT[0] + m[3 + a] * RACE_LIGHT[1] + m[6 + a] * RACE_LIGHT[2];
@@ -2268,6 +2267,7 @@ static int cell_load(unsigned c, uint32_t frame) { return cell_load_mode(c, fram
  * about a second on (render_frame_t.ahead_cells), one a call. */
 static uint32_t waiting_cells[16];
 static unsigned ahead_loads;
+static uint32_t ahead_again;   /* no room found: not looked for again before this frame (each look counts the heap) */
 static void prefetch_plan(const uint32_t *now, const uint32_t *ahead) {
     memset(waiting_cells, 0, sizeof waiting_cells);
     if (now) memcpy(waiting_cells, now, 32);
@@ -2277,13 +2277,14 @@ static void prefetch_plan(const uint32_t *now, const uint32_t *ahead) {
             cell_cache[(w & 7) * 32 + (unsigned)__builtin_ctz(bits)].wanted = frame_count;
 }
 static int prefetch_step(void) {
+    if ((int32_t)(frame_count - ahead_again) < 0) return 0;
     for (unsigned w = 0; w < 16; ++w)
         while (waiting_cells[w]) {
             const unsigned c = (w & 7) * 32 + (unsigned)__builtin_ctz(waiting_cells[w]);
             waiting_cells[w] &= waiting_cells[w] - 1;
             if (cell_cache[c].verts || !be16(cell_table + 4 * c + 2)) continue;
             if (cell_load_mode(c, frame_count, 1)) { ahead_loads += w >= 8; return 1; }
-            memset(waiting_cells, 0, sizeof waiting_cells);   /* no room: none this frame */
+            ahead_again = frame_count + 15;
         }
     return 0;
 }
@@ -2412,6 +2413,12 @@ static void chunk_matrix(T3DMat4FP *out, unsigned k, const float eye[3]) {
     t3d_mat4_to_fixed(out, &m);
 }
 
+/* The RDP's commands go to its next buffer from here on. What is written after a SYNC_FULL reaches the RDP only when
+ * the buffer changes (libdragon's workaround for a hardware bug), and the scenery and the objects change none until
+ * 64 KiB are full: the RDP would stand still until then. (libdragon's RSPQ_CMD_RDP_SET_BUFFER without a buffer, as
+ * __rdpq_block_reserve writes it.) */
+static void next_rdp_buffer(void) { rspq_write(0, 0x9, 0, 0, 0); }
+
 void render_begin(const render_frame_t *f) {
 #ifdef RENDER_RDPLOG
     if (log_state == 1) { rspq_wait(); rdpq_debug_start(); debugf("RDPLOG BEGIN\n"); rdpq_debug_log(true); log_state = 2; }
@@ -2492,6 +2499,8 @@ void render_begin(const render_frame_t *f) {
      * dither pattern), and no texture change has to change the mode. */
     rdpq_mode_begin();
     rdpq_mode_antialias(AA_NONE);
+    rdpq_mode_filter(opt.point_filter ? FILTER_POINT : FILTER_BILINEAR);   /* setup_mode's, like the rest */
+    rdpq_mode_zbuf(!opt.no_zbuf, !opt.no_zbuf);
     rdpq_mode_alphacompare(1);
     rdpq_mode_dithering(DITHER_SQUARE_NONE);   /* dithered alpha would stipple alpha compare */
     rdpq_mode_end();
@@ -2513,7 +2522,8 @@ void render_begin(const render_frame_t *f) {
 #else
 #define PASS_LOG(i) do { } while (0)
 #endif
-#define PASS_MARK(i) do { PASS_LOG(i); if (fi->timed) rdpq_sync_full(pass_reached, (void *)(uintptr_t)((pslot << 8) | (i))); } while (0)
+#define PASS_MARK(i) do { PASS_LOG(i); if (fi->timed) { \
+        rdpq_sync_full(pass_reached, (void *)(uintptr_t)((pslot << 8) | (i))); next_rdp_buffer(); } } while (0)
     PASS_MARK(0);
     if (!opt.no_zbuf) t3d_screen_clear_depth();
     /* The background's copy mode and the fill: t3d_frame_start's mode (perspective, depth) restored after them,
@@ -2537,6 +2547,7 @@ void render_begin(const render_frame_t *f) {
         rdpq_mode_pop();
     } else draw_sky(f->sky_heading5, f->sky_scroll);
     PASS_MARK(1);
+    next_rdp_buffer();   /* the last frame's SYNC_FULL: the RDP starts on this one here */
     uint64_t seg = get_ticks(), seg_wait = counts.wait_ticks;
     counts.cpu_ticks[0] = seg - w0 - (counts.wait_ticks - w0_wait);
     /* The CPU's time in a part of the frame, without its waits. */

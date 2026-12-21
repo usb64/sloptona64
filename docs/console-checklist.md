@@ -1,15 +1,22 @@
 # Console checklist
 
-## This batch (built from `dev`, 19 December): two ROMs
+## This batch (built from `dev`, 21 December): two ROMs
+
+They replace the 19 December pair, which had no answers yet: everything asked about those is still below.
 
 | ROM | Built at | What |
 |---|---|---|
-| `sloptona64-bench-usa.z64` | `5fc105c` | The benchmark: boots straight into it, about ten minutes, ends on one table (23 lines) |
-| `sloptona64-usa.z64` | `5fc105c` | The game: a settings screen at power-on (WEATHER, TIME TRIAL, 60 FPS MODE) |
+| `sloptona64-bench-usa.z64` | `COMMIT` | The benchmark: boots straight into it, about ten minutes, ends on one table (27 lines) |
+| `sloptona64-usa.z64` | `COMMIT` | The game: a settings screen at power-on (WEATHER, TIME TRIAL, 60 FPS MODE) |
 
 ## 1. Benchmark: one photo
-- [ ] **One photo of the final table.** The race lines now read `fr` (frame ms), `rdp` (the RDP busy, ms a frame),
+- [ ] **One photo of the final table.** The race lines read `fr` (frame ms), `rdp` (the RDP busy, ms a frame),
       `wt` (the CPU waiting on the RDP), `obj`, `snd`, `dr` (ticks dropped).
+- [ ] **The speed work of 21 December (plan rows 67 to 74).** `race` was 58.6 ms (17 fps) on the last photo. Three
+      lines undo one part each: `rdpq cmds` (the graphics chips no longer take turns), `no queue` (the CPU no longer
+      waits for the RSP) and `old loop` (that, and the race simulated while the RDP draws). `night` against `race` is
+      the echo's cost, now cheaper; `no HUD` what the HUD still costs; `car 1tex` the most that fewer car textures could
+      save (the picture is wrong on purpose).
 - [ ] **The 60 fps mode, split (new, 19 December; plan row 63).** `60fps` is the mode as built (40.0 ms on the last
       photo). Four more lines, the mode with one more cut each: `60 noHUD` (no HUD), `60 s.6` (the picture at 60%
       in place of 80%), `60 noZ` (no z-buffer) and `60 notex` (no textures). The last two are measures only (the
@@ -18,6 +25,16 @@
       with the heap cleared. A line reading `start failed` means it happened again.
 
 ## 2. In the game (`sloptona64-usa.z64`)
+- [ ] **Frame rate (new, 21 December).** With the L report open, the fps on each course against what you remember: the
+      race, a busy pack, and Expert's bridge and buildings.
+- [ ] **The picture should look exactly as before (new, 21 December).** The way every texture and render mode reaches the
+      graphics chip changed, and the HUD's too. Say if anything flashes, has the wrong texture or colours, or is missing:
+      cars, glass, road markings, HUD digits, the map, night, rain.
+- [ ] **New scenery coming into view (new, 21 December).** It is now read from the cartridge ahead of time. Are the hitches
+      gone on Expert and Advanced, and in the free camera?
+- [ ] **Expert's results (fixed, 21 December).** The course now shows behind them.
+- [ ] **Night's echo again (21 December).** It is computed a much cheaper way: as loud as before, a little duller. Is it
+      still right, and does night run closer to day now?
 - [ ] **Cones you can knock over (new, 20 December).** Drive into the traffic cones and props (Beginner's cones,
       Advanced's and Expert's props): they fly and tumble, with their sound, then lie where they land. Do they stand on the
       ground before you hit them, and does anything look wrong?

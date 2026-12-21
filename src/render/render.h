@@ -112,7 +112,7 @@ typedef struct {
                                  * the CPU's own work on them */
     uint8_t direct;             /* a frame's commands written straight to the RSP's queue, as before plan row 70: the
                                  * CPU held to the RSP's pace (the benchmark's comparison) */
-    uint8_t rdpq_loads;         /* the batches' palettes and textures loaded by rdpq's commands in the recorded blocks,
+    uint8_t rdpq_loads;         /* the batches' modes, palettes and textures set by rdpq's commands in the recorded blocks,
                                  * as before plan row 71 (the benchmark's comparison) */
     uint8_t cull;               /* objects: the faces turned away are not drawn */
     uint8_t cull_scenery;       /* every scenery face culled from behind, two-sided ones too (the benchmark: what

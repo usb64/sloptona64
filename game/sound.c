@@ -20,14 +20,12 @@
 #include "room_reverb.h"
 
 #define MUSIC_CH 0
-#define ECHO_CH 1       /* the music is mono (tools/soundtest_assets.py --wav-mono): its pair's second channel */
-/* Night's room (sound_music_echo, game/room_reverb.c): the music decoded again on the CPU through a stereo reverb,
- * its left on ECHO_CH and its right on REVERB_R_CH (it replaced a single delayed copy of the music, 19 December). */
 #define FX_PAIRS 7
 #define ENGINE_CH (2 + 2 * FX_PAIRS)
 #define ENGINE_LAYERS 10
 #define RAIN_CH (ENGINE_CH + ENGINE_LAYERS)   /* the rain weather's loop (sound_rain) */
-#define REVERB_R_CH (RAIN_CH + 1)
+/* Night's room (sound_music_echo, game/room_reverb.c): the music decoded again on the CPU through a stereo reverb. */
+#define ECHO_CH (RAIN_CH + 1)
 
 /* The engine (engine.eng): per layer its sample in the cartridge and its rows of rate and gains. */
 typedef struct { float hz; uint8_t left, right; uint16_t pad; } engine_row_t;
@@ -177,12 +175,12 @@ void sound_init(void) {
     debugf("SOUND off\n"); return;   /* no audio at all: to measure what sound costs (GAMEFLAGS=-DSOUND_OFF) */
 #endif
     audio_init(SOUND_RATE, 4);
-    mixer_init(REVERB_R_CH + 1);
+    mixer_init(ECHO_CH + 2);
     wav64_init_compression(2);
     /* The recordings are at this rate (tools/soundtest_assets.py resamples them): played as they are. */
     for (int ch = 0; ch < 2 + 2 * FX_PAIRS; ++ch) mixer_ch_set_limits(ch, 16, SOUND_ASSET_RATE, 0);
     mixer_ch_set_limits(RAIN_CH, 16, SOUND_ASSET_RATE, 0);
-    room_reverb_init(ECHO_CH, REVERB_R_CH);
+    room_reverb_init(ECHO_CH);
     mixer_set_vol(0.8f);
     engine_load();
     /* The effects the index lists: sfx/eCCCCCC.wav64, CCCCCC the command. */
@@ -352,6 +350,7 @@ void sound_top_up(void) {
     }
     started = 1;
     last = now;
+    room_reverb_feed();
     mixer_try_play();
 #endif
 }

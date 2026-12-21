@@ -44,13 +44,15 @@ Dreamcast port takes its music from vgmrips' logs, about 8 cents flat).
 
 - **Night: the music in an echoing room** (`game/room_reverb.c`, since 20 December; it replaced a single delayed
   copy of the music). The mixer decodes VADPCM on the RSP straight into its mix, so the CPU decodes the race piece a
-  second time (libdragon's WAV64 VADPCM with its Huffman layer, the reference decoder's arithmetic), in step with
-  the mixer's playback from sample 0 and looping at the same skip point; averaged to 16 kHz it goes through a stereo
-  room (a 20 ms pre-delay, four damped feedback combs of 25 to 31 ms and two all-passes a side, the right side's
-  delays a little longer), and two mono 16 kHz PCM channels play the result, panned left and right, resampled and
-  mixed by the RSP like any other channel. Only the race pieces (VADPCM) get it; a ULC piece plays dry. Checked on
-  the host: the decoder against the source recording (correlation 0.995, no lag), the room's output at about the
-  music's level, unclipped, its sides decorrelated (0.45). Its cost: the benchmark's `night` line.
+  second time (libdragon's WAV64 VADPCM with its Huffman layer, the predictor run a sample at a time), in step with
+  the mixer's playback from sample 0 and looping at the same skip point; brought down to 8 kHz it goes through a
+  stereo room (a 20 ms pre-delay, four damped feedback combs of 25 to 31 ms, each heard at two points, one a side, and
+  two all-passes a side, the right's a little longer) into a 256 ms ring in memory, which one looping stereo mixer
+  channel plays: the RSP reads it by itself, resamples and mixes it (`room_reverb_feed` fills it before each refill of
+  the sound's buffers). Only the race pieces (VADPCM) get it; a ULC piece plays dry. Checked on the host: the decoder
+  against libdragon's arithmetic (56 dB down, over 500 s and a loop), the room at the level it had at 16 kHz, 2 to 3 dB
+  duller from 2 to 4 kHz and nothing above, unclipped, its sides decorrelated (0.42); in ares, the echo alone against
+  the host's (level correlation 0.9998). Its cost: plan row 72, the benchmark's `night` line.
 
 - **Engine**: the ten engine layers (six rpm layers, the nearest opponent on
   each side, slip, skid) are looping samples whose pitch, level and pan the

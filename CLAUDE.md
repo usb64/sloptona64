@@ -20,6 +20,9 @@ same (same lines and speeds, lap times within a small margin). The renderer, sou
 
 ## Commands (with `N64_INST` set)
 
+- tiny3d needs this repository's patch: after `git submodule update`, `git -C extern/tiny3d apply
+  "$PWD"/patches/tiny3d/*.patch` and `make -C extern/tiny3d` (`building.md`, "tiny3d"). `render.c` stops the build
+  without it. The submodule's changes stay uncommitted.
 - `make`: the self-test and audio-test ROMs. No ROM data needed.
 - `make check`: run those in ares (set `ARES` to the binary).
 - `make game REGION=USA`: `sloptona64.z64`. Needs the ROM set and the steps in
