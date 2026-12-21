@@ -41,6 +41,8 @@ typedef struct {
                                  * 1: as RENDER_FIT (a 3D picture over a 2D screen fitted to the title-safe area);
                                  * 2: 320/496 across, 240/384 down (the arcade's monitor: the transmission screen) */
     const uint32_t *cells;      /* the draw bitmap of the 256 scenery cells (8 words, cell = word*32+bit) */
+    const uint32_t *near_cells; /* the cells next to come into view (8 words; NULL: none): read ahead in the frame's
+                                 * waits, with its own cells not yet loaded, when they fit without evicting */
     uint8_t frustum_cells;      /* load only the cells with a chunk in view (the free camera names every cell) */
     uint16_t sky_heading5;      /* the sky's horizontal scroll: heading >> 5 (0..2047) */
     uint16_t sky_scroll;        /* the sky's vertical scroll (0..1023) */
@@ -69,6 +71,10 @@ void render_init(const char *actors);
 /* Called between the long pieces of a frame's work (an object's instance made, a scenery cell read), outside any
  * block being recorded (NULL: nothing): the sound's top-up. */
 void render_set_idle(void (*fn)(void));
+/* Called again and again while render_begin waits for the RDP to finish an older frame or for a free framebuffer
+ * (NULL: it just waits), outside any recorded block: the game's ticks, so the CPU works while the RDP draws. Its
+ * time counts in render_counts' wait_ticks: the caller takes it out. */
+void render_set_wait(void (*fn)(void));
 /* Load another set of actor meshes (.act) in place of the current one (NULL: none). */
 void render_actors(const char *actors);
 /* A frame of 2D only (title screens): attached, nothing drawn yet; the caller draws with rdpq, then render_end. */
@@ -141,5 +147,7 @@ void render_trim(int all);
 unsigned render_cells_drawn(void);
 /* Scenery cells read from the ROM so far, and those in memory now with their bytes. */
 unsigned render_cell_loads(void);
+/* Of those, the ones read ahead of their need in a frame's waits. */
+unsigned render_ahead_loads(void);
 unsigned render_cells_resident(uint32_t *bytes);
 #endif

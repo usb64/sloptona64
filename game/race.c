@@ -908,6 +908,7 @@ void race_frame(render_frame_t *f, const uint16_t *catalog, unsigned catalog_cou
         if (!nm_scenery_bitmaps(&presentation.cells, attract_cells)) memset(attract_cells, 0, sizeof attract_cells);
         f->cells = attract_cells;
     } else f->cells = race.shared.visible_cells;
+    f->near_cells = f->cells + 8;   /* the near words follow the draw words (visibility.h nm_scenery_bitmaps) */
     f->sky_heading5 = (uint16_t)presentation.heading >> 5;
     f->sky_scroll = presentation.sky_scroll & 1023;
     /* The speed's phase (reflection.h u_offset) moves the export's first texture coordinate, the heading's offset

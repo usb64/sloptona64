@@ -401,7 +401,9 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
 - **The user's notes for Claude.** Cloud sessions kept two notes in their own memory, which a local session may not
   see; both are rules here too: no benchmarks or timing comparisons in ares (CLAUDE.md), and the near AI tier is
   deferred (below, "What to do next").
-- **Latest work (newest first), 20 December:** the course props (cones) knocked over and tumbling, in races and the
+- **Latest work (newest first), 21 December:** the race's ticks run while the renderer waits for the RDP (row 68),
+  scenery read ahead in those waits (row 69), the cars' texture loads measured (row 67; the benchmark's `car 1tex`).
+  20 December: the course props (cones) knocked over and tumbling, in races and the
   attract (row 66); night's music through a room reverb (row 65: `game/room_reverb.c`, the
   benchmark's `night` line back to measure it). 19 December: the attract runs live (row 64: the ROM from 60.2 to 51.2 MB),
   with three heap fixes found on the way (the strips kept by `eb38c9a` leaked about 15 KiB a scene; a failed attract
@@ -438,6 +440,25 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
   opponents, three races in a row.
 
 ### What to do next, in order
+
+**Paused mid-task (21 December), for a new session to pick up.** The user asked for items 1, 3 and 5 of the speed list
+(rows 67 to 69: the CPU working during the renderer's waits, the cars' texture loads, scenery read ahead). All three
+are built and committed; **no ROM with them has been sent yet**, and docs/console-checklist.md does not list them.
+- **Row 68, the overlap: checked.** The arcade's replayed Beginner race (`course=0 script=1`) ends the same with and
+  without it (4966 ticks simulated, clock 4401, best lap 1161).
+- **Row 69, read ahead: half checked.** Expert with the throttle (`course=1 throttle=1`) ran to tick 1619 with
+  nothing skipped and cells read ahead (2 of 27); the run was stopped there, before its result. To do: run it to
+  `GAME result:`, and a lap of Advanced; watch `skipped` in the `GAME tick` lines (it now prints `read (ahead)` and
+  `skipped`).
+- **The benchmark (rows 67, 68): not checked to its end.** It now has 25 lines: `no overlap` (the race as before the
+  overlap: its `fr` against `race` is the gain) and `car 1tex` (row 67's ceiling). Its stops ran in ares; stopped
+  before the race stages. To do: run it to `BENCH done`, check every line is filled and the table fits the screen
+  (ARES_SHOT_DELAY=8, `--shot`).
+- **Then:** build both ROMs (the game, then the benchmark: `touch game/*.c src/render/render.c` between them, plain
+  game built last), add rows 67 to 69 to docs/console-checklist.md (the free camera and Expert smoother? the photo
+  of the benchmark), send them, and ask for the benchmark's photo. It also still answers rows 61, 63 and 65.
+- **Row 67's next step** depends on that photo: per-mesh texture atlases at the lower levels of detail only if
+  `car 1tex` is well under `race`.
 
 0. **Waiting for the console's photo of the benchmark `633223e`** (sent 19 December). It answers:
    - **row 63, the 60 fps mode** (40.0 ms on the last photo, the race 58.6): `60fps` against `60 noHUD`, `60 s.6`,
@@ -682,6 +703,9 @@ Each finding goes in this table before any change.
 | 64 | The attract live, to save space (the user, 19 December: "make the attract run live to save space") | The attract was a recording of the arcade's: per course a camera path, every object's matrix every frame and a model set of its own, about 9 MB of the ROM | **Done.** `race_attract_start` / `race_attract_tick` (`game/race.c`) run upstream's attract as its `practice.c` does: `nm_intro_scene_start_attract` with the course's stages (`nm_attract_courses`), `nm_attract_carry_into_cinematic` from the entity pool (`nm_frontend_pool_reset` at power-on), `nm_intro_scene_step` and `_detail` for 1922 ticks (cinematic and ranking), then the V.R. demo (`nm_demo_start`, `nm_demo_view_start`, `nm_demo_step` for 834 ticks). Drawn by `race_frame` from the race's catalogue: car 0 with the player's parts and the keyed cameras' show bits, the special actors (spawn kind 2), the world objects and moving scenery from the intro scene's ranks, reels and clock. Not run: upstream's props (`nm_props_intro_step`; the race does not run them either). The ROM 60.2 to 51.2 MB. ares: the camera matches the arcade's recorded path (eye within 0.01, the same focus); the loop over the three courses, twice. Console: its frame rate (it simulates the field, as a race). |
 | 65 | Night's music in an echoing room (the user, 20 December: "adjust the music during night mode to sound like it's playing in an echoy room (using n64 audio hardware)") | libdragon's mixer has no effect stage, and it decodes VADPCM on the RSP into its mix, so the music never reaches the CPU alone | **Done, console to measure and listen.** `game/room_reverb.c`: the race piece decoded again on the CPU (WAV64 VADPCM with Huffman), in step with the mixer's playback, through a stereo room (pre-delay, four damped combs and two all-passes a side) at 16 kHz; two mono PCM channels play it, resampled and mixed by the RSP. It replaced the single delayed copy (a second RSP stream, 2.0 ms a frame on the console). Host check: the decoder 0.995 against the source; the room unclipped. The benchmark's `night` line is back (23 lines): its `fr` against `race` is the cost. |
 | 66 | The course props (cones) the player knocks over (paused 17 December; the user, 20 December: "yes") | The props were baked into the scenery's faces at rest (`convert_cells.py`): upstream's props code (`props.c`, `props_scene.c`, already built) never ran | **Done, console to see.** The props are world-object rows now (`world_actors.py` kind 14: Beginner 10, Advanced 15, Expert 35), no longer baked. `race.c` steps upstream's props each tick (`nm_props_race_step`, its hit sound through the race's gate; `nm_props_intro_step` in the attract's cinematic, the V.R. demo silent) and `world_parts` draws each prop where its last tick drew it (`practice_cones`), at rest by its cell when no props run. ares: the props run on Beginner and Expert, drawn as they come into view, no refusal; the attract unchanged. Not seen in ares: a hit (the replayed and throttle runs touched none). |
+| 67 | The cars' texture loads (the user, 21 December: "work on 1, 3, and 5") | Each car part's recorded block loads every texture it uses (`use_material`: consecutive batches with the same texels share a load): 5.5 loads a mesh on average, 1010 of 1142 meshes more than one; and one palette upload each (its own lighting) | **Measured offline, console to decide.** A mesh's textures as one TMEM set (one stall, as the scenery's sets) fits only 34 meshes: CI4 under a TLUT has 2 KiB of TMEM. The liveries are each car's own; only wheels and windows are shared meshes; loads made per frame instead of recorded cost about 120 us of CPU each. What is left is an atlas per mesh at the lower levels of detail (textures halved to fit 2 KiB, one palette or CI8), which changes how they look and repeat: the benchmark's `car 1tex` line (the cars' first texture only, the picture wrong on purpose) is the most it could save. Worth building only if `car 1tex` is well under `race`. |
+| 68 | The CPU idle while the RDP draws (§0: the CPU waits 15 to 20 ms a frame at the stops; the race's simulation 6.6 ms a tick, about 15 ms a frame) | `render_begin` waits for the RDP to finish an older frame (`wait_rdp_frame`) and for a free framebuffer (`display_get`), doing nothing | **Done, console to measure.** `render_set_wait`: the waits call back, and the race's ticks already due run there (`overlap_tick`, `game/main.c`) through the loop's own tick code (`race_loop_tick`), at most 4 a frame with the loop's; a tick that ends the race is left to the loop (`overlap.pending`). The report's sim counts them, its wait does not. Off in the builds that count ticks themselves (`GAME_SIM_BENCH`, `GAME_SAMPLE`, `GAME_RESULTS_TEST`). ares: the arcade's replayed Beginner race to its result, the same as before tick for tick. The benchmark's race stage runs the same way, and `no overlap` is the race as before: their `fr` is the gain. |
+| 69 | Stutter when new scenery comes into view (the user, 21 December) | A cell is read from the ROM and its blocks recorded when first drawn, in the frame that first needs it | **Done, console to see.** In the same waits, before the ticks: this frame's cells not yet loaded, then the arcade's near cells (the visibility's second eight words, `render_frame_t.near_cells`, next to come into view), one a call, only when it fits without evicting anything (`cell_load_mode` ahead): read while the RDP draws, not in the frame. `render_ahead_loads` counts them. |
 
 ### Execution order
 

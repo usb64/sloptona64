@@ -919,10 +919,15 @@ static void pass_reached(void *arg) {
     pass_seen[slot] |= 1u << mark;
 }
 
+/* Work the CPU may do while it waits for the RDP or a framebuffer (render_set_wait); never inside a recorded block. */
+static void (*wait_fn)(void);
+void render_set_wait(void (*fn)(void)) { wait_fn = fn; }
+static int prefetch_step(void);   /* scenery read ahead in the waits (below, with the cells) */
+
 static void wait_rdp_frame(uint32_t frame) {
     if ((int32_t)(rdp_frames_done - (frame + 1)) >= 0) return;
     rspq_flush();   /* the frame's last commands may still be in the CPU's queue buffer */
-    while ((int32_t)(rdp_frames_done - (frame + 1)) < 0) {}
+    while ((int32_t)(rdp_frames_done - (frame + 1)) < 0) if (!prefetch_step() && wait_fn) wait_fn();
 }
 static int rdp_done_with(uint32_t frame) { return (int32_t)(rdp_frames_done - (frame + 1)) >= 0; }
 
@@ -2142,18 +2147,23 @@ static int heap_room(uint32_t frame, uint32_t total, uint32_t largest) {
 }
 
 /* Cell c ready to draw in frame `frame`: 0 if it has no chunks or no memory. */
-static int cell_load(unsigned c, uint32_t frame) {
+/* ahead: a load ahead of its need (prefetch_step), only if it fits as things are: nothing evicted for it. */
+static int cell_load_mode(unsigned c, uint32_t frame, int ahead) {
     struct cell_cache *cc = &cell_cache[c];
     const unsigned first = be16(cell_table + 4 * c), count = be16(cell_table + 4 * c + 2);
     if (!count) return 0;
-    cc->last_frame = frame;
-    if (cc->verts) return 1;
+    if (cc->verts) { cc->last_frame = frame; return 1; }
     const uint8_t *last_chunk = chunk_table + 28 * (first + count - 1);
     const batch_rec_t b0 = batch_at(be16(chunk_table + 28 * first));
     const batch_rec_t b1 = batch_at(be16(last_chunk) + be16(last_chunk + 2) - 1);
     const uint32_t lo = b0.vert_off, bytes = b1.vert_off + b1.verts * 16u - lo;
-    cells_evict(frame, bytes + bytes / 2);
-    if (!heap_room(frame, bytes + bytes / 2, bytes)) { ++counts.skipped; return 0; }
+    if (ahead) {
+        if (cell_bytes + bytes + bytes / 2 > CELL_BUDGET || !heap_fits(bytes + bytes / 2, bytes)) return 0;
+    } else {
+        cells_evict(frame, bytes + bytes / 2);
+        if (!heap_room(frame, bytes + bytes / 2, bytes)) { ++counts.skipped; return 0; }
+    }
+    cc->last_frame = frame;
     heap_stats_t h0, h1;
     sys_get_heap_stats(&h0);
     uint8_t *verts = memalign(16, bytes);
@@ -2179,6 +2189,24 @@ static int cell_load(unsigned c, uint32_t frame) {
     if (idle_fn) idle_fn();   /* a ROM read: the sound topped up (render_set_idle) */
     return 1;
 }
+static int cell_load(unsigned c, uint32_t frame) { return cell_load_mode(c, frame, 0); }
+
+/* Scenery read ahead of its need, while render_begin waits (render_set_wait): this frame's cells not yet loaded,
+ * then its near cells (the arcade's next ones: render_frame_t.near_cells), one a call, none that would evict. */
+static uint32_t ahead_cells[16];
+static unsigned ahead_loads;
+static int prefetch_step(void) {
+    for (int w = 0; w < 16; ++w)
+        while (ahead_cells[w]) {
+            const int bit = __builtin_ctz(ahead_cells[w]);
+            ahead_cells[w] &= ahead_cells[w] - 1;
+            const unsigned c = (unsigned)((w & 7) * 32 + bit);
+            if (cell_cache[c].verts || !be16(cell_table + 4 * c + 2)) continue;
+            if (cell_load_mode(c, frame_count, 1)) { ++ahead_loads; return 1; }
+        }
+    return 0;
+}
+unsigned render_ahead_loads(void) { return ahead_loads; }
 
 /* The course's scenery and sky out of memory, once the RSP is done with them. */
 static void unload_course(void) {
@@ -2333,11 +2361,17 @@ void render_begin(const render_frame_t *f) {
     counts = (render_counts_t){ 0 };
     const uint64_t p0 = get_ticks();
     const uint16_t reflection[2] = { f->reflection_s, f->reflection_t };
+    /* the cells to read ahead in this frame's waits: its own (unless every cell is named), then its near ones */
+    memset(ahead_cells, 0, sizeof ahead_cells);
+    if (f->cells && !f->frustum_cells && !opt.no_scenery) memcpy(ahead_cells, f->cells, 32);
+    if (f->near_cells && !opt.no_scenery) memcpy(ahead_cells + 8, f->near_cells, 32);
     view_focus = f->fit == 0 ? f->focus : 0.0f;   /* the parts' test: the race's projection */
     view_centre = f->centre_y;
     if (!opt.no_objects) prepare_objects(f->objects, f->object_count, m, eye, frame_count, f->lights, reflection);
     const uint64_t w0 = get_ticks(), prepared = w0 - p0 - counts.wait_ticks, w0_wait = counts.wait_ticks;
-    surface_t *fb = display_get();
+    surface_t *fb;
+    if (wait_fn) while (!(fb = display_try_get())) { if (!prefetch_step()) wait_fn(); }   /* the wait put to use */
+    else fb = display_get();
     counts.wait_ticks += get_ticks() - w0;
     rdpq_attach(fb, display_get_zbuf());
     t3d_frame_start();

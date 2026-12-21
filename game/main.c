@@ -531,6 +531,53 @@ static uint64_t run_pause(void) {
     debugf("GAME resumed\n");
     return get_ticks() - t0;
 }
+/* The CPU at work while the RDP draws: render_begin's waits (for the RDP to finish an older frame, for a free
+ * framebuffer) run the race's ticks already due through overlap_tick, by the loop's own tick code, at most 4 a frame
+ * with the loop's. A tick that ends the race is left (pending) for the loop, which handles the finish. Off where
+ * a test build counts the ticks itself. */
+#if defined(GAME_SIM_BENCH) || defined(GAME_SAMPLE) || defined(GAME_RESULTS_TEST)
+#define RACE_OVERLAP 0
+#else
+#define RACE_OVERLAP 1
+#endif
+static struct {
+    int on, watch, pending;    /* pending: a tick's result other than 1 (0 as -1), for the loop */
+    race_input_t input;        /* the frame's pad, its START and shift already taken by the loop's ticks */
+    const uint64_t *start;
+    uint64_t *ticks_done;
+    uint32_t *simulated;
+    unsigned frame_ticks;      /* ticks this frame, the loop's and the waits' */
+    uint64_t work;             /* the waits' time spent ticking, this frame */
+} overlap;
+
+/* One race tick (the loop's and the waits'): watching, the arcade's own inputs for it. */
+static int race_loop_tick(race_input_t *input, int watch, uint32_t *simulated) {
+    /* Watching: the arcade's own run of the Beginner race (recipes/inputs/inputs-finish-fast.txt), tick by tick, which
+     * upstream's native race reproduces exactly. */
+    if (watch && *simulated < NM_RACE_SCRIPT_TICKS) {
+        const nm_race_script_tick_t *t = &nm_race_script[*simulated];
+        input->scripted = 1; input->decoded_steer = t->steer; input->accel = t->accel; input->brake = t->brake;
+        input->edges = t->edges; input->start = (uint8_t)(t->edges >> 2 & 1);
+    }
+    const int r = race_tick(input);
+    sound_top_up();   /* a busy stretch's ticks are up to 10 ms each: the music kept fed between them */
+    input->shift = 0;   /* a press shifts once, on the frame's first tick */
+    ++*simulated;
+    return r;
+}
+
+static void overlap_tick(void) {
+    if (!overlap.on || overlap.pending || overlap.frame_ticks >= 4) return;
+    uint64_t due = (uint64_t)(TIMER_MICROS(get_ticks() - *overlap.start) * TICK_HZ / 1e6);
+    if (freeze_at && due > (uint64_t)freeze_at) due = (uint64_t)freeze_at;
+    if (*overlap.ticks_done >= due) return;
+    const uint64_t t0 = get_ticks();
+    const int r = race_loop_tick(&overlap.input, overlap.watch, overlap.simulated);
+    ++*overlap.ticks_done; ++overlap.frame_ticks;
+    if (r != 1) { overlap.pending = r ? r : -1; overlap.on = 0; }
+    overlap.work += get_ticks() - t0;
+}
+
 static void run_race(int course, int watch, unsigned transmission) {
     const int fps60 = !watch && settings.fps60;
     const unsigned weather = fps60 ? RENDER_CLEAR : settings.weather;
@@ -588,6 +635,8 @@ static void run_race(int course, int watch, unsigned transmission) {
     int results = 0, podium = 0;
     uint64_t results_done = 0;
     uint32_t simulated = 0;   /* ticks simulated (ticks_done also counts those dropped behind real time) */
+    overlap = (typeof(overlap)){ .on = RACE_OVERLAP, .watch = watch, .start = &start, .ticks_done = &ticks_done,
+                                 .simulated = &simulated };
     for (;; ++frames) {
         if (testopt("course", -1) < 0 && finished &&
             (podium || (!results && TIMER_MICROS(get_ticks() - finished_at) > RACE_TAIL_US))) break;
@@ -636,18 +685,15 @@ static void run_race(int course, int watch, unsigned transmission) {
         const uint64_t p0 = get_ticks();
         unsigned ticked = 0;
 #endif
-        for (unsigned k = 0; k < 4 && ticks_done < due && !finished; ++k, ++ticks_done) {
+        overlap.frame_ticks = 0;
+        while ((overlap.pending || (overlap.frame_ticks < 4 && ticks_done < due)) && !finished) {
 #ifdef GAME_PROFILE
             ++ticked;
 #endif
+            int r;
+            if (overlap.pending) { r = overlap.pending < 0 ? 0 : overlap.pending; overlap.pending = 0; }   /* a wait's tick */
+            else {
             input.start = (uint8_t)start_latch; start_latch = 0;
-            /* Watching: the arcade's own run of the Beginner race (recipes/inputs/inputs-finish-fast.txt), tick by
-             * tick, which upstream's native race reproduces exactly. */
-            if (watch && simulated < NM_RACE_SCRIPT_TICKS) {
-                const nm_race_script_tick_t *t = &nm_race_script[simulated];
-                input.scripted = 1; input.decoded_steer = t->steer; input.accel = t->accel; input.brake = t->brake;
-                input.edges = t->edges; input.start = (uint8_t)(t->edges >> 2 & 1);
-            }
 #if defined(GAME_SAMPLE) && !defined(GAME_SAMPLE_ALL)
             sampler_active = 1;   /* the simulation alone (GAME_SAMPLE_ALL: the whole race from the green light) */
 #endif
@@ -655,10 +701,8 @@ static void run_race(int course, int watch, unsigned transmission) {
             static uint64_t sim_ticks;   /* the simulation alone: GAME_SIM_BENCH ticks of the script, timed */
             const uint64_t sim_t0 = get_ticks();
 #endif
-            const int r = race_tick(&input);
-            sound_top_up();   /* a busy stretch's ticks are up to 10 ms each: the music kept fed between them */
-            input.shift = 0;   /* a press shifts once, on the frame's first tick */
-            ++simulated;
+            r = race_loop_tick(&input, watch, &simulated);
+            ++ticks_done; ++overlap.frame_ticks;
 #ifdef GAME_SIM_BENCH
             sim_ticks += get_ticks() - sim_t0;
             if (simulated == GAME_SIM_BENCH)
@@ -667,6 +711,7 @@ static void run_race(int course, int watch, unsigned transmission) {
 #if defined(GAME_SAMPLE) && !defined(GAME_SAMPLE_ALL)
             sampler_active = 0;
 #endif
+            }
             if (r == 2) { finished = 1; debugf("GAME finish handoff at tick %llu\n", (unsigned long long)ticks_done); }
             else if (!r) { finished = 1; debugf("GAME simulation stopped at tick %llu\n", (unsigned long long)ticks_done); }
 #ifdef GAME_RESULTS_TEST
@@ -715,7 +760,10 @@ static void run_race(int course, int watch, unsigned transmission) {
             if (results == 2) break;
         }
         if (ticks_done < due) { dropped += due - ticks_done; ticks_done = due; }   /* behind by more than 4: drop the rest */
-        sum_sim += get_ticks() - c0;
+        if (finished) overlap.on = 0;
+        overlap.input = input; overlap.input.start = 0; overlap.input.shift = 0;   /* the waits' ticks: the pad held */
+        sum_sim += get_ticks() - c0 + overlap.work;   /* and the ticks the last frame's waits ran */
+        overlap.work = 0;
         {
             const uint64_t a0 = get_ticks();
             uint32_t commands[48];
@@ -754,7 +802,7 @@ static void run_race(int course, int watch, unsigned transmission) {
         {
             render_counts_t rc;
             render_counts(&rc);
-            sum_wait += rc.wait_ticks;
+            sum_wait += rc.wait_ticks - overlap.work;   /* the ticks run in the waits are the sim's */
             sum_draw += get_ticks() - c2 - rc.wait_ticks;
             report.chunks = rc.chunks; report.static_tris = rc.static_tris; report.objects = rc.objects;
             sum_skipped += rc.skipped;
@@ -874,12 +922,14 @@ static void run_race(int course, int watch, unsigned transmission) {
             debugf("GAME parts ms: sim %.1f draw %.1f sound %.1f; list %.1f sky %.1f scn %.1f car %.1f HUD %.1f\n",
                    report.sim_ms, report.draw_ms, report.sound_ms, report.list_ms, report.part_ms[0], report.part_ms[1],
                    report.part_ms[2], report.part_ms[3]);
-            debugf("GAME tick %lu: %.1f fps, phase %u, lap %u, rank %u, speed %ld, %u objects, %u cells\n",
-                   (unsigned long)s.ticks, fps, s.phase, s.lap, s.rank + 1, (long)s.speed_index, f.object_count,
-                   render_cells_drawn());
+            debugf("GAME tick %lu: %.1f fps, phase %u, lap %u, rank %u, speed %ld, %u objects, %u cells, %u read "
+                   "(%u ahead), %u skipped\n", (unsigned long)s.ticks, fps, s.phase, s.lap, s.rank + 1,
+                   (long)s.speed_index, f.object_count, render_cells_drawn(), render_cell_loads(), render_ahead_loads(),
+                   sum_skipped);
             window_frames = 0; window_start = get_ticks();
         }
     }
+    overlap.on = 0;
     race_stop();
     if (fps60) { fps60_on = 0; race_set_world(1); race_set_clock(!testopt("no_anim", 0)); apply_options(); }
     sound_engine_off();
@@ -1108,7 +1158,7 @@ enum { BENCH_RACE_TICKS = 2300 };
  * the flakes, the streaks and rain's fog sheets; their colours are made at load). [5] night (plan row 42:
  * its light pools and the music's echo stream; the colours are darkened at load, free a frame). obj: the objects' CPU ms a
  * frame (lighting, colouring, submission; render_counts). */
-static struct { float frame_ms, sim_ms, sound_ms, obj_ms, rdp_ms, wait_ms; unsigned dry, dropped; } bench_race_result[23];
+static struct { float frame_ms, sim_ms, sound_ms, obj_ms, rdp_ms, wait_ms; unsigned dry, dropped; } bench_race_result[25];
 /* [8] every opponent stepped every tick (the arcade's: what patch 0006's coasting saves, never measured on the console);
  * [9] the near tier too (plan row 46). Their sim ms a tick against [0]'s. */
 /* [10] the scenery's 64-wide textures halved across (plan row 47: no gain on the console, so the game keeps them whole). [11] the arcade's
@@ -1120,12 +1170,16 @@ static struct { float frame_ms, sim_ms, sound_ms, obj_ms, rdp_ms, wait_ms; unsig
  * [16] the scenery's small faces left out from 120 units in place of 200 (far_from); [17] the race without its HUD.
  * [18] the 60 fps mode (apply_options' cuts, the player alone, no props or moving scenery): its frame against 16.7.
  * Then the mode with one more cut each, to choose the next (plan row 63): [19] no HUD, [20] the picture at 60% (36% of
- * the pixels), [21] no z-buffer and [22] no textures (both measures only: the picture is wrong). */
-static const char *const bench_race_names[23] = { "race", "no music", "no effects", "no engine", "ULC music", "night",
+ * the pixels), [21] no z-buffer and [22] no textures (both measures only: the picture is wrong).
+ * [23] the cars' textures loaded once (one_texture 3: the picture wrong on purpose): the most fewer car texture loads
+ * could save, to decide whether to merge the cars' textures (plan row 67). [24] the race without the overlap (row 68).
+ */
+static const char *const bench_race_names[25] = { "race", "no music", "no effects", "no engine", "ULC music", "night",
                                                    "snow", "rain", "exact AI", "near AI", "half tex", "tgp math",
                                                    "sim Os", "rain oldfog", "rain nofog", "car lod", "far 120",
                                                    "no HUD", "60fps", "60 noHUD", "60 s.6", "60 noZ",
-                                                   "60 notex" };
+                                                   "60 notex", "car 1tex",
+                                                   "no overlap" };
 static void bench_race(unsigned slot) {
     const uint32_t race_ticks = BENCH_RACE_TICKS;
     sound_music_enable(slot != 1);   /* every stage with its music: the last one's end switched it off */
@@ -1137,6 +1191,7 @@ static void bench_race(unsigned slot) {
     render_options_t o = options;
     o.rain_fog = slot == 13 ? 1 : slot == 14 ? 2 : 0;
     o.far_from = slot == 16 ? 120 : 0;
+    o.one_texture = slot == 23 ? 3 : 0;
     render_set_options(&o);
     fps60_on = slot >= 18;
     if (fps60_on) {
@@ -1171,23 +1226,30 @@ static void bench_race(unsigned slot) {
     uint64_t ticks_done = 0, sim = 0, snd = 0, dropped = 0, obj = 0, wait = 0, rdp_busy = 0;
     uint32_t simulated = 0, frames = 0, rdp_now[4];
     rdp_counters(rdp_now);
+    /* The game's loop: its ticks by race_loop_tick, those due while the renderer waits run there (overlap);
+     * [24] without that, as before 21 December: their frames against each other are what the overlap gives. */
+    overlap = (typeof(overlap)){ .on = RACE_OVERLAP && slot != 24, .watch = 1, .start = &start,
+                                 .ticks_done = &ticks_done, .simulated = &simulated };
+    race_input_t in = { 0 };
     while (simulated < race_ticks) {
         const uint64_t due = (uint64_t)(TIMER_MICROS(get_ticks() - start) * TICK_HZ / 1e6);
-        for (unsigned k = 0; k < 4 && ticks_done < due && simulated < race_ticks; ++k, ++ticks_done) {
-            race_input_t in = { .scripted = 1 };
-            if (simulated < NM_RACE_SCRIPT_TICKS) {
-                const nm_race_script_tick_t *t = &nm_race_script[simulated];
-                in.decoded_steer = t->steer; in.accel = t->accel; in.brake = t->brake;
-                in.edges = t->edges; in.start = (uint8_t)(t->edges >> 2 & 1);
+        sim += overlap.work;
+        overlap.work = 0;
+        overlap.frame_ticks = 0;
+        while (overlap.pending || (overlap.frame_ticks < 4 && ticks_done < due && simulated < race_ticks)) {
+            int r;
+            if (overlap.pending) { r = overlap.pending < 0 ? 0 : overlap.pending; overlap.pending = 0; }
+            else {
+                const uint64_t t0 = get_ticks();
+                r = race_loop_tick(&in, 1, &simulated);
+                sim += get_ticks() - t0;
+                ++ticks_done; ++overlap.frame_ticks;
             }
-            const uint64_t t0 = get_ticks();
-            const int r = race_tick(&in);
-            sim += get_ticks() - t0;
-            sound_top_up();   /* as the game does (run_race) */
-            ++simulated;
-            if (r != 1) { debugf("BENCH race ended at tick %lu\n", (unsigned long)simulated); simulated = race_ticks; }
+            if (r != 1) { debugf("BENCH race ended at tick %lu\n", (unsigned long)simulated); simulated = race_ticks; overlap.on = 0; }
         }
         if (ticks_done < due) { dropped += due - ticks_done; ticks_done = due; }
+        if (simulated >= race_ticks) overlap.on = 0;
+        overlap.input = in; overlap.input.start = 0;
         uint64_t a0 = get_ticks();
         uint32_t commands[48];
         for (unsigned i = 0, n = race_sound_commands(commands, 48); i < n; ++i) sound_command(commands[i]);
@@ -1211,6 +1273,7 @@ static void bench_race(unsigned slot) {
         rdp_busy += rdp_now[1];
         ++frames;
     }
+    overlap.on = 0;
     rspq_wait();
     typeof(bench_race_result[0]) *r = &bench_race_result[slot];
     r->frame_ms = TIMER_MICROS(get_ticks() - start) / 1000.0f / frames;
@@ -1272,7 +1335,7 @@ static void run_bench(void) {
     race_stop();
     /* The race stages still open: the rest (the sound split, ULC music, night, textures, snow, the AI tiers, the
      * maths, rain's fog) were answered on the console (§0, 18 December) and are not run. */
-    static const uint8_t bench_race_open[] = { 0, 5, 7, 15, 16, 17, 18, 19, 20, 21, 22 };   /* 5: night's room reverb (19 December) */
+    static const uint8_t bench_race_open[] = { 0, 24, 5, 7, 15, 16, 17, 18, 19, 20, 21, 22, 23 };   /* 5: night's room reverb (19 December) */
     for (unsigned k = 0; k < sizeof bench_race_open; ++k) bench_race(bench_race_open[k]);
     race_set_coasting(0);
     race_set_native_math(1);
@@ -1308,7 +1371,7 @@ static void run_bench(void) {
                      b->wait_ms, b->sim_ms, b->obj_ms, b->dropped);
             rdpq_text_print(NULL, 1, 24, y, line); y += 8;
         }
-        static const uint8_t stages[] = { 5, 7, 15, 16, 17, 18, 19, 20, 21, 22 };
+        static const uint8_t stages[] = { 24, 5, 7, 15, 16, 17, 18, 19, 20, 21, 22, 23 };
         for (unsigned k = 0; k < sizeof stages; ++k) {   /* rain; row 61's three; the 60 fps mode and its four (row 63) */
             const unsigned w = stages[k];
             const typeof(bench_race_result[0]) *b = &bench_race_result[w];
@@ -1317,7 +1380,7 @@ static void run_bench(void) {
                           b->frame_ms, b->rdp_ms, b->wait_ms, b->obj_ms, b->sound_ms, b->dropped);
             rdpq_text_print(NULL, 1, 24, y, line); y += 8;
         }
-        /* 23 lines */
+        /* 25 lines */
         render_end();
     }
 }
@@ -1333,6 +1396,7 @@ void game_poll(void) {
 }
 static void soft_reboot(void) {
     debugf("GAME soft reboot\n");
+    overlap.on = 0;
     rspq_wait();
     audio_pause(false);
     game_rumble_stop();
@@ -1385,6 +1449,7 @@ int main(void) {
     render_set_idle(sound_top_up);   /* the music fed while a busy frame loads cells and makes cars' instances */
     rdpq_text_register_font(1, rdpq_font_load_builtin(FONT_BUILTIN_DEBUG_MONO));
     load_catalog("rom:/cars.cat");
+    render_set_wait(overlap_tick);   /* the race's ticks in the renderer's waits (overlap.on gates them) */
     race_load_drive("rom:");   /* kept for good: below everything that comes and goes */
     sound_init();
     if (!hud_load("rom:/")) debugf("GAME no HUD art\n");
