@@ -4,8 +4,8 @@
  * (game/select_screen.c): upstream's select logic (include/select.h) on the arcade's art
  * (tools/scene/convert_select.py). */
 /* Runs the screens to their end: 1 with the course (0 Beginner, 1 Expert, 2 Advanced, as the race takes it) and
- * the transmission (0 automatic, 1 manual); *pounding: whether Z was held as the transmission was chosen (the race's
- * music then Pounding Pavement); 0 when the art is missing. */
+ * the transmission (0 automatic, 1 manual); *pounding: 1 if a C button was pressed from the transmission screen on (the race's
+ * music then Pounding Pavement), else left as it is; 0 when the art is missing. */
 int select_run(unsigned *course, unsigned *transmission, int *pounding);
 /* Nonzero: the choices made without a pad (the flow test: Advanced, manual). */
 extern int select_autopilot;

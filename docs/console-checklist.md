@@ -20,8 +20,8 @@ They replace the 21 December pairs; what was not answered about it is still belo
       take the interlaced picture, how much does it flicker, how slow is it, and does Expert get through a race?
 - [ ] **Victory lap (new, 22 December).** Finish in the top three: the field drives on under the banner for about 21
       seconds, then the photo. START skips it.
-- [ ] **Pounding Pavement (new, 22 December).** On the transmission screen hold Z and choose with A or START: the race plays
-      Pounding Pavement on any course, and its own finish music. Z+START restarts everywhere but on that screen.
+- [ ] **Pounding Pavement (new, 22 December).** Press or hold any C button between the transmission screen and the race's
+      start (the loading included): the race plays Pounding Pavement on any course, and its own finish music.
 - [ ] **Opponents (22 December).** Every car now runs the arcade's full AI all the time. Is a busy race on Expert as fast?
 - [ ] **Night's headlights (fixed, 22 December).** They should stay on the road in front of each car in the free camera, from
       every side, and on slopes and bridges.

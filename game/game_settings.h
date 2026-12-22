@@ -16,7 +16,7 @@ extern game_settings_t settings;
 void settings_load(void);
 /* The screen: up and down choose a row, left and right (or A) step its value, START leaves (saving what changed). */
 void settings_run(void);
-/* joypad_poll, and Z+START anywhere (but the transmission screen, select_screen.c): the soft reboot back to the settings screen (game/main.c). Call it between
+/* joypad_poll, and Z+START anywhere: the soft reboot back to the settings screen (game/main.c). Call it between
  * frames only. Each screen frees what an interrupted run of it left before loading again. */
 void game_poll(void);
 #endif

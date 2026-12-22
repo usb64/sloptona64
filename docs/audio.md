@@ -42,7 +42,8 @@ Dreamcast port takes its music from vgmrips' logs, about 8 cents flat).
   a loop (kit notes 01, 02, 11, 23 and the crowd `ae2010`): they get a loop
   pass like the music's (to do).
 
-- **The race's music is the course's own; Z held as the transmission is chosen makes it Pounding Pavement** on any course
+- **The race's music is the course's own; any C button pressed or held between the transmission screen and the
+  race's start makes it Pounding Pavement** on any course
   (the user, 22 December; the arcade picks among its four by the view buttons held at 30c0, upstream's
   `include/audio/music_select.h`). The finish's and the podium's pieces follow the choice.
 - **Night: the music in a giant cave** (`game/room_reverb.c`; a room from 20 December, a cave since the 22nd, both the

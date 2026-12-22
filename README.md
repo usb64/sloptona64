@@ -35,10 +35,9 @@ them on your machine. Built ROMs hold converted game data: never share them.
   alone on the course, saving the opponents' CPU and drawing) and the race's
   resolution: Low (256x192, faster), Normal (320x240), High (384x240) and
   Arcade (the arcade's 496x384, interlaced; an experiment, slow).
-- **Music**: hold Z while choosing the transmission to race to Pounding Pavement
-  on any course.
-- **Extras**: Z+START restarts at the options screen (not on the
-  transmission screen); Rumble Pak;
+- **Music**: press or hold any C button between the transmission screen and
+  the start of the race to hear Pounding Pavement, on any course.
+- **Extras**: Z+START restarts at the options screen from anywhere; Rumble Pak;
   a free camera (R); a speed report on screen (L) with toggles for measuring
   what each part of the frame costs.
 

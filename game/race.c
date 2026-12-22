@@ -378,7 +378,7 @@ static int course_packs(const char *root, unsigned course) {
 
 /* 501a94: the race's, finish's and podium's music (nm_music_race: 0 The King of Speed, 1 Sky High, 2 Let's Go Away,
  * 3 Pounding Pavement). */
-static uint8_t music;
+static volatile uint8_t music;   /* set from an interrupt while a race loads (main.c loading_pad) */
 void race_set_music(unsigned choice) { music = choice & 3; }
 void race_podium_commands(uint32_t out[2]) { out[0] = nm_music_podium[music]; out[1] = NM_VOICE_YOU_MADE_IT; }
 

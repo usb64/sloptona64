@@ -225,10 +225,12 @@ int select_run(unsigned *course, unsigned *transmission, int *pounding) {
     uint64_t ticks_done = 0;
     debugf("GAME select\n");
     for (;;) {
-        /* Z held on the transmission screen picks the music: there START beside it chooses, not restarts. */
-        if (s.state >= 6 && s.state <= 13) joypad_poll(); else game_poll();
+        game_poll();
         const joypad_buttons_t pressed = joypad_get_buttons_pressed(JOYPAD_PORT_1);
         const joypad_inputs_t pad = joypad_get_inputs(JOYPAD_PORT_1);
+        const joypad_buttons_t held = joypad_get_buttons_held(JOYPAD_PORT_1);
+        if (s.state >= 6 &&   /* from the transmission screen on */
+            (held.c_left || held.c_up || held.c_right || held.c_down || select_autopilot)) *pounding = 1;
         int step = pressed.d_left ? -1 : pressed.d_right ? 1 : 0;
         if (stick_armed && pad.stick_x <= -40) { step = -1; stick_armed = 0; }
         if (stick_armed && pad.stick_x >= 40) { step = 1; stick_armed = 0; }
@@ -248,7 +250,6 @@ int select_run(unsigned *course, unsigned *transmission, int *pounding) {
             const int32_t steer = s.state <= 1 ? course_steer[wanted < 3 ? wanted : 0] : wanted ? 127 : 0;
             const int accepting = s.state == 1 || s.state == 9;
             nm_select_input_t in = { steer, previous_steer, (uint8_t)(accepting && confirm), 0 };
-            if (s.state == 9 && in.accel_edge) *pounding = select_autopilot || joypad_get_buttons_held(JOYPAD_PORT_1).z;
             confirm = 0;   /* a press outside the two choosing states is not kept for them */
             previous_steer = steer;
             nm_select_output_t out;

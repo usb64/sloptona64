@@ -622,8 +622,23 @@ static void overlap_tick(void) {
     overlap.work += get_ticks() - t0;
 }
 
+/* While a race loads (no frame, no game_poll): the pad at every vblank, so that a tap counts too. Any C button: Pounding
+ * Pavement (from the transmission screen on, select_run); Z+START: the reboot, at the next game_poll. */
+static volatile int reboot_wanted;
+static void loading_pad(void *arg) {
+    joypad_poll();
+    const joypad_buttons_t held = joypad_get_buttons_held(JOYPAD_PORT_1);
+    if (held.c_left || held.c_up || held.c_right || held.c_down) race_set_music(3);
+    if (held.z && joypad_get_buttons_pressed(JOYPAD_PORT_1).start) reboot_wanted = 1;
+#ifdef GAME_LOADING_PAD_TEST
+    race_set_music(3);   /* a check without a pad */
+#endif
+}
+
 static void run_race(int course, int watch, unsigned transmission, unsigned music) {
     const unsigned weather = settings.weather, width = RESOLUTIONS[settings.resolution][0], height = RESOLUTIONS[settings.resolution][1];
+    race_set_music(music);
+    vi_install_vblank_handler(loading_pad, NULL);
     /* The last course out first: the cars' faces (470 KiB) and tables need large blocks, which the old course's
      * cells, still loaded while the old cars were freed, left too fragmented (ares: the third race in a row
      * crashed in load_actors on a failed malloc in four runs of five; five in a row since). */
@@ -643,8 +658,9 @@ static void run_race(int course, int watch, unsigned transmission, unsigned musi
     }
     hud_resolution(width, height);
     race_set_solo(!watch && settings.time_trial);   /* the arcade's own run (watch) keeps its field */
-    race_set_music(music);
-    if (!race_start("rom:", course, transmission)) {
+    const int loaded = race_start("rom:", course, transmission);
+    vi_uninstall_vblank_handler(loading_pad, NULL);
+    if (!loaded) {
         debugf("GAME race start failed\n");
         return;
     }
@@ -1419,8 +1435,10 @@ static jmp_buf reboot;
 static int reboot_armed;
 void game_poll(void) {
     joypad_poll();
-    if (reboot_armed && joypad_get_buttons_pressed(JOYPAD_PORT_1).start && joypad_get_buttons_held(JOYPAD_PORT_1).z)
+    if (reboot_armed && (reboot_wanted || (joypad_get_buttons_pressed(JOYPAD_PORT_1).start && joypad_get_buttons_held(JOYPAD_PORT_1).z))) {
+        reboot_wanted = 0;
         longjmp(reboot, 1);
+    }
 }
 static void soft_reboot(void) {
     debugf("GAME soft reboot\n");
