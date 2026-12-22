@@ -813,15 +813,12 @@ static unsigned crew_parts(const uint16_t *catalog, unsigned catalog_count, rend
     return n;
 }
 
-/* Night: each car's headlights on the road ahead, in its shadow's frame (the ground under it), the cars nearer
- * than GAME_POOL_DEPTH only (a pool farther is a few pixels the RDP still blends). */
+/* Night: each car's headlights on the road ahead, bent to its height, the cars nearer than GAME_POOL_DEPTH only (a pool
+ * farther is a few pixels the RDP still blends). */
 #ifndef GAME_POOL_DEPTH
 #define GAME_POOL_DEPTH 120.0f
 #endif
-#ifndef GAME_POOL_FORWARD
-#define GAME_POOL_FORWARD 1     /* the shadow frame's +z ahead of the car (-1: behind) */
-#endif
-enum { RACE_POOLS = 32 };
+enum { RACE_POOLS = 40 };
 static render_pool_t pools[RACE_POOLS];
 static int lights_on;
 void race_set_lights(int on) { lights_on = on; }
@@ -885,6 +882,32 @@ static unsigned flood_pools(const float view[12], unsigned n) {
     return n;
 }
 
+/* The ground's height at x, z: the contact pack's nearest to `expect`, or `expect` where it has none within `reach`. */
+static float ground_height(float x, float z, float expect, float reach) {
+    nm_contact_result_t at = { .height = expect };
+    if (!nm_contact_query(&contact, math, x, z, &at) || at.mask == 1 || fabsf(at.height - expect) > reach) return expect;
+    return at.height;
+}
+
+/* A car's headlight pool on its road: `frame`, level, from the car's ground frame `part` (its own pitch is the car's, its
+ * suspension's too: over 20 units it dug the light into a slope or lifted it into the sky), and the pool's heights from
+ * the road at the bend, left and right, and at the end. 0: the car stands on end. */
+static int headlight_pool(const float part[12], float frame[12], render_pool_t *pool) {
+    const float l = sqrtf(part[6] * part[6] + part[8] * part[8]), *p = part + 9;
+    if (l < 0.3f) return 0;
+    const float dx = part[6] / l, dz = part[8] / l, side = 2.5f, on = RENDER_POOL_END / RENDER_POOL_BEND;
+    const float x = p[0] + dx * RENDER_POOL_BEND, z = p[2] + dz * RENDER_POOL_BEND;
+    /* the frame's +x is (dz, 0, -dx) */
+    const float a = ground_height(x - dz * side, z + dx * side, p[1], 3.0f);
+    const float b = ground_height(x + dz * side, z - dx * side, p[1], 3.0f);
+    pool->bank = (b - a) / (2 * side);
+    pool->bend = (a + b) * 0.5f - p[1];
+    pool->end = ground_height(p[0] + dx * RENDER_POOL_END, p[2] + dz * RENDER_POOL_END, p[1] + pool->bend * on, 5.0f) - p[1];
+    const float level[12] = { dz, 0, -dx, 0, 1, 0, dx, 0, dz, p[0], p[1], p[2] };
+    memcpy(frame, level, sizeof level);
+    return 1;
+}
+
 static unsigned light_pools(const float view[12]) {
     unsigned n = flood_pools(view, 0);
     for (unsigned i = 0; lights_on && i < race.count && n < RACE_POOLS; ++i) {
@@ -892,12 +915,18 @@ static unsigned light_pools(const float view[12]) {
         const nm_player_t *car = &race.cars[i].car;
         float part[12];
         if (!nm_intro_shadow_pose(math, car, part)) continue;   /* the player's too: its part 1 is not its shadow */
-        for (int a = 6; a < 9 && GAME_POOL_FORWARD < 0; ++a) part[a] = -part[a];
-        float *M = pools[n].matrix;
-        if (!nm_pose_compose(view, part, M) || M[11] < -20.0f || M[11] > GAME_POOL_DEPTH) continue;
+        const float depth = view[2] * part[9] + view[5] * part[10] + view[8] * part[11] + view[11];
+        float frame[12];
+        if (depth < -20.0f || depth > GAME_POOL_DEPTH || !headlight_pool(part, frame, &pools[n]) ||
+            !nm_pose_compose(view, frame, pools[n].matrix)) continue;
         pools[n++].kind = RENDER_POOL_HEADLIGHTS;
     }
     return n;
+}
+
+void race_frame_lights(render_frame_t *f) {
+    f->pools = pools;
+    f->pool_count = light_pools(f->view);
 }
 
 /* The scenery cells of the view about a second on (NULL: not known), for the renderer to read before they are drawn: the
@@ -963,8 +992,7 @@ void race_frame(render_frame_t *f, const uint16_t *catalog, unsigned catalog_cou
     f->object_count = world_parts(f->cells, catalog, catalog_count, objects, f->object_count, room);
     f->object_count = crew_parts(catalog, catalog_count, objects, f->object_count, room);
     f->object_count = clock_parts(catalog, catalog_count, objects, f->object_count, room);
-    f->pools = pools;
-    f->pool_count = light_pools(presentation.view);
+    race_frame_lights(f);
 }
 
 /* The player's car body's place in the world (the free camera turns about it); 0 before a race. */

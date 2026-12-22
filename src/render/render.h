@@ -28,8 +28,12 @@ typedef struct {
 /* GLOW: a soft disc of light in the object's x-y plane (a billboard when its matrix has the view's axes), depth-tested
  * against the scenery: a lamp's glow. The others lie flat on the ground, drawn over it. */
 enum { RENDER_POOL_HEADLIGHTS, RENDER_POOL_LAMP, RENDER_POOL_GLOW };
+#define RENDER_POOL_BEND 7.0f     /* a car's headlights bend with the road this far ahead, */
+#define RENDER_POOL_END 20.0f     /* and end here */
 typedef struct {
     uint8_t kind;
+    float bend, end, bank;      /* headlights: the road's height at the bend and the end, over the frame's origin, and its
+                                 * rise a unit along the frame's +x */
     float matrix[12];
 } render_pool_t;
 

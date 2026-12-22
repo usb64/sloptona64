@@ -41,6 +41,8 @@ unsigned race_attract_phase(int *last);
 uint32_t race_attract_counter(void);
 /* One gameplay tick: 1, 2 at the finish handoff, 0 if the simulation refused. */
 int race_tick(const race_input_t *in);
+/* Night's lights for f->view, once the frame's camera has been moved (the free camera): race_frame makes them itself. */
+void race_frame_lights(render_frame_t *f);
 /* The frame to draw after the last tick; the cars' parts go into objects. */
 void race_frame(render_frame_t *f, const uint16_t *catalog, unsigned catalog_count, render_object_t *objects,
                 unsigned room);

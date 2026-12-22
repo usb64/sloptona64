@@ -1868,7 +1868,7 @@ static void submit_objects(uint32_t frame, int front) {
 }
 
 /* ---- Light pools (night) --------------------------------------------------- */
-/* Fans on the ground, drawn after the scenery without the depth test (the cars, drawn next, cover theirs),
+/* Fans on the ground, drawn after the scenery (the cars, drawn next, cover theirs), the lamps' without the depth test,
  * blended towards the light's colour by their shade alpha (the RDP's blender wraps past
  * full instead of clamping, so no adding: overlapping pools only come closer to the light's colour). Corners
  * in 1/POOL_UNIT of the world's units. Headlights: a wedge from the bumper along +z, brightest near; a lamp: a
@@ -1876,6 +1876,7 @@ static void submit_objects(uint32_t frame, int front) {
 enum { POOL_UNIT = 64, POOL_MAX = 40, POOL_VERTS = 10, POOL_RING = 3, POOL_KINDS = 3 };   /* POOL_RING: the frame ring */
 static T3DVertPacked *pool_verts[POOL_KINDS];   /* per kind: POOL_VERTS corners, uncached */
 static T3DMat4FP *pool_mats;            /* POOL_RING x POOL_MAX, uncached */
+static T3DVertPacked *pool_bent;        /* POOL_RING x POOL_MAX headlights, each bent to its road, uncached */
 static rspq_block_t *pool_block[POOL_KINDS];
 
 /* Corner i at (x, 0, z) on the ground, or (x, z, 0) upright for a glow. */
@@ -1893,15 +1894,17 @@ static void pools_init(void) {
         pool_verts[k] = malloc_uncached_aligned(16, POOL_VERTS / 2 * sizeof(T3DVertPacked));
         memset(pool_verts[k], 0, POOL_VERTS / 2 * sizeof(T3DVertPacked));
     }
-    /* Headlights: warm white. Rows across at z = 1.8 (the bumper), 7 and 20, the middle brightest (the chase
-     * camera is low: the road ahead is a thin strip on screen, so the pool runs long). */
+    pool_bent = malloc_uncached_aligned(16, POOL_RING * POOL_MAX * (POOL_VERTS / 2) * sizeof(T3DVertPacked));
+    /* Headlights: warm white. Rows across at z = 1.8 (the bumper), the bend and the end, bright along the middle and
+     * fading to the sides (the chase camera is low: the road ahead is a thin strip on screen, so the pool runs long).
+     * Each car's copy gets its road's heights (submit_pools). */
     const uint32_t hl = 0xfff0c800;
     T3DVertPacked *h = pool_verts[0];
-    pool_corner(h, 0, -0.9f, 1.8f, hl | 0x80); pool_corner(h, 1, 0.9f, 1.8f, hl | 0x80);
-    pool_corner(h, 2, -2.6f, 7.0f, hl | 0x38); pool_corner(h, 3, 0.0f, 7.0f, hl | 0xa8);
-    pool_corner(h, 4, 2.6f, 7.0f, hl | 0x38);
-    pool_corner(h, 5, -5.0f, 20.0f, hl); pool_corner(h, 6, 0.0f, 20.0f, hl | 0x30); pool_corner(h, 7, 5.0f, 20.0f, hl);
-    pool_corner(h, 8, 0.0f, 1.8f, hl | 0x90); pool_corner(h, 9, 0.0f, 1.8f, hl | 0x90);
+    static const struct { float x, z; uint8_t a; } corner[POOL_VERTS] = {
+        { -1.5f, 1.8f, 0 }, { -0.6f, 1.8f, 0x90 }, { 0.6f, 1.8f, 0x90 }, { 1.5f, 1.8f, 0 },
+        { -3.6f, RENDER_POOL_BEND, 0 }, { 0, RENDER_POOL_BEND, 0xa8 }, { 3.6f, RENDER_POOL_BEND, 0 },
+        { -5.5f, RENDER_POOL_END, 0 }, { 0, RENDER_POOL_END, 0x30 }, { 5.5f, RENDER_POOL_END, 0 } };
+    for (unsigned i = 0; i < POOL_VERTS; ++i) pool_corner(h, i, corner[i].x, corner[i].z, hl | corner[i].a);
     /* A lamp (Beginner's floodlights): warm white, a centre and 8 corners at radius 7. */
     const uint32_t lp = 0xfff0d000;
     T3DVertPacked *l = pool_verts[1];
@@ -1917,17 +1920,17 @@ static void pools_init(void) {
     pool_corner(g, 9, 0.0f, 0.0f, gl | 0xff);
     for (unsigned k = 0; k < POOL_KINDS; ++k) {
         rspq_block_begin();
-        t3d_vert_load(pool_verts[k], 0, POOL_VERTS);
+        if (k) t3d_vert_load(pool_verts[k], 0, POOL_VERTS);   /* the headlights': each its own */
         if (k == 0) {
-            t3d_tri_draw(0, 8, 3); t3d_tri_draw(8, 1, 3);
-            t3d_tri_draw(0, 3, 2); t3d_tri_draw(1, 4, 3);
-            t3d_tri_draw(2, 3, 6); t3d_tri_draw(2, 6, 5); t3d_tri_draw(3, 4, 6); t3d_tri_draw(4, 7, 6);
+            t3d_tri_draw(0, 1, 4); t3d_tri_draw(1, 5, 4); t3d_tri_draw(1, 2, 5); t3d_tri_draw(2, 6, 5); t3d_tri_draw(2, 3, 6);
+            t3d_tri_draw(4, 5, 7); t3d_tri_draw(5, 8, 7); t3d_tri_draw(5, 6, 8); t3d_tri_draw(6, 9, 8);
         } else for (unsigned i = 0; i < 8; ++i) t3d_tri_draw(0, 1 + i, 1 + (i + 1) % 8);
         t3d_tri_sync();
         pool_block[k] = rspq_block_end();
     }
 }
 
+#define POOL_NEARER 0.85f
 static void submit_pools(const render_frame_t *f, const float m[12], const float eye[3], uint32_t slot) {
     const unsigned n = f->pool_count < POOL_MAX ? f->pool_count : POOL_MAX;
     rdpq_mode_push();
@@ -1939,13 +1942,32 @@ static void submit_pools(const render_frame_t *f, const float m[12], const float
     rdpq_mode_end();
     t3d_state_set_drawflags(T3D_FLAG_SHADED);
     T3DMat4FP *mats = pool_mats + slot * POOL_MAX;
-    for (int glows = 0; glows < 2; ++glows) {   /* the ground's pools, then the glows depth-tested (not written) */
-        if (glows) { rdpq_mode_begin(); rdpq_mode_zbuf(!opt.no_zbuf, false); rdpq_mode_end(); }
+    for (int tested = 0; tested < 2; ++tested) {   /* the lamps' pools, then the headlights and glows, depth-tested (not written) */
+        if (tested) { rdpq_mode_begin(); rdpq_mode_zbuf(!opt.no_zbuf, false); rdpq_mode_end(); }
         for (unsigned k = 0; k < n; ++k) {
-            if ((f->pools[k].kind == RENDER_POOL_GLOW) != glows) continue;
-            object_matrix(&mats[k], f->pools[k].matrix, m, eye, 1.0f / POOL_UNIT);
+            const unsigned kind = f->pools[k].kind;
+            if ((kind != RENDER_POOL_LAMP) != tested) continue;
+            /* Headlights: drawn nearer the eye, the same on screen, so that the road under them passes the test and what
+             * stands well in front of them (a wall, the brow of a hill) hides them. */
+            const float near = kind == RENDER_POOL_HEADLIGHTS ? POOL_NEARER : 1.0f;
+            float M[12];
+            for (int i = 0; i < 12; ++i) M[i] = f->pools[k].matrix[i] * near;
+            object_matrix(&mats[k], M, m, eye, 1.0f / POOL_UNIT);
             t3d_matrix_push(&mats[k]);
-            rspq_block_run(pool_block[f->pools[k].kind]);
+            if (kind == RENDER_POOL_HEADLIGHTS) {
+                const render_pool_t *p = &f->pools[k];
+                T3DVertPacked bent[POOL_VERTS / 2];
+                memcpy(bent, pool_verts[0], sizeof bent);
+                for (unsigned i = 0; i < POOL_VERTS; ++i) {
+                    int16_t *c = i & 1 ? bent[i / 2].posB : bent[i / 2].posA;
+                    const float row = i < 4 ? p->bend * (1.8f / RENDER_POOL_BEND) : i < 7 ? p->bend : p->end;
+                    c[1] = (int16_t)(row * POOL_UNIT + p->bank * c[0]);
+                }
+                T3DVertPacked *to = pool_bent + (slot * POOL_MAX + k) * (POOL_VERTS / 2);
+                memcpy(to, bent, sizeof bent);
+                t3d_vert_load(to, 0, POOL_VERTS);
+            }
+            rspq_block_run(pool_block[kind]);
             t3d_matrix_pop(1);
         }
     }

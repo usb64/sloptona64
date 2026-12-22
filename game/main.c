@@ -376,6 +376,7 @@ static void rigid_apply(render_frame_t *f, const float R[3][3], const float t[3]
                 out[3 * j + a] = R[a][0] * M[3 * j] + R[a][1] * M[3 * j + 1] + R[a][2] * M[3 * j + 2] + (j == 3 ? t[a] : 0.0f);
         memcpy(M, out, sizeof out);
     }
+    if (f->pool_count) race_frame_lights(f);   /* night's lights, from the new view */
     f->sky_heading5 = (uint16_t)((f->sky_heading5 + (int)(yaw * 2048.0f / 6.2831853f)) & 2047);
     f->far_cells = f->cells;    /* the race's own view, as far as ever; the rest near (it lagged: the user, 21 December) */
     f->cells = all_cells;

@@ -6,8 +6,8 @@ They replace the 21 December pairs; what was not answered about it is still belo
 
 | ROM | Built at | What |
 |---|---|---|
-| `sloptona64-bench-usa.z64` | `4c59cd6` | The benchmark: boots straight into it, about nine minutes, ends on one table (24 lines) |
-| `sloptona64-usa.z64` | `4c59cd6` | The game: a settings screen at power-on (WEATHER, TIME TRIAL, 60 FPS MODE) |
+| `sloptona64-bench-usa.z64` | `COMMIT` | The benchmark: boots straight into it, about nine minutes, ends on one table (24 lines) |
+| `sloptona64-usa.z64` | `COMMIT` | The game: a settings screen at power-on (WEATHER, TIME TRIAL, 60 FPS MODE) |
 
 ## 1. Benchmark: one photo
 - [ ] **One photo of the final table.** The race lines read `fr` (frame ms), `r` (the RDP busy, ms a frame), `w` (the CPU
@@ -15,6 +15,8 @@ They replace the 21 December pairs; what was not answered about it is still belo
       `60fps` at 24.6 (41 fps). What each line is: docs/hardware.md §4.
 
 ## 2. In the game (`sloptona64-usa.z64`)
+- [ ] **Night's headlights (fixed, 22 December).** They should stay on the road in front of each car in the free camera, from
+      every side, and on slopes and bridges.
 - [ ] **Front windshield (new, 22 December).** No bars on your car's front window any more (the free camera turned round
       shows it; the transmission screen's car too). The rear window keeps its bars, as on the arcade.
 - [ ] **Opponents close by (new, 22 December).** The nearest six now keep their wheels, windows, markings and shadow about
