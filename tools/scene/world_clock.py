@@ -9,14 +9,14 @@ WORLD_DIR: a course's world export, in course order 0, 1, 2 (sources/clock.json:
 
 Each group's first frame is appended to CATALOG_DIR as a mesh (address 0xd0000000 | course << 20 | group), with
 its frames beside it (mesh_N.anim: JSON, per frame per face the header words and the corners), which
-convert_actors.py turns into the frames the renderer streams. Groups drawn by an actor's tick (Expert's birds,
-horses, statue: cond ACTOR) are left out: shortcut: they need expert_actors.h's ticks; add them with those. The
-bearing (handler 223bc0: Expert's windows over the buildings, one of 64 frames by the player's distance from a point,
-expert_actors.c bearing) is kept: game/race.c picks its frame from the actor's two points.
+convert_actors.py turns into the frames the renderer streams. Groups drawn by an actor's tick (cond ACTOR: Expert's
+birds, horses, statue, the windows by bearing) take their frame, and the PLACED ones their placement, from upstream's
+expert_actors.c.
 
-OUT_PREFIXN.clk, big-endian: "CLK2", the group count; per group cond, near, shift, cell count (bytes), cells (4
-bytes), window (2 halfwords), frames, the catalogue index of its mesh (halfwords), 4 pad bytes, the actor's 6
-parameters (floats: zero but for an actor) (44 bytes).
+OUT_PREFIXN.clk, big-endian: "CLK3", the group count; per group cond, near, shift, cell count (bytes), cells (4
+bytes), window (2 halfwords), frames, the catalogue index of its mesh (halfwords), a PLACED group's radius about its
+model's origin (float; 0: the group stands in the world) (20 bytes). Then, with actors, what nm_props_world_actors
+reads: a DNA1 header (clock_actors.h) without its groups' tables, and the actors.
 Every output is ROM-derived: build/ only.
 """
 import argparse
@@ -27,7 +27,6 @@ import sys
 from pathlib import Path
 
 ACTOR = 9
-BEARING = 0x223bc0   # expert_actors.h: the windows by bearing
 
 
 def main():
@@ -44,7 +43,7 @@ def main():
     index = sum(1 for line in open(inst_path) if line.strip() and not line.startswith("#"))
     next_mesh = 1 + max(int(n[5:-4]) for n in os.listdir(args.catalog) if n.startswith("mesh_") and n.endswith(".txt"))
     for course, world in enumerate(args.worlds):
-        table = []
+        table, actors = [], []
         clock = os.path.join(world, "sources", "clock.json")
         groups = json.load(open(clock))["groups"] if os.path.exists(clock) else []
         lists, list_faces = pwo.export_lists(Path(world) / "objects")
@@ -52,8 +51,6 @@ def main():
         meshes = faces = 0
         with open(inst_path, "a") as inst:
             for number, g in enumerate(groups):
-                if g["cond"] == ACTOR and g["handler"] != BEARING:
-                    continue
                 key = json.dumps([g["frames"], g.get("ops")])
                 if key not in shared:
                     mode, frames = pwo.clock_frames(lists, list_faces, g)
@@ -66,18 +63,27 @@ def main():
                     with open(os.path.join(args.catalog, "mesh_%d.anim" % next_mesh), "w") as out:
                         json.dump(anim, out, separators=(",", ":"))
                     inst.write("%d %d\n" % (next_mesh, 0xd0000000 | course << 20 | number))
-                    shared[key] = index
+                    radius = max(sum(float(c) ** 2 for c in p) ** 0.5 for fr in frames for f in fr for p, _, _ in f["v"])
+                    shared[key] = index, radius if g.get("placed") else 0.0
                     next_mesh += 1
                     index += 1
                     meshes += 1
                     faces += len(frames[0])
                 cells = (list(g["cells"]) + [0, 0, 0, 0])[:4]
-                params = g["actor"]["params"] if g["cond"] == ACTOR else [0.0] * 6
-                table.append(struct.pack(">BBBB4BHHHH4x6f", g["cond"], g["near"], g["shift"], len(g["cells"]), *cells,
-                                         g["window"][0], g["window"][1], len(g["frames"]), shared[key], *params))
+                table.append(struct.pack(">BBBB4BHHHHf", g["cond"], g["near"], g["shift"], len(g["cells"]), *cells,
+                                         g["window"][0], g["window"][1], len(g["frames"]), *shared[key]))
+                if g["cond"] == ACTOR and not g["variant"]:   # its other groups follow
+                    a = g["actor"]
+                    count = pwo.XA_GROUPS[a["kind"]]
+                    assert all(h["record"] == g["record"] for h in groups[number:number + count])
+                    actors.append(struct.pack(">I3fhHBBH6f", g["handler"], *a["position"], a["heading"], a["cell"],
+                                              a["kind"], count, number, *a["params"]))
         assert index < 0xffff
         with open("%s%d.clk" % (args.tables, course), "wb") as out:
-            out.write(struct.pack(">4sI", b"CLK2", len(table)) + b"".join(table))
+            out.write(struct.pack(">4sI", b"CLK3", len(table)) + b"".join(table))
+            if actors:
+                out.write(struct.pack(">8I", 0x31414e44, 32 + 48 * len(actors), len(table), 1, len(actors), 32, 0, 0) +
+                          b"".join(actors))
         print("clock groups, course %d: %d groups, %d meshes, %d faces a frame" % (course, len(table), meshes, faces))
 
 

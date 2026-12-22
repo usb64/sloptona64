@@ -22,9 +22,9 @@ void title_unload(void) { screen2d_free(&title); }
 void title_draw(uint64_t tick) {
     if (!title.file) return;
     const title_pose_t pose = title_pose(title.data, title.data_count, tick);
-    rdpq_set_mode_copy(false);
+    screen2d_mode(0);
     screen2d_draw(&title, TITLE_STATIC, 0, 0);
-    rdpq_set_mode_copy(true);   /* the rest over it, transparent where alpha is 0 */
+    screen2d_mode(1);   /* the rest over it, transparent where alpha is 0 */
     screen2d_draw(&title, TITLE_LOGO, (int)(pose.logo_x * RENDER_FIT), 0);
     /* not its INSERT COIN(S) (pose.prompt): the N64 is in free play, as the footer says */
     if (pose.footer) screen2d_draw(&title, TITLE_FOOTER, 0, 0);

@@ -42,14 +42,6 @@ static void settings_save(void) {
     eeprom_write_bytes(b, SETTINGS_AT, 4);
 }
 
-static void darken(uint8_t a) {
-    rdpq_set_mode_standard();
-    rdpq_mode_combiner(RDPQ_COMBINER_FLAT);
-    rdpq_mode_blender(RDPQ_BLENDER_MULTIPLY);
-    rdpq_set_prim_color(RGBA32(0, 0, 0, a));
-    rdpq_fill_rectangle(0, 0, 320, 240);
-}
-
 void settings_run(void) {
     static screen2d_t art;
     screen2d_free(&art);   /* a run left by the reboot */
@@ -75,9 +67,9 @@ void settings_run(void) {
 
         render_begin_2d();
         if (have_art) {
-            rdpq_set_mode_copy(false);
+            screen2d_mode(0);
             screen2d_draw(&art, 1, 0, 0);   /* the course select's back (select_screen.c ROLE_COURSE_BG) */
-            darken(170);
+            screen2d_darken(170);
         } else {
             rdpq_set_mode_fill(RGBA32(0, 0, 0, 255));
             rdpq_fill_rectangle(0, 0, 320, 240);

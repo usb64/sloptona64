@@ -21,8 +21,8 @@ them on your machine. Built ROMs hold converted game data: never share them.
   courses streamed from the cartridge, the cars at the arcade's levels of
   detail (the intro's models up close), damage on the player's car, the sky,
   mirrors, tunnel reflections, the stand glazing, start signals, the slot
-  machine, the pit crew, and the animated flags and banners of Advanced and
-  Expert.
+  machine, the pit crew, the animated flags and banners of Advanced and
+  Expert, and Expert's birds, horses and statue.
 - **Screens**: attract mode and its cinematics, title, course and
   transmission select, the race HUD (fitted to a CRT's safe area), the
   victory lap, results, name entry and high scores (saved to EEPROM), pause.
@@ -32,8 +32,8 @@ them on your machine. Built ROMs hold converted game data: never share them.
   tables ([docs/audio.md](docs/audio.md)).
 - **Options** (a screen at boot): weather (normal, night with floodlights and
   headlights, snow, rain with its sound and fog), a time trial (your car
-  alone on the course, saving the opponents' CPU and drawing) and the race's
-  resolution: Low (256x192, faster), Normal (320x240), High (384x240) and
+  alone on the course, saving the opponents' CPU and drawing) and the
+  resolution of every screen but this one: Low (256x192, faster), Normal (320x240), High (384x240) and
   Arcade (the arcade's 496x384, interlaced; an experiment, slow).
 - **Music**: press or hold any C button between the transmission screen and
   the start of the race to hear Pounding Pavement, on any course.
@@ -100,8 +100,8 @@ self-test compares 8,324 special-value results against x86-64 bit for bit.
 The plan, the console measurements and the open problems are in
 [docs/performance-plan.md](docs/performance-plan.md) (section 6 is the
 current state and what comes next). In short: more speed for the full race
-(the RDP sets the pace: pixel fill and the scenery); then the remaining details
-(Expert's birds and statue, smoke and sparks).
+(the RDP sets the pace: pixel fill and the scenery), and what the console checks
+turn up.
 
 ## Repository
 

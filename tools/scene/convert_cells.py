@@ -129,9 +129,8 @@ OBJECT_PLACED, OBJECT_SPIN = 0x200, 0x400
 def world_objects(sources, scenery):
     """The faces of the course's world objects outside the scenery table (the actor table: upstream's
     prepare_world_objects.py sources), each in the cell its actor stands in.
-    shortcut: the glazing (BEARING) is always its variant 0, where the arcade picks one of 64 by the camera's
-    bearing.
-    Choose them per frame at run time with the animated actors (#12 for the glazing's reflection)."""
+    The glazing (BEARING: one of 64 models by the camera's bearing) is its variant 0: the others differ only in the
+    panes' v, a texel more each, which the renderer adds (their faces marked "glaze"; render_frame_t.glazing)."""
     meshes = [int(p[0]) for p in rows(os.path.join(sources, "instances.txt"))]
     out = []
     for line in open(os.path.join(sources, "objects.txt")):
@@ -139,10 +138,14 @@ def world_objects(sources, scenery):
             continue
         fields = line.split(";")
         instance, cell, _, kind, variant, flags = map(int, fields[0].split())
-        if kind not in BAKED_KINDS or flags & OBJECT_SPIN or (kind == 2 and variant):
+        if kind not in BAKED_KINDS or flags & OBJECT_SPIN or (kind == 2 and variant > 1):
             continue
         mesh = meshes[instance]
         faces = mesh_faces(os.path.join(sources, "mesh_%d.txt" % mesh), cell, mesh)
+        if kind == 2 and variant:
+            for fc, moved in zip(out[-len(faces):], faces):
+                fc["glaze"] = fc["v"] != moved["v"]
+            continue
         if flags & OBJECT_PLACED:   # column-major 3x4: model to world
             m = np.array(list(map(float, fields[3].split())))
             rot, t = m[:9].reshape(3, 3).T, m[9:12]
@@ -542,11 +545,11 @@ def main():
 
     materials, material_index = [], {}
 
-    def material(h):
-        key = h if h[0] & 0x4000 else (0,) + h[1:]
+    def material(h, glaze=False):
+        key = (h, glaze) if h[0] & 0x4000 else (0,) + h[1:]
         if key in material_index:
             return material_index[key]
-        m = {"h": h, "textured": bool(h[0] & 0x4000), "ramps": tables.ramps(h)}
+        m = {"h": h, "glaze": glaze, "textured": bool(h[0] & 0x4000), "ramps": tables.ramps(h)}
         if m["textured"]:
             name, w, hh = texture_files[h]
             idx = m2t_indices(name + ".m2t", w, hh)
@@ -581,7 +584,7 @@ def main():
             skipped += 1      # textured half-coverage panels (none in the three courses): later
             continue
         glass = bool(h[0] & 0x8000)   # the arcade's screen-door half coverage: the stands' windows
-        mi = material(h)
+        mi = material(h, fc.get("glaze", False))
         dotl = float(fc["n"] @ RACE_LIGHT)
         side = seen_side(fc, side_eyes)
         base = (abs(dotl) if dotl * side >= 0 else 0.0) * fc["diffuse"] + fc["ambient"]
@@ -756,8 +759,9 @@ def main():
             texel_off = texel_cache[texels]
             h0 = m["h"][0]
             flags = 1 | (2 if m["cutout"] else 0) | (4 if h0 & 0x40 else 0) | (8 if h0 & 0x80 else 0) \
-                | (16 if h0 & 0x100 else 0) | (32 if h0 & 0x200 else 0)
-        mat_records.append(struct.pack(">HHHHII", w, hh, flags, 0, ramp_off, texel_off))
+                | (16 if h0 & 0x100 else 0) | (32 if h0 & 0x200 else 0) | (512 if m["glaze"] else 0)
+        halved = (m["sx"].bit_length() - 1, m["sy"].bit_length() - 1) if m["textured"] else (0, 0)
+        mat_records.append(struct.pack(">HHHBBII", w, hh, flags, *halved, ramp_off, texel_off))
     batch_records = []
     for cell, kind, mi, light, verts, quads, far, one in out_batches:
         align(16)

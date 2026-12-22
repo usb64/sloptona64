@@ -67,13 +67,17 @@ static void load_catalog(const char *name) {
 static int report_on;
 static int no_hud, toggle_at, report_dirty = 1;
 static render_options_t options;
-/* The race's picture by settings.resolution, stretched over the whole screen by the video hardware (plan row 81). The
- * RDP sets the race's pace, by the pixel: low is 64% of them, high 120%, the arcade's own 248% (an experiment:
- * its speed does not matter). */
+/* The picture by settings.resolution, stretched over the whole screen by the video hardware (plan row 81): every screen
+ * but the settings', which stays at 320x240. The RDP sets the race's pace, by the pixel: low is 64% of them, high
+ * 120%, the arcade's own 248% (an experiment: its speed does not matter). */
 static const uint16_t RESOLUTIONS[4][2] = { { 256, 192 }, { 320, 240 }, { 384, 240 }, { 496, 384 } };
 static void resolution_room(void) {
     const uint16_t *r = RESOLUTIONS[settings.resolution];
     if (r[0] > 320) render_room(r[0], r[1]); else render_room(320, 240);
+}
+static void resolution_set(void) {
+    resolution_room();
+    render_resolution(RESOLUTIONS[settings.resolution][0], RESOLUTIONS[settings.resolution][1]);
 }
 /* Runtime test switches (game/testopt.h), read at boot: the throttle held (GAME_DEMO's default), the tick to
  * freeze at (0: none). */
@@ -305,8 +309,8 @@ static void report_print(const report_t *r) {
 static void overlay(const report_t *r) {
     (void)r;
     if (report_on) {
-        rdpq_set_mode_copy(false);
-        rdpq_tex_blit(&report_surface, REPORT_X, REPORT_Y, NULL);
+        screen2d_mode(0);
+        screen2d_blit(&report_surface, REPORT_X, REPORT_Y, 0, 0, REPORT_W, REPORT_H);
     }
     /* Without the report nothing: the fps is in its first line (L). */
 }
@@ -539,16 +543,11 @@ static void intro_orbit(render_frame_t *f) {
  * which reads only on the next race frame). Returns the time paused, in ticks of get_ticks(). */
 static void pause_overlay(void *arg) {
     (void)arg;
-    rdpq_set_mode_standard();
-    rdpq_mode_combiner(RDPQ_COMBINER_FLAT);
-    rdpq_mode_blender(RDPQ_BLENDER_MULTIPLY);
-    rdpq_set_prim_color(RGBA32(0, 0, 0, 144));
-    rdpq_fill_rectangle(0, 0, display_get_width(), display_get_height());
+    screen2d_darken(144);
 }
 static uint64_t run_pause(int course) {
     const uint64_t t0 = get_ticks();
     debugf("GAME paused\n");
-    render_resolution(320, 240);
     game_rumble_stop();
     sound_pause(1);
 #ifdef GAME_PAUSE_TEST
@@ -637,7 +636,7 @@ static void loading_pad(void *arg) {
 }
 
 static void run_race(int course, int watch, unsigned transmission, unsigned music) {
-    const unsigned weather = settings.weather, width = RESOLUTIONS[settings.resolution][0], height = RESOLUTIONS[settings.resolution][1];
+    const unsigned weather = settings.weather;
     race_set_music(music);
     vi_install_vblank_handler(loading_pad, NULL);
     /* The last course out first: the cars' faces (470 KiB) and tables need large blocks, which the old course's
@@ -657,7 +656,7 @@ static void run_race(int course, int watch, unsigned transmission, unsigned musi
         options.pass_timing = (uint8_t)(report_on && !no_pass_timing);
         render_set_options(&options);
     }
-    hud_resolution(width, height);
+    hud_resolution(display_get_width(), display_get_height());
     race_set_solo(!watch && settings.time_trial);   /* the arcade's own run (watch) keeps its field */
     const int loaded = race_start("rom:", course, transmission);
     vi_uninstall_vblank_handler(loading_pad, NULL);
@@ -843,9 +842,6 @@ static void run_race(int course, int watch, unsigned transmission, unsigned musi
         overlay_centre = f.centre_y;
         f.overlay_arg = &overlay_centre;
         if (results) { f.overlay = results_overlay; f.overlay_arg = &res; }   /* the HUD is off from the results on */
-        else if (report_on && width < 320) f.overlay = NULL;
-        /* The results are laid out for 320x240, and the report does not fit less (without the HUD: made for one size). */
-        if (results || (report_on && width < 320)) render_resolution(320, 240); else render_resolution(width, height);
 #ifdef GAME_PROFILE
         const uint64_t p2 = get_ticks();
 #endif
@@ -981,7 +977,6 @@ static void run_race(int course, int watch, unsigned transmission, unsigned musi
         }
     }
     overlap.on = 0;
-    render_resolution(320, 240);
     sound_engine_off();
     sound_mute(0);   /* the engine back for the next race */
     game_rumble_stop();
@@ -1135,7 +1130,7 @@ static int run_warning(void) {
         if (start_pressed()) { started = 1; break; }
         if (TIMER_MICROS(get_ticks() - start) * TICK_HZ / 1e6 >= 320) break;
         render_begin_2d();
-        rdpq_set_mode_copy(false);
+        screen2d_mode(0);
         screen2d_draw(&warning, 0, 0, 0);
         render_end();
         sound_update();
@@ -1521,7 +1516,10 @@ int main(void) {
     run_bench();
 #endif
     const int test_course = testopt("course", -1);
-    if (test_course >= 0) for (;;) run_race(test_course, testopt("script", 0), 0, (unsigned)testopt("music", test_course));
+    if (test_course >= 0) {
+        resolution_set();
+        for (;;) run_race(test_course, testopt("script", 0), 0, (unsigned)testopt("music", test_course));
+    }
 #ifndef GAME_SELECT_ONLY
     if (setjmp(reboot)) soft_reboot();
     reboot_armed = 1;
@@ -1529,8 +1527,8 @@ int main(void) {
 #ifdef GAME_ROOM_TEST
     settings.resolution = GAME_ROOM_TEST;   /* a check without a pad: the setting changed on the screen */
 #endif
-    resolution_room();
 #endif
+    resolution_set();
     for (;;) {
 #ifdef GAME_SELECT_ONLY
         /* Screenshots of the select screens: straight to them, every time. */

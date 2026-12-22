@@ -113,11 +113,7 @@ typedef struct { const screen2d_t *art; const nm_select_t *s; uint32_t counter; 
 static void darken(float a) {
     if (a <= 0.0f) return;
     if (a > 1.0f) a = 1.0f;
-    rdpq_set_mode_standard();
-    rdpq_mode_combiner(RDPQ_COMBINER_FLAT);
-    rdpq_mode_blender(RDPQ_BLENDER_MULTIPLY);
-    rdpq_set_prim_color(RGBA32(0, 0, 0, (uint8_t)(a * 255.0f)));
-    rdpq_fill_rectangle(0, 0, 320, 240);
+    screen2d_darken((uint8_t)(a * 255.0f));
 }
 
 static void timer_digits(const view_t *v) {
@@ -125,7 +121,7 @@ static void timer_digits(const view_t *v) {
     const unsigned value = v->s->timer >> 6;
     const unsigned glyph[2] = { value >= 10u ? (value / 10u) % 10u : 10u, value % 10u };
     const int y = n64y(24);
-    rdpq_set_mode_copy(true);
+    screen2d_mode(1);
     for (unsigned place = 0; place < 2; ++place)
         screen2d_draw(v->art, ROLE_DIGIT + glyph[place], n64x(432.0f + 24.0f * place), y);
 }
@@ -134,9 +130,9 @@ static void course_screen(const view_t *v) {
     const nm_select_t *s = v->s;
     const unsigned st = s->state, blink = (v->counter & 7u) > 4u, odd = v->counter & 1u;
     const int16_t *anchor = v->art->data;
-    rdpq_set_mode_copy(false);
+    screen2d_mode(0);
     screen2d_draw(v->art, ROLE_COURSE_BG, 0, 0);
-    rdpq_set_mode_copy(true);
+    screen2d_mode(1);
     for (unsigned slot = 0; slot < 3; ++slot) screen2d_draw(v->art, ROLE_MAP + 2 * slot + (slot == s->slot), 0, 0);
     if (st <= 2 || (st == 3 && odd))
         screen2d_draw(v->art, ROLE_COURSE_RING, n64x(s->frame[0] - anchor[0]), n64y(s->frame[1] - anchor[1]));
@@ -154,9 +150,9 @@ static void trans_back(void *arg) {
     const unsigned st = s->state, blink = (v->counter & 7u) > 4u, odd = v->counter & 1u;
     const int16_t *anchor = v->art->data;
     const unsigned cursor = st >= 8 ? s->slot : 0;
-    rdpq_set_mode_copy(false);
+    screen2d_mode(0);
     screen2d_draw(v->art, ROLE_TRANS_BG, 0, 0);
-    rdpq_set_mode_copy(true);
+    screen2d_mode(1);
     screen2d_draw(v->art, ROLE_SMALL_MAP + (s->chosen < 3 ? s->chosen : 0u), 0, 0);
     if ((st >= 8 && st <= 10) || (st == 11 && odd))
         screen2d_draw(v->art, ROLE_TRANS_RING, n64x(s->frame[0] - anchor[2]), n64y(s->frame[1] - anchor[3]));
@@ -169,7 +165,7 @@ static void trans_front(void *arg) {
     const view_t *v = arg;
     const nm_select_t *s = v->s;
     const unsigned st = s->state, cursor = st >= 8 ? s->slot : 0;
-    rdpq_set_mode_copy(true);
+    screen2d_mode(1);
     screen2d_draw(v->art, ROLE_TRANS_FG, 0, 0);
     screen2d_draw(v->art, ROLE_ARROW + (cursor & 1u), 0, 0);
     if (st == 9) timer_digits(v);
@@ -202,9 +198,9 @@ static void draw(const screen2d_t *art, const nm_select_t *s, uint32_t counter) 
     if (st <= 5) course_screen(&v);
     else if (st <= 13) { trans_back(&v); trans_front(&v); }
     else {
-        rdpq_set_mode_copy(false);
+        screen2d_mode(0);
         screen2d_draw(art, ROLE_GENT_TEXT, 0, 0);
-        rdpq_set_mode_copy(true);
+        screen2d_mode(1);
         if (st == 16) screen2d_draw(art, ROLE_GENT_PHOTO, 0, 0);
     }
     render_end();

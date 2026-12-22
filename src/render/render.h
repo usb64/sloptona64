@@ -22,6 +22,8 @@ typedef struct {
     uint8_t scroll;             /* 1: its texture shifted by the frame's reflection (the cars' windows); 2: the same,
                                  * reflecting the open sky (in weather its texture shows the weather's sky) */
     uint8_t anim, frame;        /* anim 1: an animated mesh (convert_actors.py OUT.anm), drawn at `frame` */
+    float radius;               /* an animated mesh's, about its model's origin, as drawn: left out off the screen and
+                                 * where it is a few pixels tall (0: not tested) */
     float matrix[12];
 } render_object_t;
 
@@ -64,6 +66,8 @@ typedef struct {
     /* The cars' window reflection (upstream reflection.h): offsets to the s and t texture coordinates of the objects
      * with scroll set, in the arcade's units (1/8 texel, wrapping at 16 bits). */
     uint16_t reflection_s, reflection_t;
+    uint8_t glazing;            /* the glass of Beginner's stands (convert_cells.py "glaze"): its texture moved this many
+                                 * texels along t, 0..63 */
     /* Light on the ground (night): per pool its kind and its frame to view (column-major 3x4, as an object's),
      * the ground at y = 0, the pool's axis along +z from the origin (a car's headlights) or round about it (a
      * lamp). Drawn over the scenery, under the objects. */

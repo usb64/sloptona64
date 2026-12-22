@@ -1,4 +1,5 @@
 /* 2D screens: game/screen2d.h. */
+#include <math.h>
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -63,6 +64,36 @@ void screen2d_free(screen2d_t *s) {
     memset(s, 0, sizeof *s);
 }
 
+/* The picture's size over the 320x240 the art is laid out for. */
+static int whole_size(void) { return display_get_width() == 320 && display_get_height() == 240; }
+int screen2d_x(int x) { return (int)lrintf(x * (display_get_width() / 320.0f)); }
+int screen2d_y(int y) { return (int)lrintf(y * (display_get_height() / 240.0f)); }
+
+void screen2d_mode(int transparent) {
+    if (whole_size()) { rdpq_set_mode_copy(transparent); return; }
+    rdpq_set_mode_standard();
+    rdpq_mode_filter(FILTER_BILINEAR);
+    if (transparent) rdpq_mode_alphacompare(128);
+}
+
+void screen2d_blit(const surface_t *image, int x, int y, int s0, int t0, int w, int h) {
+    rdpq_blitparms_t p = { .s0 = s0, .t0 = t0, .width = w, .height = h };
+    if (whole_size()) { rdpq_tex_blit(image, x, y, &p); return; }
+    /* Both edges on whole pixels: parts that touch still do. */
+    const int x0 = screen2d_x(x), y0 = screen2d_y(y), x1 = screen2d_x(x + w), y1 = screen2d_y(y + h);
+    if (x1 <= x0 || y1 <= y0) return;
+    p.scale_x = (float)(x1 - x0) / w; p.scale_y = (float)(y1 - y0) / h; p.filtering = true;
+    rdpq_tex_blit(image, x0, y0, &p);
+}
+
+void screen2d_darken(uint8_t a) {
+    rdpq_set_mode_standard();
+    rdpq_mode_combiner(RDPQ_COMBINER_FLAT);
+    rdpq_mode_blender(RDPQ_BLENDER_MULTIPLY);
+    rdpq_set_prim_color(RGBA32(0, 0, 0, a));
+    rdpq_fill_rectangle(0, 0, display_get_width(), display_get_height());
+}
+
 void screen2d_draw(const screen2d_t *s, unsigned role, int dx, int dy) {
     for (unsigned i = 0; i < s->count; ++i) {
         const screen2d_part_t *p = &s->parts[i];
@@ -73,7 +104,7 @@ void screen2d_draw(const screen2d_t *s, unsigned role, int dx, int dy) {
         if (x + w > 320) w = 320 - x;
         if (y + h > 240) h = 240 - y;
         if (w <= 0 || h <= 0) continue;
-        rdpq_tex_blit(&p->image, x, y, &(rdpq_blitparms_t){ .s0 = s0, .t0 = t0, .width = w, .height = h });
+        screen2d_blit(&p->image, x, y, s0, t0, w, h);
     }
 }
 
@@ -89,17 +120,18 @@ void screen2d_draw_wiped(const screen2d_t *s, unsigned role, int dx, int dy, int
             if (x < 0) { s0 = -x; w += x; x = 0; }
             if (x + w > 320) w = 320 - x;
             if (w <= 0) continue;
-            rdpq_tex_blit(&p->image, x, y, &(rdpq_blitparms_t){ .s0 = s0, .t0 = row, .width = w, .height = 1 });
+            screen2d_blit(&p->image, x, y, s0, row, w, 1);
         }
     }
 }
 
 void screen2d_draw_scaled(const screen2d_t *s, unsigned role, float cx, float cy, float scale) {
+    const float kx = display_get_width() / 320.0f, ky = display_get_height() / 240.0f;
     for (unsigned i = 0; i < s->count; ++i) {
         const screen2d_part_t *p = &s->parts[i];
         if (p->role != role) continue;
-        rdpq_tex_blit(&p->image, cx, cy, &(rdpq_blitparms_t){
-            .cx = p->image.width / 2, .cy = p->image.height / 2, .scale_x = scale, .scale_y = scale });
+        rdpq_tex_blit(&p->image, cx * kx, cy * ky, &(rdpq_blitparms_t){
+            .cx = p->image.width / 2, .cy = p->image.height / 2, .scale_x = scale * kx, .scale_y = scale * ky });
     }
 }
 

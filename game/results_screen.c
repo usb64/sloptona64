@@ -64,7 +64,7 @@ int podium_banner_load(void) { return screen2d_load(&banner, "rom:/podium.t2d");
 void podium_banner_free(void) { screen2d_free(&banner); }
 void podium_banner_draw(int32_t k) {
     if (!banner.file) return;
-    rdpq_set_mode_copy(true);
+    screen2d_mode(1);
     screen2d_draw(&banner, ROLE_BANNER, 0, n64x(k < BANNER_ROWS - 1 ? 8.0f * (float)(BANNER_ROWS - 1 - k) : 0));
 }
 
@@ -80,7 +80,7 @@ static void draw_photo(int32_t k) {
     const int32_t n = PHOTO_STEPS - (k - PHOTO_FROM) > 0 ? PHOTO_STEPS - (k - PHOTO_FROM) : 0;
     const float s = 0.29f + 0.05f * (float)(n < 26 ? n : 26);
     if (n == 0) {
-        rdpq_set_mode_copy(false);
+        screen2d_mode(0);
         screen2d_draw(&art, ROLE_PHOTO, 0, 0);
         return;
     }
@@ -90,7 +90,7 @@ static void draw_photo(int32_t k) {
 }
 
 static void draw_background(void) {
-    rdpq_set_mode_copy(false);
+    screen2d_mode(0);
     screen2d_draw(&art, ROLE_BACKGROUND, 0, 0);
 }
 
@@ -100,7 +100,7 @@ void podium_screen_draw(const podium_screen_t *p) {
     else rdpq_clear(RGBA32(0, 0, 0, 0));
     draw_photo(k);
     if (k >= LAYER_A_UNTIL) return;
-    rdpq_set_mode_copy(true);
+    screen2d_mode(1);
     const int shift = t <= WIPE_FROM ? n64x(25.0f * (WIPE_FROM - t)) : 0;
     screen2d_draw_wiped(&art, ROLE_BANNER, 0, 0, shift);
     if (k >= LOGOS_FROM) { screen2d_draw_wiped(&art, ROLE_SEGA, 0, 0, shift); screen2d_draw_wiped(&art, ROLE_AM2, 0, 0, shift); }
@@ -150,7 +150,7 @@ int results_tick(results_t *r, int start_held) {
 static void draw_labels(const results_t *r) {
     const int16_t *place = art.data;   /* 8 x (x, y), arcade pixels */
     const float scroll = r->scroll;
-    rdpq_set_mode_copy(true);
+    screen2d_mode(1);
     for (unsigned i = 0; i < 3; ++i)
         screen2d_draw(&art, ROLE_FIXED + i, n64x(place[2 * i] + scroll), n64y(place[2 * i + 1]));
     for (unsigned j = 0; j < 3; ++j)

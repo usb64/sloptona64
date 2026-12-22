@@ -36,6 +36,7 @@
 #include "podium_data.h"     /* nm_attract_courses: each course's cinematic */
 #include "props_scene.h"      /* the props (cones) that tumble when the player hits them */
 #include "props.h"
+#include "expert_actors.h"    /* Expert's birds, horses and statue, ticked with the props */
 
 static nm_race_scene_t race;
 static nm_intro_scene_t presentation;   /* only view, cells, detail, reflection: as practice.c */
@@ -139,46 +140,45 @@ static void world_load(unsigned course) {
  * its condition, cells and window, its frame count and the catalogue index of its animated mesh. */
 static uint8_t *clock_data;
 static unsigned clock_rows;
-enum { CLOCK_ROW = 44 };   /* world_clock.py's CLK2 rows */
+enum { CLOCK_ROW = 20 };   /* world_clock.py's CLK3 rows */
+static unsigned start_edges;   /* the arcade's START (Expert's statue turns, its bird grows) */
 static void clock_load(unsigned course) {
     char name[24];
     snprintf(name, sizeof name, "rom:/clock%u.clk", course);
     int size = 0;
+    nm_props_world_actors(NULL, 0);
     free(clock_data);
     clock_rows = 0;
     if (!(clock_data = asset_load(name, &size))) return;
-    assertf(size >= 8 && !memcmp(clock_data, "CLK2", 4), "%s: not a clock table", name);
+    assertf(size >= 8 && !memcmp(clock_data, "CLK3", 4), "%s: not a clock table", name);
     memcpy(&clock_rows, clock_data + 4, 4);
-    assertf(size >= 8 + CLOCK_ROW * (int)clock_rows, "%s: truncated", name);
+    const int rows = 8 + CLOCK_ROW * (int)clock_rows;
+    assertf(size >= rows && clock_rows <= NM_CLOCK_GROUPS_MAX, "%s: truncated", name);
+    nm_props_start_edges(&start_edges);
+    if (size > rows) nm_props_world_actors(clock_data + rows, course);   /* they tick with the props */
 }
 
-/* Expert's windows over the buildings (expert_actors.c bearing, 223be0): one of 64 frames by the angle of (d, y),
- * d the player's x, z distance from the actor's point (the second point while the player runs the wrong way, flags
- * bit 28, the angle negated); 0, 0 for the player under a keyed camera (props_scene.c, the camera entity). Drawn
- * while its cell is. Float math, not the TGP's commands: a close approximation (the frame may change a unit of
- * distance early or late). */
-static int clock_bearing(const nm_clock_group_t *g, const uint8_t *row) {
-    const unsigned cell = g->cell[0];
-    if (!g->cell_count || !((race.shared.visible_cells[cell >> 5] >> (cell & 31)) & 1u)) return -1;
+/* The glass of Beginner's stands (223b08: one of 64 models by the bearing of a point from the camera entity, 0, 0 under
+ * the cinematic's camera): render.c moves its texture (practice.c practice_object_variants). */
+static uint8_t glazing(void) {
+    static float origin[2];
     const nm_player_t *car = &race.cars[0].car;
-    const int back = (car->boundary.damage.flags >> 28) & 1u;
-    float q[3];
-    memcpy(q, row + 20 + (back ? 12 : 0), 12);
-    const float x = car->camera_mode != 1 ? car->boundary.ground.position[0] : 0.0f;
-    const float z = car->camera_mode != 1 ? car->boundary.ground.position[2] : 0.0f;
-    const float d = sqrtf((x - q[0]) * (x - q[0]) + (z - q[2]) * (z - q[2]));
-    const int32_t angle = (int32_t)(atan2f(q[1], d) * (32768.0f / 3.14159265f));
-    return (int)((uint32_t)((back ? -angle : angle) >> 6) & 63u);
+    if (attract == 1 || !race.count) origin[0] = origin[1] = 0.0f;
+    else if (car->camera_mode != 1) { origin[0] = car->boundary.ground.position[0]; origin[1] = car->boundary.ground.position[2]; }
+    const int32_t angle = nm_force_angle(math, -380.0f - origin[1], origin[0] - 210.0f);
+    return (uint32_t)-angle >> 5 & 63u;
 }
 
 /* Each group whose condition holds this tick (render/scene/practice.c practice_clocks), at its frame, in world
- * coordinates. Coloured when its frame changes (light 3 otherwise: they stand in the world). */
+ * coordinates; Expert's actors as their last tick left them (expert_actors.h), a PLACED one with its placement.
+ * Coloured when its frame changes (light 3 otherwise: they stand in the world), a PLACED one when it turns. */
 static unsigned clock_parts(const uint16_t *catalog, unsigned catalog_count, render_object_t *out, unsigned n,
                             unsigned room) {
     if (!clock_on || !clock_rows) return n;
     nm_clock_input_t in;
     if (!nm_clock_scene_input(&in, &race, &presentation, attract == 1, 0,
                               attract == 1 ? attract_cells : race.shared.visible_cells)) return n;
+    const nm_xa_draw_t *draws = nm_props_world_actor_draws(attract == 1);
     for (unsigned i = 0; i < clock_rows; ++i) {
         const uint8_t *at = clock_data + 8 + CLOCK_ROW * i;
         nm_clock_group_t g = { .cond = at[0], .near = at[1], .shift = at[2], .cell_count = at[3] };
@@ -186,11 +186,22 @@ static unsigned clock_parts(const uint16_t *catalog, unsigned catalog_count, ren
         uint16_t entry;
         memcpy(&g.window[0], at + 8, 2); memcpy(&g.window[1], at + 10, 2); memcpy(&g.frames, at + 12, 2);
         memcpy(&entry, at + 14, 2);
-        const int frame = g.cond == NM_CLOCK_ACTOR ? clock_bearing(&g, at) : nm_clock_frame(&g, &in);
+        float radius;
+        memcpy(&radius, at + 16, 4);
+        const int frame = g.cond != NM_CLOCK_ACTOR ? nm_clock_frame(&g, &in) : draws ? draws[i].frame : -1;
         if (frame < 0 || n >= room || entry >= catalog_count || catalog[entry] == 0xffff) continue;
         out[n].mesh = catalog[entry]; out[n].light = 3; out[n].scroll = 0;
-        out[n].anim = 1; out[n].frame = (uint8_t)frame;
-        memcpy(out[n].matrix, presentation.view, 48);
+        out[n].anim = 1; out[n].frame = (uint8_t)frame; out[n].radius = 0;
+        if (radius > 0) {
+            float model[12];
+            nm_xa_pose_matrix(&draws[i], model);
+            if (!nm_pose_compose(presentation.view, model, out[n].matrix)) continue;
+            if (g.frames == 1) out[n].anim = 0;   /* the statue: 840 faces, lit once */
+            else {
+                out[n].light = 0;
+                out[n].radius = radius * sqrtf(model[0] * model[0] + model[1] * model[1] + model[2] * model[2]);
+            }
+        } else memcpy(out[n].matrix, presentation.view, 48);
         ++n;
     }
     return n;
@@ -315,6 +326,7 @@ void race_stop(void) {
     signal_data = NULL; signal_frames = NULL;
     /* The world and clock tables too: left between scenes they broke up the heap (ares, the attract's third course:
      * the cars' faces found no block after the title). */
+    nm_props_world_actors(NULL, 0);
     free(world_data); free(clock_data);
     world_data = clock_data = NULL; world_rows = clock_rows = 0;
     if (!started) return;
@@ -351,6 +363,14 @@ int race_load_drive(const char *root) {
     return 1;
 }
 
+/* The smoke of a car that spins out (car_effects.h, task 9e2c): eight puffs left behind, from the car the arcade's
+ * inhibit owner names, the player's or an opponent's. */
+static nm_spin_smoke_t spin_smoke;
+static int spin_tick(void) {
+    const unsigned owner = race.shared.inhibit_owner < race.count ? race.shared.inhibit_owner : 0u;
+    return nm_spin_smoke_tick(math, &spin_smoke, race.active_phase, &race.cars[owner].car, &race.cars[0].car, race.view);
+}
+
 static int course_packs(const char *root, unsigned course) {
     char path[256];
 #define ASSET(kind, route) (nm_course_asset(path, sizeof path, root, course, kind, route) ? path : "")
@@ -373,6 +393,7 @@ static int course_packs(const char *root, unsigned course) {
     memset(&last, 0, sizeof last);
     command_count = 0;
     ambient[0] = ambient[1] = 0;
+    nm_spin_smoke_reset(&spin_smoke);
     return 1;
 }
 
@@ -516,6 +537,7 @@ int race_attract_tick(void) {
     const char *why = nm_race_camera_pass(&race, &presentation, math, &scenery, &cameras, 0);
     if (why) { debugf("RACE demo camera pass: %s\n", why); return 0; }
     race.course = (uint8_t)road.slot;
+    if (!spin_tick()) return 0;
     return 1;
 }
 
@@ -558,6 +580,7 @@ int race_tick(const race_input_t *in) {
     input.active.controls = controls;
     input.award.difficulty = NM_DIFFICULTY_NORMAL;
     input.active.force_recovery = in->start;
+    start_edges += in->start != 0;
     input.active.dynamics.curve = (uint8_t)transmission;
     /* Manual: one gear up or down per press (upstream's sequential shifter, include/shifter.h). */
     input.active.gear_selector = transmission ? nm_shifter_sequential(race.cars[0].car.gear, in->shift) : 0;
@@ -630,6 +653,7 @@ int race_tick(const race_input_t *in) {
     if (update.action == NM_REFLECTION_RESTORE) { tunnel_windows[0] = 0; if (!update.others_only) tunnel_windows[1] = 0; }
     if (update.action == NM_REFLECTION_UV) { presentation.reflection_u = update.u_offset; presentation.reflection_v = update.v_offset; }
     if (!nm_race_scene_wrong_way(&race, &contact)) return 0;
+    if (!spin_tick()) return 0;
     sound(nm_race_sound_rpm(&race_sound, race.shared.flags, race.cars[0].car.filtered_rpm));
     sound(nm_race_sound_slip(&race_sound, race.shared.flags, race.cars[0].car.force.tire_angle[1]));
     uint32_t cues[NM_PIT_CREW]; unsigned cue_count;
@@ -730,6 +754,14 @@ static unsigned player_parts(const float view[12], const uint16_t *catalog, unsi
             memcpy(out[n].matrix, M, 48);
             ++n;
         }
+    for (unsigned i = 0; attract != 1 && nm_spin_smoke_phase(race.active_phase) && i < NM_SPIN_SMOKE_PARTICLES && n < room; ++i) {
+        if (!(spin_smoke.drawn >> i & 1)) continue;
+        const unsigned entry = catalog_entry(nm_fx_model(NM_FX_SPIN, spin_smoke.life[i]));
+        if (entry >= catalog_count || catalog[entry] == 0xffff || !nm_spin_smoke_matrix(math, view, &spin_smoke, i, out[n].matrix))
+            continue;
+        out[n].mesh = catalog[entry]; out[n].light = 0; out[n].scroll = 0; out[n].anim = 0;
+        ++n;
+    }
     return n;
 }
 
@@ -1009,6 +1041,7 @@ void race_frame(render_frame_t *f, const uint16_t *catalog, unsigned catalog_cou
     /* The speed's phase (reflection.h u_offset) moves the export's first texture coordinate, the heading's offset
      * (v_offset) the second: driving straight, the windows' reflection runs down (the user, 18 December; the other
      * way round it ran sideways). */
+    f->glazing = road.slot == 0 ? glazing() : 0;
     f->reflection_s = presentation.reflection_u; f->reflection_t = presentation.reflection_v;
     f->objects = objects;
     f->object_count = car_parts(presentation.view, f->focus, catalog, catalog_count, objects, room);

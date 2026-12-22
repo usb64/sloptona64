@@ -144,8 +144,8 @@ static void draw_model(unsigned binding, const float m[12]) {
         const uint32_t argb = nm_name_colors[material_of[material(face)]][0][((unsigned)lum & 255) >> 2];
         rdpq_set_prim_color(RGBA32(argb >> 16 & 255, argb >> 8 & 255, argb & 255, 255));
         for (unsigned k = 0; k < face->count; ++k) {
-            s[k][0] = RENDER_FIT_X + (248.0f + 280.0f * p[k][0] / p[k][2]) * RENDER_FIT;
-            s[k][1] = RENDER_FIT_Y + (208.0f - 280.0f * p[k][1] / p[k][2]) * RENDER_FIT;
+            s[k][0] = (RENDER_FIT_X + (248.0f + 280.0f * p[k][0] / p[k][2]) * RENDER_FIT) * (display_get_width() / 320.0f);
+            s[k][1] = (RENDER_FIT_Y + (208.0f - 280.0f * p[k][1] / p[k][2]) * RENDER_FIT) * (display_get_height() / 240.0f);
         }
         rdpq_triangle(&TRIFMT_FILL, s[0], s[1], s[2]);
         if (face->count == 4) rdpq_triangle(&TRIFMT_FILL, s[0], s[2], s[3]);
@@ -166,7 +166,7 @@ static int n64x(float a) { return RENDER_FIT_X + (int)lrintf(a * RENDER_FIT); }
 static int n64y(float a) { return RENDER_FIT_Y + (int)lrintf(a * RENDER_FIT); }
 
 static void draw_static(int foreground) {
-    rdpq_set_mode_copy(true);
+    screen2d_mode(1);
     for (unsigned i = 0; i < 4 && i < art.data_count; ++i)
         if (art.data[i] == foreground) screen2d_draw(&art, ROLE_STATIC + i, 0, 0);
 }
@@ -176,7 +176,7 @@ static void draw_record(void) {
     if (!rec->record) return;
     const unsigned rank = rec->record->rank;
     if (!rank || rank > 24) return;
-    rdpq_set_mode_copy(true);
+    screen2d_mode(1);
     if (rank >= 10) screen2d_draw(&art, ROLE_RANK + rank / 10, n64x(24), n64y(32));
     screen2d_draw(&art, ROLE_RANK + rank % 10, n64x(40), n64y(32));
     const unsigned last = rank % 10, suffix = rank / 10 == 1 || last < 1 || last > 3 ? 13 : 9 + last;
@@ -196,7 +196,7 @@ static void draw_record(void) {
 
 static void draw_countdown(int seconds) {
     if (seconds < 0) return;
-    rdpq_set_mode_copy(true);
+    screen2d_mode(1);
     if (seconds >= 10) screen2d_draw(&art, ROLE_COUNTDOWN + seconds / 10, n64x(432), n64y(40));
     screen2d_draw(&art, ROLE_COUNTDOWN + seconds % 10, n64x(448), n64y(40));
 }

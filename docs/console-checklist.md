@@ -15,6 +15,13 @@ They replace the 21 December pairs; what was not answered about it is still belo
       New: `low 256`, `mid 288`, `high 384`, the race at other resolutions. What each line is: docs/hardware.md §4.
 
 ## 2. In the game (`sloptona64-usa.z64`)
+- [ ] **Expert's moving scenery (new, 22 December).** Birds circle over the course, horses run in the grass (drive close: they
+      bolt), the statue stands by the road, and the victory lap has two more horses. Is Expert as fast as before?
+- [ ] **Spin smoke, stand glass (new, 22 December).** A hard spin leaves puffs of smoke behind your car. On Beginner the
+      clouds in the glass over the stands slide as you drive by, the frames standing still.
+- [ ] **Resolution on every screen (new, 22 December).** All but the settings: the attract, title, selects, pause, results, name
+      entry. The report (L) no longer changes the picture's size or hides the HUD at LOW. At ARCADE the menus flicker as
+      the race does.
 - [ ] **Resolution (new, 22 December).** SETTINGS, `RESOLUTION`: LOW, NORMAL, HIGH, ARCADE. Low: is it smoother, and is it too
       coarse (can you read the lap time)? High: sharper, and still smooth enough? Arcade is an experiment: does the TV
       take the interlaced picture, how much does it flicker, how slow is it, and does Expert get through a race?

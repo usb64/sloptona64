@@ -5,7 +5,8 @@
  * on the N64: the footer reads FREEPLAY and the blinking line PUSH START BUTTON (the arcade's own strings) in place
  * of the factory CREDIT 0/3 and INSERT COIN(S). Drawn as runs of characters that follow each other in the atlas, each
  * one rectangle copied 1:1 from the atlas stored at half size (4x4 a character: tools/scene/convert_attract_2d.py),
- * so the whole 496x384 layer is 248x192 at (LAYER_X, LAYER_Y): whole pixels, inside the title-safe area. */
+ * so the whole 496x384 layer is 248x192 at (LAYER_X, LAYER_Y): whole pixels, inside the title-safe area; stretched
+ * with the picture at sizes other than 320x240 (screen2d_mode). */
 #include <libdragon.h>
 #include <string.h>
 #include "attract_layer.h"
@@ -105,7 +106,8 @@ static void draw_layer(const nm_a2d_t *l) {
         }
     }
     if (!count) return;
-    rdpq_set_mode_copy(true);
+    screen2d_mode(1);
+    const int whole_size = display_get_width() == 320 && display_get_height() == 240;
     const unsigned strips = (unsigned)p->image.height / CELL, pitch = (unsigned)p->image.width * 2;
     for (unsigned strip = 0; strip < strips && strip < 256; ++strip) {
         if (!used[strip]) continue;
@@ -121,8 +123,9 @@ static void draw_layer(const nm_a2d_t *l) {
             const rdpq_tile_t tile = (rdpq_tile_t)(TILE1 + next); next = (next + 1) % 7u;
             rdpq_set_tile(tile, FMT_RGBA16, (int)((r->slot % 32u) * CELL * 2 + t0 * pitch), (int)pitch, NULL);
             rdpq_set_tile_size(tile, 0, 0, r->n * CELL, (int)(t1 - t0));
-            const int x = LAYER_X + ((int)display_get_width() - 320) / 2 + r->col * CELL, y = LAYER_Y + ((int)display_get_height() - 240) / 2 + r->row * CELL + (int)t0;
-            rdpq_texture_rectangle(tile, x, y, x + r->n * CELL, y + (int)(t1 - t0), 0, 0);
+            const int x = LAYER_X + r->col * CELL, y = LAYER_Y + r->row * CELL + (int)t0, w = r->n * CELL, h = (int)(t1 - t0);
+            if (whole_size) rdpq_texture_rectangle(tile, x, y, x + w, y + h, 0, 0);
+            else rdpq_texture_rectangle_scaled(tile, screen2d_x(x), screen2d_y(y), screen2d_x(x + w), screen2d_y(y + h), 0, 0, w, h);
         }
     }
 }

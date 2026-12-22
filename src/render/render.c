@@ -38,7 +38,8 @@ enum { BATCH_ONE_SIDED = 1 };
 enum { MAT_TEXTURED = 1, MAT_CUTOUT = 2, MAT_WRAP_S = 4, MAT_WRAP_T = 8, MAT_MIRROR_S = 16, MAT_MIRROR_T = 32,
        MAT_GLASS = 64 /* the actors' screen-checker faces: half alpha, depth not written */,
        MAT_HALF_S = 128, MAT_HALF_T = 256 /* the scenery's texels halved along s or t at load (render_set_small_textures):
-                                             that coordinate shifted down 1 */ };
+                                             that coordinate shifted down 1 */,
+       MAT_GLAZING = 512 /* the stands' glass, whose texture follows the camera (render_frame_t.glazing) */ };
 /* Batch kinds (convert_cells.py): static, and static decals (faces on other
  * faces: drawn after their chunk's other batches, in decal depth mode); 1 was
  * the specular faces lit per frame, now baked; glass (the arcade's half-coverage
@@ -1130,11 +1131,14 @@ static float s8f[256], u8f[256];
 
 /* An animated face's light (face_luma without specular): its lit side's, from the build, or its ambient when the
  * light and the eye are on opposite sides of it. */
-static inline unsigned anim_luma(const aface_t *f, const float Lo[3], const float To[3]) {
+static inline unsigned anim_luma(const aface_t *f, const float Lo[3], const float To[3], int turns) {
     const float n0 = s8f[(uint8_t)f->n[0]], n1 = s8f[(uint8_t)f->n[1]], n2 = s8f[(uint8_t)f->n[2]];
     const float dotl = n0 * Lo[0] + n1 * Lo[1] + n2 * Lo[2];
     const float dotp = f->nc + n0 * To[0] + n1 * To[1] + n2 * To[2];
-    return dotl * dotp < 0 ? f->ambient : f->pad;
+    if (dotl * dotp < 0) return f->ambient;
+    if (!turns) return f->pad;   /* else it moves about: the light is not the build's */
+    const float l = fabsf(dotl) * u8f[f->diffuse] + u8f[f->ambient];
+    return l > 255.0f ? 255 : (unsigned)l;
 }
 
 static void load_actors(const char *mesh_name) {
@@ -1216,6 +1220,7 @@ static void load_actors(const char *mesh_name) {
 struct instance {
     uint8_t *verts[ACT_VERT_RING];
     uint16_t *pals[ACT_VERT_RING];
+    uint8_t *tops[ACT_VERT_RING];   /* the light each palette was made at (0: none yet), after the palettes */
     rspq_block_t *block[ACT_VERT_RING];
     uint32_t bytes;             /* about what it holds: its vertex and palette copies, its blocks */
     float lit[ACT_VERT_RING][6];    /* the light and depth axis (object space) each buffer was coloured with */
@@ -1383,6 +1388,9 @@ static rspq_block_t *record_instance(unsigned mi, const uint8_t *verts, const ui
 enum { PARTS_MAX = 64 };   /* a mask's bits */
 /* The moving scenery's parts farther than this (view depth, world units: a car about 2 of the arcade's 384 rows
  * tall) are not drawn (plan row 51): flags, banners and boards a few pixels across, most of its cost. */
+#ifndef RENDER_PLACED_FAR
+#define RENDER_PLACED_FAR 100.0f   /* times its radius: about 3 of the N64's rows tall */
+#endif
 #ifndef RENDER_ANIM_FAR
 #define RENDER_ANIM_FAR 120.0f
 #endif
@@ -1468,7 +1476,7 @@ static struct instance *instance_get(unsigned mi, unsigned draw, uint32_t frame)
         void *vb[ACT_VERT_RING], *pb[ACT_VERT_RING];
         int ok = 1;
         for (unsigned k = 0; k < ACT_VERT_RING; ++k) {
-            vb[k] = memalign(16, one); pb[k] = memalign(16, npal * 32 + 16);
+            vb[k] = memalign(16, one); pb[k] = memalign(16, npal * 33 + 16);
             ok &= vb[k] && pb[k];
         }
         if (!ok) {
@@ -1490,6 +1498,7 @@ static struct instance *instance_get(unsigned mi, unsigned draw, uint32_t frame)
             }
             data_cache_hit_writeback(in->verts[k], one);
             in->pals[k] = pb[k];
+            in->tops[k] = memset(in->pals[k] + npal * 16, 0, npal);
             if (!act.split[mi]) act.split[mi] = mesh_splits(&mesh, in->verts[0]) ? 2 : 1;
             in->parts[k] = NULL; in->spheres[k] = NULL; in->block[k] = NULL;
             if (act.split[mi] == 2) {
@@ -1736,6 +1745,10 @@ static void prepare_objects(const render_object_t *objects, unsigned count, cons
         const amesh_t mesh = amesh_at(mi);
         const float *M = objects[k].matrix;
         const float inv = 1.0f / (float)(1 << mesh.shift);
+        if (objects[k].anim && objects[k].radius > 0) {   /* Expert's birds and horses */
+            const float whole[1][4] = { { 0, 0, 0, objects[k].radius } };
+            if (!parts_in_view(M, 1.0f, whole, 1, RENDER_PLACED_FAR * objects[k].radius)) continue;
+        }
 
         object_matrix(&mats[k], M, m, eye, inv);
         obj_depth[k] = M[11]; obj_opaque[k] = act.opaque[mi];
@@ -1810,14 +1823,15 @@ static void prepare_objects(const render_object_t *objects, unsigned count, cons
         for (int c = 0; c < 3; ++c) { lit[c] = Lo[c]; lit[3 + c] = Z[c]; }
         in->coloured[ring] = 1;
         in->coloured_at[ring] = frame;
-        if (an) for (unsigned fi = 0; fi < mesh.nface; ++fi) act.lumas[fi] = anim_luma(&faces[fi], Lo, To);
+        if (an) for (unsigned fi = 0; fi < mesh.nface; ++fi) act.lumas[fi] = anim_luma(&faces[fi], Lo, To, objects[k].radius > 0);
         else for (unsigned fi = 0; fi < mesh.nface; ++fi) act.lumas[fi] = face_luma(&faces[fi], Lo, To, Z, L[2], spec);
         STAT_MARK(0);
 
         /* Colours: solid faces exactly; textured batches get the palette of
          * their brightest face and each face a shade relative to it. */
         uint8_t *verts = in->verts[ring];
-        uint16_t *pals = in->pals[ring], *pal_first = pals;
+        uint16_t *pals = in->pals[ring];
+        uint8_t *tops = in->tops[ring];
         for (unsigned bi = 0; bi < mesh.nbatch; ++bi) {
             const abatch_t b = abatch_at(mesh.first_batch + bi);
             const mat_rec_t mt = mat_read(act.mats, act.data, an && in->mats[ring] ? in->mats[ring][bi] : b.material & 0x3fff);
@@ -1828,9 +1842,16 @@ static void prepare_objects(const render_object_t *objects, unsigned count, cons
                 for (unsigned fi = f0; fi < f0 + b.nface; ++fi) if (act.lumas[fi] > top) top = act.lumas[fi];
                 /* the weather's sky in the windows: its colour whole (the faces' shade untinted) */
                 const int sky = weather && objects[k].scroll == 2;
-                if (sky) sky_window_palette(&mt, pals);
-                else palette(&mt, top, pals);
-                pals += 16;
+                /* In steps of 8 (3%, which the faces' shade takes off again): a car turning on its way changes a few of
+                 * its palettes a frame, the others stand. */
+                top = top > 247 ? 255 : (top + 7) & ~7u;
+                if (sky || amats || *tops != top) {
+                    if (sky) sky_window_palette(&mt, pals);
+                    else palette(&mt, top, pals);
+                    data_cache_hit_writeback(pals, 32);
+                    *tops = sky ? 0 : (uint8_t)top;
+                }
+                pals += 16; ++tops;
                 const unsigned scale = (255u << 16) / top;
                 for (unsigned fi = f0; fi < f0 + b.nface; ++fi) {
                     const uint32_t g = (act.lumas[fi] * scale) >> 16;
@@ -1848,7 +1869,6 @@ static void prepare_objects(const render_object_t *objects, unsigned count, cons
             in->uv[ring][0] = reflection[0]; in->uv[ring][1] = reflection[1];
         }
         data_cache_hit_writeback(verts, (size_t)mesh.nverts * 16);
-        if (pals > pal_first) data_cache_hit_writeback(pal_first, (pals - pal_first) * 2);
         STAT_MARK(1);
 
         obj_block[k] = in->block[ring];
@@ -2262,8 +2282,35 @@ enum { CELL_BUDGET = 1024 * 1024 };
 static struct cell_cache { uint8_t *verts; uint32_t lo, bytes, last_frame, wanted; } cell_cache[256];
 static uint32_t cell_bytes, cell_loads;
 
+/* The glazing's corners (MAT_GLAZING; one actor, in one cell) while its cell is loaded: their t coordinates, moved in
+ * place. The RSP may be drawing the last frame from them: a pane then shows its new texel a frame early. */
+static struct { int16_t *t[256]; unsigned n, at, cell, shift; } glaze;
+static void glaze_find(unsigned c, uint32_t i, uint32_t end, uint8_t *verts, uint32_t lo) {
+    for (; i < end; ++i) {
+        const batch_rec_t b = batch_at(i);
+        if (!KIND_IS_SET(b.kind)) continue;
+        const uint8_t *set = set_table + 32 * b.material;
+        for (unsigned tile = 0; tile < set[0]; ++tile) {
+            const mat_rec_t m = mat_at(be16(set + 4 + 4 * tile));
+            if (!(m.flags & MAT_GLAZING)) continue;
+            if (!glaze.n) { glaze.at = 0; glaze.cell = c; glaze.shift = 5 - m.sy_shift; }   /* s10.5 */
+            for (unsigned v = 0; v < b.verts && glaze.n < 256; ++v) {
+                uint8_t *pair = verts + (b.vert_off - lo) + (v >> 1) * 32;
+                if (pair[16 + 4 * (v & 1) + 3] >> 5 == tile) glaze.t[glaze.n++] = (int16_t *)(pair + 26 + 4 * (v & 1));
+            }
+        }
+    }
+}
+static void glaze_move(unsigned texels) {
+    if (!glaze.n || texels == glaze.at) return;
+    const int d = ((int)texels << glaze.shift) - ((int)glaze.at << glaze.shift);
+    for (unsigned i = 0; i < glaze.n; ++i) { *glaze.t[i] = (int16_t)(*glaze.t[i] + d); data_cache_hit_writeback(glaze.t[i], 2); }
+    glaze.at = texels;
+}
+
 static void cell_free(unsigned c) {
     struct cell_cache *cc = &cell_cache[c];
+    if (glaze.n && glaze.cell == c) glaze.n = 0;
     const unsigned first = be16(cell_table + 4 * c), count = be16(cell_table + 4 * c + 2);
     for (unsigned k = first; k < first + count; ++k) {
         if (chunks[k]) rspq_block_free(chunks[k]);
@@ -2346,6 +2393,7 @@ static int cell_load_mode(unsigned c, uint32_t frame, int ahead) {
         for (uint32_t i = 0; i + 32 <= bytes; i += 32) { scenery_rgb(verts + i + 16); scenery_rgb(verts + i + 20); }
         data_cache_hit_writeback(verts, bytes);
     }
+    glaze_find(c, be16(chunk_table + 28 * first), be16(last_chunk) + be16(last_chunk + 2), verts, lo);
     sys_get_heap_stats(&h1);
     cc->verts = verts; cc->lo = lo;
     cc->bytes = h1.used > h0.used ? (uint32_t)(h1.used - h0.used) : bytes;
@@ -2575,6 +2623,7 @@ void render_begin(const render_frame_t *f) {
             }
         }
     }
+    glaze_move(f->glazing & 63);
     if (f->pool_count) pools_init();
     prefetch_step();   /* one in every frame, waits or none: spread out, not two or three in the frame that needs them */
     const uint64_t w0 = get_ticks(), picked = w0 - s0, w0_wait = counts.wait_ticks;
