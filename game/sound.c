@@ -207,7 +207,10 @@ void sound_init(void) {
 
 static int music_off;
 
-static void echo_stop(void) { room_reverb_stop(); }
+static void echo_stop(void) {
+    room_reverb_stop();
+    mixer_ch_set_vol(MUSIC_CH, 1, 1);
+}
 
 void sound_music_enable(int on) {
     music_off = !on;
@@ -239,7 +242,8 @@ static void play_music(unsigned track, int loops) {
     if (!music) return;
     wav64_set_loop(music, loops);
     wav64_play(music, MUSIC_CH);
-    if (echo_on) room_reverb_start(path, loops);   /* in step: both from sample 0 (ULC pieces: none) */
+    /* in step: both from sample 0 (ULC pieces: none); the music itself softer, further away in the cave */
+    if (echo_on && room_reverb_start(path, loops)) mixer_ch_set_vol(MUSIC_CH, 0.7f, 0.7f);
 }
 
 void sound_music_ulc(int on) { music_ulc = on; }

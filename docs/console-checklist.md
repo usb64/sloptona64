@@ -1,13 +1,13 @@
 # Console checklist
 
-## This batch (built from `dev`, 21 December, second pair): two ROMs
+## This batch (built from `dev`, 22 December): two ROMs
 
-They replace the earlier 21 December pair; what was not answered about it is still below.
+They replace the 21 December pairs; what was not answered about it is still below.
 
 | ROM | Built at | What |
 |---|---|---|
-| `sloptona64-bench-usa.z64` | `3f5eb12` | The benchmark: boots straight into it, about nine minutes, ends on one table (24 lines) |
-| `sloptona64-usa.z64` | `3f5eb12` | The game: a settings screen at power-on (WEATHER, TIME TRIAL, 60 FPS MODE) |
+| `sloptona64-bench-usa.z64` | `COMMIT` | The benchmark: boots straight into it, about nine minutes, ends on one table (24 lines) |
+| `sloptona64-usa.z64` | `COMMIT` | The game: a settings screen at power-on (WEATHER, TIME TRIAL, 60 FPS MODE) |
 
 ## 1. Benchmark: one photo
 - [ ] **One photo of the final table.** The race lines read `fr` (frame ms), `r` (the RDP busy, ms a frame), `w` (the CPU
@@ -15,6 +15,12 @@ They replace the earlier 21 December pair; what was not answered about it is sti
       `60fps` at 24.6 (41 fps). What each line is: docs/hardware.md §4.
 
 ## 2. In the game (`sloptona64-usa.z64`)
+- [ ] **Front windshield (new, 22 December).** No bars on your car's front window any more (the free camera turned round
+      shows it; the transmission screen's car too). The rear window keeps its bars, as on the arcade.
+- [ ] **Opponents close by (new, 22 December).** The nearest six now keep their wheels, windows, markings and shadow about
+      twice as far away. Do they look better, and is a busy pack still as fast?
+- [ ] **Night's music in a giant cave (new, 22 December).** Clear repeating echoes and a long tail. Too much, too little, or
+      right? Any crackle?
 - [ ] **Frame rate (new, 21 December).** With the L report open, the fps on each course against what you remember: the
       race, a busy pack, and Expert's bridge and buildings.
 - [ ] **The picture should look exactly as before (new, 21 December).** The way every texture and render mode reaches the
@@ -23,8 +29,6 @@ They replace the earlier 21 December pair; what was not answered about it is sti
 - [ ] **New scenery coming into view (new, 21 December).** It is now read from the cartridge ahead of time. Are the hitches
       gone on Expert and Advanced, and in the free camera?
 - [ ] **Expert's results (fixed, 21 December).** The course now shows behind them.
-- [ ] **Night's echo again (21 December).** It is computed a much cheaper way: as loud as before, a little duller. Is it
-      still right, and does night run closer to day now?
 - [ ] **Cones you can knock over (new, 20 December).** Drive into the traffic cones and props (Beginner's cones,
       Advanced's and Expert's props): they fly and tumble, with their sound, then lie where they land. Do they stand on the
       ground before you hit them, and does anything look wrong?
@@ -42,9 +46,6 @@ They replace the earlier 21 December pair; what was not answered about it is sti
       scenery the race would not show now stops at 200 units. Is it smooth, and does anything near go missing?
 - [ ] **Cars against the road (new, 21 December).** Cars are now drawn before the scenery. Say if road or markings ever show
       through a car or its wheels.
-- [ ] **Night's music in an echoing room (new, 20 December).** In a night race the music now sounds as if played in a
-      large room (a reverb, in place of the single echo). Too much, too little, or fine? And the benchmark's `night` line:
-      its `fr` against `race`. **The engine 3 dB quieter (18 December):** right now?
 - [ ] **Window reflections (19 December).** Driving straight, they should run down the windows (they ran sideways),
       in races and in the attract's cars (which now reflect too).
 - [ ] **Time trial: no "/40" (18 December)** next to your place on the HUD.

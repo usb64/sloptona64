@@ -42,17 +42,19 @@ Dreamcast port takes its music from vgmrips' logs, about 8 cents flat).
   a loop (kit notes 01, 02, 11, 23 and the crowd `ae2010`): they get a loop
   pass like the music's (to do).
 
-- **Night: the music in an echoing room** (`game/room_reverb.c`, since 20 December; it replaced a single delayed
-  copy of the music). The mixer decodes VADPCM on the RSP straight into its mix, so the CPU decodes the race piece a
-  second time (libdragon's WAV64 VADPCM with its Huffman layer, the predictor run a sample at a time), in step with
-  the mixer's playback from sample 0 and looping at the same skip point; brought down to 8 kHz it goes through a
-  stereo room (a 20 ms pre-delay, four damped feedback combs of 25 to 31 ms, each heard at two points, one a side, and
-  two all-passes a side, the right's a little longer) into a 256 ms ring in memory, which one looping stereo mixer
-  channel plays: the RSP reads it by itself, resamples and mixes it (`room_reverb_feed` fills it before each refill of
-  the sound's buffers). Only the race pieces (VADPCM) get it; a ULC piece plays dry. Checked on the host: the decoder
-  against libdragon's arithmetic (56 dB down, over 500 s and a loop), the room at the level it had at 16 kHz, 2 to 3 dB
-  duller from 2 to 4 kHz and nothing above, unclipped, its sides decorrelated (0.42); in ares, the echo alone against
-  the host's (level correlation 0.9998). Its cost: plan row 72, the benchmark's `night` line.
+- **Night: the music in a giant cave** (`game/room_reverb.c`; a room from 20 December, a cave since the 22nd, both the
+  user's wish). The mixer decodes VADPCM on the RSP straight into its mix, so the CPU decodes the race piece a second
+  time (libdragon's WAV64 VADPCM with its Huffman layer, the predictor run a sample at a time), in step with the mixer's
+  playback from sample 0 and looping at the same skip point. Brought down to 8 kHz it goes into a line of echoes (the
+  right's after 216 ms, the left's after 424, each round half as loud and duller), heard as they are; the line, 56 ms
+  late, feeds the tail: four damped feedback combs of 65 to 93 ms, each heard at two points, one a side, and two
+  all-passes a side. The result fills a 256 ms ring in memory, which one looping stereo mixer channel plays: the RSP
+  reads it by itself, resamples and mixes it (`room_reverb_feed` fills it before each refill of the sound's buffers).
+  The music itself plays at 0.7 meanwhile (`play_music`). Only the race pieces (VADPCM) get it; a ULC piece plays dry.
+  Checked on the host: the decoder against libdragon's arithmetic (56 dB down, over 500 s and a loop); the cave's
+  impulse response (10 dB down after 0.6 to 0.9 s, 40 after 2.8 to 3.0; the room's combs alone fell 60 in about 1), its
+  level against the direct music about 8 dB over the room's, the mix of the two unclipped over three pieces' first 90 s
+  but for one sample of the echo, its sides decorrelated (under 0.25). Its cost: the benchmark's `night` line.
 
 - **Engine**: the ten engine layers (six rpm layers, the nearest opponent on
   each side, slip, skid) are looping samples whose pitch, level and pan the

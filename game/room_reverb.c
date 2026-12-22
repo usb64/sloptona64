@@ -1,4 +1,4 @@
-/* Night's music in an echoing room: game/room_reverb.h.
+/* Night's music in a giant cave: game/room_reverb.h.
  *
  * The mixer decodes VADPCM on the RSP straight into its mix, so the music's samples never reach the CPU. The reverb
  * needs them alone (not the engine and effects), so it decodes the piece a second time here, from the start, in
@@ -8,10 +8,12 @@
  * decoder states, then the frames, each 9 bytes Huffman-coded a nibble at a time (the frame's control byte with
  * contexts 0 and 1, its residuals with context 2).
  *
- * The decoded music, brought down to 8 kHz (a room's tail is dull: the dry music beside it keeps its highs), goes
- * through a stereo room: a 20 ms pre-delay, then four damped feedback combs in parallel (the room's reflections and
- * its tail), each heard at two points, one a side, so the sides decorrelate, then two all-passes in series a side
- * (diffusion), the right's a little longer. Fixed point throughout. Its output goes into a ring the mixer plays as
+ * The decoded music, brought down to 8 kHz (a cave's tail is dull: the dry music beside it keeps its highs), goes
+ * through a stereo cave: the far walls' echoes (one delay line that repeats, softer and duller each time, heard on the
+ * right half-way through and on the left at its end), which are heard as they are and also feed, with the music, four
+ * long damped feedback combs in parallel (the tail, about four seconds), each heard at two points, one a side, so the
+ * sides decorrelate, then two all-passes in series a side (diffusion), the right's a little longer. Fixed point
+ * throughout. Its output goes into a ring the mixer plays as
  * one looping stereo waveform in memory: the RSP reads, resamples (cubic) and mixes it by itself.
  *
  * The cost (plan row 72): work goes in blocks, state in registers, no call a sample. Streamed channels (a read
@@ -159,15 +161,16 @@ static int open_music(const char *path, bool loop) {
     return 1;
 }
 
-/* ---- The room ---------------------------------------------------------------- */
-enum { PREDELAY = RATE / 50, COMBS = 4, PASSES = 2, PASS_SPREAD = 4, COMB_MAX = 251, PASS_MAX = 76 + PASS_SPREAD };
-static const uint8_t comb_len[COMBS] = { 199, 217, 233, COMB_MAX };   /* 25 to 31 ms at 8 kHz */
-static const uint8_t comb_tap[COMBS] = { 31, 11, 41, 19 };            /* the right side hears each comb this much sooner */
-static const uint8_t pass_len[PASSES] = { 76, 57 };
+/* ---- The cave ---------------------------------------------------------------- */
+enum { WALLS = 3392 /* 424 ms: the left's echo; a multiple of BLOCK */, WALL_RIGHT = 1728 /* 216 ms: the right's */,
+       PREDELAY = 448 /* 56 ms: the tail's start */, COMBS = 4, PASSES = 2, PASS_SPREAD = 4, COMB_MAX = 743, PASS_MAX = 113 + PASS_SPREAD };
+static const uint16_t comb_len[COMBS] = { 521, 601, 677, COMB_MAX };  /* 65 to 93 ms at 8 kHz */
+static const uint8_t comb_tap[COMBS] = { 131, 47, 211, 89 };          /* the right side hears each comb this much sooner */
+static const uint8_t pass_len[PASSES] = { 113, 41 };
 static struct {
     int rise;                     /* feed's filter, half done */
-    int16_t pre[PREDELAY];
-    int pre_at;
+    int16_t wall[WALLS];          /* the music and its echoes so far */
+    int wall_at, wall_damp;
     int16_t comb[COMBS][COMB_MAX];
     int comb_at[COMBS], damp[COMBS];
     int16_t pass[2][PASSES][PASS_MAX];
@@ -178,23 +181,34 @@ static int16_t ring[RING][2] __attribute__((aligned(16)));   /* left, right */
 static uint32_t gen, played;    /* the 8 kHz samples made and mixed so far */
 static int running;
 static int channel = -1;
-static float wet = 0.55f;
+static float wet = 0.8f;
 
-/* BLOCK samples of the music at 8 kHz, through the pre-delay: a triangle over 7 samples (1 2 3 4 3 2 1, over 16)
- * every 4, whose first half is the block's four samples before, and 6 dB of headroom. */
-static void feed(int16_t *in) {
+/* BLOCK samples of the music at 8 kHz into the walls' line, with 6 dB of headroom: a triangle over 7 samples
+ * (1 2 3 4 3 2 1, over 16) every 4, whose first half is the block's four samples before. echo: the walls' echoes, a
+ * side each; in: what the tail gets, the line (music and echoes) after its pre-delay. */
+static void feed(int16_t *restrict in, int16_t echo[2][BLOCK]) {
     int16_t dry[MUSIC_RATE * BLOCK];
     next_samples(dry, MUSIC_RATE * BLOCK);
-    int rise = room.rise, at = room.pre_at;
+    int rise = room.rise, damp = room.wall_damp;
+    const int at = room.wall_at;
+    /* The line's length and taps are whole blocks: no wrap inside one. */
+    int16_t *const line = room.wall + at;
+    const int16_t *const right = room.wall + (at + WALLS - WALL_RIGHT) % WALLS;
+    const int16_t *const pre = room.wall + (at + WALLS - PREDELAY) % WALLS;
     const int16_t *s = dry;
     for (int i = 0; i < BLOCK; ++i, s += MUSIC_RATE) {
         const int s3 = s[3], s23 = s3 + s[2], s13 = s23 + s[1], sum = s13 + s[0], up = s3 + s23 + s13 + sum;
-        in[i] = room.pre[at];
-        room.pre[at] = (int16_t)((rise + 4 * sum - up) >> 5);
+        const int far = line[i];
+        echo[0][i] = (int16_t)far;
+        echo[1][i] = right[i];
+        in[i] = pre[i];
+        damp = far + ((damp - far) >> 2);                       /* a quarter of the last kept: duller each time */
+        const int v = ((rise + 4 * sum - up) >> 5) + (damp >> 1);   /* half back */
+        line[i] = (int16_t)clamp16(v);
         rise = up;
-        if (++at == PREDELAY) at = 0;
     }
-    room.rise = rise; room.pre_at = at;
+    room.rise = rise; room.wall_damp = damp;
+    room.wall_at = at + BLOCK == WALLS ? 0 : at + BLOCK;
 }
 
 /* A comb over a block: its line read at `at` for the left and `tap` ahead of it for the right, damped (a one-pole
@@ -214,8 +228,8 @@ static void comb_block(int c, const int16_t *restrict in, int *restrict left, in
             const int y = *l;
             left[i] += y;
             right[i] += *r++;
-            damp = y + ((damp - y) >> 3);                 /* an eighth of the last kept */
-            int v = in[i] + damp - ((damp * 11) >> 6);    /* 0.83 back */
+            damp = y + ((damp - y) >> 2);                 /* a quarter of the last kept */
+            int v = in[i] + damp - ((damp * 9) >> 6);    /* 0.86 back */
             if (v != (int16_t)v) v = clamp16(v);
             *l++ = (int16_t)v;
         }
@@ -241,15 +255,15 @@ static void pass_block(int side, int p, int *io) {
 
 /* The next BLOCK samples of both sides into the ring (whose size BLOCK divides). */
 static void generate(void) {
-    int16_t in[BLOCK];
+    int16_t in[BLOCK], echo[2][BLOCK];
     int sum[2][BLOCK] = { 0 };
-    feed(in);
+    feed(in, echo);
     for (int c = 0; c < COMBS; ++c) comb_block(c, in, sum[0], sum[1]);
     int16_t (*const out)[2] = ring + (gen & (RING - 1));
     for (int s = 0; s < 2; ++s) {
-        for (int i = 0; i < BLOCK; ++i) sum[s][i] >>= 2;
+        for (int i = 0; i < BLOCK; ++i) sum[s][i] >>= 3;
         for (int p = 0; p < PASSES; ++p) pass_block(s, p, sum[s]);
-        for (int i = 0; i < BLOCK; ++i) out[i][s] = (int16_t)clamp16(sum[s][i]);
+        for (int i = 0; i < BLOCK; ++i) out[i][s] = (int16_t)clamp16(sum[s][i] + echo[s][i]);
     }
     data_cache_hit_writeback(out, BLOCK * sizeof *out);   /* the RSP reads it from RDRAM */
     gen += BLOCK;

@@ -86,6 +86,10 @@ MAX_BATCH_VERTICES = 64
 # tools/tunnel_windows.py.
 WINDOW = (0x4409, 0, 0x1b98, 0x4680)
 TUNNEL = (0x47c9, 0, 0x0c0c, 0x4680)
+# The player's car's window frame with its three bars, on the front and the rear window alike; the front's faces get
+# a copy without the bars (the user, 21 December), told apart by a bit the arcade's header does not use here.
+BARS = (0x6411, 0, 0x1810, 0xb00)
+NO_BARS = (0x6411, 0x10000, 0x1810, 0xb00)
 
 
 def tunnel_indices(video, h):
@@ -112,7 +116,10 @@ def load_mesh(path):
         if p[0] == "mode":
             mode = int(p[1])
         elif p[0] == "face":
-            cur = {"mode": mode, "attr": int(p[2]), "h": tuple(map(int, p[3:7])), "n": np.array(list(map(float, p[7:10]))),
+            h = tuple(map(int, p[3:7]))
+            if h == BARS and float(p[9]) < 0:   # the front window
+                h = NO_BARS
+            cur = {"mode": mode, "attr": int(p[2]), "h": h, "n": np.array(list(map(float, p[7:10]))),
                    "diffuse": int(p[10]), "ambient": int(p[11]), "spec_control": int(p[12]),
                    "spec_scale": int(p[13]), "v": []}
             faces.append(cur)
@@ -259,6 +266,8 @@ def main():
     texture_files = {}
     for p in cc.rows(os.path.join(args.objects, "materials", "materials.txt")):
         texture_files.setdefault(tuple(map(int, p[4:8])), (p[0], int(p[2]), int(p[3])))
+    if BARS in texture_files:
+        texture_files[NO_BARS] = texture_files[BARS]
     if args.trace:
         per_frame, used, duplicates, count, first = traced_objects(args)
     else:
@@ -281,6 +290,10 @@ def main():
             else:
                 name, w, hh = texture_files[h]
                 idx = cc.m2t_indices(os.path.join(args.objects, "materials", name[:-4] + ".m2t"), w, hh)
+                if h == NO_BARS:
+                    for y in (32, 61, 90):      # each bar six rows: clear between the frame's sides, plain on them
+                        idx[y:y + 6] = 3
+                        idx[y:y + 6, 5:59] = 15
             small, sx, sy = cc.reduce(idx, args.max_texels)
             m.update(small=small, sx=sx, sy=sy, lumas=tables.nibble_lumas(h), cutout=((h[0] >> 13) & 3) == 3)
         material_index[key] = len(materials)

@@ -1184,7 +1184,7 @@ static struct { float frame_ms, sim_ms, sound_ms, obj_ms, rdp_ms, wait_ms; unsig
 /* 21 December, second table: [26] the objects all after the scenery (before plan row 76); [27] the free camera turned 60
  * degrees (row 78); the 60 fps mode's picture is 160x120 (row 77), [20] 192x144 and [22] 256x192 in its place, [23] its
  * draw distance 300 in place of 500. The notes below on [20], [22], [23] and [26] are the table before's. */
-/* Plan row 61, frame against [0]'s: [15] the opponents a level lower from twice the distance (race_set_lod_scale 2);
+/* Plan row 61, frame against [0]'s: [15] the nearest opponents as before plan row 79 (race_set_near_cars 0);
  * [16] the scenery's small faces left out from 120 units in place of 200 (far_from); [17] the race without its HUD.
  * [18] the 60 fps mode (apply_options' cuts, the player alone, no props or moving scenery): its frame against 16.7.
  * Then the mode with one more cut each, to choose the next (plan row 63): [19] no HUD, [20] the picture at 60% (36% of
@@ -1196,7 +1196,7 @@ static struct { float frame_ms, sim_ms, sound_ms, obj_ms, rdp_ms, wait_ms; unsig
  * and palettes set by rdpq's commands in the blocks, as before row 71: less [0], what sending them in line gives. */
 static const char *const bench_race_names[28] = { "race", "no music", "no effects", "no engine", "ULC music", "night",
                                                    "snow", "rain", "exact AI", "near AI", "half tex", "tgp math",
-                                                   "sim Os", "rain oldfog", "rain nofog", "car lod", "far 120",
+                                                   "sim Os", "rain oldfog", "rain nofog", "cars old", "far 120",
                                                    "no HUD", "60fps", "60 noHUD", "60 192", "60 noZ",
                                                    "60 256", "60 d300",
                                                    "old loop", "no queue", "objs last", "freecam" };
@@ -1228,7 +1228,7 @@ static void bench_race(unsigned slot) {
     race_set_world(!fps60_on);
     race_set_clock(!fps60_on);
     race_set_solo(fps60_on);
-    race_set_lod_scale(slot == 15 ? 2.0f : 1.0f);
+    race_set_near_cars(slot == 15 ? 0 : 6);
     race_set_lights(slot == 5);
     sound_music_echo(slot == 5);
     sound_rain(rain);
@@ -1314,7 +1314,7 @@ static void bench_race(unsigned slot) {
     race_set_clock(1);
     race_set_solo(0);
     render_set_options(&options);
-    race_set_lod_scale(1.0f);
+    race_set_near_cars(6);
     sound_engine_off();
     sound_music_enable(0);
     sound_mute(0);
@@ -1359,7 +1359,7 @@ static void run_bench(void) {
     race_stop();
     /* The race stages still open: the rest (the sound split, ULC music, night, textures, snow, the AI tiers, the
      * maths, rain's fog) were answered on the console (§0, 18 December) and are not run. */
-    static const uint8_t bench_race_open[] = { 0, 26, 8, 5, 7, 27, 18, 20, 22, 23, 19, 21 };
+    static const uint8_t bench_race_open[] = { 0, 26, 15, 8, 5, 7, 27, 18, 20, 22, 23, 19 };
     for (unsigned k = 0; k < sizeof bench_race_open; ++k) bench_race(bench_race_open[k]);
     race_set_coasting(0);
     race_set_native_math(1);
@@ -1396,7 +1396,7 @@ static void run_bench(void) {
                      b->wait_ms, b->sim_ms, b->obj_ms, b->dropped);
             rdpq_text_print(NULL, 1, 24, y, line); y += 8;
         }
-        static const uint8_t stages[] = { 26, 8, 5, 7, 27, 18, 20, 22, 23, 19, 21 };
+        static const uint8_t stages[] = { 26, 15, 8, 5, 7, 27, 18, 20, 22, 23, 19 };
         for (unsigned k = 0; k < sizeof stages; ++k) {
             const unsigned w = stages[k];
             const typeof(bench_race_result[0]) *b = &bench_race_result[w];
@@ -1471,7 +1471,7 @@ int main(void) {
     options.half_screen = (uint8_t)testopt("half_screen", 0);
     options.far_from = (uint16_t)testopt("far_from", 0);   /* the scenery's small faces left out from this far (row 61) */
     { const int res = testopt("res60", 0); if (res) { fps60_w = (unsigned)res / 1000; fps60_h = (unsigned)res % 1000; } }   /* 160120 */
-    race_set_lod_scale(testopt("car_lod", 100) / 100.0f);   /* percent: 200, the opponents a level lower from twice as far */
+    race_set_near_cars((unsigned)testopt("near_cars", 6));   /* 0: the opponents' detail as before plan row 79 */
     fpu_ieee_init();
     joypad_init();
     render_init(NULL);
