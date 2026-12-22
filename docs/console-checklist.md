@@ -6,7 +6,7 @@ They replace the 21 December pairs; what was not answered about it is still belo
 
 | ROM | Built at | What |
 |---|---|---|
-| `sloptona64-bench-usa.z64` | `9f1c43b` | The benchmark: boots straight into it, about eight minutes, ends on one table (22 lines) |
+| `sloptona64-bench-usa.z64` | `b362c69` | The benchmark: boots straight into it, about eight minutes, ends on one table (22 lines) |
 | `sloptona64-usa.z64` | `419e44b` | The game: a settings screen at power-on (WEATHER, TIME TRIAL, RESOLUTION, SUPERSPEED) |
 
 ## 1. Benchmark: one photo
