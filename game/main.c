@@ -1415,16 +1415,15 @@ static void run_bench(void) {
                      b->wait_ms, b->sim_ms, b->obj_ms, b->dropped);
             rdpq_text_print(NULL, 1, 24, y, line); y += 8;
         }
-        static const uint8_t stages[] = { 26, 15, 8, 5, 7, 27, 18, 20, 22, 23, 19 };
-        for (unsigned k = 0; k < sizeof stages; ++k) {
-            const unsigned w = stages[k];
+        for (unsigned k = 1; k < sizeof bench_race_open; ++k) {   /* [0], the race, above */
+            const unsigned w = bench_race_open[k];
             const typeof(bench_race_result[0]) *b = &bench_race_result[w];
             if (b->frame_ms < 0) snprintf(line, sizeof line, "%s start failed", bench_race_names[w]);
             else snprintf(line, sizeof line, "%s fr%.1f r%.1f w%.1f o%.1f s%.1f d%u", bench_race_names[w],
                           b->frame_ms, b->rdp_ms, b->wait_ms, b->obj_ms, b->sound_ms, b->dropped);
             rdpq_text_print(NULL, 1, 24, y, line); y += 8;
         }
-        /* 24 lines (27 fit: the last baseline at 227) */
+        /* 19 lines (27 fit: the last baseline at 227) */
         render_end();
     }
 }
