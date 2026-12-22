@@ -112,9 +112,9 @@ thing changed, each with `fr`, `r`, `w`, `o`, `s` (the sound's time a
 frame) and `d`, against `race`: `low 256`, `mid 288` and `high 384`, the race at
 256x192 (the settings' Low), 288x216 and 384x240 (High) (row 81); `night` (its
 light, its music in the cave: docs/audio.md); `rain` (its streaks, its fog, its
-sound); `freecam`, the free camera turned 60 degrees (row 78).
-The stages answered on the console before are no longer run: 19 lines.
-The benchmark takes about 6 minutes. **One
+sound); `rain sheets`, the same with its fog as it was before row 87; `freecam`, the free camera turned 60 degrees (row 78).
+The stages answered on the console before are no longer run: 20 lines.
+The benchmark takes about 7 minutes. **One
 photo of the table** is all it needs.
 
 ## 5. The CPU profile: where the frame's time goes, in one photo

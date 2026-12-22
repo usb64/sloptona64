@@ -952,12 +952,19 @@ static float ground_height(float x, float z, float expect, float reach) {
 }
 
 /* A car's headlight pool on its road: `frame`, level, from the car's ground frame `part` (its own pitch is the car's, its
- * suspension's too: over 20 units it dug the light into a slope or lifted it into the sky), and the pool's heights from
- * the road at the bend, left and right, and at the end. 0: the car stands on end. */
-static int headlight_pool(const float part[12], float frame[12], render_pool_t *pool) {
-    const float l = sqrtf(part[6] * part[6] + part[8] * part[8]), *p = part + 9;
+ * suspension's too: over 20 units it dug the light into a slope or lifted it into the sky). 0: the car stands on end. */
+static int headlight_frame(const float part[12], float frame[12]) {
+    const float l = sqrtf(part[6] * part[6] + part[8] * part[8]);
     if (l < 0.3f) return 0;
-    const float dx = part[6] / l, dz = part[8] / l, side = 2.5f, on = RENDER_POOL_END / RENDER_POOL_BEND;
+    const float dx = part[6] / l, dz = part[8] / l;
+    const float level[12] = { dz, 0, -dx, 0, 1, 0, dx, 0, dz, part[9], part[10], part[11] };
+    memcpy(frame, level, sizeof level);
+    return 1;
+}
+
+/* The pool's heights over the car from the road at the bend, left and right, and at the end. */
+static void headlight_road(const float frame[12], render_pool_t *pool) {
+    const float *p = frame + 9, dx = frame[6], dz = frame[8], side = 2.5f, on = RENDER_POOL_END / RENDER_POOL_BEND;
     const float x = p[0] + dx * RENDER_POOL_BEND, z = p[2] + dz * RENDER_POOL_BEND;
     /* the frame's +x is (dz, 0, -dx) */
     const float a = ground_height(x - dz * side, z + dx * side, p[1], 3.0f);
@@ -965,12 +972,20 @@ static int headlight_pool(const float part[12], float frame[12], render_pool_t *
     pool->bank = (b - a) / (2 * side);
     pool->bend = (a + b) * 0.5f - p[1];
     pool->end = ground_height(p[0] + dx * RENDER_POOL_END, p[2] + dz * RENDER_POOL_END, p[1] + pool->bend * on, 5.0f) - p[1];
-    const float level[12] = { dz, 0, -dx, 0, 1, 0, dx, 0, dz, p[0], p[1], p[2] };
-    memcpy(frame, level, sizeof level);
-    return 1;
 }
 
-static unsigned light_pools(const float view[12]) {
+/* Whether a headlight pool (view space, 20 units along its +z) can show: a ball of 12 about its middle against the view's
+ * sides (the screen's half width, 248 of the arcade's pixels, at `focus`). */
+static int pool_in_view(const float M[12], float focus) {
+    const float side = 248.0f / focus, x = M[9] + 10.0f * M[6], z = M[11] + 10.0f * M[8];
+    return z > -12.0f && fabsf(x) < z * side + 12.0f * sqrtf(1.0f + side * side);
+}
+
+static unsigned light_pools(const float view[12], float focus) {
+    enum { ROADS = sizeof race.cars / sizeof *race.cars };
+    static struct { float at[3], bank, bend, end; } roads[ROADS];   /* each car's road, as last looked up */
+    static unsigned turn;
+    ++turn;
     unsigned n = flood_pools(view, 0);
     const unsigned count = attract == 1 ? presentation.count : race.count;
     for (unsigned i = 0; lights_on && i < count && n < RACE_POOLS; ++i) {
@@ -980,8 +995,20 @@ static unsigned light_pools(const float view[12]) {
         if (!nm_intro_shadow_pose(math, car, part)) continue;   /* the player's too: its part 1 is not its shadow */
         const float depth = view[2] * part[9] + view[5] * part[10] + view[8] * part[11] + view[11];
         float frame[12];
-        if (depth < -20.0f || depth > GAME_POOL_DEPTH || !headlight_pool(part, frame, &pools[n]) ||
-            !nm_pose_compose(view, frame, pools[n].matrix)) continue;
+        if (depth < -20.0f || depth > GAME_POOL_DEPTH || !headlight_frame(part, frame) ||
+            !nm_pose_compose(view, frame, pools[n].matrix) || !pool_in_view(pools[n].matrix, focus)) continue;
+        /* The road's three heights: every time for the near cars, every third time for the far. */
+        const float *p = frame + 9;
+        const int same = i < ROADS && fabsf(p[0] - roads[i].at[0]) + fabsf(p[2] - roads[i].at[2]) < 15.0f;
+        if (depth > 30.0f && same && (turn + i) % 3) {
+            pools[n].bank = roads[i].bank; pools[n].bend = roads[i].bend; pools[n].end = roads[i].end;
+        } else {
+            headlight_road(frame, &pools[n]);
+            if (i < ROADS) {
+                memcpy(roads[i].at, p, sizeof roads[i].at);
+                roads[i].bank = pools[n].bank; roads[i].bend = pools[n].bend; roads[i].end = pools[n].end;
+            }
+        }
         pools[n++].kind = RENDER_POOL_HEADLIGHTS;
     }
     return n;
@@ -989,7 +1016,7 @@ static unsigned light_pools(const float view[12]) {
 
 void race_frame_lights(render_frame_t *f) {
     f->pools = pools;
-    f->pool_count = light_pools(f->view);
+    f->pool_count = light_pools(f->view, f->focus);
 }
 
 /* The scenery cells of the view about a second on (NULL: not known), for the renderer to read before they are drawn: the

@@ -13,6 +13,8 @@ void sound_music_enable(int on);
 void sound_update(void);
 /* Only the output's buffers refilled: between long pieces of a frame's work (the race's ticks, render_set_idle). */
 void sound_top_up(void);
+/* A little of the sound's CPU work ahead of its time (night's echo), for the renderer's waits. */
+void sound_idle(void);
 /* How many times a refill found every audio buffer played (the output ran dry: a click), since boot; the longest
  * time between two refills, in ms, since it was last cleared (the report reads and clears it). */
 extern unsigned sound_underruns, sound_gap_ms;

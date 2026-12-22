@@ -611,10 +611,10 @@ static int race_loop_tick(race_input_t *input, int watch, uint32_t *simulated) {
 }
 
 static void overlap_tick(void) {
-    if (!overlap.on || overlap.pending || overlap.frame_ticks >= 4) return;
+    if (!overlap.on || overlap.pending || overlap.frame_ticks >= 4) { sound_idle(); return; }
     uint64_t due = (uint64_t)(TIMER_MICROS(get_ticks() - *overlap.start) * TICK_HZ / 1e6);
     if (freeze_at && due > (uint64_t)freeze_at) due = (uint64_t)freeze_at;
-    if (*overlap.ticks_done >= due) return;
+    if (*overlap.ticks_done >= due) { sound_idle(); return; }
     const uint64_t t0 = get_ticks();
     const int r = race_loop_tick(&overlap.input, overlap.watch, overlap.simulated);
     ++*overlap.ticks_done; ++overlap.frame_ticks;
@@ -1047,7 +1047,12 @@ static int run_attract(void) {
     int started = 0, over = 0;
     while (!over) {
         if (start_pressed()) { started = 1; break; }
-        const uint64_t due = (uint64_t)(TIMER_MICROS(get_ticks() - start) * TICK_HZ / 1e6);
+        uint64_t due = (uint64_t)(TIMER_MICROS(get_ticks() - start) * TICK_HZ / 1e6);
+        if (freeze_at) {   /* as a race's: exactly this many ticks, then the frame held */
+            due = ticked + 4 > (uint64_t)freeze_at ? (uint64_t)freeze_at : ticked + 4;
+            static int said;
+            if (ticked == due && !said++) debugf("GAME attract FROZEN\n");
+        }
         for (unsigned k = 0; k < 4 && ticked < due && !over; ++k, ++ticked) {
             const int r = race_attract_tick();
             if (r != 1) { if (!r) debugf("GAME attract rejected at tick %lu\n", (unsigned long)ticked); over = 1; break; }
@@ -1216,8 +1221,7 @@ static struct { float frame_ms, sim_ms, sound_ms, obj_ms, rdp_ms, wait_ms; unsig
 /* [10] the scenery's 64-wide textures halved across (plan row 47: no gain on the console, so the game keeps them whole). [11] the arcade's
  * TGP tables for divide, length and sine instead of the FPU (plan row 53): its sim ms a tick against [0]'s. [12] the
  * simulation built -Os (plan row 54): answered on the console (12% slower) and the build dropped. */
-/* [13] rain with its fog sheets whole, as before plan row 59 (they now stop about the horizon); [14] rain without fog:
- * answered on the console (the bands save 2.6 ms, the fog still costs 4.9). */
+/* [13] rain with its fog as two sheets across the view, as before plan row 87; [14] rain without fog. */
 /* 21 December, second table: [26] the objects all after the scenery (before plan row 76); [27] the free camera turned 60
  * degrees (row 78). 22 December: the race at other sizes (row 81): [18] the low setting's 256x192, [20] 288x216, [22] the
  * high setting's. ([18] to [23] were the 60 fps mode, removed that day: its numbers are in the plan's §0.) */
@@ -1230,7 +1234,7 @@ static struct { float frame_ms, sim_ms, sound_ms, obj_ms, rdp_ms, wait_ms; unsig
  * and palettes set by rdpq's commands in the blocks, as before row 71: less [0], what sending them in line gives. */
 static const char *const bench_race_names[28] = { "race", "no music", "no effects", "no engine", "ULC music", "night",
                                                    "snow", "rain", "exact AI", "near AI", "half tex", "tgp math",
-                                                   "sim Os", "rain oldfog", "rain nofog", "cars old", "far 120",
+                                                   "sim Os", "rain sheets", "rain nofog", "cars old", "far 120",
                                                    "no HUD", "low 256", "", "mid 288", "",
                                                    "high 384", "",
                                                    "old loop", "no queue", "objs last", "freecam" };
@@ -1378,7 +1382,7 @@ static void run_bench(void) {
     race_stop();
     /* The race stages still open: the rest (the sound split, ULC music, night, textures, snow, the AI tiers, the
      * maths, rain's fog) were answered on the console (§0, 18 December) and are not run. */
-    static const uint8_t bench_race_open[] = { 0, 18, 20, 22, 5, 7, 27 };
+    static const uint8_t bench_race_open[] = { 0, 18, 20, 22, 5, 7, 13, 27 };
     for (unsigned k = 0; k < sizeof bench_race_open; ++k) bench_race(bench_race_open[k]);
     race_set_coasting(-1);
     race_set_native_math(1);
@@ -1423,7 +1427,7 @@ static void run_bench(void) {
                           b->frame_ms, b->rdp_ms, b->wait_ms, b->obj_ms, b->sound_ms, b->dropped);
             rdpq_text_print(NULL, 1, 24, y, line); y += 8;
         }
-        /* 19 lines (27 fit: the last baseline at 227) */
+        /* 20 lines (27 fit: the last baseline at 227) */
         render_end();
     }
 }
@@ -1489,6 +1493,7 @@ int main(void) {
     options.no_scenery = (uint8_t)testopt("no_scenery", 0);
     options.no_objects = (uint8_t)testopt("no_objects", 0);
     options.half_screen = (uint8_t)testopt("half_screen", 0);
+    options.rain_fog = (uint8_t)testopt("rain_fog", 0);
     options.far_from = (uint16_t)testopt("far_from", 0);   /* the scenery's small faces left out from this far (row 61) */
     race_set_near_cars((unsigned)testopt("near_cars", 6));   /* 0: the opponents' detail as before plan row 79 */
     fpu_ieee_init();

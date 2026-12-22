@@ -25,7 +25,7 @@ Light (include/lighting.h upstream, the race light in world coordinates):
 camera to the face), else ambient. Model 2 normals often point away from the
 side seen (the road's point down), so the side matters: for a static face it
 is the side the cameras of CAMERA_PATH (tools/scene/camera_path.py) see it
-from, nearer cameras counting more. Faces with a specular term (mode bit 0,
+from, nearer cameras counting more (a one-sided face's: the one side it has). Faces with a specular term (mode bit 0,
 nonzero control), which depends on the view, get that term averaged over the
 camera path's views and are drawn as static scenery (baked_specular): lighting
 them every frame cost the N64 more time than the race.
@@ -76,6 +76,7 @@ MAX_BATCH_VERTICES = 64
 FAR_DISTANCE = 200.0
 MAX_SCALE = 2   # the vertices' units at most: half an arcade unit (see unit_origin in main)
 NEAR_GAP = 0.6   # scenery_decals: units between a face and the parallel one it lies on, at most
+BOTH_SIDES_NEAR = 60.0   # a camera this near a two-sided face on its other side: a light for each side
 FAR_SIZE = FAR_DISTANCE * 2.0 / (280.0 * 320.0 / 496.0)
 CHUNKS = 1   # chunks per cell along x and z (1: per-batch RDP cost outweighs finer culling)
 GAMMA = [int(max((i - 64) * 255 / 191, 0)) for i in range(256)]
@@ -392,7 +393,10 @@ def baked_specular(fc, dotl, eyes, axes):
 
 
 def seen_side(fc, eyes):
-    """+1 when the cameras see the face with n.p > 0, else -1."""
+    """+1 when the cameras see the face with n.p > 0, else -1. A one-sided face (attribute bit 17 clear) is only ever
+    seen so: the cameras on its other side, behind what it is part of (a rail's far face), have no vote."""
+    if not fc["attr"] & 0x20000:
+        return 1
     centre = np.mean([v[:3] for v in fc["v"]], axis=0)
     d = centre - eyes
     dist = np.linalg.norm(d, axis=1) + 1.0
@@ -575,6 +579,20 @@ def main():
 
     for fc, is_decal in zip(faces, scenery_decals(faces, side_eyes)):
         fc["decal"] = is_decal
+
+    # A face drawn from both sides has one light here, its side's (seen_side). Where the attract's camera passes close on
+    # the other (Beginner's rail, from behind it) and the light there is another, two one-sided faces take its place.
+    both = 0
+    for fc in list(faces):
+        lit = abs(float(fc["n"] @ RACE_LIGHT)) * fc["diffuse"]
+        if not fc["attr"] & 0x20000 or fc["h"][0] & 0x8000 or lit < 8:
+            continue
+        d = np.mean([p[:3] for p in fc["v"]], axis=0) - eyes
+        if np.any((np.sign(d @ fc["n"]) == -seen_side(fc, side_eyes)) & (np.linalg.norm(d, axis=1) < BOTH_SIDES_NEAR)):
+            fc["attr"] &= ~0x20000
+            faces.append(dict(fc, n=-np.asarray(fc["n"])))
+            both += 1
+    print("both sides lit: %d faces" % both)
 
     batches = {}
     skipped = 0

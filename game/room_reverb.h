@@ -13,6 +13,8 @@ int room_reverb_start(const char *path, bool loop);
 void room_reverb_stop(void);
 /* Before each refill of the sound's buffers (mixer_try_play): the reverb made as far as that refill goes. */
 void room_reverb_feed(void);
+/* 8 ms of the reverb made ahead, while the ring has room: for a time the CPU would only wait. */
+void room_reverb_idle(void);
 /* The wet level (0..1). */
 void room_reverb_level(float level);
 #endif

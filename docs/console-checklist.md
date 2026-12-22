@@ -6,15 +6,22 @@ They replace the 21 December pairs; what was not answered about it is still belo
 
 | ROM | Built at | What |
 |---|---|---|
-| `sloptona64-bench-usa.z64` | `26e57e4` | The benchmark: boots straight into it, about six minutes, ends on one table (19 lines) |
+| `sloptona64-bench-usa.z64` | `26e57e4` | The benchmark: boots straight into it, about seven minutes, ends on one table (20 lines) |
 | `sloptona64-usa.z64` | `6fa0fca` | The game: a settings screen at power-on (WEATHER, TIME TRIAL, RESOLUTION) |
 
 ## 1. Benchmark: one photo
 - [ ] **One photo of the final table.** The race lines read `fr` (frame ms), `r` (the RDP busy, ms a frame), `w` (the CPU
       waiting), `o` (objects), `s` (sound), `d` (ticks dropped). The last table had `race` at 33.0 ms (30 fps).
-      New: `low 256`, `mid 288`, `high 384`, the race at other resolutions. What each line is: docs/hardware.md §4.
+      New: `low 256`, `mid 288`, `high 384`, the race at other resolutions; `rain` against `rain sheets` (the old fog);
+      `night` (36.7 in the last photo). What each line is: docs/hardware.md §4.
 
 ## 2. In the game (`sloptona64-usa.z64`)
+- [ ] **Rain (faster, 22 December).** The fog now deepens smoothly with distance. Does it look right on each course, and is a
+      race in rain as smooth as a clear one?
+- [ ] **Night (faster, 22 December).** Nothing should look or sound different: the headlights on the road, the echo clean,
+      no crackle in a busy pack?
+- [ ] **Scenery light (fixed, 22 December).** Rails, walls and buildings lit as on the arcade, on all three courses. Anything
+      too dark or too bright?
 - [ ] **Expert's moving scenery (new, 22 December).** Birds circle over the course, horses run in the grass (drive close: they
       bolt), the statue stands by the road, and the victory lap has two more horses. Is Expert as fast as before?
 - [ ] **Spin smoke, stand glass (new, 22 December).** A hard spin leaves puffs of smoke behind your car. On Beginner the

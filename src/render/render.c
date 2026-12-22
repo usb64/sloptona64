@@ -300,6 +300,8 @@ static uint16_t sky5551(uint16_t c) {   /* a colour of the panorama (its ground 
     rgb_of_5551(c, k);
     if (weather == RENDER_NIGHT) night_rgb(k, NIGHT_SKY);
     else scenery_rgb(k);
+    if (weather == RENDER_RAIN)   /* behind all the fog (plan row 87): as far gone as at 200 units */
+        for (int i = 0; i < 3; ++i) k[i] = (uint8_t)(k[i] + ((SKY_HORIZON[RENDER_RAIN][i] - k[i]) * 179 >> 8));
     return rgb_5551(k, c);
 }
 
@@ -600,15 +602,26 @@ static void setup_load(setup_t *s, uint32_t hi, uint32_t lo) {   /* through the 
 /* The render mode of a batch: `mode` as draw_state_t's; decal: on other faces, at their depth; glass: half blended.
  * What rdpq's mode functions make of render_begin's mode (no antialiasing, alpha compare) and use_material's. */
 enum { SURFACE_DECAL = 1, SURFACE_GLASS = 2 };
+#ifndef RENDER_FOG_NEAR   /* rain's fog, view depths: none, the horizon's colour alone */
+#define RENDER_FOG_NEAR 30.0f
+#define RENDER_FOG_FAR 280.0f
+#endif
+/* Rain's fog (plan row 87): tiny3d writes each vertex's fog over its alpha (its share of the surface's own colour) and
+ * the blender mixes in the fog's colour by it: one cycle and no reading of the frame buffer, so no slower than without.
+ * Glass blends by its vertices' alpha instead: no fog on it. (opt.rdpq_loads, a comparison, has none.) */
+static int fogged(unsigned surface) { return weather == RENDER_RAIN && !opt.rdpq_loads && !(surface & SURFACE_GLASS); }
 #define COMBINER_SETS RDPQ_COMBINER1((TEX0, 0, SHADE, 0), (0, 0, 0, TEX0))   /* alpha: the texture's */
 static void setup_mode(setup_t *s, int mode, unsigned surface) {
-    const uint64_t cc = mode == 3 ? COMBINER_SETS : mode == 2 ? RDPQ_COMBINER_TEX_SHADE
+    const int fog = fogged(surface);   /* alpha then the texture's alone: the vertices' is the fog */
+    const uint64_t cc = fog && !mode ? RDPQ_COMBINER1((0, 0, 0, SHADE), (0, 0, 0, 1))
+                      : mode == 3 || (fog && mode == 2) ? COMBINER_SETS : mode == 2 ? RDPQ_COMBINER_TEX_SHADE
                       : mode == 1 ? RDPQ_COMBINER_TEX : RDPQ_COMBINER_SHADE;
     const uint64_t som = SOM_CYCLE_1 | SOM_TEXTURE_PERSP | SOM_TF0_RGB | SOM_TF1_RGB | SOM_RGBDITHER_SQUARE |
         SOM_ALPHADITHER_NONE | SOM_COVERAGE_DEST_ZAP | SOM_ALPHACOMPARE_THRESHOLD |
         (mode ? SOM_TLUT_RGBA16 : SOM_TLUT_NONE) | (opt.point_filter ? SOM_SAMPLE_POINT : SOM_SAMPLE_BILINEAR) |
         (opt.no_zbuf ? 0 : surface ? SOM_Z_COMPARE : SOM_Z_COMPARE | SOM_Z_WRITE) |
         (surface & SURFACE_GLASS ? SOM_BLENDING | (RDPQ_BLENDER_MULTIPLY & SOM_BLEND0_MASK) : 0) |
+        (fog ? SOM_BLENDING | (RDPQ_FOG_STANDARD & SOM_BLEND0_MASK) : 0) |
         (surface & SURFACE_DECAL ? SOM_ZMODE_DECAL : surface & SURFACE_GLASS ? SOM_ZMODE_TRANSPARENT : SOM_ZMODE_OPAQUE);
     if (s->pipe) { setup_cmd(s, 0xe7000000, 0); s->pipe = 0; }
     setup_cmd(s, 0xfc000000 | ((uint32_t)(cc >> 32) & 0xffffff), (uint32_t)cc);
@@ -662,6 +675,10 @@ static void rdpq_surface(unsigned surface) {
     rdpq_mode_end();
 }
 
+static void block_end_fog(const draw_state_t *st) {   /* on again for the next block */
+    if (fogged(0) && (st->surface & SURFACE_GLASS)) t3d_fog_set_enabled(true);
+}
+
 static void block_modes(void) {
     if (!opt.rdpq_loads) return;   /* each batch's own, whole */
     rdpq_mode_begin();
@@ -688,11 +705,12 @@ static void use_mode(draw_state_t *st, setup_t *setup, int mode, unsigned surfac
             rdpq_mode_end();
         }
     }
+    if (fogged(0) && ((st->surface ^ surface) & SURFACE_GLASS)) t3d_fog_set_enabled(!(surface & SURFACE_GLASS));
     st->surface = surface;
     if (st->mode == mode) return;
     if (st->mode == 3) t3d_state_set_alpha_to_tile(false);
     t3d_state_set_drawflags(extra_drawflags | (opt.no_zbuf ? 0 : T3D_FLAG_DEPTH) |
-                            (mode ? T3D_FLAG_TEXTURED : 0) | (mode != 1 ? T3D_FLAG_SHADED : 0));
+                            (mode ? T3D_FLAG_TEXTURED : 0) | (mode != 1 || fogged(surface) ? T3D_FLAG_SHADED : 0));
     if (mode == 3) t3d_state_set_alpha_to_tile(true);
     st->mode = mode;
 }
@@ -955,6 +973,7 @@ static rspq_block_t *record_cell(uint32_t first, uint32_t count, const uint8_t *
         else draw_batch(&st, i, NULL, NULL, verts + (b.vert_off - lo), 0, quads, surface);
     }
     if (opt.rdpq_loads && st.surface) rdpq_surface(0);
+    block_end_fog(&st);
     if (st.mode == 3) t3d_state_set_alpha_to_tile(false);   /* the cars' vertices' alpha is not a tile */
     if (extra_drawflags != outer_flags) {   /* no culling left on for what is drawn after the block */
         extra_drawflags = outer_flags;
@@ -1374,6 +1393,7 @@ static rspq_block_t *record_instance(unsigned mi, const uint8_t *verts, const ui
         t3d_tri_sync();
     }
     if (opt.rdpq_loads && st.surface) rdpq_surface(0);
+    block_end_fog(&st);
     extra_drawflags = 0;
     return rspq_block_end();
 }
@@ -1415,6 +1435,7 @@ static void record_parts(unsigned mi, const uint8_t *verts, const uint16_t *pals
         block_cap();
         t3d_tri_sync();
         if (opt.rdpq_loads && surface) rdpq_surface(0);
+        block_end_fog(&st);
         out[bi] = rspq_block_end();
     }
     extra_drawflags = 0;
@@ -2010,12 +2031,11 @@ static void submit_pools(const render_frame_t *f, const float m[12], const float
     rdpq_mode_pop();
 }
 
-/* ---- Rain's fog ------------------------------------------------------------------- */
+/* ---- Rain's fog as it was (opt.rain_fog 1; plan row 87) --------------------------- */
 /* Sheets across the view at FOG_DEPTH ahead, in the rain sky's horizon colour, blended by FOG_ALPHA and depth-tested
  * without writing: each fogs only what lies behind it, so the scene fades into the sky by distance (beyond the second,
  * about three quarters fog), the cars too. In view space (their matrix the view's own frame), from a little below the
- * horizon up: what is nearer the camera is never behind them. The RDP's own fog would need two-cycle mode in every
- * scenery block and the shade alpha they use for texture sets. */
+ * horizon up: what is nearer the camera is never behind them. */
 /* Each sheet a band about the horizon (plan row 59): whole, they were about 1.5 screens of blended, depth-read pixels a
  * frame, most of it open sky (which they only tinted: SKY_TOP holds the tint now) and near road in front of them. What
  * lies beyond a sheet shows within FOG_BELOW under the horizon (the ground, its slopes) and FOG_ABOVE[k] over it (hills,
@@ -2035,7 +2055,6 @@ static void fog_corner(T3DVertPacked *vs, unsigned i, float x, float y, float z,
 }
 
 static void submit_fog(const float m[12], const float eye[3], uint32_t frame) {
-    if (opt.rain_fog == 2) return;
     if (!fog_mats) {
         fog_mats = malloc_uncached(POOL_RING * sizeof(T3DMat4FP));
         fog_verts = malloc_uncached_aligned(16, POOL_RING * FOG_PLANES * 2 * sizeof(T3DVertPacked));
@@ -2044,7 +2063,7 @@ static void submit_fog(const float m[12], const float eye[3], uint32_t frame) {
     T3DVertPacked *vs = fog_verts + frame % POOL_RING * FOG_PLANES * 2;
     /* The world's up in view space (either sign): on a sheet at depth d the horizon is where up . (x, y, d) = 0. */
     const float u0 = m[3], u1 = m[4], u2 = m[5];
-    const int band = !opt.rain_fog && fabsf(u1) > 0.5f;   /* else (the camera far off level) whole, as before */
+    const int band = fabsf(u1) > 0.5f;   /* else (the camera far off level) whole */
     const uint8_t *c = SKY_HORIZON[RENDER_RAIN];
     for (unsigned k = 0; k < FOG_PLANES; ++k) {
         const float d = FOG_DEPTH[k];
@@ -2117,6 +2136,14 @@ static void draw_precipitation(const render_frame_t *f, const float m[12], const
         rdpq_mode_blender(RDPQ_BLENDER_MULTIPLY);
         rdpq_set_prim_color(RGBA32(196, 204, 218, 96));
     }
+    /* The rectangles as raw commands, some 30 in one of tiny3d's: rdpq_fill_rectangle for each cost a call and a command
+     * of its own. Edges in quarters; fill mode's far ones are part of the rectangle, one-cycle mode's are not. */
+    uint32_t w[T3D_RDP_SEND_MAX & ~1];
+    unsigned n = 0;
+#define FLAKE_RECT(x0, y0, x1, y1) do { \
+        if (n == sizeof w / sizeof *w) { t3d_rdp_send(w, n); n = 0; } \
+        w[n++] = 0xf6000000 | (uint32_t)((x1) - snow) << 14 | (uint32_t)((y1) - snow) << 2; \
+        w[n++] = (uint32_t)(x0) << 14 | (uint32_t)(y0) << 2; } while (0)
     for (unsigned i = 0; i < FLAKES; ++i) {
         float *p = flakes[i], v[3];
         for (int a = 0; a < 3; ++a) {
@@ -2132,15 +2159,17 @@ static void draw_precipitation(const render_frame_t *f, const float m[12], const
         const int x = (int)(kx * (s * 248.0f + fo * v[0] * iz)), y = (int)(ky * (oy + s * cy - fo * v[1] * iz));
         if (x < 0 || x >= W - 1 || y < 0 || y >= H - 2) continue;
         if (snow) {
-            const int w = v[2] < 3.0f ? 3 : v[2] < 10.0f ? 2 : 1;
-            rdpq_fill_rectangle(x, y, x + w, y + w);
+            const int d = v[2] < 3.0f ? 3 : v[2] < 10.0f ? 2 : 1;
+            FLAKE_RECT(x, y, x + d, y + d);
         } else {   /* a drop's fall in a frame or so, as a streak */
             int len = (int)(fo * 0.5f * iz);
             if (len < 2) len = 2;
             if (len > 14) len = 14;
-            rdpq_fill_rectangle(x, y, x + 1, y + len > H ? H : y + len);
+            FLAKE_RECT(x, y, x + 1, y + len > H ? H : y + len);
         }
     }
+#undef FLAKE_RECT
+    if (n) t3d_rdp_send(w, n);
     rdpq_mode_pop();
 }
 
@@ -2651,6 +2680,13 @@ void render_begin(const render_frame_t *f) {
     viewport.guardBandScale = opt.guard_band ? opt.guard_band : 2;
     t3d_viewport_attach(&viewport);
     if (opt.half_screen) rdpq_set_scissor(0, 0, to_x(160), to_y(240));
+    if (weather == RENDER_RAIN) {   /* none outside the courses: the range 0, every vertex its own colour */
+        const uint8_t *c = SKY_HORIZON[RENDER_RAIN];
+        const int on = f->cells && f->fit == 0 && !opt.rain_fog;
+        rdpq_set_fog_color(RGBA32(c[0], c[1], c[2], 255));
+        t3d_fog_set_range(on ? -RENDER_FOG_NEAR : 0, on ? -RENDER_FOG_FAR : 0);   /* tiny3d looks along -z, this view along z */
+        t3d_fog_set_enabled(true);
+    }
     /* Pass timing: the slot's last frame is finished (render_begin waited for it below, a frame ago). */
     const uint32_t pslot = frame_count % PASS_SLOTS;
     if (pass_seen[pslot] == (1u << PASS_MARKS) - 1) {
@@ -2717,7 +2753,8 @@ void render_begin(const render_frame_t *f) {
         submit_objects(frame_count, 0);
         counts.objects = f->object_count;
     }
-    if (weather == RENDER_RAIN && f->cells && f->fit == 0 && !opt.no_scenery) submit_fog(m, eye, frame_count);
+    if (weather == RENDER_RAIN) t3d_fog_set_enabled(false);
+    if (weather == RENDER_RAIN && opt.rain_fog == 1 && f->cells && f->fit == 0 && !opt.no_scenery) submit_fog(m, eye, frame_count);
     if ((weather == RENDER_SNOW || weather == RENDER_RAIN) && f->cells && f->fit == 0) draw_precipitation(f, m, eye);
     PASS_MARK(3);
     SEGMENT(2);

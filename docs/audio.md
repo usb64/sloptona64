@@ -64,7 +64,8 @@ Dreamcast port takes its music from vgmrips' logs, about 8 cents flat).
   right's after 216 ms, the left's after 424, each round half as loud and duller), heard as they are; the line, 56 ms
   late, feeds the tail: four damped feedback combs of 65 to 93 ms, each heard at two points, one a side, and two
   all-passes a side. The result fills a 256 ms ring in memory, which one looping stereo mixer channel plays: the RSP
-  reads it by itself, resamples and mixes it (`room_reverb_feed` fills it before each refill of the sound's buffers).
+  reads it by itself, resamples and mixes it (`room_reverb_feed` fills it before each refill of the sound's
+  buffers, `room_reverb_idle` ahead of that while the race waits for the RDP).
   The music itself plays at 0.7 meanwhile (`play_music`). Only the race pieces (VADPCM) get it; a ULC piece plays dry.
   Checked on the host: the decoder against libdragon's arithmetic (56 dB down, over 500 s and a loop); the cave's
   impulse response (10 dB down after 0.6 to 0.9 s, 40 after 2.8 to 3.0; the room's combs alone fell 60 in about 1), its

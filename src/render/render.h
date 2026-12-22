@@ -118,7 +118,7 @@ typedef struct {
                                  * comparison) */
     uint8_t all_anim;           /* the moving scenery's parts drawn at every distance, as before plan row 51 */
     uint8_t tri_list;           /* the objects' triangles sent one command each, as before plan row 57 (strips) */
-    uint8_t rain_fog;           /* rain's fog sheets: 0 bands about the horizon (plan row 59), 1 whole as before, 2 off */
+    uint8_t rain_fog;           /* rain's fog: 0 the RDP's own (plan row 87), 1 the two sheets it was, 2 none */
     uint16_t far_from;          /* scenery chunks this far or farther drawn without their small faces (0: from 200,
                                  * convert_cells.py's FAR_DISTANCE, as built; the benchmark's `far 120` row, row 61) */
     uint8_t no_submit;          /* objects prepared (lit, coloured, their matrices) but not sent to the RSP: what

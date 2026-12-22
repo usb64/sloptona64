@@ -386,6 +386,12 @@ void sound_top_up(void) {
 #endif
 }
 
+void sound_idle(void) {
+#ifndef SOUND_OFF
+    if (!paused) room_reverb_idle();
+#endif
+}
+
 void sound_update(void) {
 #ifndef SOUND_OFF
     engine_update();

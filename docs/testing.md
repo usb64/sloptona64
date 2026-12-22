@@ -25,7 +25,8 @@ holds); with `freeze=700` the frame on Beginner shows it (the headlights and the
 `settings=0` skips the settings screen (no pad in ares). `time_trial=1`: the time trial (the player alone, plan row 62). `resolution=N`: the picture's size (0 low, 1 normal, 2 high,
 3 arcade; plan rows 81 and 86), on every screen but the settings. `music=3`: Pounding Pavement (0 to 2: the courses' own). `coast=1`: the far
 opponents coasting, as before 22 December. `near_cars=0`: the opponents' detail as before plan row 79. `objects_last=1`: the cars after the scenery, as
-before plan row 76.
+before plan row 76. `rain_fog=1`: rain's fog as the two sheets it was (2: none; row 87). `freeze=T` without `course` holds
+the attract at its tick T (Beginner's first: the arcade's frame T + 185, `m2segment --dump-frames`).
 
 Two runs at once need two displays (`ARES_DISPLAY=:97` and `:98`); on four
 cores each then runs at about two thirds of its speed alone. The renderer's own

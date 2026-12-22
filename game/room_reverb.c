@@ -309,6 +309,13 @@ void room_reverb_feed(void) {
     while ((int)(gen - played) < need) generate();
 }
 
+/* `played` may be behind the mixer, never ahead of it; the two buffers behind it (feed) are kept. */
+void room_reverb_idle(void) {
+    if (!running) return;
+    const int behind = 2 * audio_get_buffer_length() * RATE / audio_get_frequency() + 16;
+    if ((int)(gen - played) + BLOCK + behind <= RING) generate();
+}
+
 void room_reverb_level(float level) {
     wet = level;
     if (running) mixer_ch_set_vol(channel, wet, wet);
