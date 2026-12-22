@@ -5,7 +5,7 @@
  *   course=N   race course N straight from boot (0 Beginner, 1 Expert, 2 Advanced), again and again
  *   script=1   with course: the arcade's recorded Beginner race drives (else the throttle is held)
  *   freeze=T   simulate exactly T ticks, then keep drawing that frame ("GAME FROZEN" in the log)
- *   report=1   the Z+START report up from the start
+ *   report=1   the L report up from the start
  *   cull=N     the report's car culling at boot
  *   no_sky=1, no_zbuf=1, no_hud=1, no_textures=1, no_scenery=1, no_objects=1, half_screen=1
  *              the report's toggles, at boot
@@ -18,7 +18,7 @@
  *   no_anim=1  the moving scenery (the frame-counter animations) left out, as the benchmark's "no anim" row
  *   settings=0 no settings screen at boot (an emulator run has no pad to press START)
  *   resolution=N the settings screen's resolution: 0 low, 1 normal, 2 high, 3 arcade
- *   music=N    the C button held as a race loads: 1 left, 2 up, 3 right, 4 down (its music)
+ *   music=N    the race's music (race_set_music): 0 The King of Speed, 1 Sky High, 2 Let's Go Away, 3 Pounding Pavement
  *   weather=N  the settings screen's weather, over what the EEPROM holds: 0 normal, 1 night, 2 snow, 3 rain
  *              (with course: a race in it) */
 void testopt_load(void);

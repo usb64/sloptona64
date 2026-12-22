@@ -42,9 +42,9 @@ Dreamcast port takes its music from vgmrips' logs, about 8 cents flat).
   a loop (kit notes 01, 02, 11, 23 and the crowd `ae2010`): they get a loop
   pass like the music's (to do).
 
-- **The race's music is the course's own unless a C button is held as the race loads** (the arcade's view buttons at 30c0,
-  upstream's `include/audio/music_select.h`): left The King of Speed, up Let's Go Away, right Sky High, down Pounding
-  Pavement. The finish's and the podium's pieces follow the choice.
+- **The race's music is the course's own; Z held as the transmission is chosen makes it Pounding Pavement** on any course
+  (the user, 22 December; the arcade picks among its four by the view buttons held at 30c0, upstream's
+  `include/audio/music_select.h`). The finish's and the podium's pieces follow the choice.
 - **Night: the music in a giant cave** (`game/room_reverb.c`; a room from 20 December, a cave since the 22nd, both the
   user's wish). The mixer decodes VADPCM on the RSP straight into its mix, so the CPU decodes the race piece a second
   time (libdragon's WAV64 VADPCM with its Huffman layer, the predictor run a sample at a time), in step with the mixer's

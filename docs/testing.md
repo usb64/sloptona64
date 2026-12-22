@@ -23,7 +23,7 @@ python3 -I tools/test_opts.py sloptona64.z64 /tmp/t.z64 course=0 script=1 thrott
 A race in weather: add `weather=N` (1 night, 2 snow, 3 rain: the settings screen's row, over what the EEPROM
 holds); with `freeze=700` the frame on Beginner shows it (the headlights and the moon, the snow, the rain's fog).
 `settings=0` skips the settings screen (no pad in ares). `time_trial=1`: the time trial (the player alone, plan row 62). `resolution=N`: the picture's size (0 low, 1 normal, 2 high,
-3 arcade; plan row 81). `music=N`: a C button held as the race loads (1 left, 2 up, 3 right, 4 down). `coast=1`: the far
+3 arcade; plan row 81). `music=3`: Pounding Pavement (0 to 2: the courses' own). `coast=1`: the far
 opponents coasting, as before 22 December. `near_cars=0`: the opponents' detail as before plan row 79. `objects_last=1`: the cars after the scenery, as
 before plan row 76.
 

@@ -209,7 +209,7 @@ static void draw(const screen2d_t *art, const nm_select_t *s, uint32_t counter) 
     render_end();
 }
 
-int select_run(unsigned *course, unsigned *transmission) {
+int select_run(unsigned *course, unsigned *transmission, int *pounding) {
     static screen2d_t art;
     screen2d_free(&art); cars_free();   /* a run left by the reboot */
     if (!screen2d_load(&art, "rom:/select.t2d")) return 0;
@@ -225,7 +225,8 @@ int select_run(unsigned *course, unsigned *transmission) {
     uint64_t ticks_done = 0;
     debugf("GAME select\n");
     for (;;) {
-        game_poll();
+        /* Z held on the transmission screen picks the music: there START beside it chooses, not restarts. */
+        if (s.state >= 6 && s.state <= 13) joypad_poll(); else game_poll();
         const joypad_buttons_t pressed = joypad_get_buttons_pressed(JOYPAD_PORT_1);
         const joypad_inputs_t pad = joypad_get_inputs(JOYPAD_PORT_1);
         int step = pressed.d_left ? -1 : pressed.d_right ? 1 : 0;
@@ -247,6 +248,7 @@ int select_run(unsigned *course, unsigned *transmission) {
             const int32_t steer = s.state <= 1 ? course_steer[wanted < 3 ? wanted : 0] : wanted ? 127 : 0;
             const int accepting = s.state == 1 || s.state == 9;
             nm_select_input_t in = { steer, previous_steer, (uint8_t)(accepting && confirm), 0 };
+            if (s.state == 9 && in.accel_edge) *pounding = select_autopilot || joypad_get_buttons_held(JOYPAD_PORT_1).z;
             confirm = 0;   /* a press outside the two choosing states is not kept for them */
             previous_steer = steer;
             nm_select_output_t out;

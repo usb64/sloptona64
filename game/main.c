@@ -360,16 +360,6 @@ static int load_results_art(void) {
     return results_art_load();
 }
 
-/* The arcade's choice of the race's music (30c0, as the rolling start begins): the view button held then, VR1 to VR4
- * (C-left, C-up, C-right, C-down); none: the course's own. */
-static unsigned music_choice(unsigned course) {
-    game_poll();
-    const joypad_buttons_t held = joypad_get_buttons_held(JOYPAD_PORT_1);
-    const int test = testopt("music", 0);   /* 1..4: that button held */
-    return held.c_left || test == 1 ? 0 : held.c_up || test == 2 ? 2 : held.c_right || test == 3 ? 1 :
-           held.c_down || test == 4 ? 3 : course;
-}
-
 /* After a top-three finish: the podium's screen, then the results on its background (2D frames). */
 static void run_podium(const race_result_t *rr) {
     podium_screen_t podium;
@@ -632,7 +622,7 @@ static void overlap_tick(void) {
     overlap.work += get_ticks() - t0;
 }
 
-static void run_race(int course, int watch, unsigned transmission) {
+static void run_race(int course, int watch, unsigned transmission, unsigned music) {
     const unsigned weather = settings.weather, width = RESOLUTIONS[settings.resolution][0], height = RESOLUTIONS[settings.resolution][1];
     /* The last course out first: the cars' faces (470 KiB) and tables need large blocks, which the old course's
      * cells, still loaded while the old cars were freed, left too fragmented (ares: the third race in a row
@@ -653,7 +643,7 @@ static void run_race(int course, int watch, unsigned transmission) {
     }
     hud_resolution(width, height);
     race_set_solo(!watch && settings.time_trial);   /* the arcade's own run (watch) keeps its field */
-    race_set_music(watch ? (unsigned)course : music_choice((unsigned)course));
+    race_set_music(music);
     if (!race_start("rom:", course, transmission)) {
         debugf("GAME race start failed\n");
         return;
@@ -1509,7 +1499,7 @@ int main(void) {
     run_bench();
 #endif
     const int test_course = testopt("course", -1);
-    if (test_course >= 0) for (;;) run_race(test_course, testopt("script", 0), 0);
+    if (test_course >= 0) for (;;) run_race(test_course, testopt("script", 0), 0, (unsigned)testopt("music", test_course));
 #ifndef GAME_SELECT_ONLY
     if (setjmp(reboot)) soft_reboot();
     reboot_armed = 1;
@@ -1536,8 +1526,9 @@ int main(void) {
 #ifdef GAME_RESULTS_HOLD
             results_hold = 1;
 #endif
-            if (!select_run(&course, &transmission)) continue;
-            run_race((int)course, 0, transmission);
+            int pounding = 0;
+            if (!select_run(&course, &transmission, &pounding)) continue;
+            run_race((int)course, 0, transmission, pounding ? 3 : course);   /* race_set_music's pieces */
             attract_course = course;   /* the attract goes on from the course raced, as the arcade's */
             heap_stats_t heap;
             sys_get_heap_stats(&heap);
