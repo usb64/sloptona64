@@ -15,13 +15,14 @@ them on your machine. Built ROMs hold converted game data: never share them.
 
 - **The race**: Beginner, Advanced and Expert, automatic and manual, with up
   to 40 cars. The simulation is upstream's C rewrite of the arcade program.
-  The port aims for a close match, not a bit-exact one, where that buys speed. A race-test ROM replays a
-  recorded arcade race to show when gameplay changes.
+  The port aims for a close match, not a bit-exact one, where that buys
+  speed. A race-test ROM replays a recorded arcade race to show when gameplay
+  changes.
 - **Graphics** on [tiny3d](https://github.com/HailToDodongo/tiny3d): the
   courses streamed from the cartridge, the cars at the arcade's levels of
   detail (the intro's models up close), damage on the player's car, the sky,
-  mirrors, tunnel reflections, the stand glazing, start signals, the slot
-  machine, the pit crew, the animated flags and banners of Advanced and
+  mirrors, tunnel reflections, the grandstand's glass, tyre and spin smoke,
+  sparks, start signals, the slot machine, the pit crew, the animated flags and banners of Advanced and
   Expert, and Expert's birds, horses and statue.
 - **Screens**: attract mode and its cinematics, title, course and
   transmission select, the race HUD (fitted to a CRT's safe area), the
@@ -33,8 +34,9 @@ them on your machine. Built ROMs hold converted game data: never share them.
 - **Options** (a screen at boot): weather (normal, night with floodlights and
   headlights, snow, rain with its sound and fog), a time trial (your car
   alone on the course, saving the opponents' CPU and drawing) and the
-  resolution of every screen but this one: Low (256x192, faster), Normal (320x240), High (384x240) and
-  Arcade (the arcade's 496x384, interlaced; an experiment, slow).
+  resolution of every other screen: Low (256x192, faster), Normal (320x240),
+  High (384x240) and Arcade (the arcade's 496x384, interlaced; an experiment,
+  slow).
 - **Music**: press or hold any C button between the transmission screen and
   the start of the race to hear Pounding Pavement, on any course.
 - **Extras**: Z+START restarts at the options screen from anywhere; Rumble Pak;
@@ -74,7 +76,7 @@ That builds the two ROM-free test ROMs (below). The game itself,
 | ROM | Needs your ROM set | What it does |
 | --- | --- | --- |
 | `sloptona64-selftest.z64` (`make`) | no | runs upstream's gameplay checks and the FPU layer's on the N64's CPU (latest, ares: 12 of 12 pass) |
-| `sloptona64-audiotest.z64` (`make`) | no | checks the MultiPCM engine against reference renders |
+| `sloptona64-audiotest.z64` (`make`) | no | checks the MultiPCM engine, which the game does not use, against reference renders (latest, ares: 12 of 16 within its limits) |
 | `sloptona64-racetest.z64` (`make racetest`) | yes | replays a recorded arcade race through the simulation; its hash (`8619a63dc931b76e` today) changes only when gameplay does |
 | the benchmark (`make game GAMEFLAGS=-DGAME_BENCH`) | yes | measures every speed option on the same frames and shows one table |
 

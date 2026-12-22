@@ -30,16 +30,20 @@ trace of every car) and how many FPU operations were completed in software.
 
 ## 3. sloptona64.z64, the game
 
-The game starts in the attract; START (or A) on it or on the title goes to the
+The game starts at the settings screen: up and down pick a row (WEATHER, TIME
+TRIAL, RESOLUTION), left and right (or A) change it, START goes on. The
+resolution holds for every screen after it; the report does not change it.
+Then the attract; START (or A) on it or on the title goes to the
 course select (left/right, A or START to confirm), the transmission select
-and the race. In the race: A accelerates, B or Z brakes, the D-pad's up and
+and the race (any C button pressed or held from the transmission screen to the
+start: Pounding Pavement). In the race: A accelerates, B or Z brakes, the D-pad's up and
 down shift (manual), C-left, C-up, C-right, C-down are the views VR1..VR4 (held
 as the arcade's buttons). Once the race is under way START pauses (START
 resumes) and the arcade's START (the recovery, the slot machine; held, the
 CONDITION panel's zoom) is on D-pad left or right. R turns the free camera on
 or off (FREE CAMERA ON or OFF shows briefly): C-left/C-right turn it about the car, C-up/C-down tilt it, L with
 C-up/C-down zooms. A Rumble Pak in controller 1 rumbles with the crashes, wall
-hits and rubs and the skids. After it: the podium (top three),
+hits and rubs and the skids. After it: the victory lap and the podium (top three),
 the results, and with a top-six time the name entry (the stick picks a letter,
 A takes it). The best times are saved on the cartridge (16 kbit EEPROM: the
 flash cart must provide it; the log says "SAVE records written (read back
@@ -75,7 +79,7 @@ changed shows what that cost is.
 ## 4. The benchmark: every speed option in one photo
 
 `make game REGION=USA GAMEFLAGS=-DGAME_BENCH` builds a ROM that boots
-straight into the benchmark (no pad needed, about five minutes on a console).
+straight into the benchmark (no pad needed, about six minutes on a console).
 It stops the race at five places: Beginner's grid and mid-lap (the arcade's
 own run, replayed), Expert's grid and tick 700 (the bridge and its buildings),
 Advanced's grid. At each it draws the same frame 30 times under each option

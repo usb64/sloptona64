@@ -57,6 +57,8 @@ same (same lines and speeds, lap times within a small margin). The renderer, sou
 - The near AI tier (plan row 46, about +1 fps on the console) was deferred by
   the user on 18 December 2026: leave it off; offer it again only when they ask
   about speed.
+- 2D drawing goes through `screen2d_mode`, `screen2d_blit` and `screen2d_darken` (`game/screen2d.h`), in 320x240
+  coordinates: every screen but the settings runs at the chosen resolution, which nothing else may switch.
 - Settings players see are rows of the boot settings screen
   (`game/game_settings.c`, saved in the EEPROM's last byte: weather bits 0-1,
   time trial bit 2, resolution bits 3-4). Modes such as the time trial change

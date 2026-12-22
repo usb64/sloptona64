@@ -91,16 +91,15 @@ They replace the 21 December pairs; what was not answered about it is still belo
   are left out and appear as you close in (about 120 units). Say if one pops in where you'd notice it.
 - [ ] **Floodlights (new).** Night on Beginner: the two light towers by the grandstand glow, and the track and grass in
       front of the stands are lit. Too bright, too dim, or in the wrong place?
-- [ ] **Beginner's start camera (back to the first version, 18 December).** The camera circles your car once,
-      rising and drawing back mid-turn, then settles behind it as the race starts.
 - [ ] **Scenery textures back to full size (18 December).** Halving them gained nothing on the console (plan row 47),
       so the road, walls, rock and trees are sharp again.
 - [ ] **Cars drawn as triangle strips (new, plan row 57).** The cars, props and moving scenery should look exactly as
       before. Say if any face is missing, a hole shows, or a part flickers.
 - [ ] **Two crashes fixed.** A sound effect could stop the game early in a race ("cannot play stereo waveform"), and a
       long race could run out of memory ("Out of memory" in rdpq). If you saw either, it should be gone.
-- [ ] **Settings screen.** At power-on: SETTINGS, WEATHER NORMAL (blinking), PUSH START. Left and right (or A)
-      step through NORMAL, NIGHT, SNOW, RAIN; START goes on to the attract. The choice is saved over a power cycle.
+- [ ] **Settings screen.** At power-on: SETTINGS, the rows WEATHER, TIME TRIAL and RESOLUTION (the chosen one blinks), PUSH
+      START. Up and down pick a row, left and right (or A) change it; START goes on to the attract. The choices are
+      saved over a power cycle.
 - [ ] **Snow.** The grass, trees and ground white, the road and walls frosted, a grey sky the windows reflect, flakes
       falling past the camera. Too much white, too little, or flakes too sparse or too thick?
 - [ ] **Rain.** Darker wet scenery, a grey sky, rain streaks, and fog in the distance (far scenery and cars fade into

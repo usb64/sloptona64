@@ -228,8 +228,7 @@ The arcade's COUNTRY setting (test mode > GAME ASSIGNMENTS) is a build setting:
 `make game REGION=USA` (or `EXPORT`; the default `JPN` is the factory value and
 the arcade this port was made from). It selects the select screens' art,
 captured from arcade runs with that setting in the board's EEPROM, the attract
-demo's text and the race's country voices. The HUD stays JPN's for now
-(`docs/performance-plan.md` §7, item 13).
+demo's text, the race's country voices and the HUD (above, The HUD).
 
 `make game` exports the 2D art itself:
 - the title (`m2segment ... 3120 --export-native-2d`, as upstream's recipe
@@ -246,7 +245,8 @@ demo's text and the race's country voices. The HUD stays JPN's for now
   own `prepare_result_labels.py` and `prepare_podium_screen.py`.
 
 They are reduced to the N64's scale at build time (RGBA5551) and copied 1:1 by
-the RDP (`game/screen2d.c`).
+the RDP at 320x240, stretched to the picture at the other resolutions
+(`game/screen2d.c`).
 
 After the finish: a top-three finish shows the arcade's victory
 lap (the field on the course, the banner over it; START skips it), the podium's
