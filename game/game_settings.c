@@ -16,6 +16,7 @@ static const row_t rows[] = {
     { { "WEATHER   NORMAL", "WEATHER   NIGHT ", "WEATHER   SNOW  ", "WEATHER   RAIN  " }, 4, &settings.weather },
     { { "TIME TRIAL   OFF", "TIME TRIAL    ON" }, 2, &settings.time_trial },
     { { "RESOLUTION    LOW", "RESOLUTION NORMAL", "RESOLUTION   HIGH", "RESOLUTION ARCADE" }, 4, &settings.resolution },
+    { { "SUPERSPEED  OFF", "SUPERSPEED   X1", "SUPERSPEED   X2" }, 3, &settings.superspeed },
 };
 enum { ROWS = sizeof rows / sizeof rows[0] };
 
@@ -33,12 +34,15 @@ void settings_load(void) {
     settings.time_trial = b[3] >> 2 & 1;
     settings.resolution = b[3] >> 3 & 3;
     if (settings.resolution < 2) settings.resolution ^= 1;   /* normal is saved as 0 */
-    debugf("SETTINGS read: weather %u, time trial %u, resolution %u\n", settings.weather, settings.time_trial, settings.resolution);
+    settings.superspeed = (b[3] >> 5 & 3) % 3;
+    debugf("SETTINGS read: weather %u, time trial %u, resolution %u, superspeed %u\n", settings.weather, settings.time_trial,
+           settings.resolution, settings.superspeed);
 }
 
 static void settings_save(void) {
     if (!present()) return;
-    uint8_t b[4] = { MAGIC[0], MAGIC[1], MAGIC[2], (uint8_t)(settings.weather | settings.time_trial << 2 | (settings.resolution < 2 ? settings.resolution ^ 1 : settings.resolution) << 3) };
+    uint8_t b[4] = { MAGIC[0], MAGIC[1], MAGIC[2], (uint8_t)(settings.weather | settings.time_trial << 2 | (settings.resolution < 2 ? settings.resolution ^ 1 : settings.resolution) << 3 |
+                                                             settings.superspeed << 5) };
     eeprom_write_bytes(b, SETTINGS_AT, 4);
 }
 
@@ -82,6 +86,7 @@ void settings_run(void) {
         sound_update();
     }
     if (memcmp(&before, &settings, sizeof settings)) settings_save();
-    debugf("GAME settings: weather %u, time trial %u, resolution %u\n", settings.weather, settings.time_trial, settings.resolution);
+    debugf("GAME settings: weather %u, time trial %u, resolution %u, superspeed %u\n", settings.weather, settings.time_trial,
+           settings.resolution, settings.superspeed);
     if (have_art) screen2d_free(&art);
 }

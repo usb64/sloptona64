@@ -349,6 +349,28 @@ void race_free_contact(void) { nm_contact_unload(&contact); }
 uint8_t nm_race_solo;
 void race_set_solo(int on) { nm_race_solo = on != 0; }
 
+/* Superspeed (race_set_superspeed; patch 0011): how far the cars move a tick against the arcade's, 1, 2 or 4. */
+static const nm_race_pace_t PACE_ARCADE = { 1, 1, 1, 1 };
+nm_race_pace_t nm_race_pace = { 1, 1, 1, 1 };
+static int superspeed = 1;
+static int coasting;   /* race_set_coasting's mode */
+void race_set_superspeed(unsigned level) {
+    superspeed = level > 1 ? 4 : level ? 2 : 1;
+    nm_race_pace = PACE_ARCADE;
+    race_set_coasting(coasting);
+}
+/* Before a tick: the pace taken up over about a second once the rolling start is over. The pit runs at the arcade's (its
+ * stop is a set path), the field on. A crash flies higher and turns two or three times as often. */
+static void pace_tick(void) {
+    if (superspeed == 1) return;
+    const float step = (superspeed - 1) / 64.0f;
+    const unsigned rolling = race.rolling[0];
+    nm_race_pace.player = rolling == 1 || rolling == 4 || rolling == 5 ? 1 : fminf(superspeed, nm_race_pace.player + step);
+    if (rolling != 1) nm_race_pace.field = fminf(superspeed, nm_race_pace.field + step);
+    nm_race_pace.crash_height = superspeed == 4 ? 4.0f : 2.5f;
+    nm_race_pace.crash_turns = superspeed == 4 ? 3 : 2;
+}
+
 /* The course's packs (drive table once, contact, road, visibility, the eight routes), its camera tables and the
  * road marks: what a race and the attract share. */
 int race_load_drive(const char *root) {
@@ -443,6 +465,7 @@ static uint32_t demo_counter;   /* 5010b0 of the demo's phase-6 iteration */
 
 int race_attract_start(const char *root, unsigned course) {
     race_stop();
+    race_set_superspeed(0);
     if (course > 2 || !(NM_ATTRACT_COURSES >> course & 1u) || !nm_attract_courses[course].stages) return 0;
     if (!course_packs(root, course)) { race_stop(); return 0; }
     if (!pool_ready) { nm_frontend_pool_reset(&pool); pool_ready = 1; }
@@ -470,6 +493,7 @@ int race_victory_start(void) {
     if (!started || attract || road.slot > 2 || !graph->stages ||
         !nm_intro_scene_start_stages(&presentation, graph->stages, graph->count, UINT32_C(1) << 28, graph->overrun, math,
                                      &road, paths)) return 0;
+    race_set_superspeed(0);
     nm_frontend_podium_start(&presentation, &race);
     presentation.object_clock = race.ticks + NM_PODIUM_CLOCK_OFFSET;
     presentation.phase_clock = race.counter_base + presentation.object_clock + 1u;
@@ -558,6 +582,28 @@ uint64_t race_prof[4];
 #define RACE_MARK(i) do { } while (0)
 #endif
 
+/* Superspeed's crashes throw the player's car out of the arcade's crash camera's picture: that camera rises half as
+ * high, draws back and tilts after it, by how high the car is (none on the ground: it joins the arcade's smoothly). */
+static void crash_camera(void) {
+    const nm_player_t *car = &race.cars[0].car;
+    if (superspeed == 1 || car->camera_mode != 1 || car->camera_transition || !car->boundary.damage.overlay_model) return;
+    const float up = nm_force_float(car->boundary.damage.overlay_model) - 0.54f;
+    if (!(up > 0)) return;
+    float *V = presentation.view, at[3];
+    for (int a = 0; a < 3; ++a) V[9 + a] -= 0.5f * up * V[3 + a];
+    V[11] += 0.6f * up;
+    for (int a = 0; a < 3; ++a)
+        at[a] = V[a] * car->boundary.ground.position[0] + V[3 + a] * (car->boundary.ground.position[1] + up) +
+                V[6 + a] * car->boundary.ground.position[2] + V[9 + a];
+    const float tilt = fminf(1, 0.5f * up) * fmaxf(-0.7f, fminf(0.7f, atan2f(at[1], fmaxf(at[2], 1))));
+    const float s = sinf(tilt), c = cosf(tilt);
+    for (int j = 0; j < 4; ++j) {
+        const float y = V[3 * j + 1], z = V[3 * j + 2];
+        V[3 * j + 1] = c * y - s * z; V[3 * j + 2] = s * y + c * z;
+    }
+    presentation.sky_scroll = (uint16_t)(presentation.sky_scroll - (int)(210.0f * tanf(V[4] < 0 ? -tilt : tilt))) & 4095;
+}
+
 int race_tick(const race_input_t *in) {
 #ifdef GAME_PROFILE
     uint64_t prof_t = get_ticks();
@@ -594,9 +640,11 @@ int race_tick(const race_input_t *in) {
     const uint32_t countdown = race.phase >= 20 && race.phase <= 24 ?
         nm_race_sound_countdown(race.phase, UINT32_C(1) << race.phase, race.start_stage,
             (int)road.profile_count - 1 - race.cars[0].car.phase[0], road.profile_count - 1) : 0;
+    pace_tick();
+    const unsigned tumble = superspeed > 1 ? 2 : 0;   /* the opponents' crash: Superspeed's the attract's long one */
     const int result = race_sim_o3(&race, math, &nm_intro_speeds, &contact, &road, paths, &input,
-        (race.counter_base + race.ticks) & 3u, &marks, road.profile_count, nm_intro_crash_sequences[0].rows,
-        nm_intro_crash_sequences[0].count);
+        (race.counter_base + race.ticks) & 3u, &marks, road.profile_count, nm_intro_crash_sequences[tumble].rows,
+        nm_intro_crash_sequences[tumble].count);
     RACE_MARK(0);
     if (result == 2) return 2;          /* the finish: the podium and results come next (not yet here) */
     if (result != 1) { debugf("RACE step rejected at tick %lu\n", (unsigned long)race.ticks); return 0; }
@@ -668,6 +716,7 @@ int race_tick(const race_input_t *in) {
     view_held = in->views;
     const char *why = nm_race_camera_pass(&race, &presentation, math, &scenery, &cameras, view_held);
     if (why) { debugf("RACE camera pass: %s\n", why); return 0; }
+    crash_camera();
 #ifdef RACE_DEBUG_START_CAMERA
     if (race.start_stage < 2 && race.shared.tick % 20 == 0) {
         const float *V = presentation.view;
@@ -890,7 +939,9 @@ void race_set_lights(int on) { lights_on = on; }
 nm_opponent_tier_t nm_opponent_tiers[2] = { { NM_FAR_OPPONENT_PROFILES, NM_FAR_OPPONENT_BEHIND, NM_FAR_OPPONENT_PERIOD },
                                             { 0, 0, 1 } };
 void race_set_coasting(int mode) {
-    nm_opponent_tiers[0].period = mode < 0 ? 1 : NM_FAR_OPPONENT_PERIOD;
+    coasting = mode;
+    /* Superspeed: as far between full steps as at the arcade's pace, or the cars miss the bends. */
+    nm_opponent_tiers[0].period = mode < 0 || NM_FAR_OPPONENT_PERIOD < superspeed ? 1 : NM_FAR_OPPONENT_PERIOD / superspeed;
     nm_opponent_tiers[1] = mode > 0 ? (nm_opponent_tier_t){ RACE_NEAR_AHEAD, RACE_NEAR_BEHIND, 2 }
                                     : (nm_opponent_tier_t){ 0, 0, 1 };
 }
@@ -1029,7 +1080,7 @@ static const uint32_t *cells_ahead(void) {
     const nm_player_t *car = &race.cars[0].car;
     const unsigned at = (uint16_t)car->phase[0];
     if (!line->rows || at >= line->count) return NULL;
-    const unsigned to = (at + AHEAD_ROWS) % line->count;
+    const unsigned to = (at + (unsigned)(AHEAD_ROWS * nm_race_pace.player)) % line->count;
     const nm_path_row_t *a = &line->rows[at], *b = &line->rows[to];   /* the rows go on past the last: [1] is there */
     const float turn = atan2f(b[0].xyz[0] - b[1].xyz[0], b[1].xyz[2] - b[0].xyz[2]) -
                        atan2f(a[0].xyz[0] - a[1].xyz[0], a[1].xyz[2] - a[0].xyz[2]);
@@ -1136,6 +1187,9 @@ nm_race_record_t *race_records(unsigned course) {
 
 int race_record(race_record_result_t *out) {
     memset(out, 0, sizeof *out);
+    out->best_lap = race.cars[0].car.lap.best_ticks;
+    out->completed = race.cars[0].car.lap.completed;
+    if (superspeed != 1) return 0;   /* Superspeed's times take no place among the course's */
     nm_race_record_t *table = race_records(race.course);
     if (!table) return 0;
     unsigned selected = 24;
@@ -1143,8 +1197,6 @@ int race_record(race_record_result_t *out) {
     const int result = nm_race_record_update(table, race.cars[0].car.checkpoints.finish_flags, race.shared.clock,
         race.view_ticks, 0, race.cars[0].car.checkpoints.reverse, &selected, &out->notification);
     out->record = result == 2 && selected < 24 ? table + selected : NULL;
-    out->best_lap = race.cars[0].car.lap.best_ticks;
-    out->completed = race.cars[0].car.lap.completed;
     debugf("RACE record: result %d slot %u notification %lu\n", result, selected, (unsigned long)out->notification);
     return result != 0;
 }

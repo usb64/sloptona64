@@ -658,6 +658,7 @@ static void run_race(int course, int watch, unsigned transmission, unsigned musi
     }
     hud_resolution(display_get_width(), display_get_height());
     race_set_solo(!watch && settings.time_trial);   /* the arcade's own run (watch) keeps its field */
+    race_set_superspeed(watch ? 0 : settings.superspeed);
     const int loaded = race_start("rom:", course, transmission);
     vi_uninstall_vblank_handler(loading_pad, NULL);
     if (!loaded) {
@@ -1502,6 +1503,7 @@ int main(void) {
     settings.weather = (uint8_t)testopt("weather", settings.weather) & 3;
     settings.time_trial = (uint8_t)testopt("time_trial", settings.time_trial) & 1;
     settings.resolution = (uint8_t)testopt("resolution", settings.resolution) & 3;
+    settings.superspeed = (uint8_t)testopt("superspeed", settings.superspeed) % 3;
 #ifdef GAME_BENCH
     render_room(384, 240);
 #else

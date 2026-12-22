@@ -1,0 +1,166 @@
+--- a/platform/dreamcast-native/include/damage.h
++++ b/platform/dreamcast-native/include/damage.h
+@@ -44,8 +44,14 @@
+         if (s.inhibit_ticks == limit) s.override_count = (uint8_t)limit;
+         const nm_crash_row_t *row = rows+s.row++;
+         s.overlay_model = row->model_key;
++        if (nm_race_pace.crash_turns != 1 && row->model_key) {
++            /* Superspeed (yaw.h): higher above the last rows' rest height, and whole times the turns: upright at the end. */
++            float height; nm_memcpy(&height,&row->model_key,4);
++            height = (height-0.54f)*nm_race_pace.crash_height+0.54f;
++            nm_memcpy(&s.overlay_model,&height,4);
++        }
+         for (unsigned a = 0; a < 3; ++a) {
+-            int angle = row->angle[a];
++            int angle = row->angle[a]*nm_race_pace.crash_turns;
+             if ((s.orientation&2) && a != 0) angle = -angle;
+             if ((s.orientation&1) && a != 2) angle = -angle;
+             s.angle[a] = nm_yaw_angle((uint32_t)angle);
+@@ -136,9 +142,10 @@
+     s.spin_heading = nm_yaw_angle((uint32_t)((int)in->heading-s.spin_rotation));
+     s.spin_ticks = s.override_count = 32;
+     if (!(s.damage&256)) s.body_model = p->crash_model[in->curve][s.damage&15];
++    const int32_t impact = nm_race_pace.player == 1.0f ? in->speed_index : (int32_t)((float)in->speed_index*nm_race_pace.player);
+     if (!s.inhibit_ticks &&
+-        (in->speed_index >= p->crash_threshold[in->curve][0][s.crash_count&15] ||
+-         in->speed_index >= p->crash_threshold[in->curve][1][s.crash_count&15])) {
++        (impact >= p->crash_threshold[in->curve][0][s.crash_count&15] ||
++         impact >= p->crash_threshold[in->curve][1][s.crash_count&15])) {
+         if (!nm_crash_begin(p,in->curve,in->entity_id,in->global_flags,&s)) return 0;
+     }
+     NM_COPY(state,&s);
+--- a/platform/dreamcast-native/include/intro_math.h
++++ b/platform/dreamcast-native/include/intro_math.h
+@@ -458,6 +458,7 @@
+     nm_player_t *const next=state;
+     next->boundary.damage.flags&=~UINT32_C(0x18000);
+     nm_resistance_state_t resistance={next->resistance,next->boundary.damage.override_count};
++    next->boundary.speed*=nm_race_pace.field; /* for the step only: set from the player's below */
+     if(!nm_resistance_marked_step(p,mark_timer,mark,&resistance) ||
+        !nm_player_rolling_path_step(p,path,road->profiles+(uint16_t)next->phase[0],next)) return 0;
+     next->resistance=resistance.resistance;next->boundary.damage.override_count=resistance.override_count;
+--- a/platform/dreamcast-native/include/motion.h
++++ b/platform/dreamcast-native/include/motion.h
+@@ -42,6 +42,7 @@
+             result.heading = in->spin_heading;
+             result.speed = p->spin_scale[in->spin_ticks-1]*state->speed;
+             distance = in->speed_index > 30 ? result.speed : p->spin_minimum;
++            if (nm_race_pace.player != 1.0f) distance = in->scale*distance; /* N64 port: Superspeed (yaw.h) */
+             if (!isfinite(result.speed)) return 0;
+         } else {
+             if (!isfinite(in->scale)) return 0;
+--- a/platform/dreamcast-native/include/player.h
++++ b/platform/dreamcast-native/include/player.h
+@@ -434,7 +434,7 @@
+         const nm_player_dynamics_input_t *in, nm_player_t *s) {
+     nm_motion_input_t mi; nm_motion_state_t ms;
+     nm_memset(&mi,0,sizeof(mi)); nm_memset(&ms,0,sizeof(ms));
+-    mi.scale = in->motion_scale; mi.flags = s->boundary.damage.flags; mi.speed_index = in->speed_index;
++    mi.scale = in->motion_scale*nm_race_pace.player; mi.flags = s->boundary.damage.flags; mi.speed_index = in->speed_index;
+     mi.spin_ticks = s->boundary.damage.spin_ticks; mi.spin_heading = s->boundary.damage.spin_heading;
+     mi.spin_rotation = s->boundary.damage.spin_rotation;
+     nm_memcpy(ms.position,s->boundary.ground.position,sizeof(ms.position)); nm_memcpy(ms.delta,s->delta,sizeof(ms.delta));
+@@ -456,7 +456,7 @@
+     if (!p || !in || !s || (race && !remembered)) return 0;
+     nm_guided_player_input_t gi; nm_guided_player_state_t gs;
+     gs.cursor.matched = 0;   /* every other field of both is set below: no zeroing (sloptona64, patch 0009) */
+-    gi.speed = s->boundary.speed; gi.scale = in->guided_scale; gi.speed_index = in->speed_index;
++    gi.speed = s->boundary.speed*(race ? nm_race_pace.field : nm_race_pace.player); gi.scale = in->guided_scale; gi.speed_index = in->speed_index;
+     gi.flags = s->boundary.damage.flags; gi.path_flags = s->path_flags; gi.surface = s->boundary.ground.combined_mask;
+     gi.condition = s->boundary.damage.initial_inhibit < 128 ? (int8_t)s->boundary.damage.initial_inhibit :
+         (int8_t)((int)s->boundary.damage.initial_inhibit-256);
+@@ -1052,6 +1052,24 @@
+     *entered=started;*hold=timer_hold;return 1;
+ }
+ 
++/* Superspeed (yaw.h), after the tick's own step: one more stretch of its way with the ground, road, walls and checkpoints
++ * met on it, so that the car passes through none of them. A spin turns on and keeps its speed of the tick. */
++static inline int nm_player_stretch(const nm_drive_params_t *p, const nm_contact_pack_t *contact,
++        const nm_road_pack_t *road, const nm_path_pack_t *path, const nm_player_dynamics_input_t *in, nm_player_t *s) {
++    const float speed = s->boundary.speed;
++    if (!nm_player_planar_motion(p,in,s)) return 0;
++    s->boundary.speed = speed;
++    if (!nm_wheels_ground(contact,p,&s->boundary.ground) ||
++        !nm_contact_scenery_cell(s->boundary.ground.position[0],s->boundary.ground.position[2],&s->scenery_cell) ||
++        !nm_player_road_contact_step(p,contact,road,path,in,s)) return 0;
++    if (s->boundary.damage.auxiliary_request) s->auxiliary_flags |= 0x80000000u;
++    uint16_t previous = (uint16_t)s->phase[1];
++    nm_lap_write_t lap;
++    if (!nm_checkpoint_step(road,(uint16_t)s->phase[0],&previous,&s->boundary.damage.flags,&s->lap,&s->checkpoints,&lap)) return 0;
++    if (lap.written) s->lap_write = lap;
++    s->phase[1] = nm_yaw_angle(previous);
++    return 1;
++}
+ /* Active-player block frome5f4 through e0a4 (normal and held).
+  * Earlier collision/race gates and other entity modes remain outside this
+  * block. No board scheduler or snapshot refresh; one atomic native tick. */
+@@ -1066,6 +1084,11 @@
+     tick.dynamics.speed_index = s->speed_index;
+     if (!nm_player_prepare_step(p,&tick,s)) return 0;
+     if (!s->held) {
++        unsigned stretches = 1;
++        if (nm_race_pace.player > 1.0f && s->guided_ticks <= 0) {
++            stretches = (unsigned)(nm_race_pace.player+0.99f);
++            tick.dynamics.motion_scale /= (float)stretches;
++        }
+         if (!nm_player_step(p,contact,road,path,&tick.dynamics,s)) return 0;
+         if (s->boundary.damage.auxiliary_request) s->auxiliary_flags |= 0x80000000u;
+         if (!nm_player_offcourse_step(p,contact,tick.force_recovery,s)) return 0;
+@@ -1073,6 +1096,8 @@
+         if (!nm_checkpoint_step(road,(uint16_t)s->phase[0],&previous,&s->boundary.damage.flags,
+                 &s->lap,&s->checkpoints,&s->lap_write)) return 0;
+         s->phase[1] = nm_yaw_angle(previous);
++        while (--stretches && !s->boundary.action)
++            if (!nm_player_stretch(p,contact,road,path,&tick.dynamics,s)) return 0;
+     } else {
+         nm_motion_input_t mi; nm_motion_state_t ms;
+         nm_memset(&mi,0,sizeof(mi)); nm_memset(&ms,0,sizeof(ms));
+--- a/platform/dreamcast-native/include/race_field.h
++++ b/platform/dreamcast-native/include/race_field.h
+@@ -482,7 +482,7 @@
+         return 0;
+     c->resistance=resistance.resistance;c->boundary.damage.override_count=resistance.override_count;
+     if(!nm_intro_speed_step(math,speed,shared->flags,c)) return 0;
+-    nm_force_cartesian(math,(uint16_t)(-(int)c->boundary.heading),c->boundary.speed,c->delta); /* as 10ccc does */
++    nm_force_cartesian(math,(uint16_t)(-(int)c->boundary.heading),c->boundary.speed*nm_race_pace.field,c->delta); /* as 10ccc does */
+     c->boundary.ground.position[0]+=c->delta[0];c->boundary.ground.position[2]+=c->delta[1];
+     c->correction_ticks=0;
+     return nm_opponent_road_tail_inplace(math,road,c);
+--- a/platform/dreamcast-native/include/yaw.h
++++ b/platform/dreamcast-native/include/yaw.h
+@@ -2,6 +2,16 @@
+ #define DAYTONA_NATIVE_YAW_H
+ #include "force_math.h"
+ 
++/* N64 port, not the arcade: the game's Superspeed. The physics runs at the arcade's speeds (grip, gears, thresholds);
++ * the cars then move `player` or `field` times as far a tick, turning as much more, and a crash's height and turns grow
++ * by crash_height and crash_turns. NM_RACE_PACE_EXTERN: the game sets it per tick; otherwise all 1, the arcade's. */
++typedef struct { float player, field, crash_height; int crash_turns; } nm_race_pace_t;
++#ifdef NM_RACE_PACE_EXTERN
++extern nm_race_pace_t nm_race_pace;
++#else
++static const nm_race_pace_t nm_race_pace={1.0f,1.0f,1.0f,1};
++#endif
++
+ typedef struct {
+     float speed;
+     int16_t steer_angle, tire_angle[2], steer, speed_index, road_heading;
+@@ -51,7 +61,9 @@
+     rotation = rotation*p->turn_scale;
+     int32_t delta;
+     if (!nm_drive_round_i32(rotation,&delta)) return 0;
+-    result.yaw = nm_yaw_angle((uint32_t)(int32_t)state->yaw+(uint32_t)delta);
++    int32_t turn = delta;
++    if (nm_race_pace.player != 1.0f && !nm_drive_round_i32(rotation*nm_race_pace.player,&turn)) return 0;
++    result.yaw = nm_yaw_angle((uint32_t)(int32_t)state->yaw+(uint32_t)turn);
+     result.yaw_delta = nm_yaw_angle((uint32_t)delta);
+     int offset = (front_angle == rear_angle ? front_angle : direction)-quarter;
+     if (in->fixed_offset == 1) offset = state->offset;
+@@ -61,6 +73,7 @@
+     result.heading = nm_yaw_angle((uint32_t)heading);
+     float target = nm_drive_sine(p,(uint16_t)heading_change)*in->speed;
+     target = p->inertial_scale[0]*target;
++    if (nm_race_pace.player != 1.0f) target = target/nm_race_pace.player; /* the turn of one tick at the arcade's pace */
+     /* The intervening delta*scale result is overwritten by the source. */
+     target = p->inertial_scale[1]*target;
+     for (unsigned a = 0; a < 2; ++a) {

@@ -107,6 +107,9 @@ void race_set_native_math(int on);
 void race_set_near_cars(unsigned count);
 /* The time trial: the player alone on the course (no opponents stepped, drawn or met; patch 0010). Before race_start. */
 void race_set_solo(int on);
+/* Superspeed, set before race_start (the attract and the victory lap turn it off): 0 off, 1 every car at twice the
+ * arcade's top speed and acceleration, 2 at four times; crashes higher and wilder in both. */
+void race_set_superspeed(unsigned level);
 /* The per-tick simulation's build (race_sim.c, plan row 54): 0 -O3, 1 -Os. Takes effect at once. */
 /* The sound board commands of the ticks since the last call (the arcade's 24-bit commands). */
 unsigned race_sound_commands(uint32_t *out, unsigned room);

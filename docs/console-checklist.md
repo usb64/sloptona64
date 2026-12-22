@@ -7,7 +7,7 @@ They replace the 21 December pairs; what was not answered about it is still belo
 | ROM | Built at | What |
 |---|---|---|
 | `sloptona64-bench-usa.z64` | `9f1c43b` | The benchmark: boots straight into it, about seven minutes, ends on one table (20 lines) |
-| `sloptona64-usa.z64` | `9f1c43b` | The game: a settings screen at power-on (WEATHER, TIME TRIAL, RESOLUTION) |
+| `sloptona64-usa.z64` | `9f1c43b` | The game: a settings screen at power-on (WEATHER, TIME TRIAL, RESOLUTION, SUPERSPEED) |
 
 ## 1. Benchmark: one photo
 - [ ] **One photo of the final table.** The race lines read `fr` (frame ms), `r` (the RDP busy, ms a frame), `w` (the CPU
@@ -16,6 +16,8 @@ They replace the 21 December pairs; what was not answered about it is still belo
       `night` (36.7 in the last photo). What each line is: docs/hardware.md §4.
 
 ## 2. In the game (`sloptona64-usa.z64`)
+- [ ] **Superspeed (new, 22 December).** SETTINGS, `SUPERSPEED X1` and `X2`: can the car still be steered at each? Are the
+      crashes (hit a wall hard, or another car) wild enough, or too much? Is the race as smooth as with it off?
 - [ ] **Rain (faster, 22 December).** The fog now deepens smoothly with distance. Does it look right on each course, and is a
       race in rain as smooth as a clear one?
 - [ ] **Night (faster, 22 December).** Nothing should look or sound different: the headlights on the road, the echo clean,
@@ -104,7 +106,7 @@ They replace the 21 December pairs; what was not answered about it is still belo
       before. Say if any face is missing, a hole shows, or a part flickers.
 - [ ] **Two crashes fixed.** A sound effect could stop the game early in a race ("cannot play stereo waveform"), and a
       long race could run out of memory ("Out of memory" in rdpq). If you saw either, it should be gone.
-- [ ] **Settings screen.** At power-on: SETTINGS, the rows WEATHER, TIME TRIAL and RESOLUTION (the chosen one blinks), PUSH
+- [ ] **Settings screen.** At power-on: SETTINGS, the rows WEATHER, TIME TRIAL, RESOLUTION and SUPERSPEED (the chosen one blinks), PUSH
       START. Up and down pick a row, left and right (or A) change it; START goes on to the attract. The choices are
       saved over a power cycle.
 - [ ] **Snow.** The grass, trees and ground white, the road and walls frosted, a grey sky the windows reflect, flakes

@@ -85,7 +85,7 @@ void hud_race_tick(const nm_race_scene_t *race, uint32_t views_held) {
     /* b1e4, USA (53e59a == 0): mph, the car's speed (+34) x 230.4 (28b5740) / 1.6, rounded; its unit is the
      * SPEED_UNIT art (tools/native/prepare_hud_region.py). Upstream's hud.h has km/h only. */
     if (hud.speed_drawn)
-        nm_hud_number((uint32_t)lrintf(race->cars[0].car.boundary.speed * 230.4f / 1.6f), hud.speed, 3);
+        nm_hud_number((uint32_t)lrintf(race->cars[0].car.boundary.speed * nm_race_pace.player * 230.4f / 1.6f), hud.speed, 3);
 #endif
 }
 
