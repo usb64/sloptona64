@@ -535,7 +535,7 @@ static void intro_orbit(render_frame_t *f) {
 }
 
 /* The pause (START during the race): the last tick's frame drawn again, dimmed, with PAUSE in the arcade's
- * characters; no ticks, the sound paused, the rumble off. START again resumes (L still shows the report,
+ * characters; no ticks, the race's sound held under a drum loop, the rumble off. START again resumes (L still shows the report,
  * which reads only on the next race frame). Returns the time paused, in ticks of get_ticks(). */
 static void pause_overlay(void *arg) {
     (void)arg;
@@ -550,7 +550,7 @@ static uint64_t run_pause(int course) {
     debugf("GAME paused\n");
     render_resolution(320, 240);
     game_rumble_stop();
-    audio_pause(true);
+    sound_pause(1);
 #ifdef GAME_PAUSE_TEST
     attract_layer_load();   /* settings=0 skips the screen that loads PAUSE's characters */
 #endif
@@ -570,8 +570,9 @@ static uint64_t run_pause(int course) {
         render_begin(&f);
         attract_layer_text("PAUSE", 22);   /* direct, as the attract's layer */
         render_end();
+        sound_top_up();   /* the drum loop (sound_pause) */
     }
-    audio_pause(false);
+    sound_pause(0);
     debugf("GAME resumed\n");
     return get_ticks() - t0;
 }
@@ -987,6 +988,7 @@ static void run_race(int course, int watch, unsigned transmission, unsigned musi
     freecam.on = 0;
     if (podium) run_victory();
     race_stop();
+    sound_rain(0);   /* with the course */
     if (podium && (podium = load_results_art())) run_podium(&result);
     results_art_free();
     if (podium || results) {
@@ -1021,10 +1023,11 @@ static int run_attract(void) {
     snprintf(scene, sizeof scene, "rom:/course%u.scn", course);
     snprintf(sky, sizeof sky, "rom:/sky%u.sky", course);
     render_course(NULL, NULL);   /* the last course out before the cars load (run_race) */
-    render_set_weather(RENDER_CLEAR);   /* the attract as the arcade shows it */
-    race_set_lights(0);
+    const unsigned weather = settings.weather;   /* the settings', as a race's */
+    render_set_weather(weather);
+    race_set_lights(weather == RENDER_NIGHT);
     sound_music_echo(0);
-    sound_rain(0);
+    sound_rain(weather == RENDER_RAIN);
     /* The music first: its stream's buffers then come low in the heap, not between the course's blocks (left there,
      * they outlived the attract and broke up the heap for the next course: ares, 19 December). */
     sound_command(NM_MUSIC_ADVERTISE);
@@ -1035,6 +1038,7 @@ static int run_attract(void) {
      * from the race's packs and cars (it was a recording of the arcade's: about 9 MB of the ROM). */
     if (!race_attract_start("rom:", course)) {
         debugf("GAME attract: course %u would not start\n", course);
+        sound_rain(0);
         render_actors(NULL);
         render_course(NULL, NULL);
         return 0;
@@ -1077,6 +1081,7 @@ static int run_attract(void) {
         }
     }
     race_stop();
+    sound_rain(0);
     /* The course and the cars out before the next screen: Advanced's and Expert's leave too little of the heap
      * for the select screen's art (out of memory on a console). */
     render_actors(NULL);
@@ -1443,7 +1448,7 @@ static void soft_reboot(void) {
     debugf("GAME soft reboot\n");
     overlap.on = 0;
     rspq_wait();
-    audio_pause(false);
+    sound_pause(0);
     game_rumble_stop();
     race_stop();
     render_resolution(320, 240);

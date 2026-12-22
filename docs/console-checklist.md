@@ -22,6 +22,10 @@ They replace the 21 December pairs; what was not answered about it is still belo
       seconds, then the photo. START skips it.
 - [ ] **Pounding Pavement (new, 22 December).** Press or hold any C button between the transmission screen and the race's
       start (the loading included): the race plays Pounding Pavement on any course, and its own finish music.
+- [ ] **Settings music, pause music (new, 22 December).** The settings screen plays the hidden King of Speed, looping in time.
+      Pause a race: the drum loop, then the race's music goes on where it was. Any click or gap, in Arcade resolution too?
+- [ ] **Weather in the attract (new, 22 December).** Choose night, snow or rain: the attract's drive-bys and demo races show it
+      (rain with its sound).
 - [ ] **Opponents (22 December).** Every car now runs the arcade's full AI all the time. Is a busy race on Expert as fast?
 - [ ] **Night's headlights (fixed, 22 December).** They should stay on the road in front of each car in the free camera, from
       every side, and on slopes and bridges.

@@ -240,7 +240,8 @@ static void play_music(unsigned track, int loops) {
     snprintf(path, sizeof path, "rom:/music/%c%02u.wav64", music_ulc && track == 3 ? 'u' : 't', track);
     music = wav64_load(path, NULL);
     if (!music) return;
-    wav64_set_loop(music, loops);
+    /* A race piece's file has its own loop, after the intro: wav64_set_loop would make it the whole file. */
+    if (!loops || !music->wave.loop_len) wav64_set_loop(music, loops);
     wav64_play(music, MUSIC_CH);
     /* in step: both from sample 0 (ULC pieces: none); the music itself softer, further away in the cave */
     if (echo_on && room_reverb_start(path, loops)) mixer_ch_set_vol(MUSIC_CH, 0.7f, 0.7f);
@@ -323,7 +324,7 @@ void sound_command(uint32_t command) {
     for (unsigned i = 0; i < sizeof nm_music_map / sizeof nm_music_map[0]; ++i)
         if (nm_music_map[i].command == command) {
             debugf("SOUND %06lx: music t%02u\n", (unsigned long)command, nm_music_map[i].track);
-            play_music(nm_music_map[i].track, nm_music_map[i].loops);
+            play_music(nm_music_map[i].track, nm_music_map[i].loops || command == SOUND_MUSIC_SETTINGS);
             return;
         }
     /* Kit notes come as 9exx (velocity 127) or 9exxvv: the index's 9exx7f at vv/127 (the tyre skid's 9e135f). */
@@ -337,6 +338,31 @@ void sound_command(uint32_t command) {
     }
 }
 
+/* The pause: the mixer stands still with everything in it (the race's sound goes on from there), and the output gets
+ * the drum loop straight from its file (pause.raw: 16-bit mono at SOUND_RATE, one bar), or silence without one. */
+static int paused;
+static FILE *pause_file;
+void sound_pause(int on) {
+    paused = on;
+    if (on) pause_file = fopen("rom:/pause.raw", "rb");
+    else if (pause_file) { fclose(pause_file); pause_file = NULL; }
+}
+static void pause_feed(void) {
+    while (audio_can_write()) {
+        short *out = audio_write_begin();
+        const int n = audio_get_buffer_length();
+        int16_t mono[256];
+        for (int i = 0, got; i < n; i += got) {
+            const int want = n - i < 256 ? n - i : 256;
+            got = pause_file ? (int)fread(mono, 2, (size_t)want, pause_file) : 0;
+            if (!got && pause_file) { rewind(pause_file); got = (int)fread(mono, 2, (size_t)want, pause_file); }
+            if (!got) { memset(mono, 0, sizeof mono); got = want; }
+            for (int k = 0; k < got; ++k) out[2 * (i + k)] = out[2 * (i + k) + 1] = mono[k];
+        }
+        audio_write_end();
+    }
+}
+
 unsigned sound_underruns;
 unsigned sound_gap_ms;
 
@@ -347,6 +373,7 @@ void sound_top_up(void) {
     static uint64_t last;
     static int started;
     const uint64_t now = get_ticks();
+    if (paused) { last = now; pause_feed(); return; }
     if (started) {
         if (audio_get_queued_buffers() == 0) ++sound_underruns;
         const unsigned gap = TIMER_MICROS(now - last) / 1000;

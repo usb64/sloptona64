@@ -58,6 +58,7 @@ void settings_run(void) {
     const game_settings_t before = settings;
     unsigned at = 0, stick_armed = 1;
     uint32_t frame = 0;
+    sound_command(SOUND_MUSIC_SETTINGS);
     debugf("GAME settings\n");
     for (;; ++frame) {
         game_poll();

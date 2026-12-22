@@ -484,6 +484,15 @@ $(GAME_FS)/engine.eng: tools/render_audio/engine_layers
 # The rain weather's loop, synthesized from noise (no ROM data).
 $(GAME_FS)/rain.wav64: tools/rain_sound.py
 	python3 -I tools/rain_sound.py $(N64_AUDIOCONV) $(GAME_FS)
+# The pause's drum loop (game/sound.c sound_pause), from your own file: optional, and never in git (assets/ is ignored).
+# Without it the pause is silent. Needs ffmpeg.
+PAUSE_LOOP := $(wildcard assets/music/king_of_speed_drum_loop.mp3)
+ifneq ($(PAUSE_LOOP),)
+$(GAME_FS)/pause.raw: $(PAUSE_LOOP)
+	@mkdir -p $(GAME_FS)
+	ffmpeg -loglevel error -y -i $< -af volume=1.25 -ac 1 -ar 32000 -f s16be $@
+$(BUILD_DIR)/game.dfs: $(GAME_FS)/pause.raw
+endif
 $(GAME_FS)/index.txt: $(SOUNDTEST_FS)/index.txt
 	@mkdir -p $(GAME_FS)
 	rm -rf $(GAME_FS)/music $(GAME_FS)/sfx

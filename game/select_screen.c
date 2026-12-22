@@ -73,6 +73,7 @@ static int cars_load(void) {
     for (int c = 0; c < 2; ++c) for (int a = 0; a < 3; ++a, p += 4) cars.pos[c][a] = bef(p);
     cars.parts = p;
     if ((unsigned)size < (unsigned)(p - cars.file) + cars.count * 52u) { free(cars.file); cars.file = NULL; return 0; }
+    render_set_weather(RENDER_CLEAR);   /* the cars on show, whatever the races' weather */
     render_actors("rom:/selcars.act");
     return 1;
 }

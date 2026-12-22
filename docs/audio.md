@@ -46,6 +46,17 @@ Dreamcast port takes its music from vgmrips' logs, about 8 cents flat).
   race's start makes it Pounding Pavement** on any course
   (the user, 22 December; the arcade picks among its four by the view buttons held at 30c0, upstream's
   `include/audio/music_select.h`). The finish's and the podium's pieces follow the choice.
+- **The settings screen plays the "hidden" King of Speed** (the user, 22 December): `ae102c`, t44, which the arcade's
+  program holds but never plays. It is made ten bars long (17.86 s, silence after its last chord) and loops whole.
+- **The pause plays a drum loop** (`sound_pause`): the mixer stands still with the race's sound in it, and the output's
+  buffers are filled from `pause.raw` (112 KB, one bar) instead; the race's sound goes on from the same sample. The loop
+  is the user's own file, `assets/music/king_of_speed_drum_loop.mp3` (ignored by git; without it the pause is silent;
+  `make game` turns it into `pause.raw` with ffmpeg). The ROM set has no clean copy: the drums play alone for that one bar
+  at 3:46 of The King of Speed, under the last chord's tail.
+- **Splitting the race pieces into repeated chunks would not pay** (the user's question, 22 December): compared in two-second
+  windows, 20 to 38% of The King of Speed, Sky High and Pounding Pavement sound nearly the same as an earlier place
+  (7% of Let's Go Away), but 5% or less is close to identical, as the melody, the voices and the free-running LFOs differ
+  over the repeated drums. At most about 6 MB of 23, each join a possible click and a seek; the ROM is 15 MB under the cartridge's 64.
 - **Night: the music in a giant cave** (`game/room_reverb.c`; a room from 20 December, a cave since the 22nd, both the
   user's wish). The mixer decodes VADPCM on the RSP straight into its mix, so the CPU decodes the race piece a second
   time (libdragon's WAV64 VADPCM with its Huffman layer, the predictor run a sample at a time), in step with the mixer's

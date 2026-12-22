@@ -25,6 +25,10 @@ void sound_mute(unsigned parts);
 void sound_music_ulc(int on);
 /* Night: the music with an echo (a second, delayed stream on the music's free channel), from the next piece. */
 void sound_music_echo(int on);
+/* The pause: every sound held where it is, a drum loop in their place (from sound_top_up), until sound_pause(0). */
+void sound_pause(int on);
+/* The settings screen's music: the "hidden" King of Speed, which the arcade's program holds (t44) but never plays. */
+#define SOUND_MUSIC_SETTINGS UINT32_C(0xae102c)
 /* Rain: its loop on a channel of its own, under the music, until sound_rain(0). */
 void sound_rain(int on);
 #endif

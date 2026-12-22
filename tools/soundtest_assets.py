@@ -34,6 +34,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 UPSTREAM_DN = os.path.join(HERE, "..", "extern", "daytona-arcade-recomp", "platform", "dreamcast-native")
 AUDIOCONV = os.path.join(os.environ.get("N64_INST", "/opt/libdragon"), "bin", "audioconv64")
 ULC_QUALITY = os.environ.get("ULC_QUALITY", "85")
+# The settings screen's piece loops whole (game/sound.c SOUND_MUSIC_SETTINGS): silence after its last chord up to its
+# tenth bar's end (1.786 s a bar), so that it starts again in time.
+SETTINGS_TRACK, SETTINGS_SECONDS = 44, 17.86
 BENCH_ULC_TRACK = 3   # the scripted Beginner race's piece (game/main.c bench_race)
 # +3 dB over the board's level, with soft_limit's knee near full scale; render_audio writes 12 dB down (it keeps
 # the peaks the chip's 16-bit clamp cut, up to 7.9 dB over full scale), hence +15 dB from its files.
@@ -153,6 +156,8 @@ def main():
                 loop_args = ["--wav-loop-offset", offset]
         else:
             data, rate = read_wav(src)
+            if track == SETTINGS_TRACK:
+                data = np.pad(data, ((0, max(0, round(SETTINGS_SECONDS * rate) - len(data))), (0, 0)))
             write_wav(final, data * GAIN, rate)
         # Mono: half the decoding (the user's choice); effects and the engine keep their stereo placement.
         # The race pieces (the looping ones) are VADPCM: the mixer decodes them on the RSP, where ULC unpacks on the CPU
