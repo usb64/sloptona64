@@ -6,15 +6,23 @@ They replace the 21 December pairs; what was not answered about it is still belo
 
 | ROM | Built at | What |
 |---|---|---|
-| `sloptona64-bench-usa.z64` | `2abd512` | The benchmark: boots straight into it, about nine minutes, ends on one table (24 lines) |
-| `sloptona64-usa.z64` | `2abd512` | The game: a settings screen at power-on (WEATHER, TIME TRIAL, 60 FPS MODE) |
+| `sloptona64-bench-usa.z64` | `2abd512` | The benchmark: boots straight into it, about six minutes, ends on one table (19 lines) |
+| `sloptona64-usa.z64` | `2abd512` | The game: a settings screen at power-on (WEATHER, TIME TRIAL, RESOLUTION) |
 
 ## 1. Benchmark: one photo
 - [ ] **One photo of the final table.** The race lines read `fr` (frame ms), `r` (the RDP busy, ms a frame), `w` (the CPU
-      waiting), `o` (objects), `s` (sound), `d` (ticks dropped). The last table had `race` at 32.9 ms (30 fps) and
-      `60fps` at 24.6 (41 fps). What each line is: docs/hardware.md §4.
+      waiting), `o` (objects), `s` (sound), `d` (ticks dropped). The last table had `race` at 33.0 ms (30 fps).
+      New: `low 256`, `mid 288`, `high 384`, the race at other resolutions. What each line is: docs/hardware.md §4.
 
 ## 2. In the game (`sloptona64-usa.z64`)
+- [ ] **Resolution (new, 22 December).** SETTINGS, `RESOLUTION`: LOW, NORMAL, HIGH, ARCADE. Low: is it smoother, and is it too
+      coarse (can you read the lap time)? High: sharper, and still smooth enough? Arcade is an experiment: does the TV
+      take the interlaced picture, how much does it flicker, how slow is it, and does Expert get through a race?
+- [ ] **Victory lap (new, 22 December).** Finish in the top three: the field drives on under the banner for about 21
+      seconds, then the photo. START skips it.
+- [ ] **Pick the race's music (new, 22 December).** Hold a C button from the transmission screen until the race shows: left The
+      King of Speed, up Let's Go Away, right Sky High, down Pounding Pavement.
+- [ ] **Opponents (22 December).** Every car now runs the arcade's full AI all the time. Is a busy race on Expert as fast?
 - [ ] **Night's headlights (fixed, 22 December).** They should stay on the road in front of each car in the free camera, from
       every side, and on slopes and bridges.
 - [ ] **Front windshield (new, 22 December).** No bars on your car's front window any more (the free camera turned round
@@ -53,10 +61,6 @@ They replace the 21 December pairs; what was not answered about it is still belo
 - [ ] **Time trial: no "/40" (18 December)** next to your place on the HUD.
 - [ ] **No engine over the results and GAME OVER (18 December).**
 - [ ] **Snow's Santa voices are gone (18 December):** snow has the normal announcer.
-- [ ] **60 fps mode, full screen (new, 21 December).** SETTINGS, `60 FPS MODE ON`: the picture now fills the screen,
-      drawn at half the resolution and stretched. Does it feel close to 60, is it too blurry, can you read the HUD? (The
-      L report switches the picture back to full resolution, so its fps is not the mode's.) Is the normal game (mode off)
-      as before?
 - [ ] **Time trial (new, 18 December).** SETTINGS, `TIME TRIAL ON`: each course with your car alone. With the L report open,
       the fps on each course, against a normal race at the same spots. Say if anything looks or sounds wrong (the
       start, the finish, the results).

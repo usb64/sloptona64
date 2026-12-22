@@ -5,8 +5,7 @@ Daytona USA (Sega Model 2, 1993) on the Nintendo 64, for real hardware.
 **Status: playable on a console, being made faster.** All three courses race
 with the arcade's own gameplay, opponents, sound and screens. On a console a
 full 40-car race averages about 30 fps (the benchmark's scripted race,
-December 2026), 27 to 28 at night or in rain. A cut-down 60 fps mode (your car
-alone) reaches about 41 fps so far.
+December 2026), 27 to 28 at night or in rain.
 
 No game data is in this repository, and none ever will be. You need your own
 MAME ROM sets (`daytona93` and `daytona`); the build converts everything from
@@ -16,8 +15,7 @@ them on your machine. Built ROMs hold converted game data: never share them.
 
 - **The race**: Beginner, Advanced and Expert, automatic and manual, with up
   to 40 cars. The simulation is upstream's C rewrite of the arcade program.
-  The port aims for a close match, not a bit-exact one, where that buys speed:
-  far-away opponents are already approximated. A race-test ROM replays a
+  The port aims for a close match, not a bit-exact one, where that buys speed. A race-test ROM replays a
   recorded arcade race to show when gameplay changes.
 - **Graphics** on [tiny3d](https://github.com/HailToDodongo/tiny3d): the
   courses streamed from the cartridge, the cars at the arcade's levels of
@@ -26,17 +24,20 @@ them on your machine. Built ROMs hold converted game data: never share them.
   machine, the pit crew, and the animated flags and banners of Advanced and
   Expert.
 - **Screens**: attract mode and its cinematics, title, course and
-  transmission select, the race HUD (fitted to a CRT's safe area), results,
-  name entry and high scores (saved to EEPROM), pause.
+  transmission select, the race HUD (fitted to a CRT's safe area), the
+  victory lap, results, name entry and high scores (saved to EEPROM), pause.
 - **Sound**: the arcade's music and effects rendered offline from your ROM set
   through the recompiled sound program and MAME's MultiPCM, then compressed
   for the cartridge; the engine's ten layers played live from the arcade's
   tables ([docs/audio.md](docs/audio.md)).
 - **Options** (a screen at boot): weather (normal, night with floodlights and
   headlights, snow, rain with its sound and fog), a time trial (your car
-  alone on the course, saving the opponents' CPU and drawing) and a 60 fps
-  mode (the race cut down: no opponents, half the resolution, plain sky, shorter
-  draw distance; being measured on the console).
+  alone on the course, saving the opponents' CPU and drawing) and the race's
+  resolution: Low (256x192, faster), Normal (320x240), High (384x240) and
+  Arcade (the arcade's 496x384, interlaced; an experiment, slow).
+- **Music**: hold a C button as a race loads to pick its music, as the arcade's
+  view buttons do (left The King of Speed, up Let's Go Away, right Sky High,
+  down Pounding Pavement).
 - **Extras**: Z+START restarts at the options screen from anywhere; Rumble Pak;
   a free camera (R); a speed report on screen (L) with toggles for measuring
   what each part of the frame costs.
@@ -99,8 +100,7 @@ self-test compares 8,324 special-value results against x86-64 bit for bit.
 
 The plan, the console measurements and the open problems are in
 [docs/performance-plan.md](docs/performance-plan.md) (section 6 is the
-current state and what comes next). In short: the 60 fps mode's next cuts,
-chosen from the benchmark's split of its frame; more speed for the full race
+current state and what comes next). In short: more speed for the full race
 (the RDP sets the pace: pixel fill and the scenery); then the remaining details
 (Expert's birds and statue, smoke and sparks).
 

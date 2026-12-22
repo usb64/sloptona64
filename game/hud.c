@@ -122,12 +122,15 @@ static const small_t *small_sprite(unsigned sprite) {
     const surface_t *sheet = &sheets[p->sheet];
     const uint8_t *texels = sheet->buffer;
     const uint16_t *pal = tlut + NM_HUD_SHEET_BANK(p->sheet) * 16;
+    /* Averaged over the pixel; but at the low resolution (half the arcade's) the small characters' two-pixel strokes
+     * then melt into their ground (the lap times): there the pixel at its middle. */
+    const float part = kx < 1 && p->width <= 24 * p->scale && p->height <= 16 * p->scale ? 0.0f : 1.0f;
     for (int y = 0; y < H; ++y) {
         for (int x = 0; x < W; ++x) {
             unsigned rs = 0, gs = 0, bs = 0, n = 0;
             for (int sy = 0; sy < 4; ++sy)
                 for (int sx = 0; sx < 4; ++sx) {
-                    int tx = (int)((x + (sx + 0.5f) / 4) / rx), ty = (int)((y + (sy + 0.5f) / 4) / ry);
+                    int tx = (int)((x + 0.5f + (sx - 1.5f) / 4 * part) / rx), ty = (int)((y + 0.5f + (sy - 1.5f) / 4 * part) / ry);
                     if (tx >= p->width) tx = p->width - 1;
                     if (ty >= p->height) ty = p->height - 1;
                     const unsigned ux = p->u + tx, uy = p->v + ty;
@@ -174,10 +177,10 @@ static void bands_done(void) {
 static void sprite_rects(const small_t *sm, int x, int y) {
     const unsigned pitch = (sm->w * 2 + 7) & ~7u, rows = 4096 / pitch;
     const int left = x < 0 ? -x : 0;
-    if (left >= sm->w || x >= 320) return;
+    if (left >= sm->w || x >= (int)(320 * kx)) return;
     for (unsigned r = y < 0 ? -y : 0; r < sm->h; r += rows) {
         const int n = sm->h - r < rows ? sm->h - r : rows, top = y + (int)r;
-        if (top >= 240) return;
+        if (top >= (int)(240 * ky)) return;
         if (word_count == SEND_WORDS) bands_send();
         uint32_t *w = words + word_count;
         word_count += BAND_WORDS;

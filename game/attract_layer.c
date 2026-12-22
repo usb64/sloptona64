@@ -121,7 +121,7 @@ static void draw_layer(const nm_a2d_t *l) {
             const rdpq_tile_t tile = (rdpq_tile_t)(TILE1 + next); next = (next + 1) % 7u;
             rdpq_set_tile(tile, FMT_RGBA16, (int)((r->slot % 32u) * CELL * 2 + t0 * pitch), (int)pitch, NULL);
             rdpq_set_tile_size(tile, 0, 0, r->n * CELL, (int)(t1 - t0));
-            const int x = LAYER_X + r->col * CELL, y = LAYER_Y + r->row * CELL + (int)t0;
+            const int x = LAYER_X + ((int)display_get_width() - 320) / 2 + r->col * CELL, y = LAYER_Y + ((int)display_get_height() - 240) / 2 + r->row * CELL + (int)t0;
             rdpq_texture_rectangle(tile, x, y, x + r->n * CELL, y + (int)(t1 - t0), 0, 0);
         }
     }

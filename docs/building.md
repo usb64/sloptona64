@@ -244,9 +244,9 @@ demo's text and the race's country voices. The HUD stays JPN's for now
 They are reduced to the N64's scale at build time (RGBA5551) and copied 1:1 by
 the RDP (`game/screen2d.c`).
 
-After the finish: a top-three finish shows the podium's screen (the staff
-photo, PRESENTED BY SEGA AM2; the arcade's cinematic of the field before it is
-not drawn yet), then the results on its background; otherwise the results come
+After the finish: a top-three finish shows the arcade's victory
+lap (the field on the course, the banner over it; START skips it), the podium's
+screen (the staff photo, PRESENTED BY SEGA AM2), then the results on its background; otherwise the results come
 over the race. The results are upstream's (`code/gameplay/results.c`): the
 labels slide in, the rank is announced, then GAME OVER and its flying letters
 (3D quads drawn by the RDP). A time in the course's top six then asks for

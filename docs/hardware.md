@@ -105,20 +105,12 @@ with every car instance freed (a failed race start reads `start failed`).
 simulation's time per tick, `o` the objects' CPU time a frame (lighting,
 colouring, submission), `d` the ticks dropped. Then the same race with one
 thing changed, each with `fr`, `r`, `w`, `o`, `s` (the sound's time a
-frame) and `d`, against `race`: `objs last`, every object drawn after the scenery
-(row 76 undone); `cars old`, the nearest opponents at the lower detail they had
-before row 79; `exact AI`, every opponent stepped every tick, as the arcade
-does (the far ones otherwise step fully one tick in 4, row 29); `night` (its
-light, its music in the cave: docs/audio.md); `rain` (its streaks,
-its fog, its sound); `freecam`, the free camera turned 60 degrees (row 78);
-`60fps`, the 60 fps mode (rows 63 and 77: the player alone, a 160x120 picture
-stretched over the screen, a flat sky, shorter draw distance); and the mode
-changed in one way each: `60 192` and `60 256` (a 192x144 and a 256x192
-picture), `60 d300` (draw distance 300 in place of 500), `60 noHUD`. The frame buffers' own
-memory bank (row 75) has no line: `base` and `race` against the table of
-21 December (plan §0) show it with row 76, less `objs last`.
-The stages answered on the console before are no longer run: 24 lines.
-The benchmark takes about 9 minutes. **One
+frame) and `d`, against `race`: `low 256`, `mid 288` and `high 384`, the race at
+256x192 (the settings' Low), 288x216 and 384x240 (High) (row 81); `night` (its
+light, its music in the cave: docs/audio.md); `rain` (its streaks, its fog, its
+sound); `freecam`, the free camera turned 60 degrees (row 78).
+The stages answered on the console before are no longer run: 19 lines.
+The benchmark takes about 6 minutes. **One
 photo of the table** is all it needs.
 
 ## 5. The CPU profile: where the frame's time goes, in one photo

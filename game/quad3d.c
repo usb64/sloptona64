@@ -25,7 +25,7 @@ void quad3d_draw(const surface_t *tex, const float m[12], float centre_x, float 
         v[c][0] = (centre_x + 280.0f * X / Z) * K;
         v[c][1] = (centre_y - 280.0f * Y / Z) * K - CROP;
         if (fabsf(v[c][0]) > 2000.0f || fabsf(v[c][1]) > 2000.0f) return;
-        v[c][0] *= display_get_width() / 320.0f; v[c][1] *= display_get_height() / 240.0f;   /* the 60 fps mode's picture */
+        v[c][0] *= display_get_width() / 320.0f; v[c][1] *= display_get_height() / 240.0f;   /* the picture's size */
         v[c][2] = st[c][0]; v[c][3] = st[c][1];
         v[c][4] = 0.05f / Z;
     }

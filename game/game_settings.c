@@ -7,7 +7,7 @@
 #include "attract_layer.h"
 #include "sound.h"
 
-game_settings_t settings;
+game_settings_t settings = { .resolution = 1 };
 
 /* The rows: each value's line and the byte it sets. A new setting is a row here and its effect where the race is set
  * up (main.c run_race). Lines padded to one length so the label stays put. */
@@ -15,7 +15,7 @@ typedef struct { const char *line[4]; uint8_t count, *value; } row_t;
 static const row_t rows[] = {
     { { "WEATHER   NORMAL", "WEATHER   NIGHT ", "WEATHER   SNOW  ", "WEATHER   RAIN  " }, 4, &settings.weather },
     { { "TIME TRIAL   OFF", "TIME TRIAL    ON" }, 2, &settings.time_trial },
-    { { "60 FPS MODE  OFF", "60 FPS MODE   ON" }, 2, &settings.fps60 },
+    { { "RESOLUTION    LOW", "RESOLUTION NORMAL", "RESOLUTION   HIGH", "RESOLUTION ARCADE" }, 4, &settings.resolution },
 };
 enum { ROWS = sizeof rows / sizeof rows[0] };
 
@@ -31,13 +31,14 @@ void settings_load(void) {
     if (memcmp(b, MAGIC, 3)) return;
     settings.weather = b[3] & 3;   /* the first saves held night as 1, RENDER_NIGHT */
     settings.time_trial = b[3] >> 2 & 1;
-    settings.fps60 = b[3] >> 3 & 1;
-    debugf("SETTINGS read: weather %u, time trial %u\n", settings.weather, settings.time_trial);
+    settings.resolution = b[3] >> 3 & 3;
+    if (settings.resolution < 2) settings.resolution ^= 1;   /* normal is saved as 0 */
+    debugf("SETTINGS read: weather %u, time trial %u, resolution %u\n", settings.weather, settings.time_trial, settings.resolution);
 }
 
 static void settings_save(void) {
     if (!present()) return;
-    uint8_t b[4] = { MAGIC[0], MAGIC[1], MAGIC[2], (uint8_t)(settings.weather | settings.time_trial << 2 | settings.fps60 << 3) };
+    uint8_t b[4] = { MAGIC[0], MAGIC[1], MAGIC[2], (uint8_t)(settings.weather | settings.time_trial << 2 | (settings.resolution < 2 ? settings.resolution ^ 1 : settings.resolution) << 3) };
     eeprom_write_bytes(b, SETTINGS_AT, 4);
 }
 
@@ -88,6 +89,6 @@ void settings_run(void) {
         sound_update();
     }
     if (memcmp(&before, &settings, sizeof settings)) settings_save();
-    debugf("GAME settings: weather %u, time trial %u, 60 fps %u\n", settings.weather, settings.time_trial, settings.fps60);
+    debugf("GAME settings: weather %u, time trial %u, resolution %u\n", settings.weather, settings.time_trial, settings.resolution);
     if (have_art) screen2d_free(&art);
 }

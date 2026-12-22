@@ -121,8 +121,7 @@ static unsigned world_rows;
  * the presentation itself), 2 its V.R. demo (phases 6 and 7: a race scene, drawn as a race without the HUD). */
 static int attract;
 static uint32_t attract_cells[16];   /* the cinematic's cell bitmaps (nm_scenery_bitmaps), each frame */
-static int world_on = 1, clock_on = 1;
-void race_set_world(int on) { world_on = on; }
+static int clock_on = 1;
 void race_set_clock(int on) { clock_on = on; }
 
 static void world_load(unsigned course) {
@@ -176,7 +175,7 @@ static int clock_bearing(const nm_clock_group_t *g, const uint8_t *row) {
  * coordinates. Coloured when its frame changes (light 3 otherwise: they stand in the world). */
 static unsigned clock_parts(const uint16_t *catalog, unsigned catalog_count, render_object_t *out, unsigned n,
                             unsigned room) {
-    if (!world_on || !clock_on || !clock_rows) return n;
+    if (!clock_on || !clock_rows) return n;
     nm_clock_input_t in;
     if (!nm_clock_scene_input(&in, &race, &presentation, attract == 1, 0,
                               attract == 1 ? attract_cells : race.shared.visible_cells)) return n;
@@ -231,7 +230,7 @@ static void cone_rotate(float m[12], unsigned axis, int16_t angle) {
 }
 static unsigned world_parts(const uint32_t *cells, const uint16_t *catalog, unsigned catalog_count,
                             render_object_t *out, unsigned n, unsigned room) {
-    if (!world_on || race.shared.pit.suspended) return n;   /* the pit suspends the world actors' rows (practice.c) */
+    if (race.shared.pit.suspended) return n;   /* the pit suspends the world actors' rows (practice.c) */
     const uint8_t *at = world_data + 8;
     for (unsigned i = 0; i < world_rows; ++i) {
         const unsigned kind = at[0], cell = at[1];
@@ -827,7 +826,7 @@ static nm_pit_crew_draw_t crew_draws[NM_PIT_CREW_DRAWS_MAX];
 static unsigned crew_parts(const uint16_t *catalog, unsigned catalog_count, render_object_t *out, unsigned n,
                            unsigned room) {
     unsigned count = 0;
-    if (!world_on || !race.shared.pit_data || !race.shared.pit.crew_drawn ||
+    if (!race.shared.pit_data || !race.shared.pit.crew_drawn ||
         !nm_pit_crew_draws(math, race.shared.pit_data, &race.shared.pit, presentation.view, presentation.heading,
                            crew_draws, &count)) return n;
     const nm_pit_crew_art_t *art = race.shared.pit_data->art;

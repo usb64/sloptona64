@@ -11,12 +11,14 @@
  *              the report's toggles, at boot
  *   one_texture=N  no texels loaded after the first: 1 everywhere, 2 the scenery only, 3 the objects only
  *   rdpq_loads=1   the batches' modes, textures and palettes set by rdpq's commands in the blocks (before plan row 71)
- *   coast=N    the opponents' steps (race_set_coasting): 0 the arcade's, every car every tick; 1 as built (far cars
- *              coast 3 ticks in 4; the default); 2 also the near tier (from 6 profiles ahead, 3 behind: 1 tick in 2)
+ *   coast=N    the opponents' steps (race_set_coasting): 0 the arcade's, every car every tick (the default); 1 far cars
+ *              coast 3 ticks in 4; 2 also the near tier (from 6 profiles ahead, 3 behind: 1 tick in 2)
  *   small_tex=1 the scenery's 64-wide textures halved across at load (plan row 47: no gain on the console)
  *   tgp_math=1 the arcade's TGP tables for divide, length and sine, not the FPU (plan row 53)
  *   no_anim=1  the moving scenery (the frame-counter animations) left out, as the benchmark's "no anim" row
  *   settings=0 no settings screen at boot (an emulator run has no pad to press START)
+ *   resolution=N the settings screen's resolution: 0 low, 1 normal, 2 high, 3 arcade
+ *   music=N    the C button held as a race loads: 1 left, 2 up, 3 right, 4 down (its music)
  *   weather=N  the settings screen's weather, over what the EEPROM holds: 0 normal, 1 night, 2 snow, 3 rain
  *              (with course: a race in it) */
 void testopt_load(void);

@@ -74,6 +74,10 @@ typedef struct {
 /* Set the display up (320x240, 16-bit, three buffers) and load the actor
  * meshes (.act). Needs the Expansion Pak. */
 void render_init(const char *actors);
+/* Memory for pictures up to width x height (at least 320x240): before render_init, or between frames with no course
+ * loaded. Expert has little to spare for more than 320x240's: only while it is used. The buffers have an RDRAM bank to
+ * themselves (plan row 75) surely only when it is set before render_init. */
+void render_room(unsigned width, unsigned height);
 /* Called between the long pieces of a frame's work (an object's instance made, a scenery cell read), outside any
  * block being recorded (NULL: nothing): the sound's top-up. */
 void render_set_idle(void (*fn)(void));
@@ -127,10 +131,10 @@ typedef struct {
     uint8_t guard_band;         /* tiny3d's guard band, 1..15 (0: its default, 2): larger clips fewer triangles */
     float far;                  /* projection far plane and scenery draw distance (0: the default, 800) */
     float near;                 /* near plane (0: the default) */
-    uint32_t sky_fill;          /* with no_sky: the fill's colour (RGBA8888; 0: black) */
 } render_options_t;
 void render_set_options(const render_options_t *options);
-/* The picture's size (at most 320x240, the size at the start), stretched over the whole screen: the 60 fps mode. */
+/* The picture's size (at most render_room's; 320x240 at the start), stretched over the whole screen; interlaced over
+ * 240 lines. */
 void render_resolution(unsigned width, unsigned height);
 
 /* What the last render_begin drew, and the CPU time it spent waiting (for a

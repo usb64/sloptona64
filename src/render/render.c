@@ -238,6 +238,16 @@ static uint32_t solid_rgba(const mat_rec_t *m, unsigned luma) {
     return (uint32_t)c[0] << 24 | (uint32_t)c[1] << 16 | (uint32_t)c[2] << 8 | 0xff;
 }
 
+/* ---- The picture's size ---------------------------------------------------- */
+/* render_resolution's over 320x240, the size 2D work here is laid out for: kx, ky; a rectangle of it at that size. */
+static float kx = 1, ky = 1;
+static int to_x(int x) { return (int)lrintf(x * kx); }
+static int to_y(int y) { return (int)lrintf(y * ky); }
+static void fill_rect(int x0, int y0, int x1, int y1) {
+    x0 = to_x(x0); y0 = to_y(y0); x1 = to_x(x1); y1 = to_y(y1);
+    if (x1 > x0 && y1 > y0) rdpq_fill_rectangle(x0, y0, x1, y1);
+}
+
 /* ---- Projection ------------------------------------------------------------ */
 /* The arcade's projection, scaled to 320x240: on its 496x384 screen
  * x = 248 + f x / z and y = (384 - centre_y) + 128 - f y / z (raster.cpp
@@ -345,7 +355,9 @@ static void sky_run(const surface_t *pages, unsigned page_w, int period, int u, 
             for (int r = 0; r < rows; r += step) {
                 const int n = rows - r < step ? rows - r : step;
                 rdpq_load_tile(TILE0, uu, t0 + r, uu + w, t0 + r + n);
-                rdpq_texture_rectangle(TILE0, x, y0 + r, x + w, y0 + r + n, uu, t0 + r);
+                const int X0 = to_x(x), X1 = to_x(x + w), Y0 = to_y(y0 + r), Y1 = to_y(y0 + r + n);
+                if (X1 > X0 && Y1 > Y0)
+                    rdpq_texture_rectangle_scaled(TILE0, X0, Y0, X1, Y1, uu, t0 + r, uu + w, t0 + r + n);
             }
         }
         x += w;
@@ -374,7 +386,7 @@ static void disc(float cx, float cy, float r) {
         if (w2 <= 0 || y < 0 || y >= 240) continue;
         const float w = sqrtf(w2);
         const int x0 = (int)lrintf(cx - w), x1 = (int)lrintf(cx + w);
-        if (x1 > 0 && x0 < 320 && x1 > x0) rdpq_fill_rectangle(x0 < 0 ? 0 : x0, y, x1 > 320 ? 320 : x1, y + 1);
+        if (x1 > 0 && x0 < 320 && x1 > x0) fill_rect(x0 < 0 ? 0 : x0, y, x1 > 320 ? 320 : x1, y + 1);
     }
 }
 
@@ -397,13 +409,19 @@ static void draw_moon(int u0, uint16_t scroll, float k, float crop) {
     disc(cx + 2.5f, cy + 2.5f, 1.6f);
 }
 
+/* The panorama copied 1:1 at 320x240 (4 pixels a cycle); at another size drawn scaled, which copy mode cannot. */
+static void sky_mode(void) {
+    if (kx == 1 && ky == 1) rdpq_set_mode_copy(false);
+    else { rdpq_set_mode_standard(); rdpq_mode_combiner(RDPQ_COMBINER_TEX); }
+    rdpq_mode_tlut(TLUT_RGBA16);
+}
+
 static void draw_sky(uint16_t heading5, uint16_t scroll) {
     /* The arcade's rows (y on its 384, v in the layer's 1024) to the N64's: scaled by 320/496 and the
      * middle 240 kept, as the scenery is (arcade_projection). */
     const float k = 320.0f / 496.0f, crop = (384.0f * k - 240.0f) * 0.5f;
     rdpq_mode_push();
-    rdpq_set_mode_copy(false);
-    rdpq_mode_tlut(TLUT_RGBA16);
+    sky_mode();
     rdpq_tex_upload_tlut(sky.tlut, 0, 256);
     const int u0 = (int)((2048u - (heading5 & 2047u)) & 2047u);
     int y = 0, v = scroll & 1023;
@@ -427,10 +445,9 @@ static void draw_sky(uint16_t heading5, uint16_t scroll) {
                     const float va = (yy + 2 + crop) / k - y + v;   /* the arcade's row v at this screen row */
                     const float t = kind == 1 ? (va - 48) / sky.a_sky_rows : v >= 672 ? 0.0f : 0.0f;
                     rdpq_set_mode_fill(sky_gradient(t));
-                    rdpq_fill_rectangle(0, yy, 320, yy + 4 < y1 ? yy + 4 : y1);
+                    fill_rect(0, yy, 320, yy + 4 < y1 ? yy + 4 : y1);
                 }
-                rdpq_set_mode_copy(false);
-                rdpq_mode_tlut(TLUT_RGBA16);
+                sky_mode();
             } else if (kind == 1 || kind == 2) {
                 const int src_rows = kind == 1 ? sky.sky_rows : sky.ground_rows;
                 const int a_rows = kind == 1 ? sky.a_sky_rows : sky.a_ground_rows;
@@ -445,9 +462,8 @@ static void draw_sky(uint16_t heading5, uint16_t scroll) {
                             (int)((u0 % sky.a_ground_w) * (float)sky.ground_w / sky.a_ground_w + 0.5f), t0, rows, y0);
             } else {
                 rdpq_set_mode_fill(kind == 0 ? sky.fill_sky : sky.fill_ground);
-                rdpq_fill_rectangle(0, y0, 320, y1);
-                rdpq_set_mode_copy(false);
-                rdpq_mode_tlut(TLUT_RGBA16);
+                fill_rect(0, y0, 320, y1);
+                sky_mode();
             }
         }
         y += h; v = (v + h) & 1023;
@@ -2072,6 +2088,7 @@ static void draw_precipitation(const render_frame_t *f, const float m[12], const
     const float fall = (snow ? 1.8f : 16.0f) * dt;   /* world units (about a metre) a second */
     const float s = 320.0f / 496.0f, oy = -(384.0f * s - 240.0f) * 0.5f, cy = (384.0f - f->centre_y) + 128.0f;
     const float fo = f->focus * s;
+    const int W = to_x(320), H = to_y(240);
     rdpq_mode_push();
     if (snow) rdpq_set_mode_fill(RGBA32(255, 255, 255, 255));
     else {
@@ -2092,8 +2109,8 @@ static void draw_precipitation(const render_frame_t *f, const float m[12], const
             v[r] = m[r] * (p[0] - eye[0]) + m[3 + r] * (p[1] - eye[1]) + m[6 + r] * (p[2] - eye[2]);
         if (v[2] < 0.6f) continue;
         const float iz = 1.0f / v[2];
-        const int x = (int)(s * 248.0f + fo * v[0] * iz), y = (int)(oy + s * cy - fo * v[1] * iz);
-        if (x < 0 || x >= 319 || y < 0 || y >= 238) continue;
+        const int x = (int)(kx * (s * 248.0f + fo * v[0] * iz)), y = (int)(ky * (oy + s * cy - fo * v[1] * iz));
+        if (x < 0 || x >= W - 1 || y < 0 || y >= H - 2) continue;
         if (snow) {
             const int w = v[2] < 3.0f ? 3 : v[2] < 10.0f ? 2 : 1;
             rdpq_fill_rectangle(x, y, x + w, y + w);
@@ -2101,7 +2118,7 @@ static void draw_precipitation(const render_frame_t *f, const float m[12], const
             int len = (int)(fo * 0.5f * iz);
             if (len < 2) len = 2;
             if (len > 14) len = 14;
-            rdpq_fill_rectangle(x, y, x + 1, y + len > 240 ? 240 : y + len);
+            rdpq_fill_rectangle(x, y, x + 1, y + len > H ? H : y + len);
         }
     }
     rdpq_mode_pop();
@@ -2165,14 +2182,17 @@ void render_actors(const char *actors) {
     if (actors) load_actors(actors);
 }
 
-/* The picture's size from the next frame on, stretched over the whole screen by the video hardware (plan row 77).
- * Below 320x240 only render_begin's 3D and what scales itself to display_get_width() draw right. */
+static unsigned room_width, room_height, room_buffers;   /* the frame buffers' and the z-buffer's allocated size */
+/* The picture's size from the next frame on, stretched over the whole screen by the video hardware (plan row 81).
+ * Away from 320x240 only render_begin's frame and what scales itself to display_get_width() draw right. */
 void render_resolution(unsigned w, unsigned h) {
     if (display_get_width() == w && display_get_height() == h) return;
     resolution_t r = RESOLUTION_320x240;
     r.width = (int)w; r.height = (int)h;
-    display_change(r, DEPTH_16_BPP, 3, GAMMA_NONE, FILTERS_RESAMPLE);
+    if (h > 240) r.interlaced = INTERLACE_HALF;   /* a field shows 240 lines at most */
+    display_change(r, DEPTH_16_BPP, room_buffers, GAMMA_NONE, FILTERS_RESAMPLE);
     t3d_viewport_set_area(&viewport, 0, 0, (int)w, (int)h);
+    kx = w / 320.0f; ky = h / 240.0f;
 }
 
 void render_begin_2d(void) {
@@ -2187,9 +2207,11 @@ void render_begin_2d(void) {
     fi->surface = fb; fi->slot = pslot; fi->timed = 0;
 }
 
-void render_init(const char *actors) {
-    /* The arcade's scenery, cars and sky together need more than 4 MiB. */
-    assertf(is_memory_expanded(), "This ROM needs the Expansion Pak (8 MiB of RAM).");
+void render_room(unsigned width, unsigned height) {
+    if (width == room_width && height == room_height) return;
+    if (room_width) { rspq_wait(); display_close(); }
+    room_width = width; room_height = height;
+    room_buffers = height > 240 ? 2 : 3;   /* a third of the arcade's 372 KB would starve the courses */
     /* The three frame buffers in a 1 MB bank of RDRAM after the program's own (plan row 75): each bank keeps one row
      * open, and beside .bss, the command queues and the RDP's lists the CPU and the RSP closed the row the RDP was
      * drawing on. (libdragon puts the z-buffer in the last bank.) The room skipped is the heap's again after. */
@@ -2198,8 +2220,17 @@ void render_init(const char *actors) {
     const uint32_t gap = BANK - (PhysicalAddr(at) & (BANK - 1));
     free(at);
     void *volatile pad = malloc(gap);
-    display_init(RESOLUTION_320x240, DEPTH_16_BPP, 3, GAMMA_NONE, FILTERS_RESAMPLE);
+    resolution_t largest = RESOLUTION_320x240;
+    largest.width = (int)width; largest.height = (int)height;
+    display_init(largest, DEPTH_16_BPP, room_buffers, GAMMA_NONE, FILTERS_RESAMPLE);
+    display_change(RESOLUTION_320x240, DEPTH_16_BPP, room_buffers, GAMMA_NONE, FILTERS_RESAMPLE);
     free(pad);
+}
+
+void render_init(const char *actors) {
+    /* The arcade's scenery, cars and sky together need more than 4 MiB. */
+    assertf(is_memory_expanded(), "This ROM needs the Expansion Pak (8 MiB of RAM).");
+    if (!room_width) render_room(320, 240);
     rdpq_init();
     t3d_init((T3DInitParams){});
 #ifdef RENDER_MEMORY
@@ -2570,7 +2601,7 @@ void render_begin(const render_frame_t *f) {
     t3d_viewport_set_w_normalize(&viewport, opt_near, opt_far);   /* as the projection: the toggles change both */
     viewport.guardBandScale = opt.guard_band ? opt.guard_band : 2;
     t3d_viewport_attach(&viewport);
-    if (opt.half_screen) rdpq_set_scissor(0, 0, 160, 240);
+    if (opt.half_screen) rdpq_set_scissor(0, 0, to_x(160), to_y(240));
     /* Pass timing: the slot's last frame is finished (render_begin waited for it below, a frame ago). */
     const uint32_t pslot = frame_count % PASS_SLOTS;
     if (pass_seen[pslot] == (1u << PASS_MARKS) - 1) {
@@ -2597,8 +2628,8 @@ void render_begin(const render_frame_t *f) {
         rdpq_mode_pop();
     } else if (opt.no_sky) {
         rdpq_mode_push();
-        rdpq_set_mode_fill(opt.sky_fill ? color_from_packed32(opt.sky_fill) : RGBA32(0, 0, 0, 255));
-        rdpq_fill_rectangle(0, 0, 320, 240);
+        rdpq_set_mode_fill(RGBA32(0, 0, 0, 255));
+        fill_rect(0, 0, 320, 240);
         rdpq_mode_pop();
     } else draw_sky(f->sky_heading5, f->sky_scroll);
     PASS_MARK(1);

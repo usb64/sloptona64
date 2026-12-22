@@ -59,5 +59,5 @@ same (same lines and speeds, lap times within a small margin). The renderer, sou
   about speed.
 - Settings players see are rows of the boot settings screen
   (`game/game_settings.c`, saved in the EEPROM's last byte: weather bits 0-1,
-  time trial bit 2, 60 fps mode bit 3). Modes such as the 60 fps mode change
+  time trial bit 2, resolution bits 3-4). Modes such as the time trial change
   nothing in the normal game: their cuts apply in their race only.
