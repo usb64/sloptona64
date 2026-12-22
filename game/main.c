@@ -324,11 +324,66 @@ static render_object_t objects[RENDER_MAX_OBJECTS];
 
 static void results_overlay(void *arg) { results_draw(arg); }
 
+/* The victory lap, before that screen (upstream's phase 28 up to its photo): the field on the course raced, under the
+ * arcade's cameras, with the banner; START skips it. On the race's packs, cells and cars. */
+static void run_victory(void) {
+    uint32_t commands[2];
+    race_podium_commands(commands);
+    for (unsigned i = 0; i < 2; ++i) sound_command(commands[i]);
+    if (!race_victory_start()) { debugf("GAME victory lap refused\n"); return; }
+    podium_banner_load();
+    debugf("GAME victory lap\n");
+    const uint64_t start = get_ticks();
+    uint64_t ticked = 0;
+    int on = 1;
+    while (on) {
+        game_poll();
+        if (joypad_get_buttons_pressed(JOYPAD_PORT_1).start) break;
+        const uint64_t due = (uint64_t)(TIMER_MICROS(get_ticks() - start) * TICK_HZ / 1e6);
+        for (unsigned k = 0; on && k < 4 && ticked < due; ++k, ++ticked) {
+            if (ticked >= VICTORY_TICKS) on = 0;
+            else if (!race_victory_tick()) { debugf("GAME victory lap rejected at tick %lu\n", (unsigned long)ticked); on = 0; }
+        }
+        if (on && ticked < due) ticked = due;   /* behind by more than 4: the rest dropped, as the race's */
+        render_frame_t f = { 0 };
+        race_frame(&f, catalog, catalog_count, objects, RENDER_MAX_OBJECTS);
+        sound_update();
+        render_begin(&f);
+        podium_banner_draw((int32_t)ticked);   /* direct, as the attract's layer */
+        render_end();
+        sound_update();
+    }
+    podium_banner_free();
+    heap_stats_t heap;
+    sys_get_heap_stats(&heap);
+    debugf("GAME victory lap over at tick %lu; heap %d KiB used of %d\n", (unsigned long)ticked, heap.used / 1024, heap.total / 1024);
+}
+
+/* The results' art (about 1 MB: not held through the race), into what the cells and cars out of view leave. */
+static int load_results_art(void) {
+    render_trim(0);
+    if (results_art_load()) return 1;
+    /* Expert's heap can be too full and broken up for it (ares, 18 December): everything the scene holds freed, the art
+     * read first, the scene behind it read again into what is left. */
+    render_trim(1);
+    return results_art_load();
+}
+
+/* The arcade's choice of the race's music (30c0, as the rolling start begins): the view button held then, VR1 to VR4
+ * (C-left, C-up, C-right, C-down); none: the course's own. */
+static unsigned music_choice(unsigned course) {
+    game_poll();
+    const joypad_buttons_t held = joypad_get_buttons_held(JOYPAD_PORT_1);
+    const int test = testopt("music", 0);   /* 1..4: that button held */
+    return held.c_left || test == 1 ? 0 : held.c_up || test == 2 ? 2 : held.c_right || test == 3 ? 1 :
+           held.c_down || test == 4 ? 3 : course;
+}
+
 /* After a top-three finish: the podium's screen, then the results on its background (2D frames). */
-static void run_podium(unsigned course, const race_result_t *rr) {
+static void run_podium(const race_result_t *rr) {
     podium_screen_t podium;
     results_t res;
-    podium_screen_start(&podium, course);
+    podium_screen_start(&podium);
     debugf("GAME podium\n");
     uint64_t start = get_ticks(), done = 0;
     int results = 0;
@@ -611,6 +666,7 @@ static void run_race(int course, int watch, unsigned transmission) {
     }
     if (fps60) hud_resolution(fps60_w, fps60_h); else hud_resolution(320, 240);
     race_set_solo(!watch && (settings.time_trial || fps60));   /* the arcade's own run (watch) keeps its field */
+    race_set_music(watch ? (unsigned)course : music_choice((unsigned)course));
     if (!race_start("rom:", course, transmission)) {
         debugf("GAME race start failed\n");
         return;
@@ -647,8 +703,7 @@ static void run_race(int course, int watch, unsigned transmission) {
     overlap = (typeof(overlap)){ .on = RACE_OVERLAP, .watch = watch, .start = &start, .ticks_done = &ticks_done,
                                  .simulated = &simulated };
     for (;; ++frames) {
-        if (testopt("course", -1) < 0 && finished &&
-            (podium || (!results && TIMER_MICROS(get_ticks() - finished_at) > RACE_TAIL_US))) break;
+        if (finished && (podium || (testopt("course", -1) < 0 && !results && TIMER_MICROS(get_ticks() - finished_at) > RACE_TAIL_US))) break;
 #ifdef GAME_FLOW_TEST
         if (simulated >= 1500) break;   /* the flow test: a short race, then the attract again */
 #endif
@@ -728,15 +783,6 @@ static void run_race(int course, int watch, unsigned transmission) {
             if (simulated == 300) { finished = 2; debugf("GAME results test: finish faked\n"); }
 #endif
             if (finished) {
-                /* The results' art is read now (about 1 MB: not held through the race), into what the cells and
-                 * cars out of view leave, and the collision data (no tick runs after this: without its room Expert's
-                 * results showed the sky with no course under it). */
-                race_free_contact();
-                render_trim(0);
-                int have_results = results_art_load();
-                /* Expert's heap can be too full and broken up for it (ares, 18 December): everything the scene
-                 * holds freed, the art read first, the scene behind it read again into what is left. */
-                if (!have_results) { render_trim(1); have_results = results_art_load(); }
                 finished_at = get_ticks();
                 race_result(&result);
                 debugf("GAME result: %lu ticks simulated, clock %lu, rank %u, best lap %d\n", (unsigned long)simulated,
@@ -747,16 +793,13 @@ static void run_race(int course, int watch, unsigned transmission) {
                 /* and a record: the course's best time, its initials asked for */
                 record.record = race_records(result.course); record.notification = 1; record.best_lap = 1003; record.completed = 1;
 #endif
-                if (finished == 1 && (result.phase == 25 || result.phase == 27) && have_results) {
-                    if (result.phase == 27) podium = 1;
-                    else { results = 1; results_start(&res, result.rank, result.clock, result.best, 0); }
-                }
-                if (finished == 2) {
-                    finished = 1;
-                    if (have_results) {
-                        if (result.phase == 27) podium = 1;
-                        else { results = 1; results_start(&res, result.rank, result.clock, result.best, 0); }
-                    }
+                finished = 1;
+                if (result.phase == 27) podium = 1;   /* the victory lap next, on all the race holds */
+                else {
+                    /* The collision data (no tick runs after this: without its room Expert's results showed the sky with
+                     * no course under it), then the results' art. */
+                    race_free_contact();
+                    if (load_results_art() && result.phase == 25) { results = 1; results_start(&res, result.rank, result.clock, result.best, 0); }
                 }
                 if (results) sound_mute(SOUND_MUTE_ENGINE);   /* the results and GAME OVER without the engine */
             }
@@ -944,14 +987,15 @@ static void run_race(int course, int watch, unsigned transmission) {
         }
     }
     overlap.on = 0;
-    race_stop();
     render_resolution(320, 240);
     if (fps60) { fps60_on = 0; race_set_world(1); race_set_clock(!testopt("no_anim", 0)); apply_options(); }
     sound_engine_off();
     sound_mute(0);   /* the engine back for the next race */
     game_rumble_stop();
     freecam.on = 0;
-    if (podium) run_podium((unsigned)course, &result);
+    if (podium) run_victory();
+    race_stop();
+    if (podium && (podium = load_results_art())) run_podium(&result);
     results_art_free();
     if (podium || results) {
         name_run(&record);   /* phases 29/30: the name entry, or straight to the attract */

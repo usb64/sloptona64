@@ -181,6 +181,11 @@ def main():
     for offset in meta['normal_offsets']:
         places += [((offset >> 1) & 63) * 8, (offset >> 7) * 8]
     size = write_t2d(out_path, out.records, places, out.pixels)
+    # The banner alone, for the victory lap (podium.t2d beside the results).
+    alone = Out()
+    w, h, pixels = podium.block(main_data, chars, cols, podium.BANNER)
+    alone.screen(6, 16, 8, rgba_of(w, h, pixels))
+    write_t2d(os.path.join(os.path.dirname(out_path), 'podium.t2d'), alone.records, [], alone.pixels)
     print('results: %d parts, %d KiB' % (len(out.records), size // 1024))
 
 

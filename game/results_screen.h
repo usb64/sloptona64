@@ -9,11 +9,15 @@
 int results_art_load(void);
 void results_art_free(void);
 
-/* The podium (a top-three finish): its timer from the photo on (the cinematic before it is not drawn yet). */
+/* The podium (a top-three finish): its timer from the photo on (the victory lap before it: main.c run_victory). */
 typedef struct {
     int32_t timer;   /* upstream's podium timer: 1600 at the entry, results once below 0 */
 } podium_screen_t;
-void podium_screen_start(podium_screen_t *p, unsigned course);
+void podium_screen_start(podium_screen_t *p);
+/* The banner over the victory lap at its tick `k`, sliding in from below; its art (podium.t2d) loaded before. */
+int podium_banner_load(void);
+void podium_banner_draw(int32_t k);
+void podium_banner_free(void);
 /* One tick: 1 while the podium runs, 0 once the results follow. */
 int podium_screen_tick(podium_screen_t *p);
 /* The frame, into the attached (2D) frame. */

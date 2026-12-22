@@ -4,8 +4,8 @@
  * at k = 1598 - timer the staff photo zooms in from k 1213 (scale 0.29 + 0.05 min(n, 26), n from 40 down),
  * the background shows once the timer is at most 383, the SEGA and AM2 logos from k 1408, PRESENTED BY from
  * 1409, the banner all along; layer A (banner, logos, text) is wiped (row scroll) while the timer runs 40..0
- * and erased from k 1570. The cinematic before the photo (the field on the course) is not drawn yet: the
- * podium starts at the photo.
+ * and erased from k 1570. The cinematic before the photo (the field on the course) is main.c's run_victory, the
+ * banner over it (its own small file, podium.t2d: the rest of the art does not fit beside the course).
  *
  * Results (upstream code/gameplay/results.c): the labels slide in (scroll 512 down by 16 a tick), the rank's
  * announcements play at their countdowns, at countdown 576 the GAME OVER music starts and the eight letters
@@ -19,7 +19,6 @@
 #include "quad3d.h"
 #include "sound.h"
 #include "result_actor_data.h"
-#include "audio/music_select.h"
 
 #define K (320.0f / 496.0f)
 #define CROP ((384.0f * K - 240.0f) / 2.0f)
@@ -30,7 +29,7 @@ enum {
 };
 enum {
     PODIUM_TIMER = 1600, PODIUM_SPAWN_TIMER = 1598, PHOTO_FROM = 1213, PHOTO_STEPS = 40, LOGOS_FROM = 1408,
-    TEXT_FROM = 1409, LAYER_A_UNTIL = 1570, BACKGROUND_TIMER = 383, WIPE_FROM = 40
+    TEXT_FROM = 1409, BANNER_ROWS = 49, LAYER_A_UNTIL = 1570, BACKGROUND_TIMER = 383, WIPE_FROM = 40
 };
 
 static screen2d_t art;
@@ -58,10 +57,15 @@ static int n64y(float arcade) { return (int)lrintf(arcade * K - CROP); }
 
 /* ---- the podium ---- */
 
-void podium_screen_start(podium_screen_t *p, unsigned course) {
-    p->timer = PODIUM_SPAWN_TIMER - PHOTO_FROM;
-    sound_command(nm_music_podium[course & 3]);   /* object b948 on the phase-27 tick */
-    sound_command(NM_VOICE_YOU_MADE_IT);
+void podium_screen_start(podium_screen_t *p) { p->timer = PODIUM_SPAWN_TIMER - PHOTO_FROM; }
+
+static screen2d_t banner;
+int podium_banner_load(void) { return screen2d_load(&banner, "rom:/podium.t2d"); }
+void podium_banner_free(void) { screen2d_free(&banner); }
+void podium_banner_draw(int32_t k) {
+    if (!banner.file) return;
+    rdpq_set_mode_copy(true);
+    screen2d_draw(&banner, ROLE_BANNER, 0, n64x(k < BANNER_ROWS - 1 ? 8.0f * (float)(BANNER_ROWS - 1 - k) : 0));
 }
 
 int podium_screen_tick(podium_screen_t *p) {

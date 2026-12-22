@@ -117,7 +117,7 @@ static unsigned catalog_entry(uint32_t address);
 enum { WORLD_PLACED = 0x200, WORLD_SPIN = 0x400, WORLD_MESHES = 0x800 };
 static uint8_t *world_data;
 static unsigned world_rows;
-/* The live attract (race_attract_start): 1 its cinematic and ranking (phases 3 to 5: the intro scene, which is then
+/* The live attract (race_attract_start; race_victory_start too runs as 1): 1 its cinematic and ranking (phases 3 to 5: the intro scene, which is then
  * the presentation itself), 2 its V.R. demo (phases 6 and 7: a race scene, drawn as a race without the HUD). */
 static int attract;
 static uint32_t attract_cells[16];   /* the cinematic's cell bitmaps (nm_scenery_bitmaps), each frame */
@@ -377,6 +377,12 @@ static int course_packs(const char *root, unsigned course) {
     return 1;
 }
 
+/* 501a94: the race's, finish's and podium's music (nm_music_race: 0 The King of Speed, 1 Sky High, 2 Let's Go Away,
+ * 3 Pounding Pavement). */
+static uint8_t music;
+void race_set_music(unsigned choice) { music = choice & 3; }
+void race_podium_commands(uint32_t out[2]) { out[0] = nm_music_podium[music]; out[1] = NM_VOICE_YOU_MADE_IT; }
+
 int race_start(const char *root, unsigned course, unsigned gearbox) {
     race_stop();
     if (!course_packs(root, course)) { race_stop(); return 0; }
@@ -400,7 +406,7 @@ int race_start(const char *root, unsigned course, unsigned gearbox) {
     for (unsigned i = 0; i < race.count; ++i) { presentation.detail_order[i] = (uint8_t)i; presentation.detail_depth[i] = INT16_MAX; }
     const char *why = nm_race_camera_pass(&race, &presentation, math, &scenery, &cameras, view_held);
     if (why) { debugf("RACE initial camera pass: %s\n", why); race_stop(); return 0; }
-    sound(nm_music_race[course & 3]);   /* the course's race music, as the game starts it */
+    sound(nm_music_race[music]);   /* as the game starts it */
     hud_race_start(&race, math, course, transmission);
     signal_load(course);
     world_load(course);
@@ -437,6 +443,38 @@ int race_attract_start(const char *root, unsigned course) {
     return 1;
 }
 
+/* A top-three finish's victory lap (practice.c's phase 28 up to its cleanup): the course's podium graph on the race's
+ * packs, its clocks the race's. The race's own scene stays as it ended. */
+int race_victory_start(void) {
+    const nm_podium_course_t *graph = nm_podium_courses + road.slot;
+    if (!started || attract || road.slot > 2 || !graph->stages ||
+        !nm_intro_scene_start_stages(&presentation, graph->stages, graph->count, UINT32_C(1) << 28, graph->overrun, math,
+                                     &road, paths)) return 0;
+    nm_frontend_podium_start(&presentation, &race);
+    presentation.object_clock = race.ticks + NM_PODIUM_CLOCK_OFFSET;
+    presentation.phase_clock = race.counter_base + presentation.object_clock + 1u;
+    tunnel_windows[0] = tunnel_windows[1] = 0;
+    attract = 1;
+    if (!nm_intro_scene_detail(&presentation, math, &scenery)) return 0;
+    nm_props_intro_step(&presentation, math, &contact);
+    return 1;
+}
+
+/* An intro scene's tick (the attract's cinematic, the victory lap), with its props and its windows' tunnel texture. */
+static int cinematic_tick(void) {
+    if (!nm_intro_scene_step(&presentation, math, &contact, &road, paths) ||
+        !nm_intro_scene_detail(&presentation, math, &scenery)) return 0;
+    nm_props_intro_step(&presentation, math, &contact);
+    if (presentation.window_action) {   /* 6fe0 / 7008 in a tunnel of Advanced, as the race's */
+        if (presentation.window_action == NM_REFLECTION_TUNNEL) tunnel_windows[0] = tunnel_windows[1] = 1;
+        else { tunnel_windows[0] = 0; if (!presentation.window_others) tunnel_windows[1] = 0; }
+        presentation.window_action = 0;
+    }
+    return 1;
+}
+
+int race_victory_tick(void) { return attract == 1 && cinematic_tick(); }
+
 /* The V.R. demo's start (practice_demo_start): the race scene from the cinematic's cars, its view the cinematic's. */
 static int demo_start(void) {
     demo_counter = presentation.object_clock + presentation.ticks + 1u;
@@ -454,14 +492,7 @@ int race_attract_tick(void) {
     if (attract == 1) {
         if (presentation.ticks >= NM_ATTRACT_TICKS) return demo_start() ? 1 : 0;
         presentation.flags = UINT32_C(1) << nm_attract_phase(presentation.ticks);
-        if (!nm_intro_scene_step(&presentation, math, &contact, &road, paths) ||
-            !nm_intro_scene_detail(&presentation, math, &scenery)) { debugf("RACE attract tick rejected\n"); return 0; }
-        nm_props_intro_step(&presentation, math, &contact);
-        if (presentation.window_action) {   /* 6fe0 / 7008 in a tunnel of Advanced, as the race's */
-            if (presentation.window_action == NM_REFLECTION_TUNNEL) tunnel_windows[0] = tunnel_windows[1] = 1;
-            else { tunnel_windows[0] = 0; if (!presentation.window_others) tunnel_windows[1] = 0; }
-            presentation.window_action = 0;
-        }
+        if (!cinematic_tick()) { debugf("RACE attract tick rejected\n"); return 0; }
         return 1;
     }
     if (attract != 2) return 0;
@@ -575,7 +606,7 @@ int race_tick(const race_input_t *in) {
     nm_race_sound_cooldowns_tick(&cooldowns);
     if (race.active_phase == 23) {
         for (unsigned i = 0; i < race.finish.audio_count; ++i) sound(race.finish.audio_commands[i]);
-        sound(nm_music_finish[race.course & 3]); sound(NM_RACE_SOUND_RPM_OFF); sound(NM_RACE_SOUND_SLIP_OFF);
+        sound(nm_music_finish[music]); sound(NM_RACE_SOUND_RPM_OFF); sound(NM_RACE_SOUND_SLIP_OFF);
     }
     nm_race_intent_output_t events;
     if (!nm_race_scene_events(&race, nm_race_intent_rows, 57, nm_race_intent_alternate[race.course],
@@ -910,9 +941,10 @@ static int headlight_pool(const float part[12], float frame[12], render_pool_t *
 
 static unsigned light_pools(const float view[12]) {
     unsigned n = flood_pools(view, 0);
-    for (unsigned i = 0; lights_on && i < race.count && n < RACE_POOLS; ++i) {
-        if (i && (nm_race_solo || !presentation.detail_level[i])) continue;
-        const nm_player_t *car = &race.cars[i].car;
+    const unsigned count = attract == 1 ? presentation.count : race.count;
+    for (unsigned i = 0; lights_on && i < count && n < RACE_POOLS; ++i) {
+        if (i && ((nm_race_solo && !attract) || !presentation.detail_level[i])) continue;
+        const nm_player_t *car = attract == 1 ? &presentation.cars[i] : &race.cars[i].car;
         float part[12];
         if (!nm_intro_shadow_pose(math, car, part)) continue;   /* the player's too: its part 1 is not its shadow */
         const float depth = view[2] * part[9] + view[5] * part[10] + view[8] * part[11] + view[11];
@@ -981,11 +1013,10 @@ void race_frame(render_frame_t *f, const uint16_t *catalog, unsigned catalog_cou
     f->reflection_s = presentation.reflection_u; f->reflection_t = presentation.reflection_v;
     f->objects = objects;
     f->object_count = car_parts(presentation.view, f->focus, catalog, catalog_count, objects, room);
-    if (attract) {   /* the course's chosen objects and the moving scenery; no signal, crew or night pools */
+    if (attract) {   /* the course's chosen objects and the moving scenery; no signal or crew */
         f->object_count = world_parts(f->cells, catalog, catalog_count, objects, f->object_count, room);
         f->object_count = clock_parts(catalog, catalog_count, objects, f->object_count, room);
-        f->pools = pools;
-        f->pool_count = 0;
+        race_frame_lights(f);   /* none in the attract (race_set_lights 0): the victory lap's at night */
         return;
     }
     f->object_count = signal_parts(f->focus, catalog, catalog_count, objects, f->object_count, room);

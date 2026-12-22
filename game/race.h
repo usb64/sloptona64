@@ -25,6 +25,15 @@ typedef struct {
 
 /* Load course `course`'s packs from `root` and start a race (0: automatic), stopping any race before. */
 int race_start(const char *root, unsigned course, unsigned transmission);
+/* The music of the races started from now on (upstream audio/music_select.h: 0 The King of Speed, 1 Sky High, 2 Let's Go
+ * Away, 3 Pounding Pavement), with its finish and podium pieces; the podium's two sound commands. */
+void race_set_music(unsigned choice);
+void race_podium_commands(uint32_t out[2]);
+/* The victory lap after a top-three finish, in place of the race on its loaded course (before race_free_contact):
+ * race_frame then draws it. A tick of it: 1 on, 0 rejected. It lasts VICTORY_TICKS; race_stop ends it. */
+enum { VICTORY_TICKS = 1598 - 384 };
+int race_victory_start(void);
+int race_victory_tick(void);
 /* The race's course packs out of memory (the drive pack stays: every course shares it). */
 void race_stop(void);
 /* The course's collision data out of memory, after the last tick (race_frame needs none of it). */
