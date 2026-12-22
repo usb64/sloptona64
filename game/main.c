@@ -1225,7 +1225,7 @@ static struct { float frame_ms, sim_ms, sound_ms, obj_ms, rdp_ms, wait_ms; unsig
 /* [13] rain with its fog as two sheets across the view, as before plan row 87; [14] rain without fog. */
 /* 21 December, second table: [26] the objects all after the scenery (before plan row 76); [27] the free camera turned 60
  * degrees (row 78). 22 December: the race at other sizes (row 81): [18] the low setting's 256x192, [20] 288x216, [22] the
- * high setting's. ([18] to [23] were the 60 fps mode, removed that day: its numbers are in the plan's §0.) */
+ * high setting's. ([18] to [23] were the 60 fps mode, removed that day: its numbers are in the plan's §0.) [19] and [21]: Superspeed (row 90), their sim ms a tick against [0]'s. */
 /* Plan row 61, frame against [0]'s: [15] the nearest opponents as before plan row 79 (race_set_near_cars 0);
  * [16] the scenery's small faces left out from 120 units in place of 200 (far_from); [17] the race without its HUD.
  * [23] the cars' textures loaded once (one_texture 3: the picture wrong on purpose): the most fewer car texture loads
@@ -1236,7 +1236,7 @@ static struct { float frame_ms, sim_ms, sound_ms, obj_ms, rdp_ms, wait_ms; unsig
 static const char *const bench_race_names[28] = { "race", "no music", "no effects", "no engine", "ULC music", "night",
                                                    "snow", "rain", "exact AI", "near AI", "half tex", "tgp math",
                                                    "sim Os", "rain sheets", "rain nofog", "cars old", "far 120",
-                                                   "no HUD", "low 256", "", "mid 288", "",
+                                                   "no HUD", "low 256", "speed X1", "mid 288", "speed X2",
                                                    "high 384", "",
                                                    "old loop", "no queue", "objs last", "freecam" };
 static void bench_race(unsigned slot) {
@@ -1261,6 +1261,7 @@ static void bench_race(unsigned slot) {
     sound_music_echo(slot == 5);
     sound_rain(rain);
     race_set_coasting(slot == 9 ? 1 : -1);
+    race_set_superspeed(slot == 19 ? 1 : slot == 21 ? 2 : 0);
     render_set_small_textures(slot == 10);   /* before the course loads */
     race_set_native_math(slot != 11);
     render_trim(1);   /* every car instance and strip out: the stages run back to back, the heap broken up (console,
@@ -1383,8 +1384,9 @@ static void run_bench(void) {
     race_stop();
     /* The race stages still open: the rest (the sound split, ULC music, night, textures, snow, the AI tiers, the
      * maths, rain's fog) were answered on the console (§0, 18 December) and are not run. */
-    static const uint8_t bench_race_open[] = { 0, 18, 20, 22, 5, 7, 13, 27 };
+    static const uint8_t bench_race_open[] = { 0, 18, 20, 22, 5, 7, 13, 27, 19, 21 };
     for (unsigned k = 0; k < sizeof bench_race_open; ++k) bench_race(bench_race_open[k]);
+    race_set_superspeed(0);
     race_set_coasting(-1);
     race_set_native_math(1);
     render_set_small_textures(0);
@@ -1424,11 +1426,12 @@ static void run_bench(void) {
             const unsigned w = bench_race_open[k];
             const typeof(bench_race_result[0]) *b = &bench_race_result[w];
             if (b->frame_ms < 0) snprintf(line, sizeof line, "%s start failed", bench_race_names[w]);
-            else snprintf(line, sizeof line, "%s fr%.1f r%.1f w%.1f o%.1f s%.1f d%u", bench_race_names[w],
-                          b->frame_ms, b->rdp_ms, b->wait_ms, b->obj_ms, b->sound_ms, b->dropped);
+            else snprintf(line, sizeof line, "%s fr%.1f r%.1f w%.1f o%.1f %s%.1f d%u", bench_race_names[w],
+                          b->frame_ms, b->rdp_ms, b->wait_ms, b->obj_ms, w == 19 || w == 21 ? "sim" : "s",
+                          w == 19 || w == 21 ? b->sim_ms : b->sound_ms, b->dropped);
             rdpq_text_print(NULL, 1, 24, y, line); y += 8;
         }
-        /* 20 lines (27 fit: the last baseline at 227) */
+        /* 22 lines (27 fit: the last baseline at 227) */
         render_end();
     }
 }

@@ -6,14 +6,14 @@ They replace the 21 December pairs; what was not answered about it is still belo
 
 | ROM | Built at | What |
 |---|---|---|
-| `sloptona64-bench-usa.z64` | `9f1c43b` | The benchmark: boots straight into it, about seven minutes, ends on one table (20 lines) |
+| `sloptona64-bench-usa.z64` | `9f1c43b` | The benchmark: boots straight into it, about eight minutes, ends on one table (22 lines) |
 | `sloptona64-usa.z64` | `419e44b` | The game: a settings screen at power-on (WEATHER, TIME TRIAL, RESOLUTION, SUPERSPEED) |
 
 ## 1. Benchmark: one photo
 - [ ] **One photo of the final table.** The race lines read `fr` (frame ms), `r` (the RDP busy, ms a frame), `w` (the CPU
       waiting), `o` (objects), `s` (sound), `d` (ticks dropped). The last table had `race` at 33.0 ms (30 fps).
       New: `low 256`, `mid 288`, `high 384`, the race at other resolutions; `rain` against `rain sheets` (the old fog);
-      `night` (36.7 in the last photo). What each line is: docs/hardware.md §4.
+      `night` (36.7 in the last photo); `speed X1` and `speed X2`, Superspeed's cost. What each line is: docs/hardware.md §4.
 
 ## 2. In the game (`sloptona64-usa.z64`)
 - [ ] **Superspeed (new, 22 December).** SETTINGS, `SUPERSPEED X1` and `X2`: can the car still be steered at each? Are the
