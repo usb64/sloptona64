@@ -1,12 +1,12 @@
 # Host build of render_audio against upstream's host build (python3
-# scripts/recompile.py --set daytonas in extern/daytona-arcade-recomp, with
-# patches/upstream applied: see docs/building.md).
+# scripts/recompile.py --set daytona93 in extern/daytona-arcade-recomp, with
+# patches/upstream applied and -DM2_DAYTONA93_REVA_SOUND: see docs/building.md).
 ROOT := ../..
 UP := $(ROOT)/extern/daytona-arcade-recomp
 UPBUILD ?= $(UP)/build
-SND_GEN := $(UPBUILD)/gen/daytonas_snd/snd_gen.cpp
+SND_GEN := $(UPBUILD)/gen/daytona93_snd/snd_gen.cpp
 CXXFLAGS := -O2 -std=c++20 -fno-fast-math -ffp-contract=off -I$(UP)/src -I$(UP)/extern/ymfm/src \
-            -I$(UP)/platform/dreamcast-native/include
+            -I$(UP)/platform/dreamcast-native/include -DM2_DAYTONA93_REVA_SOUND
 LIBS := $(UPBUILD)/libruntime.a $(UPBUILD)/libm68k.a $(UPBUILD)/libymfm.a $(UPBUILD)/libtrace.a \
         $(UPBUILD)/libi960.a $(UPBUILD)/librefcore.a $(UPBUILD)/libsoftfloat.a
 render_audio: render_audio.o snd_gen.o multipcm_unclamped.o

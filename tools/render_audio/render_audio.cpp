@@ -14,7 +14,7 @@
 //     percussion kit, 9e xx 7f. OUT_DIR/eCCCCCC.wav each, and effects.tsv:
 //     command, frames, held (still sounding at the cap), peak. Silent
 //     commands are listed nowhere.
-//     ROM_CACHE: upstream's build/rom_cache/daytonas (sound_program.bin,
+//     ROM_CACHE: upstream's build/rom_cache/daytona93 (sound_program.bin,
 //                pcm1.bin, pcm2.bin from m2import)
 //     OUT_DIR:   tNN.wav per music recording, and music.tsv:
 //                command, track, frames, loop start, title

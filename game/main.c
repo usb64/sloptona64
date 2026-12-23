@@ -30,7 +30,6 @@
 #include "name_screen.h"
 #include "save.h"
 #include "game_settings.h"
-#include "advert.h"
 #include "testopt.h"
 #include "screen2d.h"
 #include "quad3d.h"
@@ -597,7 +596,8 @@ static struct {
 
 /* One race tick (the loop's and the waits'): watching, the arcade's own inputs for it. */
 static int race_loop_tick(race_input_t *input, int watch, uint32_t *simulated) {
-    /* Watching: a recorded run of the Beginner race (tools/native/watch_race.txt), tick by tick. */
+    /* Watching: the arcade's own run of the Beginner race (recipes/inputs/inputs-finish-fast.txt), tick by tick, which
+     * upstream's native race reproduces exactly. */
     if (watch && *simulated < NM_RACE_SCRIPT_TICKS) {
         const nm_race_script_tick_t *t = &nm_race_script[*simulated];
         input->scripted = 1; input->decoded_steer = t->steer; input->accel = t->accel; input->brake = t->brake;
@@ -1045,7 +1045,7 @@ static int run_attract(void) {
     const uint64_t start = get_ticks();
     uint64_t ticked = 0;
     uint32_t heap_at = 0, drawn = 0;
-    int started = 0, over = 0, advert = 0;
+    int started = 0, over = 0;
     while (!over) {
         if (start_pressed()) { started = 1; break; }
         uint64_t due = (uint64_t)(TIMER_MICROS(get_ticks() - start) * TICK_HZ / 1e6);
@@ -1061,22 +1061,13 @@ static int run_attract(void) {
             const unsigned phase = race_attract_phase(&last);
             static unsigned last_phase;
             if (phase != last_phase) { debugf("GAME attract phase %u\n", phase); last_phase = phase; }
-            /* An advert (the settings' Saturn ads): read at the demo's cut, then over the demo, which runs on under it. */
-            if (phase == 6 && settings.adverts) {
-                advert = advert_load(settings.adverts);
-                if (advert) race_attract_extend(ADVERT_TICKS);
-            }
-            const unsigned overtime = race_attract_overtime();
-            if (overtime == 1) { debugf("GAME attract: Saturn advert %u\n", settings.adverts); if (layer) attract_layer_demo_off(); }
             if (layer) attract_layer_tick(phase, race_attract_counter(), last);
-            if (overtime) advert_tick();
         }
         if (ticked < due) ticked = due;   /* behind by more than 4: the rest dropped, as the race's */
         render_frame_t f = { 0 };
         race_frame(&f, catalog, catalog_count, objects, RENDER_MAX_OBJECTS);
         sound_update();
         render_begin(&f);
-        if (advert) advert_draw();
         if (layer) attract_layer_draw();   /* direct, not in the frame's recorded block (its memory) */
         render_end();
         sound_update();
@@ -1091,7 +1082,6 @@ static int run_attract(void) {
         }
     }
     race_stop();
-    advert_free();
     sound_rain(0);
     /* The course and the cars out before the next screen: Advanced's and Expert's leave too little of the heap
      * for the select screen's art (out of memory on a console). */
@@ -1517,7 +1507,6 @@ int main(void) {
     settings.time_trial = (uint8_t)testopt("time_trial", settings.time_trial) & 1;
     settings.resolution = (uint8_t)testopt("resolution", settings.resolution) & 3;
     settings.superspeed = (uint8_t)testopt("superspeed", settings.superspeed) & 3;
-    settings.adverts = (uint8_t)testopt("adverts", settings.adverts) % 3;
     settings.menu_music_off = !testopt("menu_music", !settings.menu_music_off);
 #ifdef GAME_BENCH
     render_room(384, 240);

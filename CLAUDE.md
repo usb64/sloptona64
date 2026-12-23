@@ -13,8 +13,7 @@ same (same lines and speeds, lap times within a small margin). The renderer, sou
   the hand-off: where things stand, what is waiting on the user's console, what
   to do next, and how to set up a fresh machine (local or cloud).
 - `docs/console-checklist.md`: what the user checks with the last ROMs sent.
-- `docs/building.md` covers the full game build from the user's ROM set: MAME's `daytonas` (the user, 23 December 2026),
-  no longer `daytona93`.
+- `docs/building.md` covers the full game build from the user's ROM set.
 - `docs/testing.md` covers ares, headless.
 - `docs/hardware.md` covers the console checks, the benchmark (§4) and the L
   report.
@@ -30,7 +29,7 @@ same (same lines and speeds, lap times within a small margin). The renderer, sou
   `building.md`. `GAMEFLAGS=-DGAME_BENCH` builds the benchmark; Make does not
   track `GAMEFLAGS`, so `touch game/*.c src/render/render.c` before switching.
 - `make racetest`: replays a recorded arcade race. Its hash
-  (`c88f6089c21ed8d8` since the Saturn revision, 23 December 2026; `8619a63dc931b76e` before) only flags that gameplay
+  (`8619a63dc931b76e` until gameplay first changes) only flags that gameplay
   changed: when a change is meant, update the expected hash in the same commit
   and say so.
 
@@ -40,9 +39,7 @@ same (same lines and speeds, lap times within a small margin). The renderer, sou
   `.gitignore` covers `build/`, `*.z64`, `roms/` and `assets/`.
 - Work on `dev` (renamed by the user from `claude/n64-performance-optimization-7z4ozu`) and push it. Fast-forward
   `main`, the default branch, only when the user asks.
-- The user builds and tests USA only (`REGION=USA`). 32 kHz audio stays. Built ROMs go in `out/daytonasaturn/` (ignored).
-  Everything the build makes goes in `build/daytonasaturn/`; `build/romdata` holds the old '93 exports: leave them until
-  the user says (23 December 2026).
+- The user builds and tests USA only (`REGION=USA`). 32 kHz audio stays. Built ROMs go in `out/` (ignored).
 - `STRICT_FP` (strict IEEE floating point) may be loosened anywhere a console
   measurement shows a gain. Keep the FPU trap layer, or something that does its
   job: without it the console stops on a NaN or denormal. Its results need not
@@ -64,6 +61,5 @@ same (same lines and speeds, lap times within a small margin). The renderer, sou
   coordinates: every screen but the settings runs at the chosen resolution, which nothing else may switch.
 - Settings players see are rows of the boot settings screen
   (`game/game_settings.c`, saved in the EEPROM's last byte: weather bits 0-1,
-  time trial bit 2, resolution bits 3-4, superspeed bits 5-6, menu music off bit 7: that byte is full; the byte at 2043, before the "SET" mark, holds
-  0xA0 + the Saturn adverts, its other bits free). Modes such as the time trial change
+  time trial bit 2, resolution bits 3-4, superspeed bits 5-6, menu music off bit 7: the byte is full). Modes such as the time trial change
   nothing in the normal game: their cuts apply in their race only.

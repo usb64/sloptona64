@@ -462,7 +462,6 @@ int race_start(const char *root, unsigned course, unsigned gearbox) {
 static nm_entity_pool_t pool;   /* the cars a scene leaves the next (frontend_pool.h): the arcade's from power-on */
 static int pool_ready;
 static nm_demo_t demo;
-static unsigned demo_extra;     /* ticks of the demo beyond the arcade's 834 (race_attract_extend) */
 static uint32_t demo_counter;   /* 5010b0 of the demo's phase-6 iteration */
 
 int race_attract_start(const char *root, unsigned course) {
@@ -531,7 +530,6 @@ static int demo_start(void) {
     const char *why = nm_demo_view_start(&race, &presentation, math, &scenery, &cameras, &pool);
     if (why) { debugf("RACE demo view: %s\n", why); return 0; }
     attract = 2;
-    demo_extra = 0;
     return 1;
 }
 
@@ -543,7 +541,7 @@ int race_attract_tick(void) {
         return 1;
     }
     if (attract != 2) return 0;
-    if (race.ticks >= NM_DEMO_TICKS + demo_extra) {
+    if (race.ticks >= NM_DEMO_TICKS) {
         nm_frontend_pool_from_race(&pool, &race, &presentation.cells);   /* what the next scene carries */
         return 2;
     }
@@ -567,9 +565,6 @@ int race_attract_tick(void) {
     if (!spin_tick()) return 0;
     return 1;
 }
-
-void race_attract_extend(unsigned ticks) { demo_extra = ticks; }
-unsigned race_attract_overtime(void) { return attract == 2 && race.ticks > NM_DEMO_TICKS ? race.ticks - NM_DEMO_TICKS : 0u; }
 
 unsigned race_attract_phase(int *last) {
     if (last) *last = attract == 1 && presentation.ticks == NM_ATTRACT_TICKS;   /* the cinematic's last tick */
@@ -685,7 +680,7 @@ int race_tick(const race_input_t *in) {
         sound(nm_music_finish[music]); sound(NM_RACE_SOUND_RPM_OFF); sound(NM_RACE_SOUND_SLIP_OFF);
     }
     nm_race_intent_output_t events;
-    if (!nm_race_scene_events(&race, nm_race_intent_rows, NM_RACE_INTENT_ROWS, nm_race_intent_alternate[race.course],
+    if (!nm_race_scene_events(&race, nm_race_intent_rows, 57, nm_race_intent_alternate[race.course],
             nm_race_intent_special[GAME_COUNTRY & 1u], nm_race_announcement_rows + nm_race_announcement_offsets[race.course],
             nm_race_announcement_counts[race.course], nm_race_announcement_ranks, input.award.penalty, &events)) return 0;
     for (unsigned i = 0; i < events.count; ++i) if (race.shared.flags & NM_RACE_SOUND_GATE) sound(events.command[i]);

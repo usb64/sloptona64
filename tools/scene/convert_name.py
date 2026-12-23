@@ -3,7 +3,7 @@
 
     convert_name.py IMAGES POST_DIR OUT.t2d OUT.nms
 
-IMAGES: the daytonas program images. POST_DIR (see convert_results.py) holds name-colours.txt
+IMAGES: the daytona93 program images. POST_DIR (see convert_results.py) holds name-colours.txt
 (m2segment --export-name-label-colors) and name-models/ (--export-native-name-models).
 
 OUT.t2d (T2D1, tools/scene/convert_title.py): the name screen's 2D art as upstream's prepare_result_labels.py

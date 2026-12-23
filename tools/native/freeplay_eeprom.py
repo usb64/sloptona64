@@ -4,8 +4,8 @@
     freeplay_eeprom.py PROGRAM.bin COUNTRY NEW_DIR
 
 Upstream's tools/settings_eeprom.py (the game's own factory image, sealed with the checksum it checks at boot) has
-no switch for the coin setting; its notes give the field: +10 COIN/CREDIT SETTING, 26 = free play (then 5fe130,
-the credits to start, is 0). COUNTRY is 5fe5ba's value: 0 USA, 1 JPN, 2 EXPORT (+1b). Used for the title, whose
+no switch for the coin setting; its notes give the field: +10 COIN/CREDIT SETTING, 26 = free play (then 53e110,
+the credits to start, is 0). COUNTRY is 53e59a's value: 0 USA, 1 JPN, 2 EXPORT (+1b). Used for the title, whose
 footer then reads FREEPLAY where coin play shows CREDIT n/3. ROM-derived: build/ only.
 """
 import os

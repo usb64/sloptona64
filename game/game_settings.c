@@ -17,13 +17,11 @@ static const row_t rows[] = {
     { { "TIME TRIAL   OFF", "TIME TRIAL    ON" }, 2, &settings.time_trial },
     { { "RESOLUTION    LOW", "RESOLUTION NORMAL", "RESOLUTION   HIGH", "RESOLUTION ARCADE" }, 4, &settings.resolution },
     { { "SUPERSPEED   OFF", "SUPERSPEED    X1", "SUPERSPEED    X2", "SUPERSPEED CHAOS" }, 4, &settings.superspeed },
-    { { "SATURN ADS   OFF", "SATURN ADS  SOON", "SATURN ADS   NOW" }, 3, &settings.adverts },
     { { "MENU MUSIC    ON", "MENU MUSIC   OFF" }, 2, &settings.menu_music_off },
 };
 enum { ROWS = sizeof rows / sizeof rows[0] };
 
-enum { SETTINGS_AT = 2044, ADVERTS_AT = 2043 };   /* the 16 kbit EEPROM's last 5 bytes; the records end at 1744 */
-enum { ADVERTS_MARK = 0xA0 };
+enum { SETTINGS_AT = 2044 };   /* the 16 kbit EEPROM's last 4 bytes; the records end at 1744 */
 static const uint8_t MAGIC[3] = { 'S', 'E', 'T' };
 
 static int present(void) { return eeprom_present() == EEPROM_16K; }
@@ -39,8 +37,6 @@ void settings_load(void) {
     if (settings.resolution < 2) settings.resolution ^= 1;   /* normal is saved as 0 */
     settings.superspeed = b[3] >> 5 & 3;
     settings.menu_music_off = b[3] >> 7;
-    eeprom_read_bytes(b, ADVERTS_AT, 1);
-    settings.adverts = (b[0] & 0xFC) == ADVERTS_MARK ? (b[0] & 3) % 3 : 0;   /* a save older than the setting: off */
     debugf("SETTINGS read: weather %u, time trial %u, resolution %u, superspeed %u\n", settings.weather, settings.time_trial,
            settings.resolution, settings.superspeed);
 }
@@ -50,8 +46,6 @@ static void settings_save(void) {
     uint8_t b[4] = { MAGIC[0], MAGIC[1], MAGIC[2], (uint8_t)(settings.weather | settings.time_trial << 2 | (settings.resolution < 2 ? settings.resolution ^ 1 : settings.resolution) << 3 |
                                                              settings.superspeed << 5 | settings.menu_music_off << 7) };
     eeprom_write_bytes(b, SETTINGS_AT, 4);
-    b[0] = (uint8_t)(ADVERTS_MARK | settings.adverts);
-    eeprom_write_bytes(b, ADVERTS_AT, 1);
 }
 
 static void menu_music(void) {
@@ -94,10 +88,10 @@ void settings_run(void) {
             rdpq_set_mode_fill(RGBA32(0, 0, 0, 255));
             rdpq_fill_rectangle(0, 0, 320, 240);
         }
-        attract_layer_text("SETTINGS", 8);
+        attract_layer_text("SETTINGS", 10);
         for (unsigned r = 0; r < ROWS; ++r)   /* the chosen row blinks */
-            if (r != at || (frame & 16)) attract_layer_text(rows[r].line[*rows[r].value % rows[r].count], 14 + 4 * r);
-        attract_layer_text("PUSH START", 40);
+            if (r != at || (frame & 16)) attract_layer_text(rows[r].line[*rows[r].value % rows[r].count], 17 + 4 * r);
+        attract_layer_text("PUSH START", 38);
         render_end();
         sound_update();
     }

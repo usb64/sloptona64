@@ -4,7 +4,7 @@
     player_wheels.py PROGRAM_BIN OUT.h
 
 The arcade draws the player's wheels at authored offsets from the body
-(program 0x231f50, four xyz triples; upstream's append_player_parts.py puts
+(program 0x234af4, four xyz triples; upstream's append_player_parts.py puts
 them into the car pack). The game reads them from this generated header,
 ROM-derived: build/ only."""
 import struct
@@ -12,7 +12,7 @@ import sys
 
 program, out = sys.argv[1:]
 data = open(program, "rb").read()
-offsets = [struct.unpack_from("<3f", data, 0x31F50 + 12 * w) for w in range(4)]
+offsets = [struct.unpack_from("<3f", data, 0x34AF4 + 12 * w) for w in range(4)]
 for xyz in offsets:
     assert all(abs(v) <= 4 for v in xyz), "invalid wheel render offset"
 with open(out, "w") as f:

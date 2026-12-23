@@ -4,9 +4,9 @@
     convert_results.py IMAGES POST_DIR OUT.t2d
     convert_results.py --finish POST_DIR OUT.t2d     (GOAL, from POST_DIR/finish-models)
 
-IMAGES: the daytonas program images (program.bin, main_data.bin). POST_DIR holds, from upstream's m2segment:
+IMAGES: the daytona93 program images (program.bin, main_data.bin). POST_DIR holds, from upstream's m2segment:
 result-colours.txt (--export-result-label-colors), name-colours.txt (--export-name-label-colors),
-podium-photo/ (--export-native-objects of list 2844e20) and result-models/ (--export-native-result-models).
+podium-photo/ (--export-native-objects of list 288cb94) and result-models/ (--export-native-result-models).
 
 The art is read by upstream's own tools (platform/dreamcast-native/tools): prepare_result_labels.extract for the
 result labels (RESULTS, total time, best lap, the 42 rank layouts, the time font), prepare_podium_screen for the

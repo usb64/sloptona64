@@ -6,11 +6,7 @@
 # Needs N64_INST (libdragon preview toolchain and library) and tiny3d patched
 # (patches/tiny3d) and built in extern/tiny3d. See docs/building.md.
 
-# Everything this build makes, from the Saturn advert revision (MAME's daytonas), stays in a folder of its own: build/
-# itself may still hold what an older one made from another set.
-BUILD_DIR = build/daytonasaturn
-# What is made from the ROM set: its exports and packs, and the rendered music and effects (docs/building.md).
-ROMDATA := $(BUILD_DIR)/romdata
+BUILD_DIR = build
 include $(N64_INST)/include/n64.mk
 include extern/tiny3d/t3d.mk
 # libdragon fills every uninitialised local with a pattern on each call (n64.mk): a memset of the
@@ -131,10 +127,10 @@ sloptona64-audiotest.z64: N64_ROM_TITLE = "sloptona64 audiotest"
 
 # ---------------------------------------------------------------------------
 # Music codec cost test (musictest/main.c): needs your ROM set's rendered
-# music (docs/building.md), so it is not part of `all`.
+# music (docs/building.md, build/romdata), so it is not part of `all`.
 MUSICTEST_FS := $(BUILD_DIR)/musictest/filesystem
 MUSICTEST_TRACK ?= t04
-$(MUSICTEST_FS)/m_vadpcm.wav64 $(MUSICTEST_FS)/m_ulc.wav64 $(MUSICTEST_FS)/m_opus.wav64: $(ROMDATA)/music-final/$(MUSICTEST_TRACK).wav
+$(MUSICTEST_FS)/m_vadpcm.wav64 $(MUSICTEST_FS)/m_ulc.wav64 $(MUSICTEST_FS)/m_opus.wav64: build/romdata/music-final/$(MUSICTEST_TRACK).wav
 	@mkdir -p $(MUSICTEST_FS)/tmp
 	$(N64_AUDIOCONV) --wav-compress 1 -o $(MUSICTEST_FS)/tmp $< && mv $(MUSICTEST_FS)/tmp/$(MUSICTEST_TRACK).wav64 $(MUSICTEST_FS)/m_vadpcm.wav64
 	$(N64_AUDIOCONV) --wav-compress ulc,quality=70 -o $(MUSICTEST_FS)/tmp $< && mv $(MUSICTEST_FS)/tmp/$(MUSICTEST_TRACK).wav64 $(MUSICTEST_FS)/m_ulc.wav64
@@ -149,11 +145,11 @@ sloptona64-musictest.z64: N64_ROM_TITLE = "sloptona64 musictest"
 # ---------------------------------------------------------------------------
 # Sound test ROM (soundtest/main.c): every music piece and every sound the
 # game plays, at the player's control. Needs your ROM set's renders in
-# $(ROMDATA) (docs/building.md); `make soundtest`. Not part of `all`, and
+# build/romdata (docs/building.md); `make soundtest`. Not part of `all`, and
 # the ROM must not be distributed: it holds ROM-derived audio.
 SOUNDTEST_FS := $(BUILD_DIR)/soundtest/filesystem
-$(SOUNDTEST_FS)/index.txt: tools/soundtest_assets.py tools/music_loops.py $(ROMDATA)/music/music.tsv $(ROMDATA)/effects/effects.tsv
-	python3 -I tools/soundtest_assets.py $(ROMDATA) $(SOUNDTEST_FS)
+$(SOUNDTEST_FS)/index.txt: tools/soundtest_assets.py tools/music_loops.py build/romdata/music/music.tsv build/romdata/effects/effects.tsv
+	python3 -I tools/soundtest_assets.py build/romdata $(SOUNDTEST_FS)
 $(BUILD_DIR)/soundtest.dfs: N64_MKDFS_ROOT = $(SOUNDTEST_FS)
 $(BUILD_DIR)/soundtest.dfs: $(SOUNDTEST_FS)/index.txt
 $(BUILD_DIR)/sloptona64-soundtest.elf: $(BUILD_DIR)/soundtest/main.o
@@ -174,8 +170,8 @@ sloptona64-soundtest-demo.z64: N64_ROM_TITLE = "Daytona sound test"
 # ROM-derived: built locally, never distributed.
 UPSTREAM := extern/daytona-arcade-recomp
 M2SEGMENT := $(CURDIR)/$(UPSTREAM)/build-clang/m2segment
-M2IMAGES := $(CURDIR)/$(UPSTREAM)/build/rom_cache/daytonas
-EXPORT := $(ROMDATA)/export
+M2IMAGES := $(CURDIR)/$(UPSTREAM)/build/rom_cache/daytona93
+EXPORT := build/romdata/export
 # The arcade's COUNTRY setting (test mode > GAME ASSIGNMENTS): JPN (its factory value), USA or EXPORT
 # (`make game REGION=USA`). It picks the select screens' art (captured from runs with that setting in the
 # board's EEPROM: upstream's tools/settings_eeprom.py, m2segment --nvram), the attract demo's text and the
@@ -184,38 +180,31 @@ REGION ?= JPN
 REGION_COUNTRY_USA := 0
 REGION_COUNTRY_JPN := 1
 REGION_COUNTRY_EXPORT := 2
-REGIONS := USA JPN EXPORT
-REGION_NAME_USA := usa
-REGION_NAME_JPN := jpn
-REGION_NAME_EXPORT := export
 COUNTRY := $(REGION_COUNTRY_$(REGION))
 ifeq ($(COUNTRY),)
 $(error REGION must be JPN, USA or EXPORT, not "$(REGION)")
 endif
-# Every run has a settings EEPROM: with the factory's, this revision waits for the other cabinets of a link for ever,
-# and plays the Saturn adverts in its attract. What does not depend on the country comes from the JPN board (M2BOARD),
-# the rest from the region's, into export/REGION.
+# JPN keeps the paths and the runs without an EEPROM it always had (the board's erased EEPROM gives the
+# factory settings); the others capture into export/REGION, from a settings EEPROM with their country.
 REGION_EXPORT := $(if $(filter JPN,$(REGION)),$(EXPORT),$(EXPORT)/$(REGION))
-BOARD_NVRAM := $(EXPORT)/JPN/nvram/ioboard_eeprom.bin
-M2BOARD := --nvram $(CURDIR)/$(EXPORT)/JPN/nvram
-REGION_NVRAM := $(EXPORT)/$(REGION)/nvram/ioboard_eeprom.bin
-M2REGION := --nvram $(CURDIR)/$(EXPORT)/$(REGION)/nvram
-$(REGIONS:%=$(EXPORT)/%/nvram/ioboard_eeprom.bin): $(EXPORT)/%/nvram/ioboard_eeprom.bin:
+REGION_NVRAM := $(if $(filter JPN,$(REGION)),,$(EXPORT)/$(REGION)/nvram/ioboard_eeprom.bin)
+M2REGION := $(if $(REGION_NVRAM),--nvram $(CURDIR)/$(EXPORT)/$(REGION)/nvram)
+$(EXPORT)/USA/nvram/ioboard_eeprom.bin $(EXPORT)/EXPORT/nvram/ioboard_eeprom.bin: $(EXPORT)/%/nvram/ioboard_eeprom.bin:
 	@mkdir -p $(EXPORT)/$*; rm -rf $(EXPORT)/$*/nvram
 	python3 -I $(UPSTREAM)/platform/dreamcast-native/tools/settings_eeprom.py $(M2IMAGES)/program.bin \
-	    $(EXPORT)/$*/nvram --country $(REGION_NAME_$*)
+	    $(EXPORT)/$*/nvram --country $(if $(filter USA,$*),usa,export)
 # What the region changes is rebuilt when it changes: this file holds the REGION last built.
 REGION_STAMP := $(BUILD_DIR)/region.txt
 $(shell mkdir -p $(BUILD_DIR); [ "$$(cat $(REGION_STAMP) 2>/dev/null)" = "$(REGION)" ] || echo $(REGION) > $(REGION_STAMP))
 $(EXPORT)/cells240/manifest.json:
 	@mkdir -p $(EXPORT)
-	$(M2SEGMENT) $(M2IMAGES) 244 $(M2BOARD) --export-native-cells $(CURDIR)/$(EXPORT)/cells240 --race-scenery-lights
+	$(M2SEGMENT) $(M2IMAGES) 240 --export-native-cells $(CURDIR)/$(EXPORT)/cells240 --race-scenery-lights
 $(EXPORT)/video300/palram.bin:
 	@mkdir -p $(EXPORT)
-	$(M2SEGMENT) $(M2IMAGES) 304 $(M2BOARD) --dump-video $(CURDIR)/$(EXPORT)/video300
+	$(M2SEGMENT) $(M2IMAGES) 300 --dump-video $(CURDIR)/$(EXPORT)/video300
 $(EXPORT)/sky0/panorama.tga:
 	@mkdir -p $(EXPORT)
-	$(M2SEGMENT) $(M2IMAGES) 244 $(M2BOARD) --export-native-sky $(CURDIR)/$(EXPORT)/sky0
+	$(M2SEGMENT) $(M2IMAGES) 240 --export-native-sky $(CURDIR)/$(EXPORT)/sky0
 # The renderer (src/render/render.c).
 RENDER_OBJS := $(BUILD_DIR)/src/render/render.o
 $(BUILD_DIR)/src/render/render.o: CFLAGS += $(RENDERFLAGS)
@@ -233,15 +222,8 @@ clean:
 # ---------------------------------------------------------------------------
 # Race test ROM (racetest/main.c): upstream's native race on the VR4300, its
 # trace hashed. Needs the gameplay packs and headers of upstream's asset
-# recipe in $(NATIVE) (docs/building.md, "Native gameplay").
-NATIVE := $(ROMDATA)/native
-# The packs and headers, by upstream's tools; what an object compiled from them depends on.
-$(NATIVE)/packs/scenery.dnv: tools/native/build_native.sh $(EXPORT)/cells240/manifest.json $(EXPORT)/cells1/manifest.json \
-    $(EXPORT)/cells2/manifest.json
-	tools/native/build_native.sh packs $(M2IMAGES) $(EXPORT) $(NATIVE)/packs > /dev/null
-$(NATIVE)/headers/result-data/result_actor_data.h: tools/native/build_native.sh
-	tools/native/build_native.sh headers $(M2IMAGES) $(NATIVE)/headers > /dev/null
-NATIVE_HEADER_STAMP := $(NATIVE)/headers/result-data/result_actor_data.h
+# recipe in build/romdata/native (docs/building.md, "Native gameplay").
+NATIVE := build/romdata/native
 NATIVE_HEADERS := $(addprefix -I$(NATIVE)/headers/,intro podium-data race-start-data record-data intent-data result-data name)
 # SIMFLAGS: extra flags for the simulation's objects. -O3 is 8% faster a tick
 # than libdragon's -O2 and still bit-exact (the race test's hash).
@@ -249,17 +231,17 @@ SIMFLAGS ?= -O3
 NATIVE_CFLAGS := $(GAMEPLAY_CFLAGS) $(NATIVE_HEADERS) -DNM_PACK_LOW_BYTE=0 $(STRICT_FP) $(UPSTREAM_WARNINGS) $(SIMFLAGS)
 RACE_SRCS := drive.c contact.c road.c path.c visibility.c meshpack.c render/scene/damage_bodies.c props.c props_scene.c expert_actors.c
 RACE_OBJS := $(RACE_SRCS:%.c=$(BUILD_DIR)/native/%.o)
-$(BUILD_DIR)/native/%.o: $(DN)/code/%.c $(NATIVE_HEADER_STAMP)
+$(BUILD_DIR)/native/%.o: $(DN)/code/%.c
 	@mkdir -p $(dir $@)
 	@echo "    [CC] $<"
 	$(CC) -c $(CFLAGS) $(NATIVE_CFLAGS) -o $@ $<
-$(BUILD_DIR)/racetest/trace_race_native.o: $(DN)/tests/trace_race_native.c racetest/shim.h $(NATIVE_HEADER_STAMP)
+$(BUILD_DIR)/racetest/trace_race_native.o: $(DN)/tests/trace_race_native.c racetest/shim.h
 	@mkdir -p $(dir $@)
 	@echo "    [CC] $<"
 	$(CC) -c $(CFLAGS) $(NATIVE_CFLAGS) -include racetest/shim.h -Dmain=trace_race_main -o $@ $<
 $(BUILD_DIR)/racetest/main.o: CFLAGS += -Isrc/platform
 RACETEST_FS := $(BUILD_DIR)/racetest/filesystem
-$(RACETEST_FS)/drive.dnd: tools/native/convert_packs.py tools/native/pack_types.c $(NATIVE)/packs/scenery.dnv
+$(RACETEST_FS)/drive.dnd: tools/native/convert_packs.py tools/native/pack_types.c $(wildcard $(NATIVE)/packs/*)
 	python3 tools/native/convert_packs.py $(NATIVE)/packs $(RACETEST_FS)
 $(BUILD_DIR)/racetest.dfs: N64_MKDFS_ROOT = $(RACETEST_FS)
 $(BUILD_DIR)/racetest.dfs: $(RACETEST_FS)/drive.dnd
@@ -277,7 +259,7 @@ GAME_FS := $(BUILD_DIR)/game/filesystem
 COURSES := 0 1 2
 $(EXPORT)/racecars/instances.txt:
 	@mkdir -p $(EXPORT)
-	$(M2SEGMENT) $(M2IMAGES) 532 $(M2BOARD) --export-native-race-cars $(CURDIR)/$(EXPORT)/racecars
+	$(M2SEGMENT) $(M2IMAGES) 528 --export-native-race-cars $(CURDIR)/$(EXPORT)/racecars
 # The race cars' catalogue, with the standing start's signal (tools/scene/convert_start.py merge) after it.
 # Then the courses' world objects the race chooses a mesh of (tools/scene/world_actors.py; their tables worldN.obj).
 # Then the frame-counter animations of Advanced and Expert (tools/scene/world_clock.py; their tables clockN.clk).
@@ -294,7 +276,7 @@ $(GAME_FS)/cars.act: tools/scene/convert_actors.py tools/scene/convert_cells.py 
 	@mkdir -p $(GAME_FS)
 	python3 -I tools/scene/convert_actors.py --catalog $(EXPORT)/carsignal $(EXPORT)/video300 $@ $(GAME_FS)/cars.cat \
 	    --tunnel $(EXPORT)/video2
-$(GAME_FS)/drive.dnd: tools/native/convert_packs.py tools/native/pack_types.c $(NATIVE)/packs/scenery.dnv
+$(GAME_FS)/drive.dnd: tools/native/convert_packs.py tools/native/pack_types.c $(wildcard $(NATIVE)/packs/*)
 	python3 tools/native/convert_packs.py $(NATIVE)/packs $(GAME_FS)
 # The courses, numbered as the game numbers them: Beginner 0, Expert 1, Advanced 2. Beginner's cells, palettes and
 # sky from the attract; Advanced's and Expert's from the frame each course's race starts on.
@@ -304,70 +286,63 @@ CELLS_1 := cells1
 VIDEO_1 := video1
 CELLS_2 := cells2
 VIDEO_2 := video2
-COURSE_FRAME_2 := 3428
-COURSE_FRAME_1 := 6610
+COURSE_FRAME_2 := 3422
+COURSE_FRAME_1 := 6602
 COURSE_INPUTS := $(UPSTREAM)/platform/dreamcast-native/recipes/inputs
 COURSE_INPUTS_2 := inputs-advanced-timeout.txt
 COURSE_INPUTS_1 := inputs-expert-timeout.txt
 $(EXPORT)/cells1/manifest.json $(EXPORT)/cells2/manifest.json: $(EXPORT)/cells%/manifest.json:
 	@mkdir -p $(EXPORT)
-	$(M2SEGMENT) $(M2IMAGES) $(COURSE_FRAME_$*) $(M2BOARD) --export-native-cells $(CURDIR)/$(EXPORT)/cells$* --race-scenery-lights
+	$(M2SEGMENT) $(M2IMAGES) $(COURSE_FRAME_$*) --export-native-cells $(CURDIR)/$(EXPORT)/cells$* --race-scenery-lights
 $(EXPORT)/video1/palram.bin $(EXPORT)/video2/palram.bin: $(EXPORT)/video%/palram.bin:
 	@mkdir -p $(EXPORT)
-	$(M2SEGMENT) $(M2IMAGES) 4000 $(M2BOARD) --inputs $(CURDIR)/$(COURSE_INPUTS)/$(COURSE_INPUTS_$*) --dump-video $(CURDIR)/$(EXPORT)/video$*
+	$(M2SEGMENT) $(M2IMAGES) 4000 --inputs $(CURDIR)/$(COURSE_INPUTS)/$(COURSE_INPUTS_$*) --dump-video $(CURDIR)/$(EXPORT)/video$*
 $(EXPORT)/sky1/panorama.tga $(EXPORT)/sky2/panorama.tga: $(EXPORT)/sky%/panorama.tga:
 	@mkdir -p $(EXPORT)
-	$(M2SEGMENT) $(M2IMAGES) $(COURSE_FRAME_$*) $(M2BOARD) --export-native-sky $(CURDIR)/$(EXPORT)/sky$*
-# The attract, as the arcade plays it without inputs (frames 183..9408): per course, in the arcade's order
+	$(M2SEGMENT) $(M2IMAGES) $(COURSE_FRAME_$*) --export-native-sky $(CURDIR)/$(EXPORT)/sky$*
+# The attract, as the arcade plays it without inputs (frames 179..9400): per course, in the arcade's order
 # Beginner, Advanced, Expert, its cinematic, ranking and V.R. demo (phases 3..7: ATTRACT_WINDOW), then the title.
 # Each window's objects and their meshes, and its tile RAM (the sky's scroll).
 ATTRACT := $(EXPORT)/attract
-ATTRACT_WINDOW_0 := 184 2948
-ATTRACT_WINDOW_2 := 3368 6130
-ATTRACT_WINDOW_1 := 6550 9312
-$(ATTRACT)/attract9408.trace:
+ATTRACT_WINDOW_0 := 180 2944
+ATTRACT_WINDOW_2 := 3362 6124
+ATTRACT_WINDOW_1 := 6542 9304
+$(ATTRACT)/attract9400.trace:
 	@mkdir -p $(ATTRACT)
-	$(M2SEGMENT) $(M2IMAGES) 9408 $(M2BOARD) --trace-race $(CURDIR)/$@ --trace-attract > /dev/null
+	$(M2SEGMENT) $(M2IMAGES) 9400 --trace-race $(CURDIR)/$@ --trace-attract > /dev/null
 $(ATTRACT)/c0/objects.trace $(ATTRACT)/c1/objects.trace $(ATTRACT)/c2/objects.trace: $(ATTRACT)/c%/objects.trace:
 	rm -rf $(ATTRACT)/c$*; mkdir -p $(ATTRACT)/c$*/tiles
-	$(M2SEGMENT) $(M2IMAGES) $$(( $(word 2,$(ATTRACT_WINDOW_$*)) + 6 )) $(M2BOARD) \
+	$(M2SEGMENT) $(M2IMAGES) $$(( $(word 2,$(ATTRACT_WINDOW_$*)) + 6 )) \
 	    --trace-objects $(CURDIR)/$@ $(ATTRACT_WINDOW_$*) --trace-objects-models $(CURDIR)/$(ATTRACT)/c$*/models \
 	    --dump-2d $(CURDIR)/$(ATTRACT)/c$*/tiles $(word 1,$(ATTRACT_WINDOW_$*)) $$(( $(word 2,$(ATTRACT_WINDOW_$*)) + 5 )) 1 \
 	    > /dev/null
 .SECONDEXPANSION:
-# What $(M2BOARD) runs make.
-$(addprefix $(EXPORT)/,cells240/manifest.json cells1/manifest.json cells2/manifest.json video300/palram.bin video1/palram.bin \
-    video2/palram.bin sky0/panorama.tga sky1/panorama.tga sky2/panorama.tga racecars/instances.txt attract/attract9408.trace \
-    $(COURSES:%=attract/c%/objects.trace) $(COURSES:%=world%/sources/objects.txt) $(COURSES:%=race%.trace) \
-    start1/objects.trace start2/objects.trace selcars/objects.trace post/result-colours.txt post/name-colours.txt \
-    post/result-models/instances.txt post/podium-photo/mesh_0.txt post/finish-models/instances.txt \
-    post/name-models/instances.txt): | $(BOARD_NVRAM)
 # The world objects outside the scenery table (the courses' actor tables: sign towers, the stand's glazing, the gantry
 # board, props), as upstream builds them (recipes/build_assets.sh): their lists, their models from the frame upstream
 # uses, then the cells plus one world-space mesh per group (sources/objects.txt). convert_cells.py --world.
-OBJECTS_FRAME_0 := 304
-OBJECTS_FRAME_2 := 3488
-OBJECTS_FRAME_1 := 6670
+OBJECTS_FRAME_0 := 300
+OBJECTS_FRAME_2 := 3482
+OBJECTS_FRAME_1 := 6662
 $(COURSES:%=$(EXPORT)/world%/sources/objects.txt): $(EXPORT)/world%/sources/objects.txt: $(EXPORT)/$$(CELLS_$$*)/manifest.json
 	rm -rf $(EXPORT)/world$*; mkdir -p $(EXPORT)/world$*
 	python3 $(DN)/tools/prepare_world_objects.py lists $(M2IMAGES) $(EXPORT)/world$*/lists.txt --course $* \
 	    $(if $(filter 0,$*),--extra-models $(DN)/recipes/world-object-models.txt)
-	$(M2SEGMENT) $(M2IMAGES) $(OBJECTS_FRAME_$*) $(M2BOARD) --export-native-objects $(CURDIR)/$(EXPORT)/world$*/lists.txt \
+	$(M2SEGMENT) $(M2IMAGES) $(OBJECTS_FRAME_$*) --export-native-objects $(CURDIR)/$(EXPORT)/world$*/lists.txt \
 	    $(CURDIR)/$(EXPORT)/world$*/objects > /dev/null
 	python3 $(DN)/tools/prepare_world_objects.py sources $(M2IMAGES) $(EXPORT)/world$*/objects $(EXPORT)/$(CELLS_$*) \
 	    $(EXPORT)/world$*/sources --course $* > $(EXPORT)/world$*/report.json
 # The attract's camera path: not in the ROM (the attract runs live); the views convert_cells.py lights faces by.
-$(COURSES:%=$(ATTRACT)/intro%.cam): $(ATTRACT)/intro%.cam: tools/scene/camera_path.py $(ATTRACT)/attract9408.trace \
+$(COURSES:%=$(ATTRACT)/intro%.cam): $(ATTRACT)/intro%.cam: tools/scene/camera_path.py $(ATTRACT)/attract9400.trace \
     $(ATTRACT)/c%/objects.trace
 	@mkdir -p $(ATTRACT)
-	python3 -I tools/scene/camera_path.py $(ATTRACT)/attract9408.trace $@ --phase 3,4,5,6,7 --course $* --tiles $(ATTRACT)/c$*/tiles
+	python3 -I tools/scene/camera_path.py $(ATTRACT)/attract9400.trace $@ --phase 3,4,5,6,7 --course $* --tiles $(ATTRACT)/c$*/tiles
 # A scripted race per course (its inputs, its frames): the cars' positions, the views for the light side of a face.
 RACE_0 := games-A.txt 7500
 RACE_2 := inputs-advanced-finish.txt 17800
 RACE_1 := inputs-expert-finish.txt 19100
 $(COURSES:%=$(EXPORT)/race%.trace): $(EXPORT)/race%.trace:
 	@mkdir -p $(EXPORT); rm -f $@
-	$(M2SEGMENT) $(M2IMAGES) $(word 2,$(RACE_$*)) $(M2BOARD) --inputs $(CURDIR)/$(COURSE_INPUTS)/$(word 1,$(RACE_$*)) \
+	$(M2SEGMENT) $(M2IMAGES) $(word 2,$(RACE_$*)) --inputs $(CURDIR)/$(COURSE_INPUTS)/$(word 1,$(RACE_$*)) \
 	    --trace-race $(CURDIR)/$@ > /dev/null
 $(COURSES:%=$(GAME_FS)/course%.scn): $(GAME_FS)/course%.scn: tools/scene/convert_cells.py \
     $(EXPORT)/$$(CELLS_$$*)/manifest.json $(EXPORT)/$$(VIDEO_$$*)/palram.bin $(ATTRACT)/intro%.cam $(EXPORT)/world%/sources/objects.txt $(EXPORT)/race%.trace
@@ -382,7 +357,7 @@ $(BUILD_DIR)/game.dfs: $(COURSES:%=$(GAME_FS)/course%.scn) $(COURSES:%=$(GAME_FS
 # table by race tick (tools/scene/convert_start.py table).
 $(EXPORT)/start1/objects.trace $(EXPORT)/start2/objects.trace: $(EXPORT)/start%/objects.trace:
 	rm -rf $(EXPORT)/start$*; mkdir -p $(EXPORT)/start$*
-	$(M2SEGMENT) $(M2IMAGES) 2950 $(M2BOARD) --inputs $(CURDIR)/$(COURSE_INPUTS)/$(word 1,$(RACE_$*)) \
+	$(M2SEGMENT) $(M2IMAGES) 2950 --inputs $(CURDIR)/$(COURSE_INPUTS)/$(word 1,$(RACE_$*)) \
 	    --trace-objects $(CURDIR)/$@ 2300 2949 --trace-objects-models $(CURDIR)/$(EXPORT)/start$*/models > /dev/null
 $(GAME_FS)/start1.sig $(GAME_FS)/start2.sig: $(GAME_FS)/start%.sig: tools/scene/convert_start.py \
     $(EXPORT)/start%/objects.trace $(EXPORT)/race%.trace
@@ -395,18 +370,18 @@ $(EXPORT)/$(REGION)/freeplay/ioboard_eeprom.bin: tools/native/freeplay_eeprom.py
 	python3 -I tools/native/freeplay_eeprom.py $(M2IMAGES)/program.bin $(COUNTRY) $(dir $@)
 $(EXPORT)/$(REGION)/title/layers.txt: $(EXPORT)/$(REGION)/freeplay/ioboard_eeprom.bin
 	rm -rf $(dir $@)
-	$(M2SEGMENT) $(M2IMAGES) 3124 --nvram $(CURDIR)/$(EXPORT)/$(REGION)/freeplay --export-native-2d $(CURDIR)/$(dir $@)
+	$(M2SEGMENT) $(M2IMAGES) 3120 --nvram $(CURDIR)/$(EXPORT)/$(REGION)/freeplay --export-native-2d $(CURDIR)/$(dir $@)
 $(GAME_FS)/title.t2d: tools/scene/convert_title.py $(EXPORT)/$(REGION)/title/layers.txt
 	@mkdir -p $(GAME_FS)
-	python3 -I tools/scene/convert_title.py $(EXPORT)/$(REGION)/title $(M2IMAGES)/main_data.bin $@
-# USA's warning screen after the title (attract phase 11, frames 3370..3690 on a USA board): one still frame.
+	python3 -I tools/scene/convert_title.py $(EXPORT)/$(REGION)/title $(M2IMAGES)/program.bin $@
+# USA's warning screen after the title (attract phase 11, frames 3363..3682 on a USA board): one still frame.
 ifeq ($(REGION),USA)
-$(EXPORT)/USA/warning/frame_03492.rgb: $(REGION_NVRAM)
+$(EXPORT)/USA/warning/frame_03485.rgb: $(REGION_NVRAM)
 	rm -rf $(dir $@); mkdir -p $(dir $@)
-	$(M2SEGMENT) $(M2IMAGES) 3493 $(M2REGION) --dump-frames $(CURDIR)/$(dir $@) 3492 3492 1 > $(dir $@)log
-$(GAME_FS)/warning.t2d: tools/scene/convert_warning.py tools/scene/convert_title.py $(EXPORT)/USA/warning/frame_03492.rgb
+	$(M2SEGMENT) $(M2IMAGES) 3486 $(M2REGION) --dump-frames $(CURDIR)/$(dir $@) 3485 3485 1 > $(dir $@)log
+$(GAME_FS)/warning.t2d: tools/scene/convert_warning.py tools/scene/convert_title.py $(EXPORT)/USA/warning/frame_03485.rgb
 	@mkdir -p $(GAME_FS)
-	python3 -I tools/scene/convert_warning.py $(EXPORT)/USA/warning/frame_03492.rgb $@
+	python3 -I tools/scene/convert_warning.py $(EXPORT)/USA/warning/frame_03485.rgb $@
 $(BUILD_DIR)/game.dfs: $(GAME_FS)/warning.t2d
 endif
 # The course and transmission select: three runs through the arcade's select (upstream's inputs: the cursor
@@ -435,17 +410,17 @@ $(GAME_FS)/select.t2d: tools/scene/convert_select.py tools/scene/convert_title.p
 POST := $(EXPORT)/post
 $(POST)/result-colours.txt:
 	@mkdir -p $(POST)
-	$(M2SEGMENT) $(M2IMAGES) 240 $(M2BOARD) --export-result-label-colors $(CURDIR)/$@
+	$(M2SEGMENT) $(M2IMAGES) 240 --export-result-label-colors $(CURDIR)/$@
 $(POST)/name-colours.txt:
 	@mkdir -p $(POST)
-	$(M2SEGMENT) $(M2IMAGES) 240 $(M2BOARD) --export-name-label-colors $(CURDIR)/$@
+	$(M2SEGMENT) $(M2IMAGES) 240 --export-name-label-colors $(CURDIR)/$@
 $(POST)/result-models/instances.txt:
 	@mkdir -p $(POST); rm -rf $(POST)/result-models
-	$(M2SEGMENT) $(M2IMAGES) 240 $(M2BOARD) --export-native-result-models $(CURDIR)/$(POST)/result-models
+	$(M2SEGMENT) $(M2IMAGES) 240 --export-native-result-models $(CURDIR)/$(POST)/result-models
 $(POST)/podium-photo/mesh_0.txt:
 	@mkdir -p $(POST); rm -rf $(POST)/podium-photo
-	echo 2844e20 > $(POST)/photo-lists.txt
-	$(M2SEGMENT) $(M2IMAGES) 300 $(M2BOARD) --export-native-objects $(CURDIR)/$(POST)/photo-lists.txt $(CURDIR)/$(POST)/podium-photo
+	echo 288cb94 > $(POST)/photo-lists.txt
+	$(M2SEGMENT) $(M2IMAGES) 300 --export-native-objects $(CURDIR)/$(POST)/photo-lists.txt $(CURDIR)/$(POST)/podium-photo
 $(GAME_FS)/results.t2d: tools/scene/convert_results.py tools/scene/convert_title.py $(POST)/result-colours.txt \
     $(POST)/name-colours.txt $(POST)/result-models/instances.txt $(POST)/podium-photo/mesh_0.txt
 	@mkdir -p $(GAME_FS)
@@ -454,20 +429,15 @@ $(GAME_FS)/results.t2d: tools/scene/convert_results.py tools/scene/convert_title
 # coloured by the pens of an attract frame), the atlas made linear (tools/scene/convert_attract_2d.py).
 $(NATIVE)/headers/attract-2d/attract_2d_data.h: tools/scene/convert_attract_2d.py $(ATTRACT)/c0/objects.trace
 	@mkdir -p $(GAME_FS)
-	python3 -I tools/scene/convert_attract_2d.py $(M2IMAGES) $(ATTRACT)/c0/tiles/pens_00184.bin $(ATTRACT)/a2d $@ \
+	python3 -I tools/scene/convert_attract_2d.py $(M2IMAGES) $(ATTRACT)/c0/tiles/pens_00180.bin $(ATTRACT)/a2d $@ \
 	    $(GAME_FS)/attract2d.t2d
 $(GAME_FS)/attract2d.t2d: $(NATIVE)/headers/attract-2d/attract_2d_data.h
 $(BUILD_DIR)/game/attract_layer.o: $(NATIVE)/headers/attract-2d/attract_2d_data.h
 $(BUILD_DIR)/game.dfs: $(GAME_FS)/attract2d.t2d
-# Its Saturn adverts (tools/scene/convert_adverts.py): from the program and main data alone.
-$(GAME_FS)/advert1.t2d $(GAME_FS)/advert2.t2d &: tools/scene/convert_adverts.py tools/scene/convert_title.py $(EXPORT)/video300/palram.bin
-	@mkdir -p $(GAME_FS)
-	python3 -I tools/scene/convert_adverts.py $(M2IMAGES) $(EXPORT)/video300 $(GAME_FS)/advert
-$(BUILD_DIR)/game.dfs: $(GAME_FS)/advert1.t2d $(GAME_FS)/advert2.t2d
 # The finish's GOAL: its four letters (upstream's export_ui step).
 $(POST)/finish-models/instances.txt:
 	@mkdir -p $(POST); rm -rf $(POST)/finish-models
-	$(M2SEGMENT) $(M2IMAGES) 240 $(M2BOARD) --export-native-finish-models $(CURDIR)/$(POST)/finish-models
+	$(M2SEGMENT) $(M2IMAGES) 240 --export-native-finish-models $(CURDIR)/$(POST)/finish-models
 $(GAME_FS)/finish.t2d: tools/scene/convert_results.py $(POST)/finish-models/instances.txt
 	@mkdir -p $(GAME_FS)
 	python3 -I tools/scene/convert_results.py --finish $(POST) $@
@@ -475,7 +445,7 @@ $(GAME_FS)/finish.t2d: tools/scene/convert_results.py $(POST)/finish-models/inst
 # derives from them; its 2D art and models for the RDP (tools/scene/convert_name.py).
 $(POST)/name-models/instances.txt:
 	@mkdir -p $(POST); rm -rf $(POST)/name-models
-	$(M2SEGMENT) $(M2IMAGES) 240 $(M2BOARD) --export-native-name-models $(CURDIR)/$(POST)/name-models
+	$(M2SEGMENT) $(M2IMAGES) 240 --export-native-name-models $(CURDIR)/$(POST)/name-models
 $(NATIVE)/headers/name-layout/name_data.h: $(POST)/name-models/instances.txt
 	rm -rf $(NATIVE)/headers/name-layout $(NATIVE)/name-layout; mkdir -p $(NATIVE)/name-layout $(NATIVE)/headers/name-layout
 	cd $(UPSTREAM)/platform/dreamcast-native && python3 tools/prepare_models.py $(CURDIR)/$(POST)/name-models \
@@ -490,11 +460,11 @@ $(GAME_FS)/name.t2d: tools/scene/convert_name.py tools/scene/convert_results.py 
 # run through the select), for tools/scene/convert_select_cars.py.
 $(EXPORT)/selcars/objects.trace:
 	@mkdir -p $(EXPORT); rm -rf $(EXPORT)/selcars; mkdir -p $(EXPORT)/selcars
-	$(M2SEGMENT) $(M2IMAGES) 1735 $(M2BOARD) --inputs $(CURDIR)/$(UPSTREAM)/scripts/inputs/race_to_end.txt \
+	$(M2SEGMENT) $(M2IMAGES) 1735 --inputs $(CURDIR)/$(UPSTREAM)/scripts/inputs/race_to_end.txt \
 	    --trace-objects $(CURDIR)/$@ 1700 1730 --trace-objects-models $(CURDIR)/$(EXPORT)/selcars/models > /dev/null
 # Their colours: the video tables as the transmission screen has them (the attract's differ).
 $(EXPORT)/selcars/video/palram.bin: $(EXPORT)/selcars/objects.trace
-	$(M2SEGMENT) $(M2IMAGES) 1701 $(M2BOARD) --inputs $(CURDIR)/$(UPSTREAM)/scripts/inputs/race_to_end.txt \
+	$(M2SEGMENT) $(M2IMAGES) 1701 --inputs $(CURDIR)/$(UPSTREAM)/scripts/inputs/race_to_end.txt \
 	    --dump-video $(CURDIR)/$(EXPORT)/selcars/video > /dev/null
 $(GAME_FS)/selcars.act: tools/scene/convert_select_cars.py tools/scene/convert_actors.py $(EXPORT)/selcars/objects.trace \
     $(EXPORT)/selcars/video/palram.bin
@@ -526,35 +496,26 @@ $(GAME_FS)/index.txt: $(SOUNDTEST_FS)/index.txt
 	cp $(SOUNDTEST_FS)/index.txt $@
 # The HUD art (upstream's tools/prepare_hud.py: docs/building.md). USA and EXPORT: the same with the program's
 # entries for that country (tools/native/prepare_hud_region.py: TRAFFIC, REVERSE, and USA's mph), from a race traced
-# with its EEPROM (the layer the tool checks the art against shows that country's) and the JPN board's map traces.
+# with its EEPROM (the layer the tool checks the art against shows that country's) and JPN's map traces.
+ifeq ($(REGION),JPN)
+HUD_ART := $(NATIVE)/hud
+else
 HUD_ART := $(EXPORT)/$(REGION)/hud
-# The maps of the other two courses, and the marker of the second car: from races on Advanced and Expert.
-HUD_RACE_2 := 8000 $(M2BOARD) --inputs $(CURDIR)/$(COURSE_INPUTS)/inputs-advanced-timeout.txt
-HUD_RACE_1 := 9100 $(M2BOARD) --inputs $(CURDIR)/$(COURSE_INPUTS)/inputs-expert-timeout.txt
-HUD_RACE_-lead := 7000 $(M2BOARD) --inputs $(CURDIR)/$(COURSE_INPUTS)/inputs-expert-timeout.txt --hud-lead 3400
-$(EXPORT)/hud-trace1/hud.trace $(EXPORT)/hud-trace2/hud.trace $(EXPORT)/hud-trace-lead/hud.trace: $(EXPORT)/hud-trace%/hud.trace: | $(BOARD_NVRAM)
-	@mkdir -p $(EXPORT); rm -rf $(dir $@)
-	$(M2SEGMENT) $(M2IMAGES) $(HUD_RACE_$*) --trace-hud $(CURDIR)/$(dir $@) 250 > $(EXPORT)/hud-trace$*.log
-$(EXPORT)/$(REGION)/hud-trace/hud.trace: tools/native/hud_race.txt $(REGION_NVRAM)
+$(EXPORT)/$(REGION)/hud-trace/hud.trace: $(REGION_NVRAM)
 	rm -rf $(dir $@)
-	$(M2SEGMENT) $(M2IMAGES) 13300 $(M2REGION) --inputs $(CURDIR)/tools/native/hud_race.txt \
+	$(M2SEGMENT) $(M2IMAGES) 13300 $(M2REGION) --inputs $(CURDIR)/$(DN)/recipes/inputs/inputs-finish-fast.txt \
 	    --trace-hud $(CURDIR)/$(dir $@) 250 > $(EXPORT)/$(REGION)/hud-trace.log
-$(HUD_ART)/hud/hud.dp: tools/native/prepare_hud_region.py $(EXPORT)/$(REGION)/hud-trace/hud.trace \
-    $(EXPORT)/hud-trace1/hud.trace $(EXPORT)/hud-trace2/hud.trace $(EXPORT)/hud-trace-lead/hud.trace
+$(HUD_ART)/hud/hud.dp: tools/native/prepare_hud_region.py $(EXPORT)/$(REGION)/hud-trace/hud.trace
 	rm -rf $(HUD_ART)
 	python3 -I tools/native/prepare_hud_region.py $(COUNTRY) $(M2IMAGES) $(EXPORT)/$(REGION)/hud-trace $(HUD_ART) \
 	    --course-map 2 $(EXPORT)/hud-trace2 --course-map 1 $(EXPORT)/hud-trace1 --second-marker 1 $(EXPORT)/hud-trace-lead \
-	    --first-bank 56 --max-banks 8 > $(EXPORT)/$(REGION)/hud.log
+	    --first-bank 60 --max-banks 4 > $(EXPORT)/$(REGION)/hud.log
 $(HUD_ART)/hud_data.h: $(HUD_ART)/hud/hud.dp
 $(BUILD_DIR)/game/hud.o $(BUILD_DIR)/game/race.o: $(HUD_ART)/hud_data.h
+endif
 $(GAME_FS)/hud/hud.dp: $(HUD_ART)/hud/hud.dp
 	@mkdir -p $(GAME_FS)/hud
 	cp $(HUD_ART)/hud/* $(GAME_FS)/hud/
-# The controls of a scripted race for the test switch script=1 (docs/building.md, Watch mode).
-$(NATIVE)/headers/script-fast/race_script_data.h: tools/native/race_script.py tools/native/watch_race.txt
-	@mkdir -p $(dir $@)
-	python3 -I $< tools/native/watch_race.txt 2582 $@
-$(BUILD_DIR)/game/main.o: $(NATIVE)/headers/script-fast/race_script_data.h
 # The runtime test switches (game/testopt.h): every one off; tools/test_opts.py sets them in a built ROM.
 $(GAME_FS)/test.opt:
 	@mkdir -p $(GAME_FS)
@@ -589,12 +550,11 @@ $(RACE_SIM_OBJS): $(BUILD_DIR)/game/race_sim_%.o: game/race_sim.c $(REGION_STAMP
 	@echo "    [CC] $< (-O$(subst o,,$*))"
 	$(CC) -c $(CFLAGS) -O$(subst o,,$*) -DRACE_SIM_NAME=race_sim_$* -o $@ $<
 GAME_OBJS := $(BUILD_DIR)/game/race.o $(RACE_SIM_OBJS) $(BUILD_DIR)/game/sound.o $(BUILD_DIR)/game/room_reverb.o $(BUILD_DIR)/game/hud.o $(BUILD_DIR)/game/testopt.o \
-    $(BUILD_DIR)/game/title_screen.o $(BUILD_DIR)/game/advert.o \
+    $(BUILD_DIR)/game/title_screen.o \
     $(BUILD_DIR)/game/screen2d.o $(BUILD_DIR)/game/select_screen.o $(BUILD_DIR)/game/results_screen.o \
     $(BUILD_DIR)/game/name_screen.o $(BUILD_DIR)/native/gameplay/name_scene.o $(BUILD_DIR)/game/save.o $(BUILD_DIR)/game/game_settings.o \
     $(BUILD_DIR)/game/quad3d.o $(BUILD_DIR)/game/attract_layer.o $(BUILD_DIR)/game/rumble.o \
     $(BUILD_DIR)/game/sampler.o
-$(BUILD_DIR)/game/main.o $(GAME_OBJS): $(NATIVE_HEADER_STAMP)
 $(BUILD_DIR)/sloptona64.elf: $(BUILD_DIR)/game/main.o $(GAME_OBJS) $(RENDER_OBJS) \
     $(RACE_OBJS) $(BUILD_DIR)/src/platform/fpu_ieee.o $(BUILD_DIR)/libsoftfloat.a
 sloptona64.z64: $(BUILD_DIR)/game.dfs

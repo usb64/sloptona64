@@ -3,7 +3,7 @@
 
     soundtest_assets.py ROMDATA OUT_FS
 
-ROMDATA: build/daytonasaturn/romdata, with music/ and effects/ from tools/render_audio
+ROMDATA: build/romdata, with music/ and effects/ from tools/render_audio
 (music.tsv, tNN.wav; effects.tsv, eCCCCCC.wav). OUT_FS: the ROM's filesystem
 directory. Writes:
 

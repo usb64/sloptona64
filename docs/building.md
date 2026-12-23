@@ -2,37 +2,28 @@
 
 Nothing from the game is in this repository. The audio (and later the
 graphics and course data) is made from your own MAME ROM set at build time,
-under `build/daytonasaturn/` (git-ignored). Never commit or share what it produces.
+under `build/` (git-ignored). Never commit or share what it produces.
 
 ## Which ROM set
 
-The game is MAME's **`daytonas`** (Daytona USA with the Saturn adverts, a
-later revision of Revision A). Everything comes from it: program, geometry,
-sound, art and the adverts themselves. MAME calls it a clone of `daytona`; a merged
-or non-split `daytonas.zip` holds all it needs. From a split set, merge it with its parent into one archive (the
-importer reads one):
+The game is **`daytona93`** (Daytona USA Deluxe '93): upstream's native port,
+which this port builds on, is verified against it.
+
+MAME splits sets into a parent and its clones. In many MAME versions
+`daytona93.zip` holds only the 10 files that differ from its parent
+`daytona` (Revision A) and borrows everything else, including the sound
+program, from `daytona.zip`. Merge the two into one archive (the importer
+reads one):
 
 ```bash
-mkdir -p ~/roms/merged && python3 tools/merge_romset.py ~/roms/daytonas.zip ~/roms/daytona.zip ~/roms/merged/daytonas.zip
+mkdir -p ~/roms/merged && python3 tools/merge_romset.py ~/roms/daytona93.zip ~/roms/daytona.zip ~/roms/merged/daytona93.zip
 ```
 
-Until 23 December 2026 the port was built from `daytona93` (Deluxe '93), the
-set upstream's native port is verified against.
-`patches/upstream/0012-saturn-set.patch` moves upstream's tools to this
-revision: the program's tables stand elsewhere and some moved from the program
-to the main data; the geometry and texture ROMs hold the same models at the
-same addresses. What the revision itself changes is listed at the end of this
-page.
-
-The comments of upstream's tools give this revision's program addresses; one written `93:x` is where it stood in
-`daytona93`, its place here not worked out. Upstream's gameplay sources (`include/`, `code/`) still cite `daytona93`'s,
-which they were written from.
-
-A checkout already built from `daytona93`: apply only that patch (`git -C extern/daytona-arcade-recomp apply
-"$PWD"/patches/upstream/0012-saturn-set.patch`), put the new set under `roms/`, then follow this page from the
-`cmake` line of "Upstream's host build". Everything this build
-makes goes under `build/daytonasaturn`; what an older checkout left in `build/` itself (`build/romdata`, 8 GB) is no
-longer read.
+Older MAME `daytona93` sets carry Revision A's sound program
+(`epr-16720`/`16721`) instead of `epr-16489`/`16490`. Upstream's importer
+expects the latter; `patches/upstream/0001-daytona93-reva-sound.patch` adds
+the option `M2_DAYTONA93_REVA_SOUND` that accepts the former (the program
+upstream's native port based its sound work on).
 
 ## tiny3d
 
@@ -64,7 +55,7 @@ The second patch adds the camera's focus to `m2segment --trace-race` rows
 (the intro's shots zoom; the attract follows them).
 
 ```bash
-mkdir -p extern roms && ln -sfn ../../softfloat extern/softfloat && ln -sfn ~/roms/merged/daytonas.zip roms/daytonas.zip
+mkdir -p extern roms && ln -sfn ../../softfloat extern/softfloat && ln -sfn ~/roms/merged/daytona93.zip roms/daytona93.zip
 ```
 
 ```bash
@@ -72,10 +63,10 @@ git clone https://github.com/aaronsgiles/ymfm extern/ymfm && git -C extern/ymfm 
 ```
 
 ```bash
-cmake -S . -B build -DM2_ROMSET=daytonas -DCMAKE_BUILD_TYPE=Release && python3 scripts/recompile.py --set daytonas
+cmake -S . -B build -DM2_ROMSET=daytona93 -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS=-DM2_DAYTONA93_REVA_SOUND && python3 scripts/recompile.py --set daytona93
 ```
 
-This imports the set into `build/rom_cache/daytonas` and recompiles the
+This imports the set into `build/rom_cache/daytona93` and recompiles the
 game, geometry and sound programs (SDL3 is not needed: only upstream's
 windowed game uses it).
 
@@ -86,27 +77,27 @@ make -C tools/render_audio
 ```
 
 ```bash
-mkdir -p build/daytonasaturn/romdata/music build/daytonasaturn/romdata/effects
+mkdir -p build/romdata/music build/romdata/effects
 ```
 
 ```bash
-tools/render_audio/render_audio extern/daytona-arcade-recomp/build/rom_cache/daytonas build/daytonasaturn/romdata/music --seconds 900
+tools/render_audio/render_audio extern/daytona-arcade-recomp/build/rom_cache/daytona93 build/romdata/music --seconds 900
 ```
 
 ```bash
-tools/render_audio/render_audio extern/daytona-arcade-recomp/build/rom_cache/daytonas build/daytonasaturn/romdata/effects --effects
+tools/render_audio/render_audio extern/daytona-arcade-recomp/build/rom_cache/daytona93 build/romdata/effects --effects
 ```
 
 `render_audio` links a copy of upstream's MultiPCM without its 16-bit output
 clamp (`multipcm_unclamped.cpp`, made by its Makefile) and writes 12 dB down:
 docs/audio.md, Known differences. `make game` then converts the renders
 (`tools/soundtest_assets.py`, through `tools/music_loops.py` for the four race
-pieces, and audioconv64) into `build/daytonasaturn/soundtest/filesystem`, about 2 minutes.
+pieces, and audioconv64) into `build/soundtest/filesystem`, about 2 minutes.
 Its settings come from the environment: `SOUND_RATE` (default 32000) and
 `ULC_QUALITY` (default 85). To convert again, delete
-`build/daytonasaturn/soundtest/filesystem/index.txt` first. A 22,050 Hz ROM needs both the
+`build/soundtest/filesystem/index.txt` first. A 22,050 Hz ROM needs both the
 conversion and the game at that rate:
-`SOUND_RATE=22050 make build/daytonasaturn/soundtest/filesystem/index.txt`, then
+`SOUND_RATE=22050 make build/soundtest/filesystem/index.txt`, then
 `make game GAMEFLAGS=-DSOUND_RATE=22050`.
 
 ## Scene
@@ -115,27 +106,30 @@ The renderer's data come from upstream's `m2segment`, built with clang and
 upstream's native port enabled (GCC rejects part of it):
 
 ```bash
-cd extern/daytona-arcade-recomp && cmake -S . -B build-clang -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DM2_ROMSET=daytonas -DCMAKE_BUILD_TYPE=Release -DM2_DREAMCAST_NATIVE=ON -DM2_GEN_ROOT=$PWD/build/gen && cmake --build build-clang --target m2segment
+cd extern/daytona-arcade-recomp && cmake -S . -B build-clang -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DM2_ROMSET=daytona93 -DCMAKE_BUILD_TYPE=Release -DM2_DREAMCAST_NATIVE=ON -DCMAKE_CXX_FLAGS=-DM2_DAYTONA93_REVA_SOUND -DM2_GEN_ROOT=$PWD/build/gen && cmake --build build-clang --target m2segment
 ```
 
 Then `make game` runs it for what the game's scenes need (each course's cells
 and video tables, the sky panoramas, the attract loop's trace, objects and
-tile RAM, all under `build/daytonasaturn/romdata/export`) and converts the result into
-`build/daytonasaturn/game/filesystem`. The arcade draws a frame with the view of the frame
+tile RAM, all under `build/romdata/export`) and converts the result into
+`build/game/filesystem`. The arcade draws a frame with the view of the frame
 before (checked against camera cuts and model switches): the recordings keep
 that.
 
-The board's settings (its EEPROM) come from upstream's `settings_eeprom.py`: the DELUXE
-cabinet, country JPN for all but the region's own art, free play for the HUD, and
-the board's own Saturn adverts off, so the attract's frames stand where the Makefile
-expects them. That set's factory settings are another cabinet, whose colours are brighter.
-
 ## Native gameplay
 
-The game itself is upstream's native C reimplementation (platform/dreamcast-native).
-`make game` makes its gameplay packs and generated headers with
-`tools/native/build_native.sh` (the steps `rom_packs` and `rom_headers` of
-upstream's asset recipe) into `build/daytonasaturn/romdata/native`.
+The game itself is upstream's native C reimplementation (platform/dreamcast-native),
+bit-exact to the arcade. Its gameplay packs and generated headers come from the
+steps `rom_packs` and `rom_headers` of upstream's asset recipe
+(`platform/dreamcast-native/recipes/build_assets.sh`), run here directly:
+
+```bash
+cd extern/daytona-arcade-recomp/platform/dreamcast-native && R=../../build/rom_cache/daytona93 N=../../../../build/romdata/native && mkdir -p $N/packs && python3 tools/prepare_drive.py $R $N/packs/drive.dnd && python3 tools/prepare_contact.py $R 0 $N/packs/course0.dnc && python3 tools/prepare_road.py $R 0 $N/packs/course0.dnr && for r in 0 1 2 3 4 5 6 7; do python3 tools/prepare_path.py $R 0 $r $N/packs/course0-route$r.dnp; done && python3 tools/prepare_visibility.py $R 0 ../../../../build/romdata/export/cells240 $N/packs/scenery.dnv
+```
+
+and the headers as `rom_headers` makes them, into `build/romdata/native/headers/`
+(intro, podium-data, race-start-data, record-data, intent-data, result-data,
+name). Every pack and header matches upstream's `recipes/expected.sha256`.
 
 The packs are little-endian structs read straight into memory;
 `tools/native/convert_packs.py` swaps every scalar for the N64, taking the
@@ -146,25 +140,38 @@ loaders read them (`NM_PACK_LOW_BYTE=0`).
 `make racetest` builds a ROM that runs upstream's headless race driver
 (`tests/trace_race_native.c`, unmodified: 40 cars, Beginner, `gas` mode, 3000
 ticks) and prints the FNV-1a hash of the trace it writes. The same hash of
-the host's trace of that run must be equal; it is (51,186,234 bytes,
-c88f6089c21ed8d8).
+the host's trace of that run must be equal; it is (51,192,146 bytes,
+8619a63dc931b76e).
 
 ### The HUD
 
-The race HUD's art comes from HUD traces of scripted races (`m2segment ...
---inputs tools/native/hud_race.txt --trace-hud DIR 250`, the
-Advanced and Expert time-outs, and Expert with the player put three laps ahead, `--hud-lead`, for the map's second
-marker), then
-`tools/native/prepare_hud_region.py`, upstream's `prepare_hud.py`
-with the program's entries for the build's country (the TRAFFIC label, the
+The race HUD's art comes from upstream's `tools/prepare_hud.py`, as the recipe
+step `hud` runs it, from four HUD traces of scripted races (`m2segment ...
+--inputs recipes/inputs/inputs-finish-fast.txt --trace-hud DIR 250`, and the
+Advanced and Expert time-outs and the Expert finish; the recipe's `trace_hud*`
+steps), written to `build/romdata/native/hud`. Its sheets and palette match
+upstream's `recipes/expected.sha256`.
+
+That art is the JPN board's. `make game REGION=USA` (or `EXPORT`) makes its own
+in `build/romdata/export/REGION/hud`: a fifth HUD trace of the fast race with
+that country's EEPROM, then `tools/native/prepare_hud_region.py`, upstream's
+tool with the program's entries for that country (the TRAFFIC label, the
 REVERSE message, and for USA the mph unit; `game/hud.c` shows the speed in mph).
-`make game` runs it all, into `build/daytonasaturn/romdata/export/REGION/hud`. The
-packing takes about twenty minutes.
+It reuses the other three traces, so run the recipe's steps first. The packing
+takes about twenty minutes.
 
 ### Advanced and Expert
 
-`make game` exports and converts their scenery, palettes, skies and
-attract camera paths as Beginner's. The renderer keeps only the cells in view and
+Their packs are made the same way, with the course number (2: Advanced, 1:
+Expert) and their own cells for the visibility pack:
+
+```bash
+cd extern/daytona-arcade-recomp/platform/dreamcast-native && R=../../build/rom_cache/daytona93 P=../../../../build/romdata/native/packs && for c in 2 1; do python3 tools/prepare_contact.py $R $c $P/course$c.dnc && python3 tools/prepare_road.py $R $c $P/course$c.dnr && for r in 0 1 2 3 4 5 6 7; do python3 tools/prepare_path.py $R $c $r $P/course$c-route$r.dnp; done && python3 tools/prepare_visibility.py $R $c ../../../../build/romdata/export/cells$c $P/course$c.dnv; done
+```
+
+(`make build/romdata/export/cells2/manifest.json build/romdata/export/cells1/manifest.json`
+first). `make game` exports and converts their scenery, palettes, skies and
+attract camera paths itself. The renderer keeps only the cells in view and
 those seen lately in memory, reading the rest from the ROM as they come into
 view (src/render/render.c, `cell_load`).
 
@@ -172,12 +179,18 @@ view (src/render/render.c, `cell_load`).
 
 `tools/test_opts.py sloptona64.z64 OUT course=0 script=1` (docs/testing.md,
 test switches: no attract, the race again and again) replays the decoded controls of a
-scripted race through the simulation: `tools/native/watch_race.txt`, 8 laps of Beginner to 1st
-place, found by upstream's `tests/drive_race_native.c` (its header has the options) on the simulation with the game's
-own maths (`-DNM_NATIVE_MATH`; a race found with the arcade's tables hits a wall in lap 3), and
-turned into controls by `tools/native/race_script.py` in `make game`. The recordings upstream made on the '93
-revision do not fit the Saturn one (its rolling start begins elsewhere), and a blind replay on the arcade program
-drifts from ours at the first touch of another car: the HUD's captures only need a race, not that one.
+scripted arcade race (Beginner, `inputs-finish-fast.txt`) through the
+simulation, which then drives exactly as the arcade did. The script header
+comes from upstream's `tests/trace_race_native.c` built for the host, fed the
+arcade's trace of that race:
+
+```bash
+cd extern/daytona-arcade-recomp && X=../../build/romdata/export && ./build-clang/m2segment build/rom_cache/daytona93 17500 --inputs platform/dreamcast-native/recipes/inputs/inputs-finish-fast.txt --trace-race $X/race.trace --trace-sound $X/race.sound
+```
+
+```bash
+cd extern/daytona-arcade-recomp/platform/dreamcast-native && N=../../../../build/romdata/native && H=$N/headers && gcc -std=gnu11 -O2 -fno-fast-math -ffp-contract=off -Iinclude -Icode -I$H/intro -I$H/podium-data -I$H/race-start-data -I$H/record-data -I$H/intent-data -I$H/result-data -I$H/name -o /tmp/trace_race_native tests/trace_race_native.c code/drive.c code/contact.c code/road.c code/path.c code/visibility.c code/meshpack.c code/render/scene/damage_bodies.c code/props.c code/props_scene.c code/expert_actors.c -lm && mkdir -p $H/script-fast && rm -f /tmp/race-check.out $H/script-fast/race_script_data.h && /tmp/trace_race_native $N/packs ../../../../build/romdata/export/race.trace /tmp/race-check.out 5 14000 production --script-header $H/script-fast/race_script_data.h
+```
 
 ### Attract, title and select
 
@@ -190,10 +203,10 @@ attract scene (`include/intro_scene.h`, `nm_intro_scene_step`, each course's
 stages from the podium header's `nm_attract_courses`) and its V.R. demo
 (`include/vr_demo.h`), on the race's packs and cars (`race_attract_start`,
 `game/race.c`), drawn by `race_frame`. The arcade's attract trace
-(`m2segment --trace-race --trace-attract` to frame 9408, and per course
+(`m2segment --trace-race --trace-attract` to frame 9400, and per course
 `--trace-objects` and `--dump-2d` over its frames) still gives the camera
 path (`tools/scene/camera_path.py`, CAM4,
-`build/daytonasaturn/romdata/export/attract/intro{0,1,2}.cam`, not in the ROM), from which
+`build/romdata/export/attract/intro{0,1,2}.cam`, not in the ROM), from which
 `convert_cells.py` takes the views that decide a face's lit side. The live
 camera matches that path (ares, 19 December: the eye within 0.01 units, the
 same focus). The 2D layer over them is
@@ -214,7 +227,7 @@ captured from arcade runs with that setting in the board's EEPROM, the attract
 demo's text, the race's country voices and the HUD (above, The HUD).
 
 `make game` exports the 2D art itself:
-- the title (`m2segment ... 3124 --export-native-2d`, as upstream's recipe
+- the title (`m2segment ... 3120 --export-native-2d`, as upstream's recipe
   step `export_ui`), converted by `tools/scene/convert_title.py`, which also
   reads the logo's slide-in from the program image;
 - the select screens (`m2segment --export-native-select` on three runs through
@@ -223,7 +236,7 @@ demo's text, the race's country voices and the HUD (above, The HUD).
 
 - the results and the podium's screen (upstream's `--export-result-label-colors`,
   `--export-name-label-colors`, `--export-native-result-models` and the staff
-  photo's `--export-native-objects 2844e20`), converted by
+  photo's `--export-native-objects 288cb94`), converted by
   `tools/scene/convert_results.py`, which reads the tile art through upstream's
   own `prepare_result_labels.py` and `prepare_podium_screen.py`.
 
@@ -262,21 +275,3 @@ results with GAME OVER at rest.
 `make sloptona64-demo.z64 DEMOFLAGS=-DGAME_FLOW_TEST` runs the flow without a
 pad: START on the title after two seconds, Advanced and manual in the select,
 the race (throttle held) cut after 1500 ticks, and round again.
-
-### The Saturn adverts
-
-After a V.R. demo race the arcade can show an advert for the Saturn version, COMING SOON or
-AVAILABLE NOW (its test mode's PROMOTE SATURN). The settings screen's SATURN ADS turns them on (off by default).
-`tools/scene/convert_adverts.py` reads the program's scripts (table 0x23b1c8: each
-step's wait, blocks, scroll and sound) and the art they place from the main
-data, and writes a T2D1 file for each (`advert1.t2d`, `advert2.t2d`; `--sheet` writes a
-PNG of the pages). `game/advert.c` plays them: the demo runs on for 705 more
-ticks under them, as the arcade's does.
-
-### What the Saturn revision changes
-
-Against Deluxe '93, as the port was built before: new camera moves in the intros, longer spins from
-lap 5, the rolling start in top gear and from further back, the race's HUD (larger position digits without ST/ND/RD/TH, plain lap
-digits, the radar and the map 16 lines lower), one more spoken line, four more secret initials (KOS, P.P, LGA, SKH), the pit box's position,
-the passing sounds' sides the other way round, the revolving sign on Beginner turning the other way, and the lap
-labels' art.

@@ -11,8 +11,6 @@ void attract_layer_begin(unsigned course, const nm_race_record_t *records);
 /* One tick of the loop in `phase` (3..7); counter: the frame counter (the blinking line); last: the ranking's
  * last tick. */
 void attract_layer_tick(unsigned phase, uint32_t counter, int last);
-/* The V.R. demo's text and view numbers off (228860: an advert takes their place). */
-void attract_layer_demo_off(void);
 /* The layer over the attached frame. */
 void attract_layer_draw(void);
 /* A word (at most 31 characters, the arcade's font) centred at character row `row`, over the attached frame: the
