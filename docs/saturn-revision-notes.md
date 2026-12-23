@@ -23,6 +23,8 @@ the user halted that and had it undone. This page keeps what it found. The work 
   minute; the Saturn one, `68f97fd:tools/native/watch_race.txt`, then matched the console build tick for tick), and
   make the script header from it with `68f97fd:tools/native/race_script.py`.
 - **`make -j` into an empty `build/game/filesystem`** stopped: some rules did not make the folder. Fixed (Makefile).
+- **Emptying `build/game` but keeping the exports** made a ROM without `worldN.obj`, `clockN.clk` and `attract2d.t2d`, with
+  no error: they were by-products of steps whose own output was still there. Fixed (Makefile, `&:`).
 - **The HUD art took 20 minutes to pack** (again after each new timestamp on `tools/native/prepare_hud_region.py`): all
   but a few seconds went on cutting its sprites into rectangles for the Dreamcast, which this game does not draw. Left
   out: 8 seconds, the same sheets and palette.

@@ -265,7 +265,10 @@ $(EXPORT)/racecars/instances.txt:
 # The race cars' catalogue, with the standing start's signal (tools/scene/convert_start.py merge) after it.
 # Then the courses' world objects the race chooses a mesh of (tools/scene/world_actors.py; their tables worldN.obj).
 # Then the frame-counter animations of Advanced and Expert (tools/scene/world_clock.py; their tables clockN.clk).
-$(EXPORT)/carsignal/instances.txt: tools/scene/convert_start.py tools/scene/world_actors.py tools/scene/world_clock.py \
+# &: one run makes them all, and runs again when any is gone (an emptied build/game kept its exports: a ROM without the tables).
+WORLD_TABLES := $(COURSES:%=$(GAME_FS)/world%.obj) $(COURSES:%=$(GAME_FS)/clock%.clk)
+$(BUILD_DIR)/game.dfs: $(WORLD_TABLES)
+$(EXPORT)/carsignal/instances.txt $(WORLD_TABLES) &: tools/scene/convert_start.py tools/scene/world_actors.py tools/scene/world_clock.py \
     $(EXPORT)/racecars/instances.txt $(EXPORT)/start2/objects.trace $(COURSES:%=$(EXPORT)/world%/sources/objects.txt)
 	python3 -I tools/scene/convert_start.py merge $(EXPORT)/racecars $(EXPORT)/start2/models $(EXPORT)/start2/objects.trace \
 	    $(EXPORT)/carsignal
@@ -429,11 +432,11 @@ $(GAME_FS)/results.t2d: tools/scene/convert_results.py tools/scene/convert_title
 	python3 -I tools/scene/convert_results.py $(M2IMAGES) $(POST) $@
 # The attract's 2D layer: upstream's tools/prepare_attract_2d.py (its data header, the atlas of its characters
 # coloured by the pens of an attract frame), the atlas made linear (tools/scene/convert_attract_2d.py).
-$(NATIVE)/headers/attract-2d/attract_2d_data.h: tools/scene/convert_attract_2d.py $(ATTRACT)/c0/objects.trace
+$(NATIVE)/headers/attract-2d/attract_2d_data.h $(GAME_FS)/attract2d.t2d &: tools/scene/convert_attract_2d.py $(ATTRACT)/c0/objects.trace
 	@mkdir -p $(GAME_FS)
-	python3 -I tools/scene/convert_attract_2d.py $(M2IMAGES) $(ATTRACT)/c0/tiles/pens_00180.bin $(ATTRACT)/a2d $@ \
+	python3 -I tools/scene/convert_attract_2d.py $(M2IMAGES) $(ATTRACT)/c0/tiles/pens_00180.bin $(ATTRACT)/a2d \
+	    $(NATIVE)/headers/attract-2d/attract_2d_data.h \
 	    $(GAME_FS)/attract2d.t2d
-$(GAME_FS)/attract2d.t2d: $(NATIVE)/headers/attract-2d/attract_2d_data.h
 $(BUILD_DIR)/game/attract_layer.o: $(NATIVE)/headers/attract-2d/attract_2d_data.h
 $(BUILD_DIR)/game.dfs: $(GAME_FS)/attract2d.t2d
 # The finish's GOAL: its four letters (upstream's export_ui step).
@@ -507,7 +510,17 @@ $(EXPORT)/$(REGION)/hud-trace/hud.trace: $(REGION_NVRAM)
 	rm -rf $(dir $@)
 	$(M2SEGMENT) $(M2IMAGES) 13300 $(M2REGION) --inputs $(CURDIR)/$(DN)/recipes/inputs/inputs-finish-fast.txt \
 	    --trace-hud $(CURDIR)/$(dir $@) 250 > $(EXPORT)/$(REGION)/hud-trace.log
-$(HUD_ART)/hud/hud.dp: tools/native/prepare_hud_region.py $(EXPORT)/$(REGION)/hud-trace/hud.trace
+# Its course maps: upstream's steps trace_hud2, trace_hud1 and trace_hud_lead (recipes/build_assets.sh).
+HUD_MAPS := 2 1 -lead
+HUD_RACE_2 := inputs-advanced-timeout.txt 8000
+HUD_RACE_1 := inputs-expert-timeout.txt 9100
+HUD_RACE_-lead := inputs-expert-finish.txt 13000
+$(HUD_MAPS:%=$(EXPORT)/hud-trace%/hud.trace): $(EXPORT)/hud-trace%/hud.trace:
+	rm -rf $(dir $@)
+	$(M2SEGMENT) $(M2IMAGES) $(word 2,$(HUD_RACE_$*)) --inputs $(CURDIR)/$(DN)/recipes/inputs/$(word 1,$(HUD_RACE_$*)) \
+	    --trace-hud $(CURDIR)/$(dir $@) 250 > /dev/null
+$(HUD_ART)/hud/hud.dp: tools/native/prepare_hud_region.py $(EXPORT)/$(REGION)/hud-trace/hud.trace \
+    $(HUD_MAPS:%=$(EXPORT)/hud-trace%/hud.trace)
 	rm -rf $(HUD_ART)
 	python3 -I tools/native/prepare_hud_region.py $(COUNTRY) $(M2IMAGES) $(EXPORT)/$(REGION)/hud-trace $(HUD_ART) \
 	    --course-map 2 $(EXPORT)/hud-trace2 --course-map 1 $(EXPORT)/hud-trace1 --second-marker 1 $(EXPORT)/hud-trace-lead \
