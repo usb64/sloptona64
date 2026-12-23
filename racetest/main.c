@@ -6,8 +6,7 @@
  * The driver writes a text trace of every car on every tick. Here that text
  * is hashed instead of written (FNV-1a, 64 bits) and the hash printed; the
  * same hash of the host's trace of the same run (tools/native/README.md)
- * must be equal: the N64 then computes the race exactly as the host, which
- * upstream checks against the arcade. A shorter run (RACETEST_TICKS) finds
+ * must be equal: the N64 then computes the race exactly as the host. A shorter run (RACETEST_TICKS) finds
  * the first tick that differs.
  * Ends with "RACETEST END". The result is also shown on screen, with PASS
  * when the hash is the host's (RACETEST_EXPECTED, for the default run). */
@@ -21,7 +20,7 @@
 #endif
 
 #ifndef RACETEST_EXPECTED
-#define RACETEST_EXPECTED 0x8619a63dc931b76eull   /* the host's trace of the default run */
+#define RACETEST_EXPECTED 0xc88f6089c21ed8d8ull   /* the host's trace of the default run */
 #endif
 
 static uint64_t hash = 0xcbf29ce484222325ull, bytes;
@@ -67,6 +66,6 @@ int main(void) {
     const int pass = RACETEST_TICKS == 3000 && rc == 0 && hash == RACETEST_EXPECTED;
     printf("\nhash %016llx\nexpected %016llx\n\n%.2f ms a tick, %lu FPU emulations\n\n%s\n",
            (unsigned long long)hash, (unsigned long long)RACETEST_EXPECTED, us / 1000.0 / RACETEST_TICKS,
-           (unsigned long)f.emulated, pass ? "PASS: bit-exact with the arcade" : "FAIL: the race differs");
+           (unsigned long)f.emulated, pass ? "PASS: as expected" : "FAIL: the race differs");
     for (;;) console_render();
 }

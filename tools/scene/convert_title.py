@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """The title screen, for the N64.
 
-    convert_title.py TITLE_DIR PROGRAM_BIN OUT.t2d
+    convert_title.py TITLE_DIR MAIN_DATA_BIN OUT.t2d
 
 TITLE_DIR: `m2segment ROM 3120 --export-native-2d DIR` (upstream): the
 screen's 2D layers (layer_N_alpha/opaque.tga, 512x512) and its rectangles.
-PROGRAM_BIN: the daytona93 program image (2 MiB), whose table at 0x3ad8c is
+MAIN_DATA_BIN: the daytonas main data image (32 MiB), whose table at 0x810e0c is
 the logo's slide-in (upstream's tools/prepare_scene.py, title_motion).
 
 As upstream's title (code/render/ui/title_render.c, include/title.h), three
@@ -41,10 +41,10 @@ PARTS = [(0, 2, 1, 0, 0, 496, 384),
 
 def title_motion(program):
     """upstream's tools/prepare_scene.py title_motion: the integrated curve."""
-    if len(program) != 2 * 1024 * 1024:
-        sys.exit("expected the daytona93 2 MiB program image")
+    if len(program) != 32 * 1024 * 1024:
+        sys.exit("expected the daytonas 32 MiB main data image")
     motion = [-512, -512] + list(range(-448, 0, 64))
-    for step in struct.unpack_from("<128h", program, 0x3ad8c):
+    for step in struct.unpack_from("<128h", program, 0x810e0c):
         if step == 100:
             if len(motion) != 44 or motion[-1] != 0:
                 sys.exit("unexpected title curve")

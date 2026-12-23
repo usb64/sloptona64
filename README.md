@@ -8,7 +8,7 @@ full 40-car race averages about 30 fps (the benchmark's scripted race,
 December 2026), 27 to 28 at night or in rain.
 
 No game data is in this repository, and none ever will be. You need your own
-MAME ROM sets (`daytona93` and `daytona`); the build converts everything from
+MAME ROM set (`daytonas`, the revision with the Saturn adverts); the build converts everything from
 them on your machine. Built ROMs hold converted game data: never share them.
 
 ## What works
@@ -38,7 +38,8 @@ them on your machine. Built ROMs hold converted game data: never share them.
   High (384x240) and Arcade (the arcade's 496x384, interlaced; an experiment,
   slow); and Superspeed: every car at twice (X1) or four times (X2) the speed
   and acceleration, with crashes that throw the cars over the grandstands, or Chaos: X2 with
-  your car flipping far more easily; and the music of the screen itself.
+  your car flipping far more easily; the music of the screen itself; and the arcade's
+  Sega Saturn adverts in the attract (off, COMING SOON or AVAILABLE NOW).
 - **Music**: press or hold any C button between the transmission screen and
   the start of the race to hear Pounding Pavement, on any course.
 - **Extras**: Z+START restarts at the options screen from anywhere; Rumble Pak;
@@ -79,7 +80,7 @@ That builds the two ROM-free test ROMs (below). The game itself,
 | --- | --- | --- |
 | `sloptona64-selftest.z64` (`make`) | no | runs upstream's gameplay checks and the FPU layer's on the N64's CPU (latest, ares: 12 of 12 pass) |
 | `sloptona64-audiotest.z64` (`make`) | no | checks the MultiPCM engine, which the game does not use, against reference renders (latest, ares: 12 of 16 within its limits) |
-| `sloptona64-racetest.z64` (`make racetest`) | yes | replays a recorded arcade race through the simulation; its hash (`8619a63dc931b76e` today) changes only when gameplay does |
+| `sloptona64-racetest.z64` (`make racetest`) | yes | replays a recorded arcade race through the simulation; its hash (`c88f6089c21ed8d8` today) changes only when gameplay does |
 | the benchmark (`make game GAMEFLAGS=-DGAME_BENCH`) | yes | measures every speed option on the same frames and shows one table |
 
 How to run them in ares and on a console: [docs/testing.md](docs/testing.md)

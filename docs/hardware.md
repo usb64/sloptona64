@@ -20,9 +20,9 @@ hashes every car's position on every tick. About two minutes. Expected, at the
 bottom of the screen:
 
 ```
-hash 8619a63dc931b76e
-expected 8619a63dc931b76e
-PASS: bit-exact with the arcade
+hash c88f6089c21ed8d8
+expected c88f6089c21ed8d8
+PASS: as expected
 ```
 
 It also shows the time a tick took (in ares 32.7 ms here, as it formats a text

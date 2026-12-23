@@ -7,7 +7,7 @@ They replace the 21 December pairs; what was not answered about it is still belo
 | ROM | Built at | What |
 |---|---|---|
 | `sloptona64-bench-usa.z64` | `b362c69` | The benchmark: boots straight into it, about eight minutes, ends on one table (22 lines) |
-| `sloptona64-usa.z64` | 23 December | The game: a settings screen at power-on (WEATHER, TIME TRIAL, RESOLUTION, SUPERSPEED, MENU MUSIC) |
+| `sloptona64-usa.z64` | 23 December | The game: a settings screen at power-on (WEATHER, TIME TRIAL, RESOLUTION, SUPERSPEED, SATURN ADS, MENU MUSIC) |
 
 ## 1. Benchmark: one photo
 - [ ] **One photo of the final table.** The race lines read `fr` (frame ms), `r` (the RDP busy, ms a frame), `w` (the CPU
@@ -16,6 +16,13 @@ They replace the 21 December pairs; what was not answered about it is still belo
       `night` (36.7 in the last photo); `speed X1` and `speed X2`, Superspeed's cost. What each line is: docs/hardware.md §4.
 
 ## 2. In the game (`sloptona64-usa.z64`)
+- [ ] **The Saturn revision (new, 23 December).** The game is now built from the Saturn advert revision's ROMs. Drive a whole
+      race on each course: does anything look, sound or drive differently from before in a way you did not expect? Meant,
+      as that revision has them: larger position digits without ST/ND/RD/TH, plain lap digits, the radar and the map a
+      little lower, a rolling start in top gear, other camera moves in the attract's drive-bys.
+- [ ] **Saturn ads (new, 23 December).** SETTINGS, `SATURN ADS`: OFF, SOON (COMING SOON) or NOW (AVAILABLE NOW). The advert
+      slides over the attract's V.R. demo, which runs about 12 seconds longer for it. Smooth, no line between its parts,
+      its sounds there, and the setting kept over a power cycle?
 - [ ] **Superspeed (new, 22 December).** SETTINGS, `SUPERSPEED X1` and `X2`: can the car still be steered at each? Are the
       crashes (hit a wall hard, or another car) wild enough, or too much? Is the race as smooth as with it off?
       Since 23 December your car flips far less at X1 and X2 (the others as before); `CHAOS` is X2 as it was. Still too often?

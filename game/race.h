@@ -46,6 +46,9 @@ int race_attract_start(const char *root, unsigned course);
 /* The drive table, kept from boot (loaded first: a block loaded later and never freed broke up the heap). */
 int race_load_drive(const char *root);
 int race_attract_tick(void);
+/* The V.R. demo running, longer by `ticks` (the adverts, game/advert.h); its ticks so far past the arcade's length. */
+void race_attract_extend(unsigned ticks);
+unsigned race_attract_overtime(void);
 unsigned race_attract_phase(int *last);
 uint32_t race_attract_counter(void);
 /* One gameplay tick: 1, 2 at the finish handoff, 0 if the simulation refused. */

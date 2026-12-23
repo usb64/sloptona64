@@ -50,7 +50,7 @@ Dreamcast port takes its music from vgmrips' logs, about 8 cents flat).
   which the arcade's program holds but never plays. Rendered from the ROM set like all the music, in the race pieces'
   format (VADPCM, 32 kHz mono; 0.48 MB for the three). Each is cut or padded to the end of a bar (10.27, 8.91 and 10.31 s
   for t41 to t43: `SETTINGS_SECONDS`) and loops whole. Matched by spectrum against the soundtrack's recordings. The row MENU MUSIC
-  turns it off. The fourth, The King of Speed (`ae102c`, t44), played here on 22 December and is unused again.
+  turns it off. The attract's Saturn adverts (`game/advert.c`) play the Let's Go Away one too, as the arcade does. The fourth, The King of Speed (`ae102c`, t44), played here on 22 December and is unused again.
 - **The pause plays a drum loop** (`sound_pause`): the mixer stands still with the race's sound in it, and the output's
   buffers are filled from `pause.raw` (112 KB, one bar) instead; the race's sound goes on from the same sample. The loop
   is one of the MultiPCM's own samples (`pcm1.bin`, bank 2, sample 103: 8-bit, 24,750 Hz), resampled as a loop by

@@ -2,7 +2,7 @@
 //
 //   engine_layers ROM_CACHE OUT.eng
 //
-// ROM_CACHE: upstream's build/rom_cache/daytona93 (sound_program.bin, pcm1.bin, pcm2.bin).
+// ROM_CACHE: upstream's build/rom_cache/daytonas (sound_program.bin, pcm1.bin, pcm2.bin).
 // The sound board plays the engine as ten looping layers (upstream tools/prepare_sfx.cpp, update_engines): six
 // keyed by the rpm controller (be17), the nearest opponent on each side (pitch by rpm, level by be34 / be35), the
 // tyre slip (be19) and the skid (be37). Each layer's sample is the note upstream's sequencer

@@ -3,7 +3,7 @@
 
     pause_loop.py ROM_CACHE OUT.raw
 
-ROM_CACHE: upstream's build/rom_cache/daytona93. The King of Speed's drums are one recording in the MultiPCM's samples:
+ROM_CACHE: upstream's build/rom_cache/daytonas. The King of Speed's drums are one recording in the MultiPCM's samples:
 pcm1.bin, bank 2, sample 103 (8-bit, 24,750 Hz, one bar). Writes it as 16-bit big-endian mono at 32 kHz, resampled as
 a loop, so that its end runs into its start. ROM-derived: keep it out of git. Needs numpy.
 """

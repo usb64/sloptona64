@@ -51,6 +51,16 @@ void attract_layer_tick(unsigned phase, uint32_t counter, int last) {
     free_play(phase == 3 || phase == 5 || phase == 7, counter);
 }
 
+void attract_layer_demo_off(void) {
+    for (unsigned t = 0; t < 2; ++t) {
+        const nm_a2d_place_t *p = &nm_a2d_demo_text[t][layer.country & 1u];
+        (void)nm_a2d_block_erase(&layer, p->block, 0x1000000u + 2u * p->column + 128u * p->row);
+    }
+    (void)nm_a2d_block_erase(&layer, nm_a2d_demo_boxes_dim, 0x1000000u + 2u * nm_a2d_demo_box_places[layer.country & 1u][0] +
+                             128u * nm_a2d_demo_box_places[layer.country & 1u][1]);
+    layer.demo = 0;
+}
+
 /* A run of characters: n atlas tiles from `slot`, rows [t0, t0 + h) of their 8, at screen column `col`, row `row`. */
 typedef struct { uint16_t slot; uint8_t n, col, row, t0, h; } run_t;
 
