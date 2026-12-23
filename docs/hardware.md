@@ -104,16 +104,17 @@ Under the table, the race stage: the scripted Beginner race from its start,
 played as the game plays it (ticks on real time, at most 4 a frame, its music,
 effects and engine, and the HUD), 2300 ticks (about 40 s). Each stage starts
 with every car instance freed (a failed race start reads `start failed`).
-`race`: `fr` the average frame, `r` the RDP's busy time a frame (0 in ares),
-`w` the CPU's waits a frame (for a framebuffer, for the RDP), `sim` the
-simulation's time per tick, `o` the objects' CPU time a frame (lighting,
-colouring, submission), `d` the ticks dropped. Then the same race with one
-thing changed, each with `fr`, `r`, `w`, `o`, `s` (the sound's time a
-frame) and `d`, against `race`: `low 256`, `mid 288` and `high 384`, the race at
-256x192 (the settings' Low), 288x216 and 384x240 (High) (row 81); `night` (its
-light, its music in the cave: docs/audio.md); `rain` (its streaks, its fog, its
-sound); `rain sheets`, the same with its fog as it was before row 87; `freecam`, the free camera turned 60 degrees (row 78);
-`speed X1` and `speed X2`, the race in Superspeed (row 90), with `sim` (ms a tick) in place of `s`.
+Every line reads `fr` the average frame, `r` the RDP's busy time a frame (0 in
+ares), `w` the CPU's idle waits a frame (for a framebuffer, for the RDP; since
+plan row 91 without the ticks run in them), `t` the simulation's time per tick
+(its sound left out), `o` the objects' CPU time a frame (lighting, colouring,
+submission), `s` the sound's a frame (the ticks' and the night echo's in it),
+`d` the ticks dropped. `race` is the game as it is; the others change one thing:
+`exact AI`, every opponent on the arcade's full steps (row 91); `night` (its
+light, its music in the cave: docs/audio.md) and `night dry`, night without the
+echo; `rain`; `freecam`, the free camera turned 60 degrees (row 78); `low 256`
+and `high 384`, 256x192 (the settings' Low) and 384x240 (High) (row 81);
+`speed X1` and `speed X2`, Superspeed (row 90).
 The stages answered on the console before are no longer run: 22 lines.
 The benchmark takes about 7 minutes. **One
 photo of the table** is all it needs.

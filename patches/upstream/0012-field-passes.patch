@@ -1,0 +1,201 @@
+diff --git a/platform/dreamcast-native/include/car_detail.h b/platform/dreamcast-native/include/car_detail.h
+index 4b54893..8eb38fd 100644
+--- a/platform/dreamcast-native/include/car_detail.h
++++ b/platform/dreamcast-native/include/car_detail.h
+@@ -13,6 +13,8 @@ static inline int nm_car_detail_step(const float view[12],const nm_scenery_cells
+        cells->draw_count>25) return 0;
+     for(unsigned i=0;i<count;++i) if(!cars[i]) return 0;
+     uint8_t requested[44]={0},ordered[44],selected[44];
++    uint32_t drawn[16]={0}; /* The drawn cells as bits: up to25 compares a car otherwise. */
++    for(unsigned c=0;c<cells->draw_count;++c) if(cells->draw[c]<512) drawn[cells->draw[c]>>5]|=UINT32_C(1)<<(cells->draw[c]&31);
+ #ifdef __DREAMCAST__
+     alignas(32) shz_mat3x4_t matrix;
+     shz_memcpy4(matrix.elem,view,12*sizeof(*view));shz_xmtrx_load_3x4(&matrix);
+@@ -21,9 +23,7 @@ static inline int nm_car_detail_step(const float view[12],const nm_scenery_cells
+         const float *p=cars[i]->boundary.ground.position;
+         uint16_t car_cell;
+         if(!nm_contact_scenery_cell(p[0],p[2],&car_cell)) return 0;
+-        unsigned visible=0;
+-        for(unsigned c=0;c<cells->draw_count;++c) visible|=cells->draw[c]==car_cell;
+-        if(!visible) continue; /* Source retains the previous depth key. */
++        if(car_cell>=512 || !(drawn[car_cell>>5]>>(car_cell&31)&1u)) continue; /* Source retains the previous depth key. */
+         float point[3];
+ #ifdef __DREAMCAST__
+         const shz_vec3_t v=shz_xmtrx_transform_point3(shz_vec3_init(p[0],p[1],p[2]));
+diff --git a/platform/dreamcast-native/include/race_field.h b/platform/dreamcast-native/include/race_field.h
+index 039a1dd..2c0e18c 100644
+--- a/platform/dreamcast-native/include/race_field.h
++++ b/platform/dreamcast-native/include/race_field.h
+@@ -125,14 +125,16 @@ static inline int nm_race_collide(nm_race_car_t *cars,unsigned count,
+         const nm_collision_damage_input_t *input,nm_race_collisions_t *state) {
+     if(!cars || !shared || !math || !road || !order || !input || !state || count<3 || count>44 || phase>=4) return 0;
+     alignas(32) nm_collision_walk_body_t bodies[44];
+-    for(unsigned i=0;i<count;++i) {
++    /* The walk stays in the window (its candidate counts are taken inside it): only those cars are staged. */
++    for(unsigned k=0;k<NM_COLLISION_WINDOW;++k) {
++        const unsigned i=order[k];
++        if(i>=count) return 0;
+         const nm_race_car_t *c=cars+i;
+         if(c->next>=count) return 0;
+         bodies[i]=(nm_collision_walk_body_t){
+             {{c->car.boundary.ground.position[0],c->car.boundary.ground.position[2]},
+                 c->car.boundary.damage.overlay_model},c->next,c->collision_candidates};
+     }
+-    for(unsigned i=0;i<14;++i) if(order[i]>=count) return 0;
+     nm_collision_walk_t walk={.centre={shared->heading_circle[0],shared->heading_circle[1]},
+         .circle_radius=shared->heading_circle[2],.budget=1000};
+     unsigned cost=0;
+@@ -219,8 +221,11 @@ static inline int nm_race_signals_step(nm_race_car_t *cars, unsigned count,
+         {event_cooldowns[0],event_cooldowns[1]},shared->event_timer};
+     nm_traffic_pass_t next=*passing;
+     next.signal=(uint16_t)cars[0].car.boundary.damage.signal;
+-    alignas(32) nm_traffic_pass_body_t bodies[44];
+-    for(unsigned i=0;i<count;++i) {
++    if(cars[0].next>=count || cars[0].previous>=count) return 0;
++    alignas(32) nm_traffic_pass_body_t bodies[44]; /* read: the player and the cars next to it */
++    const unsigned near[3]={0,cars[0].next,cars[0].previous};
++    for(unsigned k=0;k<3;++k) {
++        const unsigned i=near[k];
+         const nm_race_car_t *c=cars+i;
+         bodies[i]=(nm_traffic_pass_body_t){(uint32_t)c->car.speed_index,
+             {c->car.boundary.ground.position[0],c->car.boundary.ground.position[2]},
+@@ -273,6 +278,96 @@ static inline int nm_race_traffic_step(nm_race_car_t *cars, unsigned count,
+     *order=sorted;shared->profile_updates=updates;return 1;
+ }
+ 
++/* N64 port: nm_race_traffic_step and nm_race_collision_prepare with the same results, for nm_race_interactions_step.
++ * Those two, the signals and the collision walk each went over the whole field, a reload from RDRAM each time (the
++ * cars are 28 KiB, the VR4300's data cache 8): here one pass, then the14 cars of the window alone. */
++static inline int nm_race_field_traffic(nm_race_car_t *cars, unsigned count,
++        nm_race_order_t *order, nm_race_shared_t *shared, const nm_drive_params_t *math) {
++    if(!cars || !order || !shared || !math || count<3 || count>44) return 0;
++    nm_race_order_t sorted=*order;
++    alignas(32) nm_traffic_order_body_t bodies[44];
++    alignas(32) nm_traffic_near_body_t near[44];
++    struct { uint32_t flags; uint16_t next,previous; int16_t marker; uint8_t rank; } was[44];
++    /* One pass over the field; written back below only where something changed. With it the reset of the cars that
++     * were in the last tick's collision window (nm_collision_prepare's: relative is127 outside it). */
++    enum { NM_GEAR_KEPT=1u<<16 }; /* marker146's high half, the gear's: a neighbor's store clears it */
++    for(unsigned i=0;i<count;++i) {
++        nm_race_car_t *c=cars+i;
++        const unsigned lap=c->car.lap.lap;
++        bodies[i]=(nm_traffic_order_body_t){c->car.rank_key,(uint16_t)c->car.phase[0],
++            c->next,c->previous,(int8_t)(lap<128 ? (int)lap : (int)lap-256),c->rank};
++        const uint32_t flags=c->car.boundary.damage.flags;
++        was[i].flags=flags;was[i].next=c->next;was[i].previous=c->previous;
++        was[i].marker=c->near_marker;was[i].rank=c->rank;
++        nm_traffic_near_body_t *n=near+(i ? i-1 : count-1);
++        n->flags=i ? flags&~((1u<<26)|32u) : flags;
++        n->marker146=(uint16_t)c->near_marker|NM_GEAR_KEPT;
++        if(i && (c->relative&255u)!=127u) { c->relative=(c->relative&0xffffff00u)|127u;c->collision_side=255; }
++    }
++    if(!nm_traffic_order(bodies,count,sorted.rank,sorted.track,count,count,shared->flags,&sorted.lap)) return 0;
++    for(unsigned i=0;i<count;++i) {
++        const unsigned next=bodies[i].next,previous=bodies[i].previous;
++        if(next>=count || previous>=count) return 0;
++        near[i ? i-1 : count-1].next=(uint16_t)(next ? next-1 : count-1);
++        near[i ? i-1 : count-1].previous=(uint16_t)(previous ? previous-1 : count-1);
++    }
++    /* The positions read: the player's and its eight neighbors' each way. */
++    for(unsigned side=0;side<2;++side) for(unsigned k=0,i=0;k<=8;++k) {
++        nm_traffic_near_body_t *n=near+(i ? i-1 : count-1);
++        n->position[0]=cars[i].car.boundary.ground.position[0];
++        n->position[1]=cars[i].car.boundary.ground.position[2];
++        i=side ? bodies[i].previous : bodies[i].next;
++    }
++    uint8_t updates=shared->profile_updates;
++    if(!nm_traffic_near_neighbors(math,near,count,count-1,count-1,&updates)) return 0;
++    for(unsigned i=0;i<count;++i) {
++        nm_race_car_t *c=cars+i;
++        const nm_traffic_near_body_t *n=near+(i ? i-1 : count-1);
++        const int16_t marker=nm_yaw_angle(n->marker146);
++        if(was[i].next!=bodies[i].next || was[i].previous!=bodies[i].previous || was[i].rank!=bodies[i].rank ||
++           was[i].marker!=marker) {
++            c->next=bodies[i].next;c->previous=bodies[i].previous;c->rank=bodies[i].rank;c->near_marker=marker;
++        }
++        if(was[i].flags!=n->flags) c->car.boundary.damage.flags=n->flags;
++        if(!(n->marker146&NM_GEAR_KEPT)) c->car.gear&=UINT32_C(0xffff0000);
++    }
++    *order=sorted;shared->profile_updates=updates;return 1;
++}
++
++/* nm_race_collision_prepare, on the14-car window's own cars. Its reset of
++ *the cars outside the window is nm_race_field_traffic's, which has their lines at hand.
++ *The player is always in the window. A failure stops the scene, without rollback. */
++static inline int nm_race_field_window(nm_race_car_t *cars, unsigned count,
++        uint32_t profile_wrap, uint16_t order[NM_COLLISION_WINDOW]) {
++    if(!cars || !order || count<3 || count>44 || !profile_wrap || profile_wrap>4096) return 0;
++    unsigned at=0;
++    for(unsigned i=0;i<5;++i) { at=cars[at].previous; if(at>=count) return 0; }
++    const int threshold=(int)nm_yaw_angle((uint16_t)cars[at].car.phase[0])-3;
++    for(unsigned i=0;i<NM_COLLISION_WINDOW;++i) {
++        nm_race_car_t *c=cars+at;
++        order[i]=(uint16_t)at;
++        const float position[2]={c->car.boundary.ground.position[0],c->car.boundary.ground.position[2]};
++        if(!nm_collision_track(position,&c->collision_motion)) return 0;
++        uint32_t profile=(uint16_t)c->car.phase[0];
++        if((int32_t)profile<threshold) profile+=profile_wrap;
++        c->collision_adjusted=(uint16_t)profile;c->relative=i-5u;c->collision_side=255;
++        at=c->next; if(at>=count) return 0;
++    }
++    at=order[NM_COLLISION_WINDOW-1];
++    unsigned current=cars[at].collision_adjusted,same=0,adjacent=0;
++    for(unsigned i=0;i<NM_COLLISION_WINDOW;++i) {
++        nm_race_car_t *c=cars+at;
++        const unsigned profile=c->collision_adjusted;
++        if(profile!=current) {
++            adjacent=(int)profile==(int)current-1 ? same : 0;
++            same=0;current=profile;
++        }
++        c->collision_candidates=(uint16_t)(same+adjacent);++same;
++        at=c->previous; if(at>=count) return 0;
++    }
++    return 1;
++}
++
+ /*1210c car interactions AFTER movement. Bit28 selects the attract branch,
+  *which ignores501a80 and skips timers/passing. Normal inhibited frames skip
+  *all car interactions. The15310 call is RET in daytona93: do NOT apply the
+@@ -290,9 +385,9 @@ static inline int nm_race_interactions_step(nm_race_car_t *cars,unsigned count,
+     const int attract=(shared->flags&UINT32_C(0x10000000))!=0;
+     if(!attract && inhibit) return 1;
+     uint16_t window[NM_COLLISION_WINDOW];
+-    if(!nm_race_traffic_step(cars,count,order,shared,math) ||
++    if(!nm_race_field_traffic(cars,count,order,shared,math) ||
+        (!attract && !nm_race_signals_step(cars,count,shared,event_cooldowns,passing,math)) ||
+-       !nm_race_collision_prepare(cars,count,road->profile_count-1,window)) return 0;
++       !nm_race_field_window(cars,count,road->profile_count-1,window)) return 0;
+     const nm_collision_damage_input_t input={shared->flags,cars[0].car.control,
+         cars[0].car.lap.completed,curve};
+     return nm_race_collide(cars,count,shared,math,road,window,phase,record_flags,&input,collisions);
+@@ -561,6 +656,9 @@ static inline int nm_race_movement_step(nm_race_car_t *cars,unsigned count,
+     /* Player updates wrap at logical count; opponents also read the terminal
+      * profile. This borrowed read-only view uses physical capacity, not wrap. */
+     const nm_road_marks_t opponent_marks={marks->values,mark_capacity,marks->timer};
++#ifdef NM_FAR_OPPONENT_PERIOD
++    uint8_t coasting[44];unsigned coasters=0;
++#endif
+     for(unsigned id=1;id<(NM_RACE_SOLO ? 1u : count);++id) {
+         nm_race_car_t *car=cars+id;
+         shared->updating=(uint8_t)id;
+@@ -576,11 +674,19 @@ static inline int nm_race_movement_step(nm_race_car_t *cars,unsigned count,
+             if(result==2) rolling[id]=0;
+ #ifdef NM_FAR_OPPONENT_PERIOD
+         } else if((shared->tick+id)%nm_race_opponent_period(cars,id)) {
+-            if(!nm_race_opponent_coast(car,shared,math,speed,road,&opponent_marks)) return 0;
++            coasting[coasters++]=(uint8_t)id;
+ #endif
+         } else if(!nm_race_opponent_step_inplace(cars,count,id,shared,math,speed,contact,road,paths+car->route,
+                     &opponent_marks,rows,row_count)) return 0;
+     }
++#ifdef NM_FAR_OPPONENT_PERIOD
++    /* Together, after the full steps: in turn with them each kind's code pushed the other's out of the N64's 16 KiB
++     * instruction cache. */
++    for(unsigned i=0;i<coasters;++i) {
++        shared->updating=coasting[i];
++        if(!nm_race_opponent_coast(cars+coasting[i],shared,math,speed,road,&opponent_marks)) return 0;
++    }
++#endif
+     return 1;
+ }
+ 

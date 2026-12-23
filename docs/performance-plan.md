@@ -1,7 +1,8 @@
 # Performance, stability, z-fighting and memory: diagnosis and plan
 
 **Status (23 December 2026):** the race runs at 29 to 30 fps on the console (34.0 ms a frame, §0), from 17 on 19 December.
-The RDP and the CPU now set the pace together: the simulation's 10.4 ms a tick is the first thing to cut.
+The RDP and the CPU now set the pace together. Built since and waiting for a photo (row 91): the far opponents coasting
+again, the passes over the field cut from about seven to one, a cheaper night, the benchmark's columns put right.
 
 How to read this file: §0 the console's numbers, newest first; §6 the hand-off (where things stand, what is next, how to
 set up a machine); §7 every problem and change, a row each. §§1-5 are the original diagnosis of early December, written
@@ -37,6 +38,9 @@ References used: libdragon preview `39d0d60` (the pinned build) and tiny3d
 - **The simulation went from 7.92 to 10.38 ms a tick**, about 5 ms more a frame, and the CPU's wait from 13.6 to 7.0. The
   arcade's full AI, on by default since 22 December, is about 1.4 of the 2.5 (18 December: 8.05 against 6.63). The other
   1 ms is not measured: Superspeed's per-tick factors (row 90, in the code with the setting off too) are one suspect.
+- (Found after:) the `wait` column held the ticks run in the waits, so the CPU had less to spare than these tables say, in
+  this one and in 21 and 22 December's; and `sim` held the ticks' sound, at night part of the echo. Superspeed's factors
+  are not the 1 ms (0.2% of the simulation's instructions). Row 91.
 - **So CPU savings show again**, against 21 December's reading: Low has 5 ms less RDP work and is 1.3 ms faster, not 6.
 - **Night 36.7 to 45.2 ms**, the RDP the same: no wait left (1.6), so row 88's echo made in the waits has none to use.
   The simulation's rise explains most of it at least; whether row 88 costs anything itself is not known.
@@ -489,7 +493,7 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
   see; all are rules here too: no benchmarks or timing comparisons in ares (CLAUDE.md); small changes are batched, the
   user told when to run a benchmark and test it all at once, no ROM sent for each; the near AI tier is deferred (below,
   "What to do next"); the 60 fps mode was removed on 22 December, its results and ideas kept (§0, rows 63 and 77).
-- **Latest work (newest first), 22 December:** the scenery's light by the side seen (row 89); night's echo and headlights
+- **Latest work (newest first):** 23 December: the simulation and night (row 91). 22 December: the scenery's light by the side seen (row 89); night's echo and headlights
   off the critical path (row 88); rain's fog by the RDP itself (row 87); the resolution on every screen but the settings (row 86); the cars' palettes
   kept (row 85); Expert's birds, horses and statue, the spin's smoke, the glass of Beginner's stands (row 84); the music
   of the settings and the pause, the weather in the attract (row 83); the victory lap, Pounding Pavement by a C button
@@ -534,10 +538,12 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
 
 ### What to do next, in order
 
-**The race runs at 29 to 30 fps on the console** (§0, 23 December: 34.0 ms). First the simulation's 2.5 ms a tick more
-than on 22 December (§0): the far opponents coasting again (`coast=1`), then what else it holds. After that, pixels:
-- **Waiting for the console:** row 81's sizes (`low 256`, `mid 288`, `high 384` against `race`), rows 80 to 84,
-  86 and 89 by eye; rain (`rain` against `rain sheets`) and `night` against §0's 37.2 and 36.7 ms.
+**The race runs at 29 to 30 fps on the console** (§0, 23 December: 34.0 ms). First the console's numbers for row 91
+(`race` against `exact AI`, `night` against `night dry`): what the simulation's tick (`t`) is now, and whether the echo is
+worth taking off the CPU. After that, pixels:
+- **Waiting for the console:** row 91's numbers; rows 80 to 84, 86 and 89 by eye.
+- **If the echo costs much:** the cave made at build time instead, a second quiet 8 kHz piece beside each race piece, mixed
+  by the RSP (about 6 MB of ROM for the four in mono, 12 in stereo; the ROM is 52 of 64 MB).
 - **The resolution's Low** is the speed option now: if `low 256` is well under 33 ms, say so to the user; `mid 288` in its
   place if 256x192 is too coarse on a TV.
 - Not worth more work: the cars' levels of detail, the far faces, the cars' textures (rows 61, 67), 2 x 2 chunks for the
@@ -790,6 +796,7 @@ Each finding goes in this table before any change.
 | 88 | Night 3.7 ms a frame over the clear race, 2.4 of them not the RDP's (§0, 22 December) | The cave's echo (about 1.4 ms of sound a frame), made when a refill needed it; each car's headlights three road queries a frame (row 80, since that photo) | **Done, console to measure** (`night`). The echo is made ahead while the CPU waits for the RDP (`room_reverb_idle`, from the race's wait), as far as its ring allows: the same samples (ares, a light scene: all but 25 of 3,300 blocks in the waits; a heavy one has no waits there, and it is made as before). Headlights out of the view are skipped before the road is asked; cars beyond 30 units ask every third frame. The picture is the same pixels (Beginner, tick 420) |
 | 89 | Beginner's attract: the guard rail in front of the camera nearly white, the arcade's grey (what row 22 had left as "the road lighter") | A static face's light was that of the side most camera and car positions lie on. For a one-sided face those behind it voted too, though it cannot be seen from there: 542 faces of Beginner's, 5,157 of Expert's and 3,617 of Advanced's had the wrong side's light (by 8 levels or more). And the rail is flat and two-sided: two lights, one from the road, one from this shot | **Done** (`convert_cells.py`: `seen_side`, `BOTH_SIDES_NEAR`). One-sided faces take their one side; a two-sided face the attract passes close on its other side becomes two one-sided ones (481, 85 and 53 faces). Triangles: Beginner 11,026 to 10,926, the others within 0.3%. Against the arcade's frames at four ticks: closer or the same |
 | 90 | Superspeed (the user, 22 December: "Add a new option to the settings menu - "Superspeed" with an off setting (default) a x1 and a x2 setting", X1 doubling every car's "max speed and acceleration", X2 twice that, "make crashes wilder and funnier to watch") | Running the simulation 2 or 4 times a tick would cost 8 ms a time. The physics keeps the arcade's speeds instead (grip, gears, engine sound, the opponents' decisions), and each tick moves and turns the cars 2 or 4 times as far (`nm_race_pace`, patch 0011) | **Done** (`race_set_superspeed`, settings row, EEPROM bits 5-6, `superspeed=N`). The player's way is taken in 2 or 4 stretches, each with the ground, walls, road and checkpoints, so it passes through none; that is the only added work. The pit stop and the rolling start keep the arcade's pace, the speed then built up over a second. In Chaos (23 December, the user: X1 and X2 to "substantially decrease the likelihood of flipping of just the player's car", Chaos "the current functionality of x2") the player's impacts count at the real speed, so more hits flip the car; at X1 and X2 they count at the arcade's pace (simulated, 36 races each: 105 flips to 13 at X1, 199 to 38 at X2); a flip is 2.5 (X1) or 4 (X2) times as high and turns 2 or 3 times as often, the opponents' with the attract's longer tumble; the crash camera follows the player's car up. Such times take no place in the records. The attract, the watched run and the benchmark stay at the arcade's pace. Off: the race test's hash and a frozen frame unchanged. A host simulation (90 races of random driving at 2, 3 and 4 times on the three courses, up to 12,000 ticks) never stopped; the opponents' laps are 2 and about 4 times as fast. Cost on the console: to be seen |
+| 91 | The simulation 10.38 ms a tick and night 45.2 ms a frame (§0, 23 December; the user: "Switch distant opponents back to the simpler AI and work on the rest of the slowdown") | Every car on the arcade's full AI since 22 December. And a tick went over all 40 cars about seven times after moving them (order, neighbours, passing, collision window): 28 KiB through an 8 KiB data cache each time | **Built; the console to measure.** (a) The far tier is the default again (`coast=0`: the full AI; the recorded race of watch mode keeps it, its inputs were made with it). (b) `patches/upstream/0012-field-passes.patch`: one pass over the field, writing only what changed, then the 14 cars of the collision window alone; the drawn cells as bits in the cars' detail step; the coasting cars stepped together after the full steps, so the two do not push each other's code out of the instruction cache. Results unchanged (race-test hash; a host replay to its end). A host model of the VR4300's caches (cachegrind, x86 code: a guide only) puts the simulation's step about a third under the last build's, the tier most of it, (b) an eighth. (c) Night: a face's colour from a table instead of three multiplies (`tint`). The echo is not touched: its loops are tight already; `night dry` measures it. (d) The benchmark: `sim` without the ticks' sound (now in `s`), `w` without the ticks and the echo made in the waits, `t` (sim ms a tick) on every line |
 
 ### Execution order
 

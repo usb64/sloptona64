@@ -186,6 +186,11 @@ static const uint8_t SKY_WINDOW[4][3] = { { 0 }, { 30, 40, 84 }, { 204, 208, 214
 static inline void night_rgb(uint8_t *c, const uint8_t k[3]) {
     for (int i = 0; i < 3; ++i) c[i] = (uint8_t)(c[i] * k[i] >> 8);
 }
+static uint32_t tint[256];   /* a grey face's colour (alpha 0) at each level: at night three multiplies a face otherwise */
+static void tint_set(void) {
+    for (unsigned g = 0; g < 256; ++g)
+        tint[g] = night ? (g * NIGHT[0] >> 8) << 24 | (g * NIGHT[1] >> 8) << 16 | (g * NIGHT[2] >> 8) << 8 : g << 24 | g << 16 | g << 8;
+}
 static inline void snow_rgb(uint8_t *c) {
     const int r = c[0], g = c[1], b = c[2];
     int k = ((r > g ? r : g) - b) * 3;   /* warm or green over blue: ground, grass, trees, earth */
@@ -234,9 +239,7 @@ static void palette(const mat_rec_t *m, unsigned luma, uint16_t out[16]) {
 static uint32_t solid_rgba(const mat_rec_t *m, unsigned luma) {
     const uint8_t *ramps = m->ramps;
     const unsigned l = luma >> 2;
-    uint8_t c[3] = { ramps[l], ramps[64 + l], ramps[128 + l] };
-    if (night) night_rgb(c, NIGHT);
-    return (uint32_t)c[0] << 24 | (uint32_t)c[1] << 16 | (uint32_t)c[2] << 8 | 0xff;
+    return (tint[ramps[l]] & 0xff000000u) | (tint[ramps[64 + l]] & 0xff0000u) | (tint[ramps[128 + l]] & 0xff00u) | 0xff;
 }
 
 /* ---- The picture's size ---------------------------------------------------- */
@@ -1876,9 +1879,7 @@ static void prepare_objects(const render_object_t *objects, unsigned count, cons
                 const unsigned scale = (255u << 16) / top;
                 for (unsigned fi = f0; fi < f0 + b.nface; ++fi) {
                     const uint32_t g = (act.lumas[fi] * scale) >> 16;
-                    colour_face(verts, &faces[fi], night && !sky ? (g * NIGHT[0] >> 8) << 24 | (g * NIGHT[1] >> 8) << 16 |
-                                                           (g * NIGHT[2] >> 8) << 8 | alpha
-                                                         : g << 24 | g << 16 | g << 8 | alpha);
+                    colour_face(verts, &faces[fi], !sky ? tint[g] | alpha : g << 24 | g << 16 | g << 8 | alpha);
                 }
             } else {
                 for (unsigned fi = f0; fi < f0 + b.nface; ++fi)
@@ -2277,6 +2278,7 @@ void render_room(unsigned width, unsigned height) {
 }
 
 void render_init(const char *actors) {
+    tint_set();
     /* The arcade's scenery, cars and sky together need more than 4 MiB. */
     assertf(is_memory_expanded(), "This ROM needs the Expansion Pak (8 MiB of RAM).");
     if (!room_width) render_room(320, 240);
@@ -2483,6 +2485,7 @@ void render_set_weather(int w) {
     rspq_wait();
     weather = w;
     night = w == RENDER_NIGHT;
+    tint_set();
     if (act.file) instances_evict(0, 1);   /* the objects coloured again, at the new light */
 }
 

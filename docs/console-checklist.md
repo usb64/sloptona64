@@ -45,7 +45,8 @@ They replace the 21 December pairs; what was not answered about it is still belo
       Pause a race: the drum loop, then the race's music goes on where it was. Any click or gap, in Arcade resolution too?
 - [ ] **Weather in the attract (new, 22 December).** Choose night, snow or rain: the attract's drive-bys and demo races show it
       (rain with its sound).
-- [ ] **Opponents (22 December).** Every car now runs the arcade's full AI all the time. Is a busy race on Expert as fast?
+- [ ] **Opponents (23 December).** The distant cars are back on the simpler AI; the ones near you keep the arcade's. Is a race
+      faster than with the last ROM, on Expert too, and does the field still race like the arcade's?
 - [ ] **Night's headlights (fixed, 22 December).** They should stay on the road in front of each car in the free camera, from
       every side, and on slopes and bridges.
 - [ ] **Front windshield (new, 22 December).** No bars on your car's front window any more (the free camera turned round
