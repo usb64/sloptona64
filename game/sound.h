@@ -6,8 +6,8 @@
 void sound_init(void);
 /* One command as the game sends it to the sound board. */
 void sound_command(uint32_t command);
-/* Music off (stopped; later music commands ignored) or on again (from the next music command): for
- * measuring what decoding it costs (the report's toggles). */
+/* Music off (stopped; later music commands ignored, the pause silent) or on again (from the next music command): the
+ * settings' MUSIC row, and the report's toggle. */
 void sound_music_enable(int on);
 /* Keep the mixer fed; call at least once a frame. */
 void sound_update(void);
@@ -15,7 +15,7 @@ void sound_update(void);
 void sound_top_up(void);
 /* A little of the sound's CPU work ahead of its time (night's echo), for the renderer's waits. */
 void sound_idle(void);
-/* How many times a refill found every audio buffer played (the output ran dry: a click), since boot; the longest
+/* How many times a refill found the output silent, every buffer played (a click), since boot; the longest
  * time between two refills, in ms, since it was last cleared (the report reads and clears it). */
 extern unsigned sound_underruns, sound_gap_ms;
 /* The engine's layers silent until the next race sends its controllers (a race's end). */
@@ -31,6 +31,10 @@ void sound_music_ulc(int on);
 void sound_music_echo(int on);
 /* The pause: every sound held where it is, a drum loop in their place (from sound_top_up), until sound_pause(0). */
 void sound_pause(int on);
+/* The piece just started held silent, its buffers allocated, until sound_music_release starts it from its first sample
+ * (the attract: allocated before the course, heard from its first picture). */
+void sound_music_hold(void);
+void sound_music_release(void);
 /* The settings screen's music: four "hidden" short versions the arcade's program holds but never plays: this command The
  * King of Speed (t44), then Pounding Pavement (t42), Let's Go Away (t41) and Sky High (t43). */
 #define SOUND_MUSIC_SETTINGS UINT32_C(0xae102c)

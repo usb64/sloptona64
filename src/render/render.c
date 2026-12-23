@@ -15,8 +15,8 @@
 #include <libdragon.h>
 #include "render.h"
 #include <t3d/t3d.h>
-#ifndef T3D_RDP_SEND_MAX
-#error "extern/tiny3d lacks patches/tiny3d/0001-rdp-send.patch (docs/building.md)"
+#ifndef T3D_SMALL_TRIANGLES
+#error "extern/tiny3d lacks the patches in patches/tiny3d (docs/building.md)"
 #endif
 #include <string.h>
 #include <math.h>
@@ -391,6 +391,11 @@ static void sky_run(const surface_t *pages, unsigned page_w, int period, int u, 
 #ifndef MOON_V
 #define MOON_V 0.18f    /* its height, as a part of the sky rows from their top */
 #endif
+static color_t flat_sky(void) {   /* the sky of one colour behind the fog (opt.fog_to): the weather's horizon */
+    static const uint8_t CLEAR[3] = { 0x8c, 0xb4, 0xdc };
+    const uint8_t *c = weather ? SKY_HORIZON[weather] : CLEAR;
+    return RGBA32(c[0], c[1], c[2], 255);
+}
 static color_t sky_gradient(float t) {   /* t: 0 the top, 1 the horizon */
     if (t < 0) t = 0;
     if (t > 1) t = 1;
@@ -625,7 +630,8 @@ enum { SURFACE_DECAL = 1, SURFACE_GLASS = 2 };
 /* Rain's fog (plan row 87): tiny3d writes each vertex's fog over its alpha (its share of the surface's own colour) and
  * the blender mixes in the fog's colour by it: one cycle and no reading of the frame buffer, so no slower than without.
  * Glass blends by its vertices' alpha instead: no fog on it. (opt.rdpq_loads, a comparison, has none.) */
-static int fogged(unsigned surface) { return weather == RENDER_RAIN && !opt.rdpq_loads && !(surface & SURFACE_GLASS); }
+static int foggy(void) { return weather == RENDER_RAIN || opt.fog_to > 0; }   /* rain, or the potato picture's (opt.fog_to) */
+static int fogged(unsigned surface) { return foggy() && !opt.rdpq_loads && !(surface & SURFACE_GLASS); }
 #define COMBINER_SETS RDPQ_COMBINER1((TEX0, 0, SHADE, 0), (0, 0, 0, TEX0))   /* alpha: the texture's */
 static void setup_mode(setup_t *s, int mode, unsigned surface) {
     const int fog = fogged(surface);   /* alpha then the texture's alone: the vertices' is the fog */
@@ -1955,6 +1961,11 @@ static void pool_corner(T3DVertPacked *v, unsigned i, float x, float z, uint32_t
     *(i & 1 ? &v[i / 2].rgbaB : &v[i / 2].rgbaA) = rgba;
 }
 
+/* No shape here has edges along the picture's rows: seen from behind or upright, the thin triangles beside such an edge
+ * overshoot their corner, a bright horizontal line (the user, 23 December). So the headlights' sides lie nearer than
+ * their middle, and the discs start POOL_TURN round. */
+#define POOL_TURN (float)(M_PI / 16)
+
 static void pools_init(void) {
     if (pool_mats) return;
     pool_mats = malloc_uncached(POOL_RING * POOL_MAX * sizeof(T3DMat4FP));
@@ -1970,21 +1981,21 @@ static void pools_init(void) {
     T3DVertPacked *h = pool_verts[0];
     static const struct { float x, z; uint8_t a; } corner[POOL_VERTS] = {
         { -1.5f, 1.8f, 0 }, { -0.6f, 1.8f, 0x90 }, { 0.6f, 1.8f, 0x90 }, { 1.5f, 1.8f, 0 },
-        { -3.6f, RENDER_POOL_BEND, 0 }, { 0, RENDER_POOL_BEND, 0xa8 }, { 3.6f, RENDER_POOL_BEND, 0 },
-        { -5.5f, RENDER_POOL_END, 0 }, { 0, RENDER_POOL_END, 0x30 }, { 5.5f, RENDER_POOL_END, 0 } };
+        { -3.6f, 0.7f * RENDER_POOL_BEND, 0 }, { 0, RENDER_POOL_BEND, 0xa8 }, { 3.6f, 0.7f * RENDER_POOL_BEND, 0 },
+        { -5.5f, 0.8f * RENDER_POOL_END, 0 }, { 0, RENDER_POOL_END, 0x30 }, { 5.5f, 0.8f * RENDER_POOL_END, 0 } };
     for (unsigned i = 0; i < POOL_VERTS; ++i) pool_corner(h, i, corner[i].x, corner[i].z, hl | corner[i].a);
     /* A lamp (Beginner's floodlights): warm white, a centre and 8 corners at radius 7. */
     const uint32_t lp = 0xfff0d000;
     T3DVertPacked *l = pool_verts[1];
     pool_corner(l, 0, 0.0f, 0.0f, lp | 0x90);
     for (unsigned i = 0; i < 8; ++i)
-        pool_corner(l, 1 + i, 7.0f * cosf(i * (float)M_PI / 4), 7.0f * sinf(i * (float)M_PI / 4), lp);
+        pool_corner(l, 1 + i, 7.0f * cosf(i * (float)M_PI / 4 + POOL_TURN), 7.0f * sinf(i * (float)M_PI / 4 + POOL_TURN), lp);
     pool_corner(l, 9, 0.0f, 0.0f, lp | 0x90);
     /* A glow: warm white, full at the centre, nothing at radius 1 (its matrix scales it). */
     const uint32_t gl = 0xfff2d400;
     T3DVertPacked *g = pool_verts[RENDER_POOL_GLOW];
     pool_corner(g, 0, 0.0f, 0.0f, gl | 0xff);
-    for (unsigned i = 0; i < 8; ++i) pool_corner(g, 1 + i, cosf(i * (float)M_PI / 4), sinf(i * (float)M_PI / 4), gl);
+    for (unsigned i = 0; i < 8; ++i) pool_corner(g, 1 + i, cosf(i * (float)M_PI / 4 + POOL_TURN), sinf(i * (float)M_PI / 4 + POOL_TURN), gl);
     pool_corner(g, 9, 0.0f, 0.0f, gl | 0xff);
     for (unsigned k = 0; k < POOL_KINDS; ++k) {
         rspq_block_begin();
@@ -2006,6 +2017,7 @@ static void submit_pools(const render_frame_t *f, const float m[12], const float
     rdpq_mode_combiner(RDPQ_COMBINER_SHADE);
     rdpq_mode_blender(RDPQ_BLENDER_MULTIPLY);
     rdpq_mode_zbuf(false, false);   /* the ground's own depth hid most of a flat pool (banking, the road's rise) */
+    rdpq_mode_dithering(DITHER_NOISE_NONE);   /* the ground's own pattern a second time made rows of it (worst interlaced) */
     rdpq_mode_alphacompare(0);
     rdpq_mode_end();
     t3d_state_set_drawflags(T3D_FLAG_SHADED);
@@ -2020,6 +2032,19 @@ static void submit_pools(const render_frame_t *f, const float m[12], const float
             const float near = kind == RENDER_POOL_HEADLIGHTS ? POOL_NEARER : 1.0f;
             float M[12];
             for (int i = 0; i < 12; ++i) M[i] = f->pools[k].matrix[i] * near;
+            /* Far off, headlights are a strip a row or two high, on and off as it moves (between an interlaced picture's
+             * fields too): faded out from 6 rows of a field to 2, then not drawn. */
+            float fade = 1.0f;
+            if (kind == RENDER_POOL_HEADLIGHTS) {
+                const float *P = f->pools[k].matrix;
+                const float za = P[11] + 1.8f * P[8], zb = P[11] + RENDER_POOL_END * P[8] + f->pools[k].end * P[5];
+                if (za > 1.0f && zb > 1.0f) {
+                    const float rows = fabsf((P[10] + 1.8f * P[7]) / za - (P[10] + RENDER_POOL_END * P[7] + f->pools[k].end * P[4]) / zb) *
+                                       f->focus * (320.0f / 496.0f) * (ky > 1 ? ky / 2 : ky);
+                    fade = fminf((rows - 2.0f) / 4.0f, 1.0f);
+                    if (fade <= 0.0f) continue;
+                }
+            }
             object_matrix(&mats[k], M, m, eye, 1.0f / POOL_UNIT);
             t3d_matrix_push(&mats[k]);
             if (kind == RENDER_POOL_HEADLIGHTS) {
@@ -2028,8 +2053,14 @@ static void submit_pools(const render_frame_t *f, const float m[12], const float
                 memcpy(bent, pool_verts[0], sizeof bent);
                 for (unsigned i = 0; i < POOL_VERTS; ++i) {
                     int16_t *c = i & 1 ? bent[i / 2].posB : bent[i / 2].posA;
-                    const float row = i < 4 ? p->bend * (1.8f / RENDER_POOL_BEND) : i < 7 ? p->bend : p->end;
+                    const float z = c[2] * (1.0f / POOL_UNIT);
+                    const float row = z <= RENDER_POOL_BEND ? p->bend * (z / RENDER_POOL_BEND) : p->bend + (p->end - p->bend) *
+                                      ((z - RENDER_POOL_BEND) / (RENDER_POOL_END - RENDER_POOL_BEND));
                     c[1] = (int16_t)(row * POOL_UNIT + p->bank * c[0]);
+                    if (fade < 1.0f) {
+                        uint32_t *rgba = i & 1 ? &bent[i / 2].rgbaB : &bent[i / 2].rgbaA;
+                        *rgba = (*rgba & ~0xffu) | (uint32_t)((*rgba & 0xff) * fade);
+                    }
                 }
                 T3DVertPacked *to = pool_bent + (slot * POOL_MAX + k) * (POOL_VERTS / 2);
                 memcpy(to, bent, sizeof bent);
@@ -2061,12 +2092,12 @@ static void submit_lamps(const render_frame_t *f, const float m[12], const float
         float at[3];   /* between the lamps */
         for (int a = 0; a < 3; ++a) at[a] = M[9 + a] + 0.42f * M[3 + a] + 2.5f * M[6 + a];
         if (at[2] < 1.0f || at[0] * M[6] + at[1] * M[7] + at[2] * M[8] >= 0.0f) continue;
-        const float r = fmaxf(0.2f, at[2] * 0.006f);   /* two pixels at least, however far */
+        const float r = fmaxf(0.2f, at[2] * (ky > 1 ? 0.0095f : 0.006f));   /* two rows (of a field) at least, however far */
         for (int side = 0; side < 2; ++side) {
             float c[3];
             for (int a = 0; a < 3; ++a) c[a] = (at[a] + (side ? 0.57f : -0.57f) * M[a]) * 0.94f;   /* before the bumper */
             for (unsigned i = 0; i < 7; ++i) {
-                static const float x[7] = { 0, 1, 0.5f, -0.5f, -1, -0.5f, 0.5f }, y[7] = { 0, 0, 0.87f, 0.87f, 0, -0.87f, -0.87f };
+                static const float y[7] = { 0, 1, 0.5f, -0.5f, -1, -0.5f, 0.5f }, x[7] = { 0, 0, 0.87f, 0.87f, 0, -0.87f, -0.87f };   /* POOL_TURN's reason */
                 const unsigned at_ = LAMP_CORNERS * n + 7 * side + i;
                 int16_t *p = at_ & 1 ? v[at_ / 2].posB : v[at_ / 2].posA;
                 p[0] = (int16_t)((c[0] + r * x[i]) * POOL_UNIT); p[1] = (int16_t)((c[1] + r * y[i]) * POOL_UNIT);
@@ -2752,12 +2783,13 @@ void render_begin(const render_frame_t *f) {
     t3d_viewport_set_w_normalize(&viewport, opt_near, opt_far);   /* as the projection: the toggles change both */
     viewport.guardBandScale = opt.guard_band ? opt.guard_band : 2;
     t3d_viewport_attach(&viewport);
-    if (opt.half_screen) rdpq_set_scissor(0, 0, to_x(160), to_y(240));
-    if (weather == RENDER_RAIN) {   /* none outside the courses: the range 0, every vertex its own colour */
-        const uint8_t *c = SKY_HORIZON[RENDER_RAIN];
+    if (opt.half_screen == 2) rdpq_set_scissor(0, 0, 1, 1);
+    else if (opt.half_screen) rdpq_set_scissor(0, 0, to_x(160), to_y(240));
+    if (foggy()) {   /* none outside the courses: the range 0, every vertex its own colour */
         const int on = f->cells && f->fit == 0 && !opt.rain_fog;
-        rdpq_set_fog_color(RGBA32(c[0], c[1], c[2], 255));
-        t3d_fog_set_range(on ? -RENDER_FOG_NEAR : 0, on ? -RENDER_FOG_FAR : 0);   /* tiny3d looks along -z, this view along z */
+        rdpq_set_fog_color(opt.fog_to > 0 ? flat_sky() : RGBA32(SKY_HORIZON[RENDER_RAIN][0], SKY_HORIZON[RENDER_RAIN][1], SKY_HORIZON[RENDER_RAIN][2], 255));
+        t3d_fog_set_range(!on ? 0 : opt.fog_to > 0 ? -opt.fog_from : -RENDER_FOG_NEAR,
+                          !on ? 0 : opt.fog_to > 0 ? -opt.fog_to : -RENDER_FOG_FAR);   /* tiny3d looks along -z, this view along z */
         t3d_fog_set_enabled(true);
     }
     /* Pass timing: the slot's last frame is finished (render_begin waited for it below, a frame ago). */
@@ -2786,7 +2818,7 @@ void render_begin(const render_frame_t *f) {
         rdpq_mode_pop();
     } else if (opt.no_sky) {
         rdpq_mode_push();
-        rdpq_set_mode_fill(RGBA32(0, 0, 0, 255));
+        rdpq_set_mode_fill(opt.fog_to > 0 ? flat_sky() : RGBA32(0, 0, 0, 255));
         fill_rect(0, 0, 320, 240);
         rdpq_mode_pop();
     } else draw_sky(f->sky_heading5, f->sky_scroll);
@@ -2800,11 +2832,17 @@ void render_begin(const render_frame_t *f) {
     static uint8_t ambient[4] = { 0xff, 0xff, 0xff, 0xff };
     t3d_light_set_ambient(ambient);
     t3d_light_set_count(0);
+    /* Half the scenery's triangles cover four pixels or fewer, a third at most one: 0.1% of the picture, but each takes the
+     * RSP's whole setup and the RDP's. tiny3d (our patch) drops those under a pixel by the area it works out first. A
+     * car far away is all such triangles: the objects lose only those of less than a quarter of a pixel. */
+    const unsigned small_scenery = opt.small_tri ? opt.small_tri - 1u : 5, small_objects = small_scenery < 3 ? small_scenery : 3;
+    t3d_state_set_small_triangles(small_objects);
     const int objects = !opt.no_objects && !opt.no_submit;
     if (objects && !f->pool_count && !opt.objects_last) submit_objects(frame_count, 1);   /* not at night: its light pools are
                                                                 * laid over the ground without a depth test */
     /* The scenery's chunk blocks run directly (one command each), nearest first: the z-buffer then rejects
      * the hidden pixels of what is behind before they are textured and written. */
+    t3d_state_set_small_triangles(small_scenery);
     for (unsigned i = 0; i < ordered; ++i) {
         const unsigned k = chunk_order[i].chunk;
         t3d_matrix_push(&chunk_mats[slot * nchunk + k]);
@@ -2815,6 +2853,7 @@ void render_begin(const render_frame_t *f) {
 #endif
         t3d_matrix_pop(1);
     }
+    t3d_state_set_small_triangles(small_objects);
     PASS_MARK(2);
     queue_submit(slot, 1);   /* the RSP starts on it while the rest is written */
     SEGMENT(1);
@@ -2827,9 +2866,9 @@ void render_begin(const render_frame_t *f) {
         counts.objects = f->object_count;
         if (f->pool_count) submit_lamps(f, m, eye, frame_count % POOL_RING);
     }
-    if (weather == RENDER_RAIN) t3d_fog_set_enabled(false);
+    if (foggy()) t3d_fog_set_enabled(false);
     if (weather == RENDER_RAIN && opt.rain_fog == 1 && f->cells && f->fit == 0 && !opt.no_scenery) submit_fog(m, eye, frame_count);
-    if ((weather == RENDER_SNOW || weather == RENDER_RAIN) && f->cells && f->fit == 0) draw_precipitation(f, m, eye);
+    if ((weather == RENDER_SNOW || weather == RENDER_RAIN) && f->cells && f->fit == 0 && !opt.no_fall) draw_precipitation(f, m, eye);
     PASS_MARK(3);
     SEGMENT(2);
     counts.cpu_ticks[2] += prepared;
@@ -2903,7 +2942,7 @@ void render_set_options(const render_options_t *o) {
     const int rerecord = o->no_zbuf != opt.no_zbuf || o->point_filter != opt.point_filter ||
                          o->no_textures != opt.no_textures || o->one_texture != opt.one_texture || o->cull != opt.cull ||
                          o->cull_scenery != opt.cull_scenery || o->tri_list != opt.tri_list ||
-                         o->rdpq_loads != opt.rdpq_loads;
+                         o->rdpq_loads != opt.rdpq_loads || (o->fog_to > 0) != (opt.fog_to > 0);
     if (o->one_texture != opt.one_texture) one_loaded = 0;
     opt = *o;
     opt_near = o->near > 0 ? o->near : RENDER_NEAR;

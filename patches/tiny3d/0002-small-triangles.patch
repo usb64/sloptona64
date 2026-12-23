@@ -1,0 +1,186 @@
+diff --git a/src/t3d/rsp/rsp_tiny3d.S b/src/t3d/rsp/rsp_tiny3d.S
+index 10666e5..57a0097 100644
+--- a/src/t3d/rsp/rsp_tiny3d.S
++++ b/src/t3d/rsp/rsp_tiny3d.S
+@@ -174,7 +174,7 @@
+     FACE_CULLING: .byte 0
+     FOG_STORE_OFFSET: .byte 72
+     ACTIVE_LIGHT_SIZE: .byte 0
+-    _UNUSED_: .byte 0
++    SMALL_TRI_SHIFT: .byte 0
+     .align 1
+     VERTEX_FX_FUNC: .half 0
+     .align 1
+@@ -449,88 +449,9 @@ VertexFX_Outline:
+   j RSPQ_Loop                                        ## L:609  |      9 | if(prt3d == ptr3dEnd)goto RSPQ_Loop;
+   nop                                                ## L:609  |    *11 | if(prt3d == ptr3dEnd)goto RSPQ_Loop;
+ pointLight:
+-  ## hot-path cycles: 89
+-  bne $t9, $zero, LABEL_pointLight_000A              ## L:719  |      ^ | if(!mvMatrixLoaded) {
+-  lhu $t7, 14($s3)                                   ## L:718  |      2 | lightSize:u16 = load(ptrLight, 14);
+-  ori $at, $zero, %lo(MATRIX_MV)                     ## L:273  |      3 | mat0 = load(MATRIX_MV, 0x00).xyzwxyzw;
+-  ldv $v27, 0, 0, $at                                ## L:273  |      4 | mat0 = load(MATRIX_MV, 0x00).xyzwxyzw;
+-  ldv $v27, 8, 0, $at                                ## L:273  |      5 | mat0 = load(MATRIX_MV, 0x00).xyzwxyzw;
+-  ldv $v28, 0, 8, $at                                ## L:273  |      6 | mat0 = load(MATRIX_MV, 0x00).xyzwxyzw;
+-  ldv $v28, 8, 8, $at                                ## L:273  |      7 | mat0 = load(MATRIX_MV, 0x00).xyzwxyzw;
+-  ldv $v25, 0, 16, $at                               ## L:274  |      8 | mat1 = load(MATRIX_MV, 0x10).xyzwxyzw;
+-  ldv $v25, 8, 16, $at                               ## L:274  |      9 | mat1 = load(MATRIX_MV, 0x10).xyzwxyzw;
+-  ldv $v26, 0, 24, $at                               ## L:274  |     10 | mat1 = load(MATRIX_MV, 0x10).xyzwxyzw;
+-  ldv $v26, 8, 24, $at                               ## L:274  |     11 | mat1 = load(MATRIX_MV, 0x10).xyzwxyzw;
+-  ldv $v23, 8, 32, $at                               ## L:275  |     12 | mat2 = load(MATRIX_MV, 0x20).xyzwxyzw;
+-  ldv $v24, 8, 40, $at                               ## L:275  |     13 | mat2 = load(MATRIX_MV, 0x20).xyzwxyzw;
+-  ldv $v21, 8, 48, $at                               ## L:276  |     14 | mat3 = load(MATRIX_MV, 0x30).xyzwxyzw;
+-  ldv $v22, 8, 56, $at                               ## L:276  |     15 | mat3 = load(MATRIX_MV, 0x30).xyzwxyzw;
+-  vmudn $v28, $v28, $v08.h0                          ## L:222  |      ^ | out = mat0  * vec.xxxxXXXX;
+-  ldv $v24, 0, 40, $at                               ## L:275  |     16 | mat2 = load(MATRIX_MV, 0x20).xyzwxyzw;
+-  vmadh $v27, $v27, $v08.h0                          ## L:222  |      ^ | out = mat0  * vec.xxxxXXXX;
+-  ldv $v23, 0, 32, $at                               ## L:275  |     17 | mat2 = load(MATRIX_MV, 0x20).xyzwxyzw;
+-  vmadn $v28, $v26, $v08.h1                          ## L:223  |      ^ | out = mat1 +* vec.yyyyYYYY;
+-  ldv $v22, 0, 56, $at                               ## L:276  |     18 | mat3 = load(MATRIX_MV, 0x30).xyzwxyzw;
+-  ldv $v21, 0, 48, $at                               ## L:276  |     19 | mat3 = load(MATRIX_MV, 0x30).xyzwxyzw;
+-  vmadh $v27, $v25, $v08.h1                          ## L:223  |      ^ | out = mat1 +* vec.yyyyYYYY;
+-  vmadn $v28, $v24, $v08.h2                          ## L:224  |     20 | out = mat2 +* vec.zzzzZZZZ;
+-  vmadh $v27, $v23, $v08.h2                          ## L:224  |     21 | out = mat2 +* vec.zzzzZZZZ;
+-  vmadn $v28, $v22, $v30.e7                          ## L:225  |     22 | out = mat3 +* 1;
+-  vmadh $v27, $v21, $v30.e7                          ## L:225  |     23 | out = mat3 +* 1;
+-  vmudl $v28, $v28, $v31.e3                          ## L:725  |   **26 | vertPos >>= 4;
+-  or $t9, $zero, $s2                                 ## L:726  |      ^ | mvMatrixLoaded = ptrLightEnd;
+-  vmadm $v27, $v27, $v31.e3                          ## L:725  |     27 | vertPos >>= 4;
+-  vmadn $v28, $v00, $v00                             ## L:725  |     28 | vertPos >>= 4;
+-  LABEL_pointLight_000A:
+-  ldv $v23, 0, 8, $s3                                ## L:733  |      ^ | ptPos:sint.xyzw = load(ptrLight, 8).xyzw;
+-  ldv $v23, 8, 8, $s3                                ## L:734  |     29 | ptPos:sint.XYZW = load(ptrLight, 8).xyzw;
+-  vmudm $v23, $v23, $v31.e5                          ## L:736  |  ***33 | ptPos = ptPos:sint >> 6;
+-  vmadn $v24, $v00, $v00                             ## L:736  |     34 | ptPos = ptPos:sint >> 6;
+-  vsubc $v24, $v24, $v28.v                           ## L:737  |  ***38 | ptPos = ptPos - vertPos;
+-  vsub $v23, $v23, $v27.v                            ## L:737  |     39 | ptPos = ptPos - vertPos;
+-  vmudl $v21, $v24, $v24.v                           ## L:740  |   **42 | lightVertDot = ptPos * ptPos;
+-  vmadm $v21, $v23, $v24.v                           ## L:740  |     43 | lightVertDot = ptPos * ptPos;
+-  vmadn $v22, $v24, $v23.v                           ## L:740  |     44 | lightVertDot = ptPos * ptPos;
+-  vmadh $v21, $v23, $v23.v                           ## L:740  |     45 | lightVertDot = ptPos * ptPos;
+-  vaddc $v26, $v22, $v22.h1                          ## L:741  |   **48 | mat1         = lightVertDot + lightVertDot.yyyyYYYY;
+-  andi $t7, $t7, 32767                               ## L:729  |      ^ | lightSize &= 0x7FFF;
+-  vadd $v25, $v21, $v21.h1                           ## L:741  |     49 | mat1         = lightVertDot + lightVertDot.yyyyYYYY;
+-  vaddc $v22, $v22, $v26.h2                          ## L:742  |   **52 | lightVertDot = lightVertDot + mat1.zzzzZZZZ;
+-  sll $t7, $t7, 16                                   ## L:730  |      ^ | lightSize <<= 16;
+-  vadd $v21, $v21, $v25.h2                           ## L:742  |     53 | lightVertDot = lightVertDot + mat1.zzzzZZZZ;
+-  mtc2 $t7, $v26.e3                                  ## L:744  |      ^ | mat1.w = lightSize;
+-  srl $at, $t7, 16                                   ## L:744  |     54 | mat1.w = lightSize;
+-  mtc2 $at, $v25.e3                                  ## L:744  |   **57 | mat1.w = lightSize;
+-  vrsqh $v21.e0, $v21.e0                             ## L:750  |      ^ | lightVertDot.x = invert_half_sqrt(lightVertDot).x;
+-  lbu $t7, 14($s3)                                   ## L:746  |     58 | lightSize:u8 = load(ptrLight, 14);
+-  vrsql $v22.e0, $v22.e0                             ## L:750  |      ^ | lightVertDot.x = invert_half_sqrt(lightVertDot).x;
+-  vrsqh $v21.e0, $v21.e4                             ## L:751  |   **61 | lightVertDot.X = invert_half_sqrt(lightVertDot).X;
+-  vrsql $v22.e4, $v22.e4                             ## L:751  |     62 | lightVertDot.X = invert_half_sqrt(lightVertDot).X;
+-  vrsqh $v21.e4, $v00.e0                             ## L:751  |     63 | lightVertDot.X = invert_half_sqrt(lightVertDot).X;
+-  vmudl $v01, $v22, $v26.e3                          ## L:752  |   **66 | lightRes = lightVertDot * mat1.w;
+-  sra $t7, $t7, 7                                    ## L:747  |      ^ | lightSize >>= 7;
+-  vmadm $v01, $v21, $v26.e3                          ## L:752  |     67 | lightRes = lightVertDot * mat1.w;
+-  vmadn $v01, $v22, $v25.e3                          ## L:752  |     68 | lightRes = lightVertDot * mat1.w;
+-  bne $t7, $zero, LABEL_pointLight_000B              ## L:754  |      ^ | if(!lightSize) {
+-  vmadh $v01, $v21, $v25.e3                          ## L:752  |     69 | lightRes = lightVertDot * mat1.w;
+-  vmudn $v22, $v22, $v31.e7                          ## L:757  |     70 | lightVertDot *= 256;
+-  vmadh $v21, $v21, $v31.e7                          ## L:757  |     71 | lightVertDot *= 256;
+-  vmulf $v01, $v01, $v01.v                           ## L:759  |    *73 | lightRes:sfract *= lightRes:sfract;
+-  vmudl $v08, $v24, $v22.h0                          ## L:761  |     74 | pos:sint = ptPos * lightVertDot.xxxxXXXX;
+-  vmadm $v08, $v23, $v22.h0                          ## L:761  |     75 | pos:sint = ptPos * lightVertDot.xxxxXXXX;
+-  vmadn $v08, $v24, $v21.h0                          ## L:761  |     76 | pos:sint = ptPos * lightVertDot.xxxxXXXX;
+-  vmadh $v08, $v23, $v21.h0                          ## L:761  |     77 | pos:sint = ptPos * lightVertDot.xxxxXXXX;
+-  vmulf $v08, $v08, $v01.h0                          ## L:762  |  ***81 | pos:sfract *= lightRes:sfract.xxxxXXXX;
+-  beq $zero, $zero, LABEL_pointLight_000C            ## L:765  |      ^ | lightRes = pos:sfract * norm:sfract;
+-  vmulf $v01, $v08, $v07.v                           ## L:765  | ****86 | lightRes = pos:sfract * norm:sfract;
+-  LABEL_pointLight_000B:
+-  vmulf $v01, $v01, $v01.v                           ## L:768  |      1 | lightRes:sfract *= lightRes:sfract;
+-  vmov $v01.e6, $v00.e0                              ## L:770  |      2 | lightRes.Y = 0; lightRes.Z = 0;
+-  vmov $v01.e2, $v00.e0                              ## L:769  |      3 | lightRes.y = 0; lightRes.z = 0;
+-  vmov $v01.e5, $v00.e0                              ## L:770  |      4 | lightRes.Y = 0; lightRes.Z = 0;
+-  vmov $v01.e1, $v00.e0                              ## L:769  |      5 | lightRes.y = 0; lightRes.z = 0;
+-  LABEL_pointLight_000C:
+-  jr $ra                                             ## L:771  | *********************************************************************************87 | }
++  ## By hand: point lights taken out (sloptona64 has no lights at all), their room for the small triangles' test
++  jr $ra
++  nop
+ loadCurrentMVPMat:
+   ori $at, $zero, %lo(MATRIX_MVP)
+   ldv $v28, 8, 8, $at
+diff --git a/src/t3d/rsp/rsp_tiny3d_clipping.S b/src/t3d/rsp/rsp_tiny3d_clipping.S
+index cd663c8..bf26287 100644
+--- a/src/t3d/rsp/rsp_tiny3d_clipping.S
++++ b/src/t3d/rsp/rsp_tiny3d_clipping.S
+@@ -172,7 +172,7 @@
+     FACE_CULLING: .byte 0
+     FOG_STORE_OFFSET: .byte 72
+     ACTIVE_LIGHT_SIZE: .byte 0
+-    _UNUSED_: .byte 0
++    SMALL_TRI_SHIFT: .byte 0
+     .align 1
+     VERTEX_FX_FUNC: .half 0
+     .align 1
+diff --git a/src/t3d/rsp/rspq_triangle_rspl.inc b/src/t3d/rsp/rspq_triangle_rspl.inc
+index 2a56d11..13890b3 100644
+--- a/src/t3d/rsp/rspq_triangle_rspl.inc
++++ b/src/t3d/rsp/rspq_triangle_rspl.inc
+@@ -127,8 +127,10 @@ RDPQ_Triangle_Send_Async:
+   ssv $v03, 2, 2, $s3                                ## L:192  |      ^ | @Barrier("tri-out") store(vall3.y, outPtr, 2); ## Barrier: 0x1
+   vmudh $v19, $v05, $v24.e1                          ## L:214  |     35 | vnzF = vm:sint * vhml:sint.y;
+   xori $s7, $s7, 176                                 ## L:205  |      ^ | buffOffset ^= 176;
+-  vmadh $v19, $v24, $v29.v                           ## L:215  |     36 | vnzF = vhml:sint +* VTEMP:sint;
++  vmadh $v18, $v24, $v29.v                           ## L:215  |     36 | vnzF = vhml:sint +* VTEMP:sint;
+   ssv $v07, 0, 4, $s3                                ## L:207  |      ^ | @Barrier("tri-out") store(vy2.x, outPtr, 4); ## Barrier: 0x1
++  lbu $t5, %lo(SMALL_TRI_SHIFT)($zero)               ## by hand, with the line above and the 5 marked below
++  mfc2 $t6, $v18.e0                                  ## by hand: NZ (32 a pixel of area), clamped to 16 bits
+   vsar $v18, COP2_ACC_HI                             ## L:216  |     37 | vnzI = get_acc_high();
+   slv $v05, 0, 8, $s3                                ## L:225  |      ^ | @Barrier("tri-oA", before) @Barrier("tri-out") store(vm.xy, outPtr, 8); ## Barrier: 0x1
+   addiu $t4, $s3, 32                                 ## L:231  |     38 | u32<$t4> color_dmem = outPtr + 0x20;
+@@ -139,11 +141,15 @@ RDPQ_Triangle_Send_Async:
+   vsub $v25, $v26, $v26.v                            ## L:238  |      ^ | vfyI:sint = vfyF - vfyF;
+   vrcph $v20.e7, $v18.e0                             ## L:259  |     41 | vslope.W = invert_half(vnz).x;
+   mfc2 $t0, $v18.e0                                  ## L:247  |      ^ | s32<$t0> nzSign = vnzI.x;
++  srav $t6, $t6, $t5                                 ## by hand: 0 or -1 for less than 1 << SMALL_TRI_SHIFT either way
+   vrcpl $v21.e7, $v19.e0                             ## L:259  |     42 | vslope.W = invert_half(vnz).x;
+   lsv $v08, 4, 30, $a1                               ## L:243  |      ^ | vwF.z = load(vtx2, 0x1E).x;
++  addiu $t6, $t6, 1                                  ## by hand
+   lsv $v08, 8, 30, $a2                               ## L:244  |     43 | vwF.X = load(vtx3, 0x1E).x;
+   vrcph $v20.e7, $v00.e0                             ## L:259  |      ^ | vslope.W = invert_half(vnz).x;
++  sltiu $t6, $t6, 2                                  ## by hand
+   vrcp $v21.e0, $v24.e1                              ## L:263  |     44 | vslope.x = invert_half(vhml).y;
++  bne $t6, $zero, JrRa                               ## by hand: too small to see
+   TAG_CullFlipA: slt $t0, $t0, $zero                                ## L:264  |      ^ | @Tag("CullFlipA") asm_op("slt", nzSign, nzSign, ZERO);
+   beq $t0, $t1, JrRa                                 ## L:265  |     45 | if(nzSign == cullFlip)goto JrRa;
+   vrcph $v20.e0, $v24.e1                             ## L:263  |     46 | vslope.x = invert_half(vhml).y;
+diff --git a/src/t3d/t3d.c b/src/t3d/t3d.c
+index ba2b46a..353c151 100644
+--- a/src/t3d/t3d.c
++++ b/src/t3d/t3d.c
+@@ -232,7 +232,12 @@ void t3d_light_set_count(int count)
+   #if RSPQ_PROFILE
+     if(count > 2)count = 2;
+   #endif
+-  t3d_dmem_set_u16((RSP_T3D_ACTIVE_LIGHT_SIZE & 0xFFF), (count * 16) << 8);
++  t3d_dmem_set_u16((RSP_T3D_ACTIVE_LIGHT_SIZE & 0xFFF), (count * 16) << 8);   // SMALL_TRI_SHIFT, the byte after it: 0
++}
++
++void t3d_state_set_small_triangles(unsigned shift)
++{
++  t3d_dmem_set_u16((RSP_T3D_ACTIVE_LIGHT_SIZE & 0xFFF), shift & 15);   // both bytes: no lights
+ }
+ 
+ void t3d_light_set_exposure(float exposure)
+diff --git a/src/t3d/t3d.h b/src/t3d/t3d.h
+index d6c8656..292f59a 100644
+--- a/src/t3d/t3d.h
++++ b/src/t3d/t3d.h
+@@ -435,6 +435,13 @@ inline static void t3d_tri_sync() {
+  * @param count their 32-bit words, an even number, at most T3D_RDP_SEND_MAX
+  */
+ void t3d_rdp_send(const uint32_t *cmds, uint32_t count);
++
++/**
++ * Triangles of less than (1 << shift) / 32 pixels are left out before their setup: 0 none, 5 a pixel, 8 eight.
++ * Sets the light count to 0, and t3d_light_set_count sets this to 0: call it after that one.
++ */
++void t3d_state_set_small_triangles(unsigned shift);
++#define T3D_SMALL_TRIANGLES
+ #define T3D_RDP_SEND_MAX (RSPQ_MAX_COMMAND_SIZE - 2)
+ 
+ /**

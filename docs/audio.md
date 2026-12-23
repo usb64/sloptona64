@@ -51,7 +51,7 @@ Dreamcast port takes its music from vgmrips' logs, about 8 cents flat).
   (`ae102f`, t43), which the arcade's program holds but never plays. Chosen at random, never the one of the time before
   (the soft reset, Z+START, remembers it; a power cycle does not). Rendered from the ROM set like all the music, in the
   race pieces' format (VADPCM, 32 kHz mono), with a one-second fade at the end (`SETTINGS_TRACKS`); then silence. The
-  row MENU MUSIC turns it off.
+  row MUSIC turns it off: NOT IN MENU there only, OFF everywhere (effects and voices stay).
 - **The transmission screen's music plays on while the course loads** (the user, 23 December): nothing stopped it, the
   output ran dry. The loads now refill the sound's buffers every few pieces (`render_idle`; the longest wait seen is
   75 ms, the buffers hold 160), until the race's own music starts.

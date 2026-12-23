@@ -5,7 +5,10 @@
 
 LOG: the output of a RENDER_RDPLOG build (src/render/render.c logs one frame
 between "RDPLOG BEGIN" and "RDPLOG END", with rdpq_debug_log, and marks the
-passes with "PASS n" messages). Per pass: triangles, the pixels they cover
+passes with "PASS n" messages). libdragon 39d0d60 logs triangles in runs, by
+their number alone: then only their count is given (its flag to list each one,
+__rdpq_debug_log_flags = 1, prints so long that the RSP's 200 ms watchdog ends
+the frame). Per pass: triangles, the pixels they cover
 inside the 320x240 screen, the scanlines they span (inside and outside it),
 the thin ones (under 2 pixels a scanline) and what they cost,
 texture and palette loads, syncs and mode changes, and a rough RDP cycle
@@ -105,6 +108,8 @@ def main():
             for c in ("1cyc", "2cyc", "copy", "fill"):
                 if c in text:
                     cycle = c
+        elif name.startswith("TRI") and "num_cmds=" in text:   # libdragon counts a run of them, without their edges
+            s["triangles"] += int(text.split("num_cmds=")[1])
         elif name.startswith("TRI"):
             px, span, on = raster(cmd)
             s["triangles"] += 1

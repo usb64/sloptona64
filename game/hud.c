@@ -64,6 +64,8 @@ int hud_load(const char *root) {
 
 extern uint8_t nm_race_solo;   /* game/race.c: the time trial */
 static void small_sprites(void);
+static nm_hud_t other;      /* spectator mode: the HUD while the picture follows another car */
+static int following;
 
 void hud_race_start(const nm_race_scene_t *race, const nm_drive_params_t *math, unsigned course, unsigned manual) {
     /* Every reduced sprite now (115 KiB in all), not the first time each shows: building one mid-race cost
@@ -76,9 +78,10 @@ void hud_race_start(const nm_race_scene_t *race, const nm_drive_params_t *math, 
     nm_hud_reset(&hud, &hud_race, &hud_cars);
     if (nm_race_solo) memset(hud.count, NM_HUD_BLANK, sizeof hud.count);   /* time trial: no "/40" field */
     hud.course = course;
+    following = 0;
 }
 
-void hud_race_tick(const nm_race_scene_t *race, uint32_t views_held) {
+void hud_race_tick(const nm_race_scene_t *race, uint32_t views_held, unsigned watched) {
     nm_hud_observe(race, &hud_race, &hud_cars);
     hud_race.held = views_held;
     nm_hud_tick(&hud, &hud_race, &hud_cars);
@@ -88,6 +91,16 @@ void hud_race_tick(const nm_race_scene_t *race, uint32_t views_held) {
     if (hud.speed_drawn)
         nm_hud_number((uint32_t)lrintf(race->cars[0].car.boundary.speed * nm_race_pace.player * 230.4f / 1.6f), hud.speed, 3);
 #endif
+    following = watched != 0;
+    if (!following) return;
+    /* Its place and speed; no lap times, nor what else is the player's own: the lap's and pit's messages, the tachometer. */
+    const nm_race_car_t *car = &race->cars[watched];
+    other = hud;
+    other.rows = other.lap_label = other.reverse = other.pit = other.needle = 0;
+    other.gear_lever = NM_HUD_BLANK; other.gear_digit = 0;
+    nm_hud_number(car->rank + 1u, other.rank, 2);
+    other.suffix = nm_hud_suffix(car->rank + 1u);
+    nm_hud_number((uint32_t)lrintf(car->car.boundary.speed * nm_race_pace.field * 230.4f / 1.6f), other.speed, 3);
 }
 
 static void hud_sincos(uint16_t angle, float *sine, float *cosine) {
@@ -125,7 +138,7 @@ static const small_t *small_sprite(unsigned sprite) {
     const uint16_t *pal = tlut + NM_HUD_SHEET_BANK(p->sheet) * 16;
     /* Averaged over the pixel; but at the low resolution (half the arcade's) the small characters' two-pixel strokes
      * then melt into their ground (the lap times): there the pixel at its middle. */
-    const float part = kx < 1 && p->width <= 24 * p->scale && p->height <= 16 * p->scale ? 0.0f : 1.0f;
+    const float part = kx < 0.6f ? 0.7f : kx < 1 && p->width <= 24 * p->scale && p->height <= 16 * p->scale ? 0.0f : 1.0f;
     for (int y = 0; y < H; ++y) {
         if (y % 8 == 0) render_idle();   /* a second or so for all the sprites, at the load: the music fed on the way */
         for (int x = 0; x < W; ++x) {
@@ -200,7 +213,7 @@ static void sprite_rects(const small_t *sm, int x, int y) {
 void hud_draw(void) {
     if (!loaded) return;
     static nm_hud_quad_t quads[NM_HUD_MAX_QUADS];
-    const unsigned count = nm_hud_place(&hud, quads, hud_sincos, 0);   /* 0: an unturned sprite by its place alone */
+    const unsigned count = nm_hud_place(following ? &other : &hud, quads, hud_sincos, 0);   /* 0: an unturned sprite by its place alone */
     rdpq_set_mode_standard();
     rdpq_mode_begin();
         rdpq_mode_alphacompare(1);

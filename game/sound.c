@@ -252,6 +252,11 @@ static void play_music(unsigned track, int loops) {
 
 void sound_music_ulc(int on) { music_ulc = on; }
 
+/* The piece just started, silent until sound_music_release starts it again from its first sample: its buffers are
+ * allocated already (the attract: its music starts with its first picture). */
+void sound_music_hold(void) { if (music) mixer_ch_stop(MUSIC_CH); }
+void sound_music_release(void) { if (music) wav64_play(music, MUSIC_CH); }
+
 /* The rain weather's loop (tools/rain_sound.py: synthesized, about 72 KB), resident: VADPCM decoded in place by the
  * RSP, nothing streamed. Loaded on first use, kept. */
 void sound_rain(int on) {
@@ -347,6 +352,7 @@ static int paused;
 static FILE *pause_file;
 void sound_pause(int on) {
     paused = on;
+    if (on && music_off) return;   /* MUSIC OFF: the pause is silent too */
     if (on) pause_file = fopen("rom:/pause.raw", "rb");
     else if (pause_file) { fclose(pause_file); pause_file = NULL; }
 }
@@ -369,8 +375,12 @@ static void pause_feed(void) {
 unsigned sound_underruns;
 unsigned sound_gap_ms;
 
-/* The output's buffers refilled: mixed ahead as far as they hold. Counts the times they had all played (a click), and
- * the longest wait between two refills (the report's `gap`: past about 160 ms, four 40 ms buffers run dry). */
+/* The output's buffers refilled: mixed ahead as far as they hold (about 160 ms in buffers of 16). Counts the times they
+ * had all played (a click), and the longest wait between two refills (the report's `gap`).
+ * libdragon's mixer_try_play stops after a buffer or two when the RSP has yet to finish the ones before: a screen that
+ * drew a frame in 45 ms got 16 ms of sound for it, over and over (the settings screen's stutter, 23 December). So
+ * while few are queued it is asked again, the RSP mixing meanwhile, for a few ms at most. */
+enum { SOUND_LOW = 5, SOUND_WAIT_US = 4000 };
 void sound_top_up(void) {
 #ifndef SOUND_OFF
     static uint64_t last;
@@ -378,14 +388,16 @@ void sound_top_up(void) {
     const uint64_t now = get_ticks();
     if (paused) { last = now; pause_feed(); return; }
     if (started) {
-        if (audio_get_queued_buffers() == 0) ++sound_underruns;
+        /* Dry: the audio interface idle. (The buffer played last still counts as queued: a queue of 0 is never seen.) */
+        if (!(*(volatile uint32_t *)0xA450000C & 1u << 30)) ++sound_underruns;
         const unsigned gap = TIMER_MICROS(now - last) / 1000;
         if (gap > sound_gap_ms) sound_gap_ms = gap;
     }
     started = 1;
     last = now;
     room_reverb_feed();
-    mixer_try_play();
+    do mixer_try_play();
+    while (audio_get_queued_buffers() < SOUND_LOW && TIMER_MICROS(get_ticks() - now) < SOUND_WAIT_US);
 #endif
 }
 

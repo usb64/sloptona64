@@ -36,9 +36,10 @@ upstream's native port based its sound work on).
 
 ## tiny3d
 
-The renderer sends its texture loads through a command that
-`patches/tiny3d/0001-rdp-send.patch` adds to tiny3d's RSP program (plan row
-71). Apply it once, then build the library:
+The renderer needs two changes to tiny3d's RSP program: a command for its
+texture loads (`patches/tiny3d/0001-rdp-send.patch`, plan row 71) and the
+triangles too small to see left out (`0002-small-triangles.patch`, row 102).
+Apply them once, then build the library:
 
 ```bash
 git -C extern/tiny3d apply "$PWD"/patches/tiny3d/*.patch
@@ -48,7 +49,7 @@ git -C extern/tiny3d apply "$PWD"/patches/tiny3d/*.patch
 make -C extern/tiny3d
 ```
 
-After pulling a change to that patch: `git -C extern/tiny3d checkout .`, then
+After pulling a change to those patches: `git -C extern/tiny3d checkout .`, then
 both again.
 
 ## Upstream's host build
@@ -261,8 +262,10 @@ initials: the name entry (upstream's `name_scene.c` and `include/name_entry.h`;
 its 3D letter ring as flat-shaded models, lit as upstream lights them; the
 art and models from `--export-native-name-models`, converted by
 `tools/scene/convert_name.py`, the layout header by upstream's
-`prepare_models.py`). The records are saved on the cartridge's 16 kbit EEPROM
-(`game/save.c`; the ROM header asks for it, flash carts provide it). Then the
+`prepare_models.py`). The records and settings are saved on the cartridge's 16 kbit EEPROM
+(`game/save.c`, each block in two copies written in turn, so that a save cut by
+the power leaves the last one whole; tested on the PC by `tools/save_test.c`; the
+ROM header asks for the EEPROM, flash carts provide it). Then the
 attract.
 
 At the finish line the arcade's GOAL flies in (upstream's finish actor,

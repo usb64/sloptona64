@@ -1,8 +1,8 @@
 # Performance, stability, z-fighting and memory: diagnosis and plan
 
-**Status (23 December 2026):** the race runs at 29 to 30 fps on the console (34.0 ms a frame, §0), from 17 on 19 December.
-The RDP and the CPU now set the pace together. Built since and waiting for a photo (row 91): the far opponents coasting
-again, the passes over the field cut from about seven to one, a cheaper night, the benchmark's columns put right.
+**Status (23 December 2026):** the race runs at 31 fps on the console (32.4 ms a frame, §0), night at 28, from 17 on 19
+December. The RDP sets the pace. Built since and waiting for a photo: the triangles too small to see left out (row 102) and
+the Potato resolution (row 103).
 
 How to read this file: §0 the console's numbers, newest first; §6 the hand-off (where things stand, what is next, how to
 set up a machine); §7 every problem and change, a row each. §§1-5 are the original diagnosis of early December, written
@@ -13,6 +13,37 @@ References used: libdragon preview `39d0d60` (the pinned build) and tiny3d
 `f2eccc3` (the submodule).
 
 ## 0. Console measurements
+
+### 23 December 2026, second photo (build `487176f`): row 91 confirmed, the RDP is the limit again
+
+| Row | frame | RDP busy | CPU |
+|---|---|---|---|
+| base | 35.5 28.0 24.2 25.9 26.5 | 32.4 25.7 21.6 23.5 24.1 | 3.5 5.0 4.3 3.7 4.3 |
+| no objs | 33.0 19.9 18.6 21.1 17.2 | 30.3 18.0 16.6 19.1 15.3 | 2.4 3.4 3.2 2.9 2.8 |
+| objs last | 35.4 28.3 27.0 25.8 27.2 | 32.4 25.7 21.7 23.4 24.6 | 3.3 5.0 4.3 3.7 4.2 |
+
+| Race stage | frame | RDP busy | wait | sim a tick | objects | sound | dropped |
+|---|---|---|---|---|---|---|---|
+| **race** | **32.4** | 30.0 | 5.1 | 6.27 | 7.0 | 3.4 | 0 |
+| exact AI | 33.6 | 30.8 | 2.6 | 8.22 | 6.4 | 3.5 | 0 |
+| night | 36.1 | 31.8 | 1.8 | 6.30 | 8.2 | 6.8 | 1 |
+| night dry | 34.3 | 31.4 | 4.2 | 6.31 | 7.8 | 3.6 | 0 |
+| rain | 34.0 | 30.9 | 4.0 | 6.31 | 8.7 | 3.6 | 1 |
+| freecam | 33.8 | 30.5 | 4.7 | 6.28 | 7.3 | 3.5 | 0 |
+| low 256 | 28.8 | 25.8 | 3.3 | 6.41 | 6.7 | 3.0 | 0 |
+| high 384 | 35.0 | 32.6 | 6.3 | 6.29 | 7.1 | 3.7 | 0 |
+| speed X1 | 34.1 | 30.1 | 4.8 | 6.88 | 6.9 | 4.0 | 5 |
+| speed X2 | 38.1 | 31.0 | 1.5 | 8.26 | 7.9 | 5.7 | 14 |
+
+- **The race is at 31 fps (32.4 ms), night at 28 (36.1, from 45.2)**: the simulation went from 10.38 to 6.27 ms a tick.
+  The far opponents' simpler AI is 1.2 ms of the race. The CPU has about 5 ms a frame to spare; the RDP sets the pace.
+- **Of the RDP's 30 ms, about 12 are pixels** (Low, Normal and High on one line) **and 18 do not depend on the
+  resolution.** The triangles' own cost is what is left: about half of the scenery's cover 4 pixels or fewer, a quarter to a
+  third 1 or none, 0.1% of the picture together (`tools/scene/rdp_cost.py` on RDP logs of three places). Row 102 drops
+  them; the benchmark's `tris all` and `one pixel` say what they and the triangles in all cost.
+- **Night's echo is 1.8 ms** (`night` less `night dry`): kept.
+- `Bgrd` +11.5 ms of RDP: the new rolling start's camera looks along the whole field (row 92), for those seconds only.
+  `Blap` +4: Beginner's trees are whole again (row 93).
 
 ### 23 December 2026 (the user's photo; benchmark build `b362c69` or `7d52deb`, the table does not say): the CPU is a limit again
 
@@ -493,7 +524,8 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
   see; all are rules here too: no benchmarks or timing comparisons in ares (CLAUDE.md); small changes are batched, the
   user told when to run a benchmark and test it all at once, no ROM sent for each; the near AI tier is deferred (below,
   "What to do next"); the 60 fps mode was removed on 22 December, its results and ideas kept (§0, rows 63 and 77).
-- **Latest work (newest first):** 23 December: the user's list of ten (rows 92 to 101: Beginner's intro camera and trees,
+- **Latest work (newest first):** 23 December, evening: the user's second list (rows 102 to 109: small triangles, Potato, safe
+  saves, all music off, night's lines, the attract's and the race's first sounds, Spectator). Before: the list of ten (rows 92 to 101: Beginner's intro camera and trees,
   engine volume, music through the load, the settings' four pieces, Superspeed's contacts, the car select's light, night
   lamps, the tunnel's light, the player's shadow); the simulation and night (row 91). 22 December: the scenery's light by the side seen (row 89); night's echo and headlights
   off the critical path (row 88); rain's fog by the RDP itself (row 87); the resolution on every screen but the settings (row 86); the cars' palettes
@@ -540,14 +572,16 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
 
 ### What to do next, in order
 
-**The race runs at 29 to 30 fps on the console** (§0, 23 December: 34.0 ms). First the console's numbers for row 91
-(`race` against `exact AI`, `night` against `night dry`): what the simulation's tick (`t`) is now, and whether the echo is
-worth taking off the CPU. After that, pixels:
-- **Waiting for the console:** row 91's numbers and the night lamps' (row 100, in `night`); rows 80 to 84, 86, 89 and 92 to 101 by eye.
-- **If the echo costs much:** the cave made at build time instead, a second quiet 8 kHz piece beside each race piece, mixed
-  by the RSP (about 6 MB of ROM for the four in mono, 12 in stereo; the ROM is 52 of 64 MB).
-- **The resolution's Low** is the speed option now: if `low 256` is well under 33 ms, say so to the user; `mid 288` in its
-  place if 256x192 is too coarse on a TV.
+**The race runs at 31 fps on the console** (§0, 23 December, second photo: 32.4 ms). First the console's numbers for row 102
+(`base` against `tris all`, `race` against `tris all`), for the triangles as a whole (`one pixel`) and for `potato`. Then:
+- **If `one pixel` is most of `base`,** the triangles' own cost is the lever. Idea, not started: tiny3d's RSP program sends a
+  quad as two RDP triangles; most of the scenery's are thin quads whose shared edge the RDP draws twice. One RDP primitive
+  can hold a whole trapezoid, so quads with two level sides (after clipping, a good part of the road, walls and rails) could
+  go as one. Hard (the RSP program is full: row 102 had to take out the point lights), and only worth it on those numbers.
+- **Waiting for the console:** rows 100 and 102 to 109; rows 80 to 84, 86, 89 and 92 to 101 by eye.
+- Night's echo costs 1.8 ms. If the user wants it back: the cave made at build time, a second quiet 8 kHz piece beside each
+  race piece, mixed by the RSP (about 6 MB of ROM for the four in mono, 12 in stereo; the ROM is 52 of 64 MB).
+- **The resolution's Low** is the speed option now: 28.8 ms, 35 fps, against 32.4; Potato (row 103) under it.
 - Not worth more work: the cars' levels of detail, the far faces, the cars' textures (rows 61, 67), 2 x 2 chunks for the
   scenery's culling. The near AI tier (row 46) saves CPU, which this race no longer waits for: say so if it is offered.
 - Still for the user to look at and listen to: docs/console-checklist.md, section 2.
@@ -809,6 +843,14 @@ Each finding goes in this table before any change.
 | 99 | Car select: the car under the cursor lit, the stray "CAR" by the manual sign gone (the user) | The highlight's ring was cut from a capture with that text over it | **Done** (`cars_objects`: the select screen's bright and dim lights; `convert_select.py`: the ring's clean half mirrored) |
 | 100 | Night: the cars' own headlights bright (the user: "whatever method is least costly") | | **Built; the console to measure.** Two glowing hexagons on each of the nearest 10 cars that face the camera (`submit_lamps`): one matrix, one mode, no texture for all of them |
 | 101 | Lighting closer to the arcade's at no cost; a shadow under the player's car only (the user) | In the open the port was already within a few percent. Missing: Advanced's tunnel, where the arcade turns its light as the car passes each lamp | **Done**. The scenery's part is worked out by the converter (`tunnel_light`, 473 faces, 10 lamps): free at run time; the cars take the race's own light direction (`render_frame_t.light`), also free. Compared with the arcade's attract, light and dark places the same. The player's shadow half see-through, the others' not drawn |
+| 102 | Triangles too small to see cost as much as large ones (§0, 23 December, second photo) | Half of the scenery's triangles cover 4 pixels or fewer | **Built; the console to measure** (`tris all`). tiny3d's RSP program drops a triangle under one pixel's area before its setup (`patches/tiny3d/0002-small-triangles.patch`, `t3d_state_set_small_triangles`; its unused point lights made room), objects at a quarter pixel (far cars vanished at one). In ares 0.07 to 0.12% of the pixels change, none that show. `small_tri=1` draws them all |
+| 103 | A "Potato" resolution like the old 60 fps mode, with the opponents (the user, 23 December) | | **Built; the console to measure** (`potato`). Races at 160x120, the other screens at 256x192. In a race: one sky colour, all fading into it from 110 to 300 units and nothing beyond, faces small or seen from behind left out, no props, moving scenery, pit crew, headlights, echo, flakes or streaks, the scenery's textures halved, the nearest 14 opponents at the lowest detail, the near AI tier (row 46). Nothing of it outside a Potato race (`potato_set`) |
+| 104 | Saves that cannot be corrupted; settings and records cleared from the menu (the user) | A save cut by the power left a mix of old and new blocks | **Done** (`game/save.c`). Each block has two copies with a number and a CRC-32, written in turn: a cut save leaves the last one whole. A bad copy is never read. Older saves are taken over. `tools/save_test.c` cuts the power at every point of 6,240 saves on the PC. Only the cartridge's save chip (EEPROM) is ever written, never its ROM or firmware. Row CLEAR SAVED DATA (pressed twice) |
+| 105 | Music off (the user) | | **Done.** The row MUSIC: ON, NOT IN MENU (the old MENU MUSIC OFF), OFF everywhere; effects and voices stay |
+| 106 | Night: horizontal lines through the lights at some resolutions (the user) | Shapes with an edge along the picture's rows overshoot at that edge, a bright line; the lights' dither fell on the ground's own; far lights a row or two high came and went between an interlaced picture's fields | **Done** (`submit_pools`: no level edges, `DITHER_NOISE_NONE`, far headlights fade out, the lamps two rows at least), checked in ares |
+| 107 | The attract's music from its first picture; the settings' music stuttering at power-on (the user) | The music started before the load; the settings screen drew faster than the sound was refilled | **Done** (`sound_music_hold`, `sound_music_release`; the sound's refill loop). `sound_underruns` now counts real gaps (it read 0 whatever happened: the tables' old `dry` meant nothing) |
+| 108 | "Rolling start" and the other courses' first sounds only once the race shows (the user) | The race's clock ran while its first picture was still loading | **Done** (the first picture is drawn and shown before the first tick) |
+| 109 | Spectator mode (the user, 23 December) | | **Done** (`game/autopilot.h`, `race_watch`, the row SPECTATOR). The computer drives your car on the opponents' eight lines at 1.04 to 1.09 times their speed, another each race, and changes line to pass; views and the free camera as usual. D-pad left and right: the car behind or ahead, with the free camera only, its place and speed on the HUD, no lap times. No record, no initials. The arcade's engine, contacts and crashes stay; the car's place across the road is set, as steering its physics by the wheel lost whole races on Expert. The clock gets ten seconds where it would run out. `tools/native/autopilot_race.c`: 17 of 18 whole races finished inside the arcade's clock, places 1 to 12 |
 
 ### Execution order
 

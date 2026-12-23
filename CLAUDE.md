@@ -20,7 +20,7 @@ same (same lines and speeds, lap times within a small margin). The renderer, sou
 
 ## Commands (with `N64_INST` set)
 
-- tiny3d needs this repository's patch: after `git submodule update`, `git -C extern/tiny3d apply
+- tiny3d needs this repository's patches: after `git submodule update`, `git -C extern/tiny3d apply
   "$PWD"/patches/tiny3d/*.patch` and `make -C extern/tiny3d` (`building.md`, "tiny3d"). `render.c` stops the build
   without it. The submodule's changes stay uncommitted.
 - `make`: the self-test and audio-test ROMs. No ROM data needed.
@@ -60,7 +60,6 @@ same (same lines and speeds, lap times within a small margin). The renderer, sou
 - 2D drawing goes through `screen2d_mode`, `screen2d_blit` and `screen2d_darken` (`game/screen2d.h`), in 320x240
   coordinates: every screen but the settings runs at the chosen resolution, which nothing else may switch.
 - Settings players see are rows of the boot settings screen
-  (`game/game_settings.c`, saved in the EEPROM's last byte: weather bits 0-1,
-  time trial bit 2, resolution bits 3-4, superspeed bits 5-6, menu music off bit 7: the byte is full;
-  engine volume in the byte before the block, `ENGINE_AT`). Modes such as the time trial change
+  (`game/game_settings.c`, saved by `game/save.c`: two copies of each block with a
+  number and a CRC, written in turn; after a change there run `tools/save_test.c`, its build line in it). Modes such as the time trial change
   nothing in the normal game: their cuts apply in their race only.

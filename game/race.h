@@ -76,6 +76,8 @@ typedef struct {
 } race_record_result_t;
 int race_record(race_record_result_t *out);
 nm_race_record_t *race_records(unsigned course);
+/* Every table back to the arcade's defaults. */
+void race_records_reset(void);
 /* The finish's GOAL letters (upstream's finish actor, phases 23/24): their four poses in view space and the
  * branch (1 flying in, 2 settled), or 0 when they are not shown. */
 int race_finish(float poses[4][12]);
@@ -102,8 +104,18 @@ void race_set_native_math(int on);
 /* How many of the nearest opponents keep the arcade's level of detail (car_parts, plan row 79): 6 as built, 0 as before
  * it (the benchmark's `cars old` row). */
 void race_set_near_cars(unsigned count);
+/* The potato picture (plan row 103): only the course and the cars drawn (no props, moving scenery or pit crew), the
+ * nearest RACE_POTATO_CARS opponents at the least detail the picture's 160x120 pixels show. The race is the same. */
+enum { RACE_POTATO_CARS = 14 };
+void race_set_potato(int on);
 /* The time trial: the player alone on the course (no opponents stepped, drawn or met; patch 0010). Before race_start. */
 void race_set_solo(int on);
+/* Spectator mode, before race_start: the computer drives the player's car (autopilot.h; of race_tick's input only the view
+ * buttons count) and the clock never runs out. race_watch: the picture and the HUD's place to the car ahead (1) or behind
+ * (-1), or back to the player's (0; the finish does it too), while the race is under way. race_watched: 0 the player's. */
+void race_set_spectator(int on);
+void race_watch(int by);
+unsigned race_watched(void);
 /* Superspeed, set before race_start (the attract and the victory lap turn it off): 0 off, 1 every car at twice the
  * arcade's top speed and acceleration, 2 at four times; crashes higher and wilder in both. The player's car flips on what
  * would flip it at the arcade's pace; 3 (Chaos): 2, but flipping as easily as that speed makes it. */

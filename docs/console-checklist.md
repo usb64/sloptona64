@@ -1,22 +1,35 @@
 # Console checklist
 
-## This batch (built from `dev`, 23 December): two ROMs
+## This batch (built from `dev`, 23 December, evening): two ROMs
 
 They replace the ones before; what was not answered about those is still below.
 
 | ROM | Built at | What |
 |---|---|---|
-| `sloptona64-bench-usa.z64` | `487176f` | The benchmark: boots straight into it, about eight minutes, ends on one table (22 lines) |
-| `sloptona64-usa.z64` | `487176f` | The game: a settings screen at power-on (WEATHER, TIME TRIAL, RESOLUTION, SUPERSPEED, MENU MUSIC, ENGINE VOL) |
+| `sloptona64-bench-usa.z64` | BUILD | The benchmark: boots straight into it, about six minutes, ends on one table (23 lines) |
+| `sloptona64-usa.z64` | BUILD | The game: a settings screen at power-on (WEATHER, TIME TRIAL, SPECTATOR, RESOLUTION, SUPERSPEED, MUSIC, ENGINE VOL, CLEAR SAVED DATA) |
 
 ## 1. Benchmark: one photo
-- [ ] **One photo of the final table.** The race lines read `fr` (frame ms), `r` (the RDP busy, ms a frame), `w` (the CPU
-      idle), `t` (the simulation, ms a tick), `o` (objects), `s` (sound), `d` (ticks dropped). The last table had `race` at
-      34.0 ms and `night` at 45.2. New: `exact AI`, the race as the last ROM drove it; `night dry`, night without the
-      echo. `w`, `t` and `s` are counted anew (docs/hardware.md §4): only `fr` and `r` compare with the last photo.
+- [ ] **One photo of the final table.** New rows: `tris all` (the triangles too small to see drawn again: `base` and `race`
+      should be faster), `one pixel` (what the triangles alone cost: decides the next step), `potato` (that mode's race).
+      Last time `race` was 32.4 ms and `night` 36.1.
 
 ## 2. In the game (`sloptona64-usa.z64`)
-New on 23 December (plan rows 92 to 101):
+New on 23 December, evening (plan rows 102 to 109):
+- [ ] **Potato.** RESOLUTION, POTATO: how smooth is a race on each course (the L report's fps)? Can the HUD be read?
+- [ ] **Saves.** Your settings and records should come over from the last ROM. Change a setting, set a record, switch off,
+      on again: both kept? CLEAR SAVED DATA (press twice): settings and records back to the start, also after a power cycle.
+- [ ] **MUSIC.** ON, NOT IN MENU (silent on this screen only), OFF (no music anywhere; effects and voices stay).
+- [ ] **Night lights.** No horizontal lines or flicker, in LOW, NORMAL, HIGH and ARCADE?
+- [ ] **Attract music.** Starts with the picture, not before (a short silence is meant).
+- [ ] **Settings music at power-on.** No stutter?
+- [ ] **"Rolling start"** and the other courses' first sounds: only once the race is on the screen?
+- [ ] **Spectator.** SPECTATOR ON, then a race as usual: the computer drives. C buttons and R as when you drive; D-pad left
+      and right go to the car behind or ahead (free camera, its place and speed, no lap times). At the end your car's place,
+      GAME OVER and the intro, no initials. Does its driving look natural?
+- [ ] **Tiny triangles.** Nothing should look different. Say if far scenery sparkles, has holes, or far cars vanish.
+
+Earlier on 23 December (plan rows 92 to 101):
 - [ ] **Beginner's intro camera.** The rolling start as in your video of the arcade?
 - [ ] **Attract trees.** Beginner's trees full from every side?
 - [ ] **`ENGINE VOL`** in SETTINGS: is LOW the right loudness? Does OFF silence every engine, and is it kept over a power cycle?
@@ -53,8 +66,7 @@ Before:
 - [ ] **Pounding Pavement (new, 22 December).** Press or hold any C button between the transmission screen and the race's
       start (the loading included): the race plays Pounding Pavement on any course, and its own finish music.
 - [ ] **Settings music (23 December), pause music (22 December).** The settings screen plays one of four hidden short
-      versions once, then silence; after Z+START it is always another. `MENU MUSIC OFF` silences it at once and stays off
-      over a power cycle.
+      versions once, then silence; after Z+START it is always another.
       Pause a race: the drum loop, then the race's music goes on where it was. Any click or gap, in Arcade resolution too?
 - [ ] **Weather in the attract (new, 22 December).** Choose night, snow or rain: the attract's drive-bys and demo races show it
       (rain with its sound).
@@ -121,7 +133,7 @@ Before:
       before. Say if any face is missing, a hole shows, or a part flickers.
 - [ ] **Two crashes fixed.** A sound effect could stop the game early in a race ("cannot play stereo waveform"), and a
       long race could run out of memory ("Out of memory" in rdpq). If you saw either, it should be gone.
-- [ ] **Settings screen.** At power-on: SETTINGS, the rows WEATHER, TIME TRIAL, RESOLUTION, SUPERSPEED, MENU MUSIC and ENGINE VOL (the chosen one blinks), PUSH
+- [ ] **Settings screen.** At power-on: SETTINGS, its rows (the chosen one blinks), PUSH
       START. Up and down pick a row, left and right (or A) change it; START goes on to the attract. The choices are
       saved over a power cycle.
 - [ ] **Snow.** The grass, trees and ground white, the road and walls frosted, a grey sky the windows reflect, flakes

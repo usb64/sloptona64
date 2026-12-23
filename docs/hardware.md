@@ -31,7 +31,8 @@ trace of every car) and how many FPU operations were completed in software.
 ## 3. sloptona64.z64, the game
 
 The game starts at the settings screen: up and down pick a row (WEATHER, TIME
-TRIAL, RESOLUTION), left and right (or A) change it, START goes on. The
+TRIAL, SPECTATOR, RESOLUTION, SUPERSPEED, MUSIC, ENGINE VOL, CLEAR SAVED
+DATA), left and right (or A) change it, START goes on. The
 resolution holds for every screen after it; the report does not change it.
 Then the attract; START (or A) on it or on the title goes to the
 course select (left/right, A or START to confirm), the transmission select
@@ -40,7 +41,8 @@ start: Pounding Pavement). In the race: A accelerates, B or Z brakes, the D-pad'
 down shift (manual), C-left, C-up, C-right, C-down are the views VR1..VR4 (held
 as the arcade's buttons). Once the race is under way START pauses (START
 resumes) and the arcade's START (the recovery, the slot machine; held, the
-CONDITION panel's zoom) is on D-pad left or right. R turns the free camera on
+CONDITION panel's zoom) is on D-pad left or right (in Spectator mode they go to
+the car behind or ahead). R turns the free camera on
 or off (FREE CAMERA ON or OFF shows briefly): C-left/C-right turn it about the car, C-up/C-down tilt it, L with
 C-up/C-down zooms. A Rumble Pak in controller 1 rumbles with the crashes, wall
 hits and rubs and the skids. After it: the victory lap and the podium (top three),
@@ -92,9 +94,10 @@ and ends on one table, three blocks of option by place:
 | CPU ms | building and submitting the frame, its waits left out |
 
 The options: base (the game as it is), no objs (every object left out: what
-simpler cars could save at most), objs last (every object drawn after the
-scenery, as before plan row 76: base should be under it). Rows answered on the console and dropped:
-`rdpq cmds` (row 71, kept), `tri list` (the strips, plan row 57, kept), `no submit` (sending the objects is
+simpler cars could save at most), tris all (the triangles under a pixel drawn
+too, as before plan row 102: base should be under it), one pixel (every
+triangle worked out, one pixel shown: what no resolution changes). Rows answered on the console and dropped:
+`objs last` (row 76, kept), `rdpq cmds` (row 71, kept), `tri list` (the strips, plan row 57, kept), `no submit` (sending the objects is
 most of their cost: plan §0, 18 December), `old sky` and `all anim` (rows 50 and
 51, kept), and before them `cull all`, `half scr` and `no anim`. Where frame ms is well
 above both RDP and CPU, the RSP is what takes the time, or the processors wait
@@ -110,13 +113,12 @@ plan row 91 without the ticks run in them), `t` the simulation's time per tick
 (its sound left out), `o` the objects' CPU time a frame (lighting, colouring,
 submission), `s` the sound's a frame (the ticks' and the night echo's in it),
 `d` the ticks dropped. `race` is the game as it is; the others change one thing:
-`exact AI`, every opponent on the arcade's full steps (row 91); `night` (its
-light, its music in the cave: docs/audio.md) and `night dry`, night without the
-echo; `rain`; `freecam`, the free camera turned 60 degrees (row 78); `low 256`
+`tris all` as in the table; `night` (its light, its music in the cave:
+docs/audio.md); `rain`; `freecam`, the free camera turned 60 degrees (row 78); `low 256`
 and `high 384`, 256x192 (the settings' Low) and 384x240 (High) (row 81);
-`speed X1` and `speed X2`, Superspeed (row 90).
-The stages answered on the console before are no longer run: 22 lines.
-The benchmark takes about 7 minutes. **One
+`potato`, that setting's race (row 103).
+The stages answered on the console before are no longer run: 23 lines.
+The benchmark takes about 6 minutes. **One
 photo of the table** is all it needs.
 
 ## 5. The CPU profile: where the frame's time goes, in one photo

@@ -16,4 +16,6 @@ void attract_layer_draw(void);
 /* A word (at most 31 characters, the arcade's font) centred at character row `row`, over the attached frame: the
  * pause screen's PAUSE, the free camera's note. */
 void attract_layer_text(const char *word, unsigned row);
+/* The same for `count` lines at once, each at its row (NULL: none), in one pass (the settings screen). */
+void attract_layer_lines(const char *const *words, const uint8_t *rows, unsigned count);
 #endif

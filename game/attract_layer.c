@@ -70,6 +70,14 @@ void attract_layer_text(const char *word, unsigned row) {
     draw_layer(&text);
 }
 
+void attract_layer_lines(const char *const *words, const uint8_t *rows, unsigned count) {
+    static nm_a2d_t text;
+    memset(&text, 0, sizeof text);
+    for (unsigned i = 0; i < count; ++i)
+        if (words[i]) nm_a2d_string(&text, words[i], 0x1000000u + 2u * (31u - (unsigned)strlen(words[i])) + 128u * rows[i]);
+    draw_layer(&text);
+}
+
 static void draw_layer(const nm_a2d_t *l) {
     const screen2d_part_t *p = screen2d_part(&atlas, 0);
     if (!p) return;

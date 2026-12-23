@@ -116,7 +116,7 @@ typedef struct {
     uint8_t one_texture;        /* textured as usual, but no 3D texture's texels loaded after the first: what those
                                  * loads cost (the most grouping them could save; the picture is wrong on purpose).
                                  * 1: everything, 2: the scenery only, 3: the objects only */
-    uint8_t half_screen;        /* draw only the left 160 columns: what pixel fill costs */
+    uint8_t half_screen;        /* draw only the left 160 columns: what pixel fill costs; 2: one pixel, what the rest costs */
     uint8_t old_sky;            /* the panorama drawn with rdpq_tex_blit, as before plan row 50 (the benchmark's
                                  * comparison) */
     uint8_t all_anim;           /* the moving scenery's parts drawn at every distance, as before plan row 51 */
@@ -124,6 +124,12 @@ typedef struct {
     uint8_t rain_fog;           /* rain's fog: 0 the RDP's own (plan row 87), 1 the two sheets it was, 2 none */
     uint16_t far_from;          /* scenery chunks this far or farther drawn without their small faces (0: from 200,
                                  * convert_cells.py's FAR_DISTANCE, as built; the benchmark's `far 120` row, row 61) */
+    uint8_t small_tri;          /* the scenery's triangles too small to see left out (plan row 102): 0 those under a
+                                 * pixel, as built; 1 none; n those of less than 2^(n-1) / 32 of a pixel (6 the default's,
+                                 * 7 two pixels, 8 four) */
+    uint8_t no_fall;            /* snow and rain: their colours alone, no flakes or streaks */
+    float fog_from, fog_to;     /* fog_to > 0 (with no_sky): one sky colour and everything fading into it between these
+                                 * distances, by the RDP at no cost (the potato picture, plan row 103) */
     uint8_t no_submit;          /* objects prepared (lit, coloured, their matrices) but not sent to the RSP: what
                                  * sending them costs (the RSP, the RDP, the CPU blocked on a full queue) apart from
                                  * the CPU's own work on them */
