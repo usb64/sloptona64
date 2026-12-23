@@ -5,7 +5,7 @@
 #include <stdint.h>
 
 typedef struct {
-    uint8_t weather;    /* the races' weather: render.h's RENDER_CLEAR (normal), _NIGHT, _SNOW, _RAIN */
+    uint8_t weather;    /* the races' weather: render.h's RENDER_CLEAR (normal), _NIGHT, _SNOW, _RAIN, _AUTUMN */
     uint8_t time_trial; /* the boot menu's TIME TRIAL: the player alone on the course, no opponents (race_set_solo) */
     uint8_t spectator;  /* the boot menu's SPECTATOR: the computer drives the player's car, the pad has the cameras (game/main.c run_race) */
     uint8_t resolution; /* the race's picture: 0 low, 1 normal, 2 high, 3 arcade, 4 potato (game/main.c RESOLUTIONS) */

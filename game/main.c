@@ -851,6 +851,7 @@ static void run_race(int course, int watch, unsigned transmission, unsigned musi
         const uint64_t p2 = get_ticks();
 #endif
         render_begin(&f);
+        if (weather == RENDER_RAIN) sound_rain(!render_sheltered());
         {
             render_counts_t rc;
             render_counts(&rc);
@@ -1085,6 +1086,7 @@ static int run_attract(void) {
         race_frame(&f, catalog, catalog_count, objects, RENDER_MAX_OBJECTS);
         sound_update();
         render_begin(&f);
+        if (weather == RENDER_RAIN) sound_rain(!render_sheltered());
         if (layer) attract_layer_draw();   /* direct, not in the frame's recorded block (its memory) */
         fps_draw();
         render_end();
@@ -1521,7 +1523,7 @@ int main(void) {
     fpu_ieee_init();
     joypad_init();
     settings_load();
-    settings.weather = (uint8_t)testopt("weather", settings.weather) & 3;
+    settings.weather = (uint8_t)testopt("weather", settings.weather) % RENDER_WEATHERS;
     settings.time_trial = (uint8_t)testopt("time_trial", settings.time_trial) & 1;
     settings.resolution = (uint8_t)testopt("resolution", settings.resolution) % 5;
     settings.superspeed = (uint8_t)testopt("superspeed", settings.superspeed) & 3;

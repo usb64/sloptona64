@@ -1,6 +1,6 @@
 # Console checklist
 
-## This batch (built from `dev`, 23 December, night): two ROMs
+## This batch (built from `dev`, 23 December, late): two ROMs
 
 They replace the ones before; what was not answered about those is still below.
 
@@ -14,6 +14,13 @@ They replace the ones before; what was not answered about those is still below.
       runs, that is meant. It says what the depth buffer costs, which decides the next step. Last time `race` was 30.8 ms.
 
 ## 2. In the game (`sloptona64-usa.z64`)
+New on 23 December, late (plan rows 114 and 115):
+- [ ] **WEATHER, AUTUMN.** Trees and grass orange and brown, leaves falling by the trees, a sunset with lit clouds and a low
+      sun, more contrast on the cars, a darker shadow under yours. Colours too strong anywhere? Enough leaves? Frame rate
+      against NORMAL (FPS COUNTER)?
+- [ ] **Snow and rain under cover.** Nothing falls in Advanced's tunnel, Expert's tunnels and bridges, Beginner's tunnel; the
+      rain's sound stops there and comes back outside.
+
 New on 23 December, night (plan rows 111 to 113):
 - [ ] **Boot menu.** Each button starts its mode; multiplayer does nothing. OPTIONS MENU: a change is kept on going back (A or
       START) and over a power cycle.

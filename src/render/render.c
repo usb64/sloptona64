@@ -63,6 +63,7 @@ uint64_t render_stat_time[4], render_stat_overlay;   /* actors: matrix+light, co
 #define RENDER_NEAR 1.0f
 #endif
 static const float RACE_LIGHT[3] = { -0.45f, -0.89f, -0.45f };
+static const float AUTUMN_LIGHT[3] = { -0.64f, -0.42f, -0.64f };   /* from the same side, the sun low */
 
 /* render_set_options; the counters of render_counts. */
 static render_options_t opt;
@@ -184,25 +185,33 @@ static int chunk_visible(const uint8_t *chunk, const float m[12], float f, float
  * Night: the scenery and the cars at a moonlit blue (of 256 a channel), the sky darker still, the palettes left as
  * they are (textured faces are texel x vertex colour). Snow: the ground, grass, trees and earth (warm or green
  * colours) under snow, greys (the road, concrete) frosted. Rain: the scenery darker, wet; the cars as they are.
- * The sky's cloud rows give way to a gradient (draw_sky), which the cars' windows reflect. */
+ * The sky's cloud rows give way to a gradient (draw_sky), which the cars' windows reflect. Autumn: the greens turned
+ * (scenery_palette), all of it under a warm low sun, the cars' light and dark sides farther apart (harsh); the clouds
+ * stay over its gradient, lit from below. */
 static int weather, night;
 static int small_tex;   /* the scenery's 64-texel textures halved along one axis at load (plan row 47: no gain, off) */
 static const uint8_t NIGHT[3] = { 72, 84, 122 }, NIGHT_SKY[3] = { 26, 34, 74 }, RAIN[3] = { 176, 180, 190 };
 static const uint8_t SNOW_WHITE[3] = { 236, 240, 246 };
-/* Per weather (RENDER_CLEAR..RENDER_RAIN): the sky's gradient, its top and its horizon, and the windows' reflection
+static const uint8_t AUTUMN[3] = { 255, 226, 192 };
+/* Per weather (RENDER_CLEAR..RENDER_AUTUMN): the sky's gradient, its top and its horizon, and the windows' reflection
  * (the horizon's colour, a little brighter: the side windows mostly see the sky near it). */
 /* Rain's top: (72, 76, 86) as its two fog sheets left it (70% their colour, the horizon's), now that they stop above
  * the horizon (submit_fog, plan row 59). */
-static const uint8_t SKY_TOP[4][3] = { { 0 }, { 4, 6, 22 }, { 150, 154, 162 }, { 107, 111, 120 } };
-static const uint8_t SKY_HORIZON[4][3] = { { 0 }, { 26, 34, 70 }, { 198, 202, 208 }, { 122, 126, 134 } };
-static const uint8_t SKY_WINDOW[4][3] = { { 0 }, { 30, 40, 84 }, { 204, 208, 214 }, { 130, 134, 142 } };
+static const uint8_t SKY_TOP[RENDER_WEATHERS][3] = { { 0 }, { 4, 6, 22 }, { 150, 154, 162 }, { 107, 111, 120 }, { 62, 34, 104 } };
+static const uint8_t SKY_HORIZON[RENDER_WEATHERS][3] = { { 0 }, { 26, 34, 70 }, { 198, 202, 208 }, { 122, 126, 134 }, { 255, 196, 84 } };
+static const uint8_t SKY_WINDOW[RENDER_WEATHERS][3] = { { 0 }, { 30, 40, 84 }, { 204, 208, 214 }, { 130, 134, 142 }, { 255, 150, 72 } };
 static inline void night_rgb(uint8_t *c, const uint8_t k[3]) {
     for (int i = 0; i < 3; ++i) c[i] = (uint8_t)(c[i] * k[i] >> 8);
 }
 static uint32_t tint[256];   /* a grey face's colour (alpha 0) at each level: at night three multiplies a face otherwise */
+static uint8_t harsh[256];    /* autumn: a face's light, its bright side brighter and its dark side darker */
 static void tint_set(void) {
-    for (unsigned g = 0; g < 256; ++g)
-        tint[g] = night ? (g * NIGHT[0] >> 8) << 24 | (g * NIGHT[1] >> 8) << 16 | (g * NIGHT[2] >> 8) << 8 : g << 24 | g << 16 | g << 8;
+    const uint8_t *k = night ? NIGHT : weather == RENDER_AUTUMN ? AUTUMN : NULL;
+    for (unsigned g = 0; g < 256; ++g) {
+        tint[g] = k ? (g * k[0] >> 8) << 24 | (g * k[1] >> 8) << 16 | (g * k[2] >> 8) << 8 : g << 24 | g << 16 | g << 8;
+        const int l = 120 + ((int)g - 120) * 7 / 4;
+        harsh[g] = (uint8_t)(l < 20 ? (g < 20 ? g : 20) : l > 255 ? 255 : l);
+    }
 }
 static inline void snow_rgb(uint8_t *c) {
     const int r = c[0], g = c[1], b = c[2];
@@ -213,11 +222,30 @@ static inline void snow_rgb(uint8_t *c) {
     const int a = 64 + k;                /* of 256: greys a quarter of the way to white */
     for (int i = 0; i < 3; ++i) c[i] = (uint8_t)(c[i] + ((SNOW_WHITE[i] - c[i]) * a >> 8));
 }
+/* Autumn. v: the brightness kept, 0 to 255. Grass: from brown to straw as its green was nearer to yellow. */
+static inline void dry_grass(uint8_t *c, int r, int g, int v) {
+    const int t = r * 256 / (g ? g : 1);
+    c[0] = (uint8_t)((176 + (62 * t >> 8)) * v / 255); c[1] = (uint8_t)((96 + (58 * t >> 8)) * v / 255); c[2] = (uint8_t)((34 + (20 * t >> 8)) * v / 255);
+}
+static int leafy(const uint8_t *c) { return c[1] > c[0] && c[1] > c[2]; }   /* convert_overhead.py's green() */
+static inline void autumn_rgb(uint8_t *c) {   /* a vertex's: the green ones are grass without a texture */
+    if (leafy(c)) dry_grass(c, c[0], c[1], c[1]);
+    night_rgb(c, AUTUMN);
+}
+/* The sunset on what the panorama has blue to white: violet, rose, orange, gold, as bright as it was. */
+static void sunset_rgb(uint8_t *c) {
+    static const uint8_t AT[4][3] = { { 104, 48, 124 }, { 226, 74, 98 }, { 255, 146, 70 }, { 255, 226, 160 } };
+    int lo = c[0], hi = c[0];
+    for (int i = 1; i < 3; ++i) { if (c[i] < lo) lo = c[i]; if (c[i] > hi) hi = c[i]; }
+    const int w = hi ? lo * 767 / hi : 0, k = w >> 8, f = w & 255;
+    for (int i = 0; i < 3; ++i) c[i] = (uint8_t)((AT[k][i] + ((AT[k + 1][i] - AT[k][i]) * f >> 8)) * hi / 255);
+}
 /* The scenery's colour (a vertex's, a palette's) in the weather. */
 static inline void scenery_rgb(uint8_t *c) {
     if (weather == RENDER_NIGHT) night_rgb(c, NIGHT);
     else if (weather == RENDER_SNOW) snow_rgb(c);
     else if (weather == RENDER_RAIN) night_rgb(c, RAIN);
+    else if (weather == RENDER_AUTUMN) autumn_rgb(c);
 }
 static uint16_t rgb_5551(const uint8_t c[3], uint16_t alpha) {
     return (uint16_t)((c[0] >> 3) << 11 | (c[1] >> 3) << 6 | (c[2] >> 3) << 1 | (alpha & 1));
@@ -245,6 +273,25 @@ static void palette(const mat_rec_t *m, unsigned luma, uint16_t out[16]) {
         unsigned l = (unsigned)lumas[n] * luma / 256;
         if (l > 63) l = 63;
         out[n] = rgba5551(ramps[l], ramps[64 + l], ramps[128 + l], !((m->flags & MAT_CUTOUT) && n == 15));
+    }
+}
+
+/* A scenery material's: in autumn a green one turned, the see-through ones (trees, bushes) each a leaf's colour of its
+ * own, the rest as grass. The whole material by its brightest colour: its darker texels' hues wander. */
+static void scenery_palette(const mat_rec_t *m, unsigned luma, uint16_t out[16]) {
+    palette(m, luma, out);
+    const uint8_t top[3] = { m->ramps[63], m->ramps[127], m->ramps[191] };
+    if (weather != RENDER_AUTUMN || !leafy(top)) return;
+    static const uint8_t LEAF[5][3] = { { 232, 92, 24 }, { 248, 144, 28 }, { 188, 62, 26 }, { 240, 184, 48 }, { 164, 100, 44 } };
+    const uint8_t *leaf = LEAF[(top[0] / 16 + top[1] / 16 + top[2] / 16) % 5];
+    for (unsigned n = 0; n < 16; ++n) {
+        uint8_t c[3];
+        rgb_of_5551(out[n], c);
+        int v = c[1] * 340 / top[1];   /* a turned leaf is brighter than a green one */
+        if (v > 255) v = 255;
+        if (m->flags & MAT_CUTOUT) for (int i = 0; i < 3; ++i) c[i] = (uint8_t)(leaf[i] * v / 255);
+        else dry_grass(c, top[0], top[1], v);
+        out[n] = rgb_5551(c, out[n]);
     }
 }
 
@@ -315,10 +362,37 @@ static uint16_t sky5551(uint16_t c) {   /* a colour of the panorama (its ground 
     uint8_t k[3];
     rgb_of_5551(c, k);
     if (weather == RENDER_NIGHT) night_rgb(k, NIGHT_SKY);
-    else scenery_rgb(k);
+    else if (weather != RENDER_AUTUMN) scenery_rgb(k);
+    else if (k[1] * 8 >= k[0] * 7 && k[1] > k[2] * 2) dry_grass(k, k[0], k[1], k[1] * 5 / 4);   /* the meadow, dark as it is */
+    else sunset_rgb(k);
     if (weather == RENDER_RAIN)   /* behind all the fog (plan row 87): as far gone as at 200 units */
         for (int i = 0; i < 3; ++i) k[i] = (uint8_t)(k[i] + ((SKY_HORIZON[RENDER_RAIN][i] - k[i]) * 179 >> 8));
     return rgb_5551(k, c);
+}
+
+/* The panorama's open sky see-through, the gradient behind it, the clouds and mountains kept: in each row what is as
+ * blue as its commonest colour, all as one entry of the palette, row 0's (open sky alone uses it). */
+static void sky_cut(uint8_t *texels) {
+    unsigned clear = 0;
+    for (unsigned y = 0; y < sky.sky_rows; ++y) {
+        uint16_t count[256] = { 0 };
+        uint8_t cut[256], c[3], b[3];
+        unsigned best = 0;
+        for (unsigned x = 0; x < sky.w; ++x) ++count[texels[x / 512 * 512 * sky.sky_rows + y * 512 + x % 512]];
+        for (unsigned i = 1; i < 256; ++i) if (count[i] > count[best]) best = i;
+        if (!y) clear = best;
+        rgb_of_5551(be16(sky.file + 32 + 2 * best), b);
+        for (unsigned i = 0; i < 256; ++i) {
+            rgb_of_5551(be16(sky.file + 32 + 2 * i), c);
+            cut[i] = i == clear || (c[2] + 16 >= b[2] && c[0] <= b[0] + 24 && c[2] > c[0]);
+        }
+        for (unsigned x = 0; x < sky.w; ++x) {
+            uint8_t *t = &texels[x / 512 * 512 * sky.sky_rows + y * 512 + x % 512];
+            if (cut[*t]) *t = (uint8_t)clear;
+        }
+        if (y % 32 == 0) render_idle();
+    }
+    sky.file[33 + 2 * clear] &= 0xfe;
 }
 
 static void load_sky(const char *name) {
@@ -327,6 +401,7 @@ static void load_sky(const char *name) {
     assertf(sky.file && !memcmp(sky.file, "SKY2", 4), "%s: not a sky file (SKY2)", name);
     const uint8_t *p = sky.file;
     sky.w = be16(p + 4); sky.sky_rows = be16(p + 6); sky.ground_w = be16(p + 8); sky.ground_rows = be16(p + 10);
+    if (weather == RENDER_AUTUMN) sky_cut(sky.file + 32 + 512);
     if (weather) {   /* the panorama's palette and fills (big-endian 5551, as the file holds them) */
         for (unsigned i = 0; i < 256; ++i) {
             const uint16_t c = sky5551(be16(sky.file + 32 + 2 * i));
@@ -400,6 +475,12 @@ static color_t sky_gradient(float t) {   /* t: 0 the top, 1 the horizon */
     if (t < 0) t = 0;
     if (t > 1) t = 1;
     const uint8_t *a = SKY_TOP[weather], *b = SKY_HORIZON[weather];
+    if (weather == RENDER_AUTUMN) {   /* between them rose, then orange */
+        static const uint8_t MID[2][3] = { { 214, 62, 96 }, { 255, 118, 40 } };
+        if (t < 0.4f) { b = MID[0]; t *= 2.5f; }
+        else if (t < 0.75f) { a = MID[0]; b = MID[1]; t = (t - 0.4f) / 0.35f; }
+        else { a = MID[1]; t = (t - 0.75f) * 4.0f; }
+    }
     return RGBA32(a[0] + (int)((b[0] - a[0]) * t), a[1] + (int)((b[1] - a[1]) * t), a[2] + (int)((b[2] - a[2]) * t), 255);
 }
 
@@ -414,29 +495,35 @@ static void disc(float cx, float cy, float r) {
     }
 }
 
+/* The moon at night, autumn's sun low over the horizon where its light comes from. */
+#ifndef SUN_U
+#define SUN_U 504
+#endif
 static void draw_moon(int u0, uint16_t scroll, float k, float crop) {
-    int dx = (MOON_U - u0) & 2047;   /* arcade columns right of the screen's left edge */
+    int dx = ((night ? MOON_U : SUN_U) - u0) & 2047;   /* arcade columns right of the screen's left edge */
     if (dx > 1024) dx -= 2048;
-    const float cx = dx * (float)sky.w / sky.aw, va = 48 + MOON_V * sky.a_sky_rows;
+    const float cx = dx * (float)sky.w / sky.aw, va = 48 + (night ? MOON_V : 0.8f) * sky.a_sky_rows;
     const float cy = (float)(((int)lrintf(va) - (int)(scroll & 1023) + 1024) & 1023) * k - crop;
-    if (cx < -30 || cx > 350 || cy < -30 || cy > 270) return;
+    if (cx < -50 || cx > 370 || cy < -50 || cy > 290) return;
     rdpq_set_mode_standard();
     rdpq_mode_combiner(RDPQ_COMBINER_FLAT);
     rdpq_mode_blender(RDPQ_BLENDER_MULTIPLY);
-    rdpq_set_prim_color(RGBA32(150, 160, 200, 28));   /* the halo */
-    disc(cx, cy, 20.0f);
-    disc(cx, cy, 14.0f);
-    rdpq_set_mode_fill(RGBA32(236, 236, 214, 255));
-    disc(cx, cy, 8.0f);
+    rdpq_set_prim_color(night ? RGBA32(150, 160, 200, 28) : RGBA32(255, 214, 110, 56));   /* the halo */
+    disc(cx, cy, night ? 20.0f : 34.0f);
+    disc(cx, cy, night ? 14.0f : 22.0f);
+    rdpq_set_mode_fill(night ? RGBA32(236, 236, 214, 255) : RGBA32(255, 246, 204, 255));
+    disc(cx, cy, night ? 8.0f : 13.0f);
+    if (!night) return;
     rdpq_set_mode_fill(RGBA32(204, 204, 186, 255));   /* two darker patches */
     disc(cx - 2.5f, cy - 2.0f, 2.2f);
     disc(cx + 2.5f, cy + 2.5f, 1.6f);
 }
 
-/* The panorama copied 1:1 at 320x240 (4 pixels a cycle); at another size drawn scaled, which copy mode cannot. */
-static void sky_mode(void) {
-    if (kx == 1 && ky == 1) rdpq_set_mode_copy(false);
-    else { rdpq_set_mode_standard(); rdpq_mode_combiner(RDPQ_COMBINER_TEX); }
+/* The panorama copied 1:1 at 320x240 (4 pixels a cycle); at another size drawn scaled, which copy mode cannot.
+ * cut: its see-through entry left out (sky_cut). */
+static void sky_mode(int cut) {
+    if (kx == 1 && ky == 1) rdpq_set_mode_copy(cut);
+    else { rdpq_set_mode_standard(); rdpq_mode_combiner(RDPQ_COMBINER_TEX); if (cut) rdpq_mode_alphacompare(1); }
     rdpq_mode_tlut(TLUT_RGBA16);
 }
 
@@ -445,7 +532,7 @@ static void draw_sky(uint16_t heading5, uint16_t scroll) {
      * middle 240 kept, as the scenery is (arcade_projection). */
     const float k = 320.0f / 496.0f, crop = (384.0f * k - 240.0f) * 0.5f;
     rdpq_mode_push();
-    sky_mode();
+    sky_mode(0);
     rdpq_tex_upload_tlut(sky.tlut, 0, 256);
     const int u0 = (int)((2048u - (heading5 & 2047u)) & 2047u);
     int y = 0, v = scroll & 1023;
@@ -471,8 +558,9 @@ static void draw_sky(uint16_t heading5, uint16_t scroll) {
                     rdpq_set_mode_fill(sky_gradient(t));
                     fill_rect(0, yy, 320, yy + 4 < y1 ? yy + 4 : y1);
                 }
-                sky_mode();
-            } else if (kind == 1 || kind == 2) {
+                sky_mode(weather == RENDER_AUTUMN);
+            }
+            if (kind == 2 || (kind == 1 && (!weather || weather == RENDER_AUTUMN))) {
                 const int src_rows = kind == 1 ? sky.sky_rows : sky.ground_rows;
                 const int a_rows = kind == 1 ? sky.a_sky_rows : sky.a_ground_rows;
                 int t0 = (int)floorf((v - (kind == 1 ? 48 : sky_end)) * (float)src_rows / a_rows + 0.5f) + skip;
@@ -484,15 +572,15 @@ static void draw_sky(uint16_t heading5, uint16_t scroll) {
                 else
                     sky_run(&sky.ground, sky.ground_w, sky.ground_w,
                             (int)((u0 % sky.a_ground_w) * (float)sky.ground_w / sky.a_ground_w + 0.5f), t0, rows, y0);
-            } else {
+            } else if (kind == 3 || !weather) {
                 rdpq_set_mode_fill(kind == 0 ? sky.fill_sky : sky.fill_ground);
                 fill_rect(0, y0, 320, y1);
-                sky_mode();
             }
+            sky_mode(0);
         }
         y += h; v = (v + h) & 1023;
     }
-    if (night) draw_moon(u0, scroll, k, crop);
+    if (night || weather == RENDER_AUTUMN) draw_moon(u0, scroll, k, crop);
     rdpq_mode_pop();
 }
 
@@ -1868,6 +1956,7 @@ static void prepare_objects(const render_object_t *objects, unsigned count, cons
         in->coloured_at[ring] = frame;
         if (an) for (unsigned fi = 0; fi < mesh.nface; ++fi) act.lumas[fi] = anim_luma(&faces[fi], Lo, To, objects[k].radius > 0);
         else for (unsigned fi = 0; fi < mesh.nface; ++fi) act.lumas[fi] = face_luma(&faces[fi], Lo, To, Z, L[2], spec);
+        if (weather == RENDER_AUTUMN && light == AUTUMN_LIGHT) for (unsigned fi = 0; fi < mesh.nface; ++fi) act.lumas[fi] = harsh[act.lumas[fi]];
         STAT_MARK(0);
 
         /* Colours: solid faces exactly; textured batches get the palette of
@@ -1901,8 +1990,10 @@ static void prepare_objects(const render_object_t *objects, unsigned count, cons
                     colour_face(verts, &faces[fi], !sky ? tint[g] | alpha : g << 24 | g << 16 | g << 8 | alpha);
                 }
             } else {
+                /* the see-through black is the player's shadow: darker under autumn's sun */
+                const uint32_t a = weather == RENDER_AUTUMN && alpha == 0x80 && solid_rgba(&mt, 255) == 0xff ? 0xc8 : alpha;
                 for (unsigned fi = f0; fi < f0 + b.nface; ++fi)
-                    colour_face(verts, &faces[fi], (solid_rgba(&mt, act.lumas[fi]) & ~0xffu) | alpha);
+                    colour_face(verts, &faces[fi], (solid_rgba(&mt, act.lumas[fi]) & ~0xffu) | a);
             }
         }
         if (scroll) {
@@ -2198,14 +2289,59 @@ static void submit_fog(const float m[12], const float eye[3], uint32_t frame) {
     rdpq_mode_pop();
 }
 
-/* ---- Snow and rain falling -------------------------------------------------- */
+/* ---- Snow, rain and leaves falling ------------------------------------------ */
+/* What stands over the course (tools/scene/convert_overhead.py): tiles of OVER_TILE units, sorted by x then z, with the
+ * height of the roof there (a tunnel, a bridge) and of the trees; those round the camera laid out in a grid a frame. */
+enum { ROOFS, TREES, OVER_GRID = 16, OVER_NONE = -32768 };
+#define OVER_TILE 4.0f
+static struct { uint8_t *file; const uint32_t *keys[2]; const int16_t *heights[2]; uint32_t n[2]; } over;
+static int16_t over_grid[2][OVER_GRID][OVER_GRID];
+static int sheltered;
+int render_sheltered(void) { return sheltered; }
+
+static void overhead_load(const char *scene) {
+    if (weather != RENDER_SNOW && weather != RENDER_RAIN && weather != RENDER_AUTUMN) return;
+    char name[40];
+    snprintf(name, sizeof name, "%.*s.ovr", (int)strlen(scene) - 4, scene);
+    over.file = asset_load(name, NULL);
+    assertf(!memcmp(over.file, "OVR1", 4), "%s: not an overhead file (OVR1)", name);
+    memcpy(over.n, over.file + 4, 8);
+    if (weather != RENDER_AUTUMN) {   /* the trees are the leaves' only */
+        over.n[TREES] = 0;
+        over.file = realloc(over.file, 12 + 6 * over.n[ROOFS] + 2);
+    }
+    const uint8_t *p = over.file + 12;
+    for (int t = 0; t < 2; ++t) {
+        over.keys[t] = (const uint32_t *)p; p += 4 * over.n[t];
+        over.heights[t] = (const int16_t *)p; p += 2 * (over.n[t] + (over.n[t] & 1));
+    }
+}
+static void overhead_free(void) { free(over.file); memset(&over, 0, sizeof over); sheltered = 0; }
+
+static int over_tile(float v) { return (int)floorf(v * (1.0f / OVER_TILE)); }
+/* Table t's tiles from x0, z0 on into its grid. */
+static void overhead_near(int t, int x0, int z0) {
+    const uint32_t *keys = over.keys[t];
+    for (int x = x0; x < x0 + OVER_GRID; ++x) {
+        int16_t *column = over_grid[t][x & (OVER_GRID - 1)];
+        for (int z = 0; z < OVER_GRID; ++z) column[z] = OVER_NONE;
+        const uint32_t from = (uint32_t)(x + 32768) << 16 | (uint32_t)(z0 + 32768);
+        uint32_t lo = 0, hi = over.n[t];
+        while (lo < hi) { const uint32_t mid = (lo + hi) / 2; if (keys[mid] < from) lo = mid + 1; else hi = mid; }
+        for (; lo < over.n[t] && keys[lo] < from + OVER_GRID; ++lo) column[keys[lo] & (OVER_GRID - 1)] = over.heights[t][lo];
+    }
+}
+static int under(int t, const float p[3]) {
+    return over_grid[t][over_tile(p[0]) & (OVER_GRID - 1)][over_tile(p[2]) & (OVER_GRID - 1)] > p[1] * 4.0f;
+}
+
 /* FLAKES points in the world in a box about the camera, a little ahead of it, falling along the world's down (the
  * view's, as the camera hardly rolls) and wrapped round the box: the car's motion streams them past as it does the
  * scenery. Projected as the scenery is (arcade_projection, the race's fit) and drawn over the 3D, under the HUD,
- * without depth (they are within FLAKE_BOX of the eye): snow as white points (1 to 3 pixels square), rain as
- * see-through streaks. */
-enum { FLAKES = 320 };
-#define FLAKE_BOX 10.0f
+ * without depth: snow as white points (1 to 3 pixels square), rain as see-through streaks, leaves in a wider, lower box
+ * as they turn, by the trees and below their tops only. None under a roof, and none at all while the camera is under
+ * one: they would show through its walls. */
+enum { FLAKES = 320, LEAF_COLOURS = 4 };
 static float flakes[FLAKES][3];
 static int flakes_set;
 static uint32_t flake_seed = 0x9e3779b9u;
@@ -2216,23 +2352,40 @@ static float flake_rand(void) {   /* -1..1 */
 
 static void draw_precipitation(const render_frame_t *f, const float m[12], const float eye[3]) {
     static uint64_t last;
+    static float age, cover;
     const uint64_t now = get_ticks();
     float dt = last ? TIMER_MICROS(now - last) * 1e-6f : 0.0f;
     last = now;
     if (dt > 0.1f) dt = 0.1f;
-    const int snow = weather == RENDER_SNOW;
+    const int snow = weather == RENDER_SNOW, leaves = weather == RENDER_AUTUMN, fill = snow || leaves;
+    static const float BOX[3] = { 10, 10, 10 }, LEAF_BOX[3] = { 22, 8, 22 };
+    const float *box = leaves ? LEAF_BOX : BOX;
     float up[3], c[3];   /* the view's up and the box's centre, in the world */
-    for (int a = 0; a < 3; ++a) { up[a] = m[a * 3 + 1]; c[a] = eye[a] + m[a * 3 + 2] * (FLAKE_BOX - 2.0f); }
+    for (int a = 0; a < 3; ++a) { up[a] = m[a * 3 + 1]; c[a] = eye[a] + m[a * 3 + 2] * (box[0] - 2.0f); }
+    if (leaves) c[1] = eye[1] + 5.0f;
+    const int x0 = over_tile(c[0]) - OVER_GRID / 2, z0 = over_tile(c[2]) - OVER_GRID / 2;
+    overhead_near(ROOFS, x0, z0);
+    if (leaves) overhead_near(TREES, x0, z0);
+    /* A roof with gaps (Expert's girders) covers them too. */
+    cover = under(ROOFS, eye) ? 0.35f : cover - dt;
+    sheltered = cover > 0;
+    if (sheltered) return;
     if (!flakes_set) {
-        for (unsigned i = 0; i < FLAKES; ++i) for (int a = 0; a < 3; ++a) flakes[i][a] = c[a] + FLAKE_BOX * flake_rand();
+        for (unsigned i = 0; i < FLAKES; ++i) for (int a = 0; a < 3; ++a) flakes[i][a] = c[a] + box[a] * flake_rand();
         flakes_set = 1;
     }
-    const float fall = (snow ? 1.8f : 16.0f) * dt;   /* world units (about a metre) a second */
+    const float fall = (snow ? 1.8f : leaves ? 1.5f : 16.0f) * dt;   /* world units (about a metre) a second */
     const float s = 320.0f / 496.0f, oy = -(384.0f * s - 240.0f) * 0.5f, cy = (384.0f - f->centre_y) + 128.0f;
     const float fo = f->focus * s;
     const int W = to_x(320), H = to_y(240);
+    float sway[8] = { 0 };   /* the leaves', by their number */
+    if (leaves) {
+        age += dt;
+        if (age > 6.2831853f) age -= 6.2831853f;
+        for (int i = 0; i < 8; ++i) sway[i] = sinf(age * (1 + (i & 1)) + i * 0.8f);
+    }
     rdpq_mode_push();
-    if (snow) rdpq_set_mode_fill(RGBA32(255, 255, 255, 255));
+    if (fill) rdpq_set_mode_fill(RGBA32(255, 255, 255, 255));
     else {
         rdpq_set_mode_standard();
         rdpq_mode_combiner(RDPQ_COMBINER_FLAT);
@@ -2243,27 +2396,39 @@ static void draw_precipitation(const render_frame_t *f, const float m[12], const
      * of its own. Edges in quarters; fill mode's far ones are part of the rectangle, one-cycle mode's are not. */
     uint32_t w[T3D_RDP_SEND_MAX & ~1];
     unsigned n = 0;
-#define FLAKE_RECT(x0, y0, x1, y1) do { \
+#define FLAKE_CMD(a, b) do { \
         if (n == sizeof w / sizeof *w) { t3d_rdp_send(w, n); n = 0; } \
-        w[n++] = 0xf6000000 | (uint32_t)((x1) - snow) << 14 | (uint32_t)((y1) - snow) << 2; \
-        w[n++] = (uint32_t)(x0) << 14 | (uint32_t)(y0) << 2; } while (0)
+        w[n++] = (a); w[n++] = (b); } while (0)
+#define FLAKE_RECT(x0, y0, x1, y1) FLAKE_CMD(0xf6000000 | (uint32_t)((x1) - fill) << 14 | (uint32_t)((y1) - fill) << 2, \
+                                             (uint32_t)(x0) << 14 | (uint32_t)(y0) << 2)
     for (unsigned i = 0; i < FLAKES; ++i) {
+        if (leaves && i % (FLAKES / LEAF_COLOURS) == 0) {
+            static const uint8_t LEAF[LEAF_COLOURS][3] = { { 224, 84, 20 }, { 248, 168, 40 }, { 176, 48, 20 }, { 150, 88, 32 } };
+            const uint32_t k = rgb_5551(LEAF[i / (FLAKES / LEAF_COLOURS)], 1);
+            FLAKE_CMD(0xe7000000, 0);           /* SYNC_PIPE, SET_FILL_COLOR */
+            FLAKE_CMD(0xf7000000, k << 16 | k);
+        }
         float *p = flakes[i], v[3];
         for (int a = 0; a < 3; ++a) {
             p[a] -= up[a] * fall;
             const float d = p[a] - c[a];
-            if (d > FLAKE_BOX) p[a] -= 2.0f * FLAKE_BOX;
-            else if (d < -FLAKE_BOX) p[a] += 2.0f * FLAKE_BOX;
+            if (d > box[a]) p[a] -= 2.0f * box[a];
+            else if (d < -box[a]) p[a] += 2.0f * box[a];
         }
+        const float q[3] = { p[0] + sway[i & 7], p[1], p[2] + sway[(i + 3) & 7] };
         for (int r = 0; r < 3; ++r)
-            v[r] = m[r] * (p[0] - eye[0]) + m[3 + r] * (p[1] - eye[1]) + m[6 + r] * (p[2] - eye[2]);
+            v[r] = m[r] * (q[0] - eye[0]) + m[3 + r] * (q[1] - eye[1]) + m[6 + r] * (q[2] - eye[2]);
         if (v[2] < 0.6f) continue;
         const float iz = 1.0f / v[2];
         const int x = (int)(kx * (s * 248.0f + fo * v[0] * iz)), y = (int)(ky * (oy + s * cy - fo * v[1] * iz));
-        if (x < 0 || x >= W - 1 || y < 0 || y >= H - 2) continue;
+        if (x < 0 || x >= W - 4 || y < 0 || y >= H - 4) continue;
+        if (under(ROOFS, p) || (leaves && !under(TREES, p))) continue;
         if (snow) {
             const int d = v[2] < 3.0f ? 3 : v[2] < 10.0f ? 2 : 1;
             FLAKE_RECT(x, y, x + d, y + d);
+        } else if (leaves) {   /* flat, then on its edge, as it sways */
+            const int d = v[2] < 8.0f ? 4 : v[2] < 16.0f ? 3 : 2, thin = sway[i & 7] > 0.3f;
+            FLAKE_RECT(x, y, x + d, y + d - thin);
         } else {   /* a drop's fall in a frame or so, as a streak */
             int len = (int)(fo * 0.5f * iz);
             if (len < 2) len = 2;
@@ -2272,6 +2437,7 @@ static void draw_precipitation(const render_frame_t *f, const float m[12], const
         }
     }
 #undef FLAKE_RECT
+#undef FLAKE_CMD
     if (n) t3d_rdp_send(w, n);
     rdpq_mode_pop();
 }
@@ -2578,6 +2744,7 @@ static void unload_course(void) {
     free(place); free(set_place); set_place = NULL; free_uncached(static_palettes); free_uncached(solid_vertices);
     free(file); file = NULL;
     free(sky.file); sky.file = NULL;
+    overhead_free();
 }
 
 void render_set_small_textures(int on) { small_tex = on; }
@@ -2599,6 +2766,7 @@ void render_course(const char *scene, const char *sky_name) {
 #endif
     load_scene(scene);
     load_sky(sky_name);
+    overhead_load(scene);
 #ifdef RENDER_MEMORY
     { heap_stats_t h; sys_get_heap_stats(&h); debugf("RENDER scene and sky files: heap %d KiB\n", h.used / 1024); }
 #endif
@@ -2628,7 +2796,7 @@ void render_course(const char *scene, const char *sky_name) {
         if (i % 64 == 0) render_idle();
         if (KIND_IS_SET(b.kind)) continue;
         const mat_rec_t m = mat_at(b.material);
-        if (m.flags & MAT_TEXTURED) palette(&m, b.luma, static_palettes + place[i] * 16);
+        if (m.flags & MAT_TEXTURED) scenery_palette(&m, b.luma, static_palettes + place[i] * 16);
 #ifdef RENDER_DEBUG_MAT   /* a material's batches magenta (finding a course's surfaces in screenshots) */
         if ((m.flags & MAT_TEXTURED) && (b.material & 0x3fff) == RENDER_DEBUG_MAT)
             for (unsigned k = 0; k < 16; ++k) static_palettes[place[i] * 16 + k] = 0xf83f;
@@ -2641,7 +2809,7 @@ void render_course(const char *scene, const char *sky_name) {
         if (s2 % 32 == 0) render_idle();
         for (unsigned i = 0; i < p[0]; ++i) {
             const mat_rec_t m = mat_at(be16(p + 4 + 4 * i));
-            palette(&m, p[4 + 4 * i + 2], static_palettes + (set_place[s2] + i) * 16);
+            scenery_palette(&m, p[4 + 4 * i + 2], static_palettes + (set_place[s2] + i) * 16);
         }
     }
     if (weather == RENDER_SNOW)   /* white needs whiter texels: the vertex colours can only darken them */
@@ -2719,7 +2887,7 @@ void render_begin(const render_frame_t *f) {
     else prefetch_plan(NULL, NULL);
     view_focus = f->fit == 0 ? f->focus : 0.0f;   /* the parts' test: the race's projection */
     view_centre = f->centre_y;
-    if (!opt.no_objects) prepare_objects(f->objects, f->object_count, m, eye, frame_count, f->light ? f->light : RACE_LIGHT, f->lights, reflection);
+    if (!opt.no_objects) prepare_objects(f->objects, f->object_count, m, eye, frame_count, f->light ? f->light : weather == RENDER_AUTUMN ? AUTUMN_LIGHT : RACE_LIGHT, f->lights, reflection);
     const uint64_t s0 = get_ticks(), prepared = s0 - p0 - counts.wait_ticks;
     /* The scenery to draw, read from the ROM and recorded where it is not in memory. */
     const uint32_t slot = frame_count % RING;
@@ -2871,7 +3039,7 @@ void render_begin(const render_frame_t *f) {
     }
     if (foggy()) t3d_fog_set_enabled(false);
     if (weather == RENDER_RAIN && opt.rain_fog == 1 && f->cells && f->fit == 0 && !opt.no_scenery) submit_fog(m, eye, frame_count);
-    if ((weather == RENDER_SNOW || weather == RENDER_RAIN) && f->cells && f->fit == 0 && !opt.no_fall) draw_precipitation(f, m, eye);
+    if (over.file && f->cells && f->fit == 0 && !opt.no_fall) draw_precipitation(f, m, eye);
     PASS_MARK(3);
     SEGMENT(2);
     counts.cpu_ticks[2] += prepared;

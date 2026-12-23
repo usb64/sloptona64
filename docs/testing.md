@@ -20,7 +20,7 @@ texture in the scenery:
 python3 -I tools/test_opts.py sloptona64.z64 /tmp/t.z64 course=0 script=1 throttle=1 one_texture=2
 ```
 
-A race in weather: add `weather=N` (1 night, 2 snow, 3 rain: the options menu's row, over what the EEPROM
+A race in weather: add `weather=N` (1 night, 2 snow, 3 rain, 4 autumn: the options menu's row, over what the EEPROM
 holds); with `freeze=700` the frame on Beginner shows it (the headlights and the moon, the snow, the rain's fog).
 `settings=0` skips the boot menu (no pad in ares). `time_trial=1`: the time trial (the player alone, plan row 62). `resolution=N`: the picture's size (0 low, 1 normal, 2 high,
 3 arcade, 4 potato; plan rows 81, 86, 103), on every screen but the settings. `superspeed=N`: every car at

@@ -18,7 +18,7 @@ game_settings_t settings = { .resolution = 1 };
 typedef struct { const char *line[5]; uint8_t count, saved, *value; } row_t;
 static const row_t rows[] = {
     { { "WEATHER     NORMAL", "WEATHER      NIGHT", "WEATHER       SNOW",
-        "WEATHER       RAIN" }, 4, 0, &settings.weather },
+        "WEATHER       RAIN", "WEATHER     AUTUMN" }, 5, 0, &settings.weather },
     { { "RESOLUTION     LOW", "RESOLUTION  NORMAL", "RESOLUTION    HIGH",
         "RESOLUTION  ARCADE", "RESOLUTION  POTATO" }, 5, 2, &settings.resolution },
     { { "SUPERSPEED     OFF", "SUPERSPEED      X1", "SUPERSPEED      X2",

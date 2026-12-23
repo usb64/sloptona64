@@ -217,7 +217,9 @@ path (`tools/scene/camera_path.py`, CAM4,
 `build/romdata/export/attract/intro{0,1,2}.cam`, not in the ROM), from which
 `convert_cells.py` takes the views that decide a face's lit side. The live
 camera matches that path (ares, 19 December: the eye within 0.01 units, the
-same focus). The 2D layer over them is
+same focus). `tools/scene/convert_overhead.py` makes `courseN.ovr` from the
+same cells: the tunnels, bridges and trees round the road, where the
+weathers' rain, snow and leaves fall or do not. The 2D layer over them is
 upstream's port of the arcade's writers (`include/attract_2d.h`: the
 footer, the ranking's lines, the demo's text), set to free play (PUSH START
 BUTTON), its characters from upstream's `prepare_attract_2d.py`

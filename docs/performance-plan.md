@@ -882,6 +882,8 @@ Each finding goes in this table before any change.
 | 111 | A BOOT MENU (solo, multiplayer: nothing yet, time trial, spectator, options) and an OPTIONS MENU for the rest; A or START choose, and save and go back (the user, 23 December) | The modes were rows among the settings | **Done** (`game_settings.c`). The mode is not saved. Time trial and spectator exclude each other now. CLEAR SAVED DATA is right twice, as A leaves the menu |
 | 112 | An FPS counter in the bottom left corner, off by default (the user) | | **Done** (`fps_draw`, row FPS COUNTER, `fps=1`): the last second's frames, in races, the attract and the victory lap |
 | 113 | The debug screen behind a switch, off by default (the user) | | **Done** (row DEBUG MODE, `debug=1`): L does nothing in a race without it |
+| 114 | Autumn, a fifth weather (the user, 23 December: orange and brown trees and grass, falling leaves, a vivid sunset, harsher shadows on the cars) | Colours are made as the course loads, so only the sky (the gradient and the clouds over it, where snow and rain draw the gradient alone) and the leaves (320 at most, few in view) cost a frame anything | **Done** (`RENDER_AUTUMN`, `weather=4`; the clouds stay, `sky_cut`; the cars' light low and with more contrast, `harsh`; the player's shadow darker). Not measured on the console |
+| 115 | No rain, snow or leaves in tunnels and under bridges (the user, 23 December) | They fell round the camera wherever it was | **Done**: a table of roofs per course (`tools/scene/convert_overhead.py`, 3 to 17 KB in memory, 22 to 52 KB with autumn's trees), looked up once a flake; rain's sound stops there too |
 
 ### Execution order
 

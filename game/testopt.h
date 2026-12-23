@@ -27,7 +27,8 @@
  *   fps=1      the FPS counter; debug=1: L opens the report
  *   engine_vol=N the engines' volume: 0 normal, 1 low, 2 off
  *   music=N    the race's music (race_set_music): 0 The King of Speed, 1 Sky High, 2 Let's Go Away, 3 Pounding Pavement
- *   weather=N  the options menu's weather, over what the EEPROM holds: 0 normal, 1 night, 2 snow, 3 rain
+ *   weather=N  the options menu's weather, over what the EEPROM holds: 0 normal, 1 night, 2 snow, 3 rain,
+ *                4 autumn
  *              (with course: a race in it) */
 void testopt_load(void);
 /* The switch's value, or fallback when the ROM does not set it. */

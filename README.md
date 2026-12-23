@@ -35,7 +35,7 @@ them on your machine. Built ROMs hold converted game data: never share them.
   Spectator mode: the computer drives, you move the camera and, with the
   D-pad's left and right, from car to car. (Multiplayer is only a button so far.)
 - **Options** (from the boot menu): weather (normal, night with floodlights and
-  headlights, snow, rain with its sound and fog); the resolution of every other screen: Low (256x192, faster), Normal (320x240),
+  headlights, snow, rain with its sound and fog, autumn at sunset with falling leaves); the resolution of every other screen: Low (256x192, faster), Normal (320x240),
   High (384x240), Arcade (the arcade's 496x384, interlaced; an experiment,
   slow) and Potato (races at 160x120 with everything cut that can be, for speed);
   Superspeed: every car at twice (X1) or four times (X2) the speed

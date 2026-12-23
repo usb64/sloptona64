@@ -99,9 +99,12 @@ void render_begin_2d(void);
 /* Load a course's scenery (.scn) and sky (.sky), in place of the last one's (scene NULL: none). */
 void render_course(const char *scene, const char *sky);
 /* The weather for the courses and actors loaded after it (their colours are made as they load): RENDER_CLEAR the
- * arcade's, RENDER_NIGHT (and its light pools), RENDER_SNOW and RENDER_RAIN (and what falls by the camera). */
-enum { RENDER_CLEAR, RENDER_NIGHT, RENDER_SNOW, RENDER_RAIN };
+ * arcade's, RENDER_NIGHT (and its light pools), RENDER_SNOW and RENDER_RAIN (and what falls by the camera),
+ * RENDER_AUTUMN (a low sun, leaves falling by the trees). Saved: a new one goes at the end. */
+enum { RENDER_CLEAR, RENDER_NIGHT, RENDER_SNOW, RENDER_RAIN, RENDER_AUTUMN, RENDER_WEATHERS };
 void render_set_weather(int w);
+/* Whether the last frame's camera was in a tunnel or under a bridge (snow, rain and autumn): nothing falls there. */
+int render_sheltered(void);
 /* The scenery's 64-texel textures halved along one axis at the next course load (1) or full (0, the default). */
 void render_set_small_textures(int on);
 /* Draw a frame's 3D part; the caller may draw 2D after it, then render_end. */
@@ -127,7 +130,7 @@ typedef struct {
     uint8_t small_tri;          /* the scenery's triangles too small to see left out (plan row 102): 0 those under a
                                  * pixel, as built; 1 none; n those of less than 2^(n-1) / 32 of a pixel (6 the default's,
                                  * 7 two pixels, 8 four) */
-    uint8_t no_fall;            /* snow and rain: their colours alone, no flakes or streaks */
+    uint8_t no_fall;            /* snow, rain and autumn: their colours alone, nothing falling */
     float fog_from, fog_to;     /* fog_to > 0 (with no_sky): one sky colour and everything fading into it between these
                                  * distances, by the RDP at no cost (the potato picture, plan row 103) */
     uint8_t no_submit;          /* objects prepared (lit, coloured, their matrices) but not sent to the RSP: what
