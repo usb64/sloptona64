@@ -1,19 +1,19 @@
 # Console checklist
 
-## This batch (built from `dev`, 22 December): two ROMs
+## This batch (built from `dev`, 23 December): two ROMs
 
-They replace the 21 December pairs; what was not answered about it is still below.
+They replace the ones before; what was not answered about those is still below.
 
 | ROM | Built at | What |
 |---|---|---|
-| `sloptona64-bench-usa.z64` | `b362c69` | The benchmark: boots straight into it, about eight minutes, ends on one table (22 lines) |
-| `sloptona64-usa.z64` | 23 December | The game: a settings screen at power-on (WEATHER, TIME TRIAL, RESOLUTION, SUPERSPEED, MENU MUSIC) |
+| `sloptona64-bench-usa.z64` | `e858670` | The benchmark: boots straight into it, about eight minutes, ends on one table (22 lines) |
+| `sloptona64-usa.z64` | `e858670` | The game: a settings screen at power-on (WEATHER, TIME TRIAL, RESOLUTION, SUPERSPEED, MENU MUSIC) |
 
 ## 1. Benchmark: one photo
-- [x] **One photo of the final table** (received 23 December: plan §0). The race lines read `fr` (frame ms), `r` (the RDP busy, ms a frame), `w` (the CPU
-      waiting), `o` (objects), `s` (sound), `d` (ticks dropped). The last table had `race` at 33.0 ms (30 fps).
-      New: `low 256`, `mid 288`, `high 384`, the race at other resolutions; `rain` against `rain sheets` (the old fog);
-      `night` (36.7 in the last photo); `speed X1` and `speed X2`, Superspeed's cost. What each line is: docs/hardware.md §4.
+- [ ] **One photo of the final table.** The race lines read `fr` (frame ms), `r` (the RDP busy, ms a frame), `w` (the CPU
+      idle), `t` (the simulation, ms a tick), `o` (objects), `s` (sound), `d` (ticks dropped). The last table had `race` at
+      34.0 ms and `night` at 45.2. New: `exact AI`, the race as the last ROM drove it; `night dry`, night without the
+      echo. `w`, `t` and `s` are counted anew (docs/hardware.md §4): only `fr` and `r` compare with the last photo.
 
 ## 2. In the game (`sloptona64-usa.z64`)
 - [ ] **Superspeed (new, 22 December).** SETTINGS, `SUPERSPEED X1` and `X2`: can the car still be steered at each? Are the
