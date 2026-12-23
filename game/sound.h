@@ -29,7 +29,8 @@ void sound_music_ulc(int on);
 void sound_music_echo(int on);
 /* The pause: every sound held where it is, a drum loop in their place (from sound_top_up), until sound_pause(0). */
 void sound_pause(int on);
-/* The settings screen's music: the "hidden" King of Speed, which the arcade's program holds (t44) but never plays. */
+/* The settings screen's music: four "hidden" short versions the arcade's program holds but never plays: this command
+ * The King of Speed (t44), then Pounding Pavement (t42), Let's Go Away (t41) and Sky High (t43). */
 #define SOUND_MUSIC_SETTINGS UINT32_C(0xae102c)
 /* Rain: its loop on a channel of its own, under the music, until sound_rain(0). */
 void sound_rain(int on);

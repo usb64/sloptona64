@@ -38,7 +38,8 @@ They replace the 21 December pairs; what was not answered about it is still belo
       seconds, then the photo. START skips it.
 - [ ] **Pounding Pavement (new, 22 December).** Press or hold any C button between the transmission screen and the race's
       start (the loading included): the race plays Pounding Pavement on any course, and its own finish music.
-- [ ] **Settings music, pause music (new, 22 December).** The settings screen plays the hidden King of Speed, looping in time.
+- [ ] **Settings music (new, 23 December), pause music (22 December).** The settings screen plays one of the four hidden
+      short versions, at random at each start and each Z+START. Does each start again in time, without a click?
       Pause a race: the drum loop, then the race's music goes on where it was. Any click or gap, in Arcade resolution too?
 - [ ] **Weather in the attract (new, 22 December).** Choose night, snow or rain: the attract's drive-bys and demo races show it
       (rain with its sound).

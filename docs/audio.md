@@ -46,8 +46,11 @@ Dreamcast port takes its music from vgmrips' logs, about 8 cents flat).
   race's start makes it Pounding Pavement** on any course
   (the user, 22 December; the arcade picks among its four by the view buttons held at 30c0, upstream's
   `include/audio/music_select.h`). The finish's and the podium's pieces follow the choice.
-- **The settings screen plays the "hidden" King of Speed** (the user, 22 December): `ae102c`, t44, which the arcade's
-  program holds but never plays. It is made ten bars long (17.86 s, silence after its last chord) and loops whole.
+- **The settings screen plays one of the four "hidden" short versions, at random each time** (the user, 23 December): The
+  King of Speed (`ae102c`, t44), Pounding Pavement (`ae102d`, t42), Let's Go Away (`ae102e`, t41), Sky High (`ae102f`, t43),
+  which the arcade's program holds but never plays. Rendered from the ROM set like all the music, in the race pieces'
+  format (VADPCM, 32 kHz mono; 0.76 MB for the four). Each is cut or padded to the end of a bar (10.27, 8.91, 10.31 and
+  17.86 s for t41 to t44: `SETTINGS_SECONDS`) and loops whole. Matched by spectrum against the soundtrack's recordings.
 - **The pause plays a drum loop** (`sound_pause`): the mixer stands still with the race's sound in it, and the output's
   buffers are filled from `pause.raw` (112 KB, one bar) instead; the race's sound goes on from the same sample. The loop
   is the user's own file, `assets/music/king_of_speed_drum_loop.mp3` (ignored by git; without it the pause is silent;
@@ -112,7 +115,7 @@ The music is mono (`--wav-mono`, the user's choice for speed: half the decoding;
 Effects: VADPCM, the cheapest to decode (about 8.5 MB), mono where the
 recording is. Cartridge total for audio: about 35 MB (32 kHz; below).
 
-**Since 17 December the four race pieces (t03-t06, the looping ones) are
+**Since 17 December the four race pieces (t03-t06; since the 23rd the settings' t41-t44 too) are
 VADPCM**, the rest of the music ULC (plan row 41). On the console the race
 spent 11.0 ms a frame on the music (benchmark, ULC): ULC unpacks its bitstream
 on the CPU and runs its transform as a high-priority RSP job the CPU waits
