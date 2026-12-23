@@ -6,8 +6,8 @@ They replace the ones before; what was not answered about those is still below.
 
 | ROM | Built at | What |
 |---|---|---|
-| `sloptona64-bench-usa.z64` | `e858670` | The benchmark: boots straight into it, about eight minutes, ends on one table (22 lines) |
-| `sloptona64-usa.z64` | `e858670` | The game: a settings screen at power-on (WEATHER, TIME TRIAL, RESOLUTION, SUPERSPEED, MENU MUSIC, ENGINE VOL) |
+| `sloptona64-bench-usa.z64` | `487176f` | The benchmark: boots straight into it, about eight minutes, ends on one table (22 lines) |
+| `sloptona64-usa.z64` | `487176f` | The game: a settings screen at power-on (WEATHER, TIME TRIAL, RESOLUTION, SUPERSPEED, MENU MUSIC, ENGINE VOL) |
 
 ## 1. Benchmark: one photo
 - [ ] **One photo of the final table.** The race lines read `fr` (frame ms), `r` (the RDP busy, ms a frame), `w` (the CPU
