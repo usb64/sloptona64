@@ -531,6 +531,11 @@ endif
 $(GAME_FS)/hud/hud.dp: $(HUD_ART)/hud/hud.dp
 	@mkdir -p $(GAME_FS)/hud
 	cp $(HUD_ART)/hud/* $(GAME_FS)/hud/
+# The controls of a scripted race for the test switch script=1 (docs/building.md, Watch mode).
+$(NATIVE)/headers/script-fast/race_script_data.h: tools/native/race_script.py tools/native/watch_race.txt
+	@mkdir -p $(dir $@)
+	python3 -I $< tools/native/watch_race.txt 2584 $@
+$(BUILD_DIR)/game/main.o: $(NATIVE)/headers/script-fast/race_script_data.h
 # The runtime test switches (game/testopt.h): every one off; tools/test_opts.py sets them in a built ROM.
 $(GAME_FS)/test.opt:
 	@mkdir -p $(GAME_FS)

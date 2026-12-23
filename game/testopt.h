@@ -3,7 +3,7 @@
 /* Runtime test switches: name=value pairs from the ROM's test.opt, set in a built ROM by tools/test_opts.py
  * (no rebuild). Every switch is off in a normal build. Names in use (game/main.c):
  *   course=N   race course N straight from boot (0 Beginner, 1 Expert, 2 Advanced), again and again
- *   script=1   with course: the arcade's recorded Beginner race drives (else the throttle is held)
+ *   script=1   with course: the recorded Beginner race drives (else the throttle is held)
  *   freeze=T   simulate exactly T ticks, then keep drawing that frame ("GAME FROZEN" in the log)
  *              (without course: the attract's, "GAME attract FROZEN")
  *   report=1   the L report up from the start

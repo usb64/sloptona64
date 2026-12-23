@@ -15,13 +15,8 @@ the user halted that and had it undone. This page keeps what it found. The work 
 
 - **Nothing found makes it faster or look better.** The renderer and the simulation were not changed for the Saturn
   set, and its models, textures, music and effects are `daytona93`'s.
-- **Watch mode (`course=0 script=1`) does not finish its race.** The recording is the arcade's
-  (`inputs-finish-fast.txt`), made with its TGP tables; the game has used the FPU instead since plan row 53, and drifts
-  off it after lap 3 (tick 4005) until the time runs out (tick 6887). Seen by upstream's `tests/drive_race_native.c
-  --replay` on the host, with and without `-DNM_NATIVE_MATH`. With `tgp_math=1` added the race should finish. The
-  benchmark is not affected: it uses the first 2,300 ticks. To fix it, search a race with `-DNM_NATIVE_MATH` (about a
-  minute; the Saturn one, `68f97fd:tools/native/watch_race.txt`, then matched the console build tick for tick), and
-  make the script header from it with `68f97fd:tools/native/race_script.py`.
+- **Watch mode (`course=0 script=1`) did not finish its race**: the arcade's recording, exact only with its TGP tables, left
+  the road after lap 3 with the game's own maths. Fixed the same day (docs/building.md, Watch mode).
 - **`make -j` into an empty `build/game/filesystem`** stopped: some rules did not make the folder. Fixed (Makefile).
 - **Emptying `build/game` but keeping the exports** made a ROM without `worldN.obj`, `clockN.clk` and `attract2d.t2d`, with
   no error: they were by-products of steps whose own output was still there. Fixed (Makefile, `&:`).

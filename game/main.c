@@ -596,8 +596,7 @@ static struct {
 
 /* One race tick (the loop's and the waits'): watching, the arcade's own inputs for it. */
 static int race_loop_tick(race_input_t *input, int watch, uint32_t *simulated) {
-    /* Watching: the arcade's own run of the Beginner race (recipes/inputs/inputs-finish-fast.txt), tick by tick, which
-     * upstream's native race reproduces exactly. */
+    /* Watching: the recorded Beginner race (tools/native/watch_race.txt), tick by tick. */
     if (watch && *simulated < NM_RACE_SCRIPT_TICKS) {
         const nm_race_script_tick_t *t = &nm_race_script[*simulated];
         input->scripted = 1; input->decoded_steer = t->steer; input->accel = t->accel; input->brake = t->brake;

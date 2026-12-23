@@ -4,6 +4,13 @@ Nothing from the game is in this repository. The audio (and later the
 graphics and course data) is made from your own MAME ROM set at build time,
 under `build/` (git-ignored). Never commit or share what it produces.
 
+## How long it takes
+
+About 10 minutes from the zip to the ROM on 4 cores (measured 23 December 2026: 12 min 15 s, of which 2 min went on the
+arcade's trace for watch mode, since dropped), with the N64 toolchain installed: compiling the host tools 1 min, sound
+1 min, the courses 1 min, `make game` 7 min (mostly the arcade program replayed for its attract, races and HUD). It needs
+about 8 GB of disk. After that a change to the game's code builds in seconds.
+
 ## Which ROM set
 
 The game is **`daytona93`** (Daytona USA Deluxe '93): upstream's native port,
@@ -182,18 +189,15 @@ view (src/render/render.c, `cell_load`).
 
 `tools/test_opts.py sloptona64.z64 OUT course=0 script=1` (docs/testing.md,
 test switches: no attract, the race again and again) replays the decoded controls of a
-scripted arcade race (Beginner, `inputs-finish-fast.txt`) through the
-simulation, which then drives exactly as the arcade did. The script header
-comes from upstream's `tests/trace_race_native.c` built for the host, fed the
-arcade's trace of that race:
+scripted Beginner race through the simulation: `tools/native/watch_race.txt`, 8 laps to 2nd place. `make game` turns it
+into controls (`tools/native/race_script.py`); no ROM data goes into it.
 
-```bash
-cd extern/daytona-arcade-recomp && X=../../build/romdata/export && ./build-clang/m2segment build/rom_cache/daytona93 17500 --inputs platform/dreamcast-native/recipes/inputs/inputs-finish-fast.txt --trace-race $X/race.trace --trace-sound $X/race.sound
-```
-
-```bash
-cd extern/daytona-arcade-recomp/platform/dreamcast-native && N=../../../../build/romdata/native && H=$N/headers && gcc -std=gnu11 -O2 -fno-fast-math -ffp-contract=off -Iinclude -Icode -I$H/intro -I$H/podium-data -I$H/race-start-data -I$H/record-data -I$H/intent-data -I$H/result-data -I$H/name -o /tmp/trace_race_native tests/trace_race_native.c code/drive.c code/contact.c code/road.c code/path.c code/visibility.c code/meshpack.c code/render/scene/damage_bodies.c code/props.c code/props_scene.c code/expert_actors.c -lm && mkdir -p $H/script-fast && rm -f /tmp/race-check.out $H/script-fast/race_script_data.h && /tmp/trace_race_native $N/packs ../../../../build/romdata/export/race.trace /tmp/race-check.out 5 14000 production --script-header $H/script-fast/race_script_data.h
-```
+Its first 3,200 ticks are the arcade's own race (upstream's `inputs-finish-fast.txt`), so the benchmark, which uses the
+first 2,300, drives as it always did. The rest was searched with the game's own maths: the arcade's race is exact only
+with the arcade's tables, and since the game went to the FPU (plan row 53) it left the road after lap 3 (fixed 23
+December 2026). A change to the simulation's results needs a new search: upstream's `tests/drive_race_native.c` built with
+`-DNM_NATIVE_MATH` and `nm_native_math_init` called after `nm_drive_load`, its `--replay` cut off at the tick to search
+from (about a minute).
 
 ### Attract, title and select
 
