@@ -9,7 +9,7 @@ its board). With it clear the program takes others, put in place here, each foun
   a818  the wrong-way message: table 236830's entry 0, "REVERSE" 28769e0 at (21, 21), in place of entry 1;
   b1a4  with 53e59a == 0 (USA) the speed in mph (game/hud.c) and its unit block 2877a16 (b250) in place of the
         km/h cell; EXPORT keeps km/h.
-COUNTRY 1 runs upstream's tool as it is. ROM-derived output: build/ only.
+COUNTRY 1 keeps upstream's entries. ROM-derived output: build/ only.
 """
 import os
 import sys
@@ -36,10 +36,14 @@ USA = (
      "tile_sprite('SPEED_UNIT', *block_tiles(main_data, 0x2877a16))"),
 )
 
+# Every sprite as one quad: upstream's search for the cheapest cut into rectangles (tight_pieces, 20 minutes) is for the
+# Dreamcast. game/hud.c reads only that table's `fixed`, which stays; the sheets and the palette do not depend on it.
+ALL = (("        if fixed:\n", "        if False:\n"),)
+
 
 def patched(country):
     text = open(SOURCE).read()
-    edits = () if country & 1 else NOT_JPN + (USA if country == 0 else ())
+    edits = ALL + (() if country & 1 else NOT_JPN + (USA if country == 0 else ()))
     for old, new in edits:
         if text.count(old) != 1:
             sys.exit('prepare_hud.py changed: no single "%s"' % old)

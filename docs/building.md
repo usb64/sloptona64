@@ -160,7 +160,8 @@ that country's EEPROM, then `tools/native/prepare_hud_region.py`, upstream's
 tool with the program's entries for that country (the TRAFFIC label, the
 REVERSE message, and for USA the mph unit; `game/hud.c` shows the speed in mph).
 It reuses the other three traces, so run the recipe's steps first. The packing
-takes about twenty minutes.
+takes seconds: upstream's cut of each sprite into rectangles, for the
+Dreamcast, took twenty minutes and is left out (23 December 2026).
 
 ### Advanced and Expert
 

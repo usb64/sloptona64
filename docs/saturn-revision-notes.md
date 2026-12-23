@@ -23,8 +23,9 @@ the user halted that and had it undone. This page keeps what it found. The work 
   minute; the Saturn one, `68f97fd:tools/native/watch_race.txt`, then matched the console build tick for tick), and
   make the script header from it with `68f97fd:tools/native/race_script.py`.
 - **`make -j` into an empty `build/game/filesystem`** stopped: some rules did not make the folder. Fixed (Makefile).
-- **A new timestamp on `tools/native/prepare_hud_region.py`** (a checkout, a revert) packs the HUD art again, 20 to 30
-  minutes, for the same result.
+- **The HUD art took 20 minutes to pack** (again after each new timestamp on `tools/native/prepare_hud_region.py`): all
+  but a few seconds went on cutting its sprites into rectangles for the Dreamcast, which this game does not draw. Left
+  out: 8 seconds, the same sheets and palette.
 - gcc's `stringop-overflow` warning in `car_detail.h` is harmless: the array is passed one entry in, with one car less.
 
 ## The adverts
