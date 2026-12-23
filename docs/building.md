@@ -2,7 +2,7 @@
 
 Nothing from the game is in this repository. The audio (and later the
 graphics and course data) is made from your own MAME ROM set at build time,
-under `build/` (git-ignored). Never commit or share what it produces.
+under `build/daytonasaturn/` (git-ignored). Never commit or share what it produces.
 
 ## Which ROM set
 
@@ -24,11 +24,15 @@ to the main data; the geometry and texture ROMs hold the same models at the
 same addresses. What the revision itself changes is listed at the end of this
 page.
 
+The comments of upstream's tools give this revision's program addresses; one written `93:x` is where it stood in
+`daytona93`, its place here not worked out. Upstream's gameplay sources (`include/`, `code/`) still cite `daytona93`'s,
+which they were written from.
+
 A checkout already built from `daytona93`: apply only that patch (`git -C extern/daytona-arcade-recomp apply
 "$PWD"/patches/upstream/0012-saturn-set.patch`), put the new set under `roms/`, then follow this page from the
-`cmake` line of "Upstream's host build". The new exports go to `build/romdata/daytonas`; the old
-`build/romdata/export` and `native` (7 GB) are no longer read. The music and effects need no new rendering: they
-come out byte for byte the same.
+`cmake` line of "Upstream's host build". Everything this build
+makes goes under `build/daytonasaturn`; what an older checkout left in `build/` itself (`build/romdata`, 8 GB) is no
+longer read.
 
 ## tiny3d
 
@@ -82,27 +86,27 @@ make -C tools/render_audio
 ```
 
 ```bash
-mkdir -p build/romdata/music build/romdata/effects
+mkdir -p build/daytonasaturn/romdata/music build/daytonasaturn/romdata/effects
 ```
 
 ```bash
-tools/render_audio/render_audio extern/daytona-arcade-recomp/build/rom_cache/daytonas build/romdata/music --seconds 900
+tools/render_audio/render_audio extern/daytona-arcade-recomp/build/rom_cache/daytonas build/daytonasaturn/romdata/music --seconds 900
 ```
 
 ```bash
-tools/render_audio/render_audio extern/daytona-arcade-recomp/build/rom_cache/daytonas build/romdata/effects --effects
+tools/render_audio/render_audio extern/daytona-arcade-recomp/build/rom_cache/daytonas build/daytonasaturn/romdata/effects --effects
 ```
 
 `render_audio` links a copy of upstream's MultiPCM without its 16-bit output
 clamp (`multipcm_unclamped.cpp`, made by its Makefile) and writes 12 dB down:
 docs/audio.md, Known differences. `make game` then converts the renders
 (`tools/soundtest_assets.py`, through `tools/music_loops.py` for the four race
-pieces, and audioconv64) into `build/soundtest/filesystem`, about 2 minutes.
+pieces, and audioconv64) into `build/daytonasaturn/soundtest/filesystem`, about 2 minutes.
 Its settings come from the environment: `SOUND_RATE` (default 32000) and
 `ULC_QUALITY` (default 85). To convert again, delete
-`build/soundtest/filesystem/index.txt` first. A 22,050 Hz ROM needs both the
+`build/daytonasaturn/soundtest/filesystem/index.txt` first. A 22,050 Hz ROM needs both the
 conversion and the game at that rate:
-`SOUND_RATE=22050 make build/soundtest/filesystem/index.txt`, then
+`SOUND_RATE=22050 make build/daytonasaturn/soundtest/filesystem/index.txt`, then
 `make game GAMEFLAGS=-DSOUND_RATE=22050`.
 
 ## Scene
@@ -116,8 +120,8 @@ cd extern/daytona-arcade-recomp && cmake -S . -B build-clang -DCMAKE_C_COMPILER=
 
 Then `make game` runs it for what the game's scenes need (each course's cells
 and video tables, the sky panoramas, the attract loop's trace, objects and
-tile RAM, all under `build/romdata/daytonas/export`) and converts the result into
-`build/game/filesystem`. The arcade draws a frame with the view of the frame
+tile RAM, all under `build/daytonasaturn/romdata/export`) and converts the result into
+`build/daytonasaturn/game/filesystem`. The arcade draws a frame with the view of the frame
 before (checked against camera cuts and model switches): the recordings keep
 that.
 
@@ -131,7 +135,7 @@ expects them. That set's factory settings are another cabinet, whose colours are
 The game itself is upstream's native C reimplementation (platform/dreamcast-native).
 `make game` makes its gameplay packs and generated headers with
 `tools/native/build_native.sh` (the steps `rom_packs` and `rom_headers` of
-upstream's asset recipe) into `build/romdata/daytonas/native`.
+upstream's asset recipe) into `build/daytonasaturn/romdata/native`.
 
 The packs are little-endian structs read straight into memory;
 `tools/native/convert_packs.py` swaps every scalar for the N64, taking the
@@ -154,7 +158,7 @@ marker), then
 `tools/native/prepare_hud_region.py`, upstream's `prepare_hud.py`
 with the program's entries for the build's country (the TRAFFIC label, the
 REVERSE message, and for USA the mph unit; `game/hud.c` shows the speed in mph).
-`make game` runs it all, into `build/romdata/daytonas/export/REGION/hud`. The
+`make game` runs it all, into `build/daytonasaturn/romdata/export/REGION/hud`. The
 packing takes about twenty minutes.
 
 ### Advanced and Expert
@@ -189,7 +193,7 @@ stages from the podium header's `nm_attract_courses`) and its V.R. demo
 (`m2segment --trace-race --trace-attract` to frame 9408, and per course
 `--trace-objects` and `--dump-2d` over its frames) still gives the camera
 path (`tools/scene/camera_path.py`, CAM4,
-`build/romdata/daytonas/export/attract/intro{0,1,2}.cam`, not in the ROM), from which
+`build/daytonasaturn/romdata/export/attract/intro{0,1,2}.cam`, not in the ROM), from which
 `convert_cells.py` takes the views that decide a face's lit side. The live
 camera matches that path (ares, 19 December: the eye within 0.01 units, the
 same focus). The 2D layer over them is

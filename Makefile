@@ -6,7 +6,11 @@
 # Needs N64_INST (libdragon preview toolchain and library) and tiny3d patched
 # (patches/tiny3d) and built in extern/tiny3d. See docs/building.md.
 
-BUILD_DIR = build
+# Everything this build makes, from the Saturn advert revision (MAME's daytonas), stays in a folder of its own: build/
+# itself may still hold what an older one made from another set.
+BUILD_DIR = build/daytonasaturn
+# What is made from the ROM set: its exports and packs, and the rendered music and effects (docs/building.md).
+ROMDATA := $(BUILD_DIR)/romdata
 include $(N64_INST)/include/n64.mk
 include extern/tiny3d/t3d.mk
 # libdragon fills every uninitialised local with a pattern on each call (n64.mk): a memset of the
@@ -127,10 +131,10 @@ sloptona64-audiotest.z64: N64_ROM_TITLE = "sloptona64 audiotest"
 
 # ---------------------------------------------------------------------------
 # Music codec cost test (musictest/main.c): needs your ROM set's rendered
-# music (docs/building.md, build/romdata), so it is not part of `all`.
+# music (docs/building.md), so it is not part of `all`.
 MUSICTEST_FS := $(BUILD_DIR)/musictest/filesystem
 MUSICTEST_TRACK ?= t04
-$(MUSICTEST_FS)/m_vadpcm.wav64 $(MUSICTEST_FS)/m_ulc.wav64 $(MUSICTEST_FS)/m_opus.wav64: build/romdata/music-final/$(MUSICTEST_TRACK).wav
+$(MUSICTEST_FS)/m_vadpcm.wav64 $(MUSICTEST_FS)/m_ulc.wav64 $(MUSICTEST_FS)/m_opus.wav64: $(ROMDATA)/music-final/$(MUSICTEST_TRACK).wav
 	@mkdir -p $(MUSICTEST_FS)/tmp
 	$(N64_AUDIOCONV) --wav-compress 1 -o $(MUSICTEST_FS)/tmp $< && mv $(MUSICTEST_FS)/tmp/$(MUSICTEST_TRACK).wav64 $(MUSICTEST_FS)/m_vadpcm.wav64
 	$(N64_AUDIOCONV) --wav-compress ulc,quality=70 -o $(MUSICTEST_FS)/tmp $< && mv $(MUSICTEST_FS)/tmp/$(MUSICTEST_TRACK).wav64 $(MUSICTEST_FS)/m_ulc.wav64
@@ -145,11 +149,11 @@ sloptona64-musictest.z64: N64_ROM_TITLE = "sloptona64 musictest"
 # ---------------------------------------------------------------------------
 # Sound test ROM (soundtest/main.c): every music piece and every sound the
 # game plays, at the player's control. Needs your ROM set's renders in
-# build/romdata (docs/building.md); `make soundtest`. Not part of `all`, and
+# $(ROMDATA) (docs/building.md); `make soundtest`. Not part of `all`, and
 # the ROM must not be distributed: it holds ROM-derived audio.
 SOUNDTEST_FS := $(BUILD_DIR)/soundtest/filesystem
-$(SOUNDTEST_FS)/index.txt: tools/soundtest_assets.py tools/music_loops.py build/romdata/music/music.tsv build/romdata/effects/effects.tsv
-	python3 -I tools/soundtest_assets.py build/romdata $(SOUNDTEST_FS)
+$(SOUNDTEST_FS)/index.txt: tools/soundtest_assets.py tools/music_loops.py $(ROMDATA)/music/music.tsv $(ROMDATA)/effects/effects.tsv
+	python3 -I tools/soundtest_assets.py $(ROMDATA) $(SOUNDTEST_FS)
 $(BUILD_DIR)/soundtest.dfs: N64_MKDFS_ROOT = $(SOUNDTEST_FS)
 $(BUILD_DIR)/soundtest.dfs: $(SOUNDTEST_FS)/index.txt
 $(BUILD_DIR)/sloptona64-soundtest.elf: $(BUILD_DIR)/soundtest/main.o
@@ -171,8 +175,6 @@ sloptona64-soundtest-demo.z64: N64_ROM_TITLE = "Daytona sound test"
 UPSTREAM := extern/daytona-arcade-recomp
 M2SEGMENT := $(CURDIR)/$(UPSTREAM)/build-clang/m2segment
 M2IMAGES := $(CURDIR)/$(UPSTREAM)/build/rom_cache/daytonas
-# Made from that set, apart from what an older build made from another one (build/romdata/export, build/romdata/native).
-ROMDATA := build/romdata/daytonas
 EXPORT := $(ROMDATA)/export
 # The arcade's COUNTRY setting (test mode > GAME ASSIGNMENTS): JPN (its factory value), USA or EXPORT
 # (`make game REGION=USA`). It picks the select screens' art (captured from runs with that setting in the
@@ -231,7 +233,7 @@ clean:
 # ---------------------------------------------------------------------------
 # Race test ROM (racetest/main.c): upstream's native race on the VR4300, its
 # trace hashed. Needs the gameplay packs and headers of upstream's asset
-# recipe in build/romdata/native (docs/building.md, "Native gameplay").
+# recipe in $(NATIVE) (docs/building.md, "Native gameplay").
 NATIVE := $(ROMDATA)/native
 # The packs and headers, by upstream's tools; what an object compiled from them depends on.
 $(NATIVE)/packs/scenery.dnv: tools/native/build_native.sh $(EXPORT)/cells240/manifest.json $(EXPORT)/cells1/manifest.json \

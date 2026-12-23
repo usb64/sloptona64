@@ -40,7 +40,9 @@ same (same lines and speeds, lap times within a small margin). The renderer, sou
   `.gitignore` covers `build/`, `*.z64`, `roms/` and `assets/`.
 - Work on `dev` (renamed by the user from `claude/n64-performance-optimization-7z4ozu`) and push it. Fast-forward
   `main`, the default branch, only when the user asks.
-- The user builds and tests USA only (`REGION=USA`). 32 kHz audio stays. Built ROMs go in `out/` (ignored).
+- The user builds and tests USA only (`REGION=USA`). 32 kHz audio stays. Built ROMs go in `out/daytonasaturn/` (ignored).
+  Everything the build makes goes in `build/daytonasaturn/`; `build/romdata` holds the old '93 exports: leave them until
+  the user says (23 December 2026).
 - `STRICT_FP` (strict IEEE floating point) may be loosened anywhere a console
   measurement shows a gain. Keep the FPU trap layer, or something that does its
   job: without it the console stops on a NaN or denormal. Its results need not

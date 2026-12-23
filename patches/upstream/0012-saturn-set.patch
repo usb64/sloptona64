@@ -351,14 +351,15 @@ index fa23594..f758dca 100644
                         nm_race_announcement_ranks,penalty,&events)) {
                      printf("native results field rejected tick %ld\n",tick+1);status=1;break;
 diff --git a/platform/dreamcast-native/tools/append_player_parts.py b/platform/dreamcast-native/tools/append_player_parts.py
-index 135179d..d1972c7 100644
+index 135179d..ef399aa 100644
 --- a/platform/dreamcast-native/tools/append_player_parts.py
 +++ b/platform/dreamcast-native/tools/append_player_parts.py
 @@ -1,10 +1,10 @@
  """Append the race player's own parts to an existing car pack, into a NEW directory.
  
- The player draw (6c40/6dc0 body, 7384..7664 wheels) submits a fixed list that
+-The player draw (6c40/6dc0 body, 7384..7664 wheels) submits a fixed list that
 -the opponent catalogue does not contain: glass 0x13b (polygon RAM, authored in
++The player draw (775c/78c8 body, 8138..8418 wheels) submits a fixed list that
 +the opponent catalogue does not contain: glass 0x4 (polygon RAM, authored in
  main_data.bin and validated against it) and the checker shadow 0x8d7ab7. They
  become instances N and N+1; N+2..N+5 rebind the existing wheel meshes with the
@@ -410,10 +411,11 @@ index 135179d..d1972c7 100644
  def crew_models(program, main_rom):
      """Every model of the pit crew's draw (tools/prepare_intro.py crew_art reads the same tables), in address
 -    order: the 16 lists of each model set the six records 239848[0] and their scripts (action 5) name, their
-+    order: the 16 lists of each model set the six records 2383bc[0] and their scripts (action 5) name, their
-     manual twins 64 bytes further (1ad3c with 501464 = 1: the manual car's crew colours), and the tool list
+-    manual twins 64 bytes further (1ad3c with 501464 = 1: the manual car's crew colours), and the tool list
 -    288ddc8 of 1b33c; each list one model."""
-+    2846054 of 1b33c; each list one model."""
++    order: the 16 lists of each model set the six records 2383bc[0] and their scripts (action 5) name, their
++    manual twins 64 bytes further (1d148 with 501464 = 1: the manual car's crew colours), and the tool list
++    2846054 of 1d7e8; each list one model."""
      from inspect_course import MAIN_BASE, words
      def program_words(address, count):
          return struct.unpack_from(f'<{count}I', program, address-0x200000)
@@ -436,7 +438,7 @@ index 135179d..d1972c7 100644
  
  def hood_models(program, main_rom):
 -    """The hoods 231eb0[v][0..3] (7328..7350) of the automatic (v 0) and the manual car (v 1), one model per list,
-+    """The hoods 233aac[0..3][v] (7328..7350) of the automatic (v 0) and the manual car (v 1), one model per list,
++    """The hoods 233aac[0..3][v] (93:7328..7350) of the automatic (v 0) and the manual car (v 1), one model per list,
      in list order, checked against include/player_parts.h nm_player_hood_models and nm_player_manual_hood_models."""
      from inspect_course import MAIN_BASE, words
      header = (Path(__file__).resolve().parent.parent/'include'/'player_parts.h').read_text()
@@ -458,7 +460,7 @@ index 135179d..d1972c7 100644
          new_instances += pm.INSTANCE.pack(h[2]+i, address, 0, 0, *identity, 0, 0, 0,
                                            1, 1, 0, 0, 0, 0, 0, 640, 480, 320, 240, 0, 0, 0, 0)
 -    # 7384..7664: four authored part lists (program 232096), render offsets 234af4.
-+    # 7384..7664: four authored part lists (program 231626), render offsets 231f50.
++    # 8138..8418: four authored part lists (program 231626), render offsets 231f50.
      from inspect_course import MAIN_BASE, words
 -    for wheel, pointer in enumerate(struct.unpack_from('<4I', program, 0x32096)):
 +    for wheel, pointer in enumerate(struct.unpack_from('<4I', program, 0x31626)):
@@ -472,8 +474,30 @@ index 135179d..d1972c7 100644
          if not all(np.isfinite(xyz)) or max(map(abs, xyz)) > 4:
              raise ValueError('invalid wheel render offset')
          offsets.append(xyz)
+@@ -308,7 +308,7 @@ def main():
+     parser.add_argument('assets', type=Path, help='existing asset directory (read only)')
+     parser.add_argument('windows', type=Path, help='m2segment --export-native-player-car (canonical glass)')
+     parser.add_argument('sources', type=Path, help='m2segment --export-native-models of a race frame (shadow)')
+-    parser.add_argument('images', type=Path, help='daytona93 ROM image directory')
++    parser.add_argument('images', type=Path, help='daytonas ROM image directory')
+     parser.add_argument('video', type=Path, help='reference palram/colorxlat/lumaram dump directory')
+     parser.add_argument('output', type=Path, help='NEW asset directory')
+     parser.add_argument('race_header', type=Path, help='existing generated intro_drive_data.h')
+diff --git a/platform/dreamcast-native/tools/check_music_map.py b/platform/dreamcast-native/tools/check_music_map.py
+index 766da41..11a97e7 100644
+--- a/platform/dreamcast-native/tools/check_music_map.py
++++ b/platform/dreamcast-native/tools/check_music_map.py
+@@ -2,7 +2,7 @@
+ 
+     python3 platform/dreamcast-native/tools/check_music_map.py ROMS.zip ARCHIVE.zip WORK_DIR
+ 
+-ROMS.zip: your own daytona93 set; Revision A's sound program (epr-16720.7, epr-16721.8) is read from it
++ROMS.zip: your own daytonas or daytona93 set; Revision A's sound program (epr-16720.7, epr-16721.8) is read from it
+ (CRC-checked, assembled like src/runtime/rom_import.cpp) into WORK_DIR, never elsewhere.
+ ARCHIVE.zip: vgmrips' Daytona USA pack (recipes/build_music.sh's input).
+ For ae1000..ae102f the native sequencer (tools/music_notes.cpp over src/runtime/native_sound_sequencer.cpp,
 diff --git a/platform/dreamcast-native/tools/export_course.hpp b/platform/dreamcast-native/tools/export_course.hpp
-index e1f726c..666a9a7 100644
+index e1f726c..b225648 100644
 --- a/platform/dreamcast-native/tools/export_course.hpp
 +++ b/platform/dreamcast-native/tools/export_course.hpp
 @@ -5,7 +5,7 @@
@@ -518,11 +542,15 @@ index e1f726c..666a9a7 100644
          const auto rom = [&](uint32_t address) {
              if (address % 4 || address < 0x2000000 || address >= 0x4000000)
                  throw std::runtime_error("out-of-ROM scenery table read");
-@@ -180,23 +180,23 @@ struct IntroCarExport {
+@@ -178,25 +178,25 @@ struct IntroCarExport {
+         result_only=result;
+         name_only=name;
          if(finish_only || result_only || name_only) {
-             //17d2c..17d68 copies this authored record to502030, selected by
-             //44bc.17884..178c8 emits focus/light, not a car's moving context.
+-            //17d2c..17d68 copies this authored record to502030, selected by
+-            //44bc.17884..178c8 emits focus/light, not a car's moving context.
 -            for(unsigned i=0;i<finish_setup.size();++i) finish_setup[i]=read(((result_only || name_only) ? 0x235e90 : 0x235dd0)+4*i);
++            //18488..184c4 copies this authored record to502030, selected by
++            //93:44bc.17884..178c8 emits focus/light, not a car's moving context.
 +            for(unsigned i=0;i<finish_setup.size();++i) finish_setup[i]=read(((result_only || name_only) ? 0x23406c : 0x233fac)+4*i);
              if(finish_setup!=std::array<uint32_t,6>{0,0x438c0000,0x438c0000,0,0,0x3f800000})
                  throw std::runtime_error("presentation authored focus/light record changed");
@@ -535,15 +563,17 @@ index e1f726c..666a9a7 100644
              }
              if(name_only) {
                  lists.clear();
-                 //226c24: 29 unaligned32-byte records, descriptor pointer at+4.
-                 //226af8 selects5021e0, initialized from235e90 by17eec.
+-                //226c24: 29 unaligned32-byte records, descriptor pointer at+4.
+-                //226af8 selects5021e0, initialized from235e90 by17eec.
++                //2278a4: 29 unaligned32-byte records, descriptor pointer at+4.
++                //22778c selects5021e0, initialized from23406c by18648.
                  for(unsigned i=0;i<29;++i) {
 -                    const uint32_t at=0x23b8f2+32*i+4;
 +                    const uint32_t at=0x23a766+32*i+4;
                      lists.push_back((read(at&~3u)>>16)|(read((at&~3u)+4)<<16));
                  }
 -                lists.push_back(0x288ac90); //22750c: independently rotating selection marker.
-+                lists.push_back(0x2842f1c); //22750c: independently rotating selection marker.
++                lists.push_back(0x2842f1c); //228164: independently rotating selection marker.
              }
              for(uint32_t list:lists) {
                  const uint32_t model=rom(list),uv=rom(list+4),headers=rom(list+8);
@@ -593,12 +623,13 @@ index e1f726c..666a9a7 100644
 -        lists.insert(0x288b7a8); // Shared four-quad body shadow, all detail>=2.
 -        lists.insert(0x288f600);lists.insert(0x288f5ec); // Detail1/2 crash attachments.
 -        // The player's damaged bodies of the automatic car: crash_model[0][d] = word 235b5c+8d (16bd4/15cdc
+-        // write them to +14; 7358 draws +14). Exported for tools/prepare_damage_bodies.py, which turns them into
 +        for(unsigned i=0;i<16;++i) lists.insert(read(0x9890+4*i));
 +        for(unsigned i=0;i<8;++i) lists.insert(read(0x231ed8+4*i));
 +        lists.insert(0x2843a34); // Shared four-quad body shadow, all detail>=2.
 +        lists.insert(0x284788c);lists.insert(0x2847878); // Detail1/2 crash attachments.
-+        // The player's damaged bodies of the automatic car: crash_model[0][d] = word 2339ac+16d (16bd4/15cdc
-         // write them to +14; 7358 draws +14). Exported for tools/prepare_damage_bodies.py, which turns them into
++        // The player's damaged bodies of the automatic car: crash_model[0][d] = word 2339ac+16d (174d4/93:15cdc
++        // write them to +14; 93:7358 draws +14). Exported for tools/prepare_damage_bodies.py, which turns them into
          // position/normal variants of the clean body 95ff9d (car-damage.dnb); not catalogue entries of car.dnm.
 -        // The manual set (235b60+8d) has the same polygon data with the manual body's texture headers: the port draws
 +        // The manual set (2339b0+16d) has the same polygon data with the manual body's texture headers: the port draws
@@ -623,7 +654,7 @@ index e1f726c..666a9a7 100644
                  for(unsigned i=effect.first;i<=effect.last;++i) lists.insert(word(effect.table+4*i));
          }
 -        // The hoods of the hood view VR2 (7328..7350: list 231eb0[v][i], v = 501464, i by the front corners' damage;
-+        // The hoods of the hood view VR2 (7328..7350: list 233aac[i][v], v = 501464, i by the front corners' damage;
++        // The hoods of the hood view VR2 (93:7328..7350: list 233aac[i][v], v = 501464, i by the front corners' damage;
          // include/player_parts.h nm_player_hood_models, nm_player_manual_hood_models), one model each. The clean
          // ones are appended to the car pack by tools/append_player_parts.py --hoods (not catalogue entries); the
          // damaged ones become position/normal variants of the clean one (tools/prepare_damage_bodies.py --hoods).
@@ -631,8 +662,9 @@ index e1f726c..666a9a7 100644
 +        if(race) for(unsigned i=0;i<8;++i) lists.insert(read(0x233aac+16*(i&3)+4*(i>>2)));
          // The pit crew (include/pit_crew.h, spec-pitstop.md section 3): every list of the model sets that the six
 -        // crew records 239848[0] and their scripts (action 5) name (25 lists, one model each), and the tool 288ddc8
+-        // of 1b33c (its wheel 288b730 is the player's), and the manual twins 64 bytes further that 1ad3c draws with
 +        // crew records 2383bc[0] and their scripts (action 5) name (25 lists, one model each), and the tool 2846054
-         // of 1b33c (its wheel 288b730 is the player's), and the manual twins 64 bytes further that 1ad3c draws with
++        // of 1d7e8 (its wheel 28439bc is the player's), and the manual twins 64 bytes further that 1d148 draws with
          // the manual transmission (501464 = 1: the crew's colours of the manual car; 12 more models, the other 11
          // twins are automatic lists). Appended to the car pack by tools/append_player_parts.py --crew; not catalogue
          // entries of prepare_models.py --race-cars.
@@ -660,6 +692,36 @@ index e1f726c..666a9a7 100644
              objects.insert({windows[i].address,windows[i].points,windows[i].header});
          }
      }
+@@ -317,25 +317,25 @@ struct IntroCarExport {
+                 // Authored settled transform: no rotation, scale2. Translation
+                 // is a validation pose only and prepare_models discards it.
+                 // Keep geo mode:502030[0] selects the object-command port
+-                // at1798c/17990, NOT the geometrizer mode command.
++                // at180f8/180fc, NOT the geometrizer mode command.
+                 std::fill(std::begin(finish->matrix),std::end(finish->matrix),0.0f);
+                 finish->matrix[0]=finish->matrix[4]=finish->matrix[8]=2.0f;
+                 finish->matrix[9]=std::bit_cast<float>(UINT32_C(0xbe99999a));
+                 finish->matrix[11]=0.5f;
+                 if(self.result_only) {
+-                    // b84c scale1.2; explicit validation pose, NOT animation or
++                    // 241fc scale1.2; explicit validation pose, NOT animation or
+                     // proof of the live camera/rotations/palette ownership.
+                     finish->matrix[0]=finish->matrix[4]=finish->matrix[8]=1.2f;
+                     finish->matrix[9]=0;finish->matrix[10]=-0.01f;
+                 }
+                 self.inspection=std::make_unique<rt::Geo>(*finish);
+-                //4690..46f4 omits scale2 for the FIRST moving part. Validate
++                //93:4690..46f4 omits scale2 for the FIRST moving part. Validate
+                 // its second material with the real parser, not guessed luma.
+                 finish->matrix[0]=finish->matrix[4]=finish->matrix[8]=1.0f;
+                 if(self.finish_only) self.finish_moving=std::make_unique<rt::Geo>(*finish);
+             } else self.inspection=std::make_unique<rt::Geo>(state);
+             self.prototype=source;
+-            // Original1798c/17990 with502030[0]==0 emits this exact opcode:
++            // Original180f8/180fc with502030[0]==0 emits this exact opcode:
+             // center0, reverse0. Never inherit the sampled car's eye selector.
+             if(self.finish_only || self.result_only || self.name_only) self.prototype.opcode=0x00800000;
+         }
 diff --git a/platform/dreamcast-native/tools/export_label_colors.hpp b/platform/dreamcast-native/tools/export_label_colors.hpp
 new file mode 100644
 index 0000000..9caa419
@@ -792,9 +854,35 @@ index 14b2e4b..4aa5d72 100644
                  while(cpu.m_IP!=end) {
                      if(++steps>200) throw std::runtime_error("name exit instruction bound");
 diff --git a/platform/dreamcast-native/tools/export_select.hpp b/platform/dreamcast-native/tools/export_select.hpp
-index 446cdfe..89d48b6 100644
+index 446cdfe..98e7654 100644
 --- a/platform/dreamcast-native/tools/export_select.hpp
 +++ b/platform/dreamcast-native/tools/export_select.hpp
+@@ -4,19 +4,19 @@
+ // textures and native_select.inc for code/render/ui/select_render.c).
+ //
+ // Captured on frames the select object 501218 (504380) shows them, detected from its state +62:
+-//   course/        state 1, 80+ iterations in (the maps revealed), 5010b0 & 7 in 1..4 (no panel blinks)
++//   course/        state 1, 80+ iterations in (the maps revealed), 540058 & 7 in 1..4 (no panel blinks)
+ //   transmission/  state 9, 60+ iterations in, cursor 0, the same blink rule
+ //   gentlemen/     state 16 with 5010a8 in 2..20 (the photo and the text faded in)
+ // Each holds the unscrolled System24 layers as the screen composes them (layer_2.tga opaque, layer_0.tga
+ // with pen 0 transparent) with the tiles the select rewrites every iteration cleared from layer 0, and
+ // sprites.txt: `role x y width height file` for those dynamic pieces, rendered from their authored
+-// blocks (18e2c: int16 tile base, int16 format, u32 rows, u32 width, then the tiles) with the frame's
++// blocks (197f4: int16 tile base, int16 format, u32 rows, u32 width, then the tiles) with the frame's
+ // character RAM and palette:
+-//   panels      23add4 / 23ae88 rows (44 bytes: +c column, +10 row, +14/+18 blocks A/B per language
+-//               53e59a, 8 bytes apart), 225fa8; role 16+2*slot+variant (course), 24+2*slot+variant
+-//   digits      18b44: tiles 8500 + 12*digit .. +11, 3x4, two of them right-aligned at tile 10001ec;
++//   panels      239900 / 239b14 rows (44 bytes: +c column, +10 row, +14/+18 blocks A/B per language
++//               5fe5ba, 8 bytes apart), 226af8; role 16+2*slot+variant (course), 24+2*slot+variant
++//   digits      1950c: tiles 8500 + 12*digit .. +11, 3x4, two of them right-aligned at tile 10001ec;
+ //               role 32+digit, 42 the blank tile 8280
+-//   CAR SELECT  23af9c[cursor] at 10007ae; role 48+cursor
++//   CAR SELECT  239c28[cursor] at 10007ae; role 48+cursor
+ // The 3D pieces are taken from the screen where it differs from the 2D composite: the chosen course's
+ // map (maps.txt `slot lit x y width height file`, the run's cursor slot lit, the others dim) and the
+ // frame ring around the chosen panel (frame.txt `x y width height centre_x centre_y file`, relative to
 @@ -130,7 +130,7 @@ struct SelectExport {
              std::ofstream pose(c.dir / "pose.txt");
              pose << "# state slot timer frame_x frame_y counter course\n" << unsigned(b.read_byte(SELECT + 0x62)) << ' '
@@ -861,9 +949,17 @@ index 446cdfe..89d48b6 100644
          const int timer = int(b.read_dword(0x5010a8));
          if (!gentlemen && state == 16 && timer >= 2 && timer <= 20) {
 diff --git a/platform/dreamcast-native/tools/export_sky.hpp b/platform/dreamcast-native/tools/export_sky.hpp
-index f938d7f..5e58c7a 100644
+index f938d7f..1808ebc 100644
 --- a/platform/dreamcast-native/tools/export_sky.hpp
 +++ b/platform/dreamcast-native/tools/export_sky.hpp
+@@ -1,5 +1,5 @@
+-// Host-only panorama preparation of the course 501460 the frame shows (39c0..39d0: the sky descriptor
+-// 3a48[course], 2800020 + 0x20 * course). Execute the authored initializer here, never on Dreamcast. The eight
++// Host-only panorama preparation of the course 501460 the frame shows (47b0..47c0: the sky descriptor
++// 4838[course], 2600020 + 0x20 * course). Execute the authored initializer here, never on Dreamcast. The eight
+ // ROM tile maps become ordinary source art.
+ #pragma once
+ #include "dreamcast_assets.h"
 @@ -13,11 +13,11 @@ inline void export_sky(const std::filesystem::path &directory, rt::M2Board &boar
      if (std::filesystem::exists(directory)) throw std::runtime_error("sky output already exists");
      const unsigned slot=board.read_byte(0x501460);
@@ -904,13 +1000,51 @@ index f938d7f..5e58c7a 100644
          const unsigned scroll=board.read_word(0x501308);
          if(scroll!=((heading>>5)&511)) throw std::runtime_error("sky horizontal scroll differs");
          for(unsigned y=0;y<rows;++y) for(unsigned x=0;x<496;++x) {
+diff --git a/platform/dreamcast-native/tools/extract_sound_roms.py b/platform/dreamcast-native/tools/extract_sound_roms.py
+index d5eecde..2648f1d 100644
+--- a/platform/dreamcast-native/tools/extract_sound_roms.py
++++ b/platform/dreamcast-native/tools/extract_sound_roms.py
+@@ -1,5 +1,5 @@
+ #!/usr/bin/env python3
+-"""The sound board images of a daytona93 ROM set, for tools/prepare_sfx.cpp.
++"""The sound board images of a daytonas or daytona93 ROM set, for tools/prepare_sfx.cpp.
+ 
+     python3 extract_sound_roms.py ROMSET.zip OUTDIR
+ 
+@@ -7,7 +7,7 @@ Writes OUTDIR/sound_program.bin (the 68000 program, 256 KiB, big-endian words:
+ the EPROMs hold byte-swapped words), OUTDIR/pcm1.bin and OUTDIR/pcm2.bin (the
+ two MultiPCMs' sample ROMs, 4 MiB each), as src/runtime/rom_import.cpp lays
+ them out. Every member is checked against its CRC-32 first. The sound program
+-is Revision A's (epr-16720/16721): MAME's daytona93 set carries it, not the
++is Revision A's (epr-16720/16721): MAME's daytonas set has it, and daytona93 carries it, not the
+ set's own epr-16489/16490 (src/runtime/native_sound_sequencer.cpp finds either
+ layout). The outputs are ROM data: keep OUTDIR under build/.
+ """
+@@ -37,7 +37,7 @@ def main():
+         members = {Path(n).name: n for n in z.namelist()}
+         for name, crc, image, offset in MEMBERS:
+             if name not in members:
+-                sys.exit(f"{archive}: no {name} (the sound ROMs of MAME's daytona93 set)")
++                sys.exit(f"{archive}: no {name} (the sound ROMs of MAME's daytonas or daytona93 set)")
+             data = z.read(members[name])
+             if zlib.crc32(data) != crc:
+                 sys.exit(f"{archive}: {name} has CRC-32 {zlib.crc32(data):08x}, expected {crc:08x}")
 diff --git a/platform/dreamcast-native/tools/inspect_course.py b/platform/dreamcast-native/tools/inspect_course.py
-index 6e59eb1..3c51a20 100644
+index 6e59eb1..54dacee 100644
 --- a/platform/dreamcast-native/tools/inspect_course.py
 +++ b/platform/dreamcast-native/tools/inspect_course.py
-@@ -22,8 +22,8 @@ from prepare_materials import validate_textures
+@@ -1,4 +1,4 @@
+-"""Inventory daytona93's authored scenery cells, not sampled visibility alone.
++"""Inventory daytonas's authored scenery cells, not sampled visibility alone.
  
- # Analysis fingerprints, not ROM content. These addresses are daytona93-only.
+ Reads verified, user-owned importer output. Optional model-source directories
+ are cross-referenced by ROM address; ambiguous matches are never guessed.
+@@ -20,10 +20,10 @@ import struct
+ from prepare_models import FACE, HEADER, MESH, VERTEX, floats, prepare, rows
+ from prepare_materials import validate_textures
+ 
+-# Analysis fingerprints, not ROM content. These addresses are daytona93-only.
++# Analysis fingerprints, not ROM content. These addresses are daytonas-only.
  IMAGES = {
 -    "program.bin": (0x200000, "f830f4a65e1a4cb0dc3520f4bea4184dcfbd1aa5a8b129c89977e8cabe012ef4"),
 -    "main_data.bin": (0x2000000, "bca85554517b86ecc3cbd3a725e0b217141b6516e5be2a84dabbe1dc9ad57a9e"),
@@ -919,7 +1053,7 @@ index 6e59eb1..3c51a20 100644
  }
  MAIN_BASE = 0x02000000
  
-@@ -35,22 +35,56 @@ def words(data, base, address, count):
+@@ -35,27 +35,61 @@ def words(data, base, address, count):
      return struct.unpack_from(f"<{count}I", data, offset)
  
  
@@ -984,6 +1118,12 @@ index 6e59eb1..3c51a20 100644
      raise ValueError("intro camera exceeds 2048-record guard")
  
  
+ def intro_stages(main, start):
+-    """226378/2264f4 authored spawn/event graph; never recorded frame state."""
++    """226f68/2270e4 authored spawn/event graph; never recorded frame state."""
+     stages,visited,address=[],set(),start
+     while address not in visited:
+         if len(stages)>=64:
 @@ -89,8 +123,8 @@ def intro_stages(main, start):
  
  def model_list(main, pointer):
@@ -995,7 +1135,14 @@ index 6e59eb1..3c51a20 100644
      if pointer in windows:
          if tuple(words(main,MAIN_BASE,pointer,5))!=windows[pointer]:
              raise ValueError('canonical intro window descriptor changed')
-@@ -115,7 +149,7 @@ def podium_sources(main):
+@@ -109,13 +143,13 @@ def model_list(main, pointer):
+ 
+ 
+ def podium_sources(main):
+-    """2265a4 selects by course slot, then reuses226378's spawn/event layout.
++    """93:2265a4 selects by course slot, then reuses226f68's spawn/event layout.
+ 
+     Source inventory only: phase27/28 callbacks, lights and ownership are not
      implemented by parsing this graph. Keep slot aliases and raw camera words.
      """
      result = []
@@ -1004,8 +1151,17 @@ index 6e59eb1..3c51a20 100644
          graph = intro_stages(main, start)
          cameras = sorted({stage['camera'] for stage in graph['stages']})
          result.append(dict(slot=slot, graph=graph,
-@@ -130,7 +164,7 @@ def finish_models(main):
-     four lists with different transforms. Initialization4578 sets256. Costs are authored strip
+@@ -124,13 +158,13 @@ def podium_sources(main):
+ 
+ 
+ def finish_models(main):
+-    """4580's two render branches, in original submission order.
++    """93:4580's two render branches, in original submission order.
+ 
+-    4588 tests57 > signed timer BEFORE decrement; both branches draw the same
+-    four lists with different transforms. Initialization4578 sets256. Costs are authored strip
++    93:4588 tests57 > signed timer BEFORE decrement; both branches draw the same
++    four lists with different transforms. Initialization93:4578 sets256. Costs are authored strip
      budgets, not decoded face counts or VRAM sizes. No sampled matrices.
      """
 -    draws=(0x288b460,0x288b488,0x288b44c,0x288b474)
@@ -1013,6 +1169,15 @@ index 6e59eb1..3c51a20 100644
      return dict(initial_timer=256, branch_threshold=57, moving_ticks=200,
                  settled_when="signed timer <57 before decrement",
                  draw_lists=draws,
+@@ -139,7 +173,7 @@ def finish_models(main):
+ 
+ 
+ def intro_car_models(program, main, graph, race=False):
+-    """e594's per-ID body choices plus the separate d05c actor and wheel lists.
++    """f04c's per-ID body choices plus the separate daec actor and wheel lists.
+ 
+     This is a source binding catalog, NOT proof of mesh/material residency.
+     Window geometry is canonical; animation/crash overlays remain separate.
 @@ -148,23 +182,23 @@ def intro_car_models(program, main, graph, race=False):
      for stage in graph["stages"]:
          for index,spawn in enumerate(stage["spawn"]):
@@ -1024,7 +1189,8 @@ index 6e59eb1..3c51a20 100644
 +            pointers=(0x28458e8,) if kind==0xdaec else words(main,MAIN_BASE,0x28186a8+48*index,8)
              cars[(index,kind)]=pointers
      if race:
-         # e594 indexes all40 course0 IDs directly, not ID%20. Keep the special
+-        # e594 indexes all40 course0 IDs directly, not ID%20. Keep the special
++        # f04c indexes all40 course0 IDs directly, not ID%20. Keep the special
          # attract actor too so the enlarged pack remains usable by that scene.
 -        cars={key:value for key,value in cars.items() if key[1]==0xd05c}
 +        cars={key:value for key,value in cars.items() if key[1]==0xdaec}
@@ -1041,22 +1207,24 @@ index 6e59eb1..3c51a20 100644
 +    selectors=words(main,MAIN_BASE,0x2818664,4)
 +    wheels=struct.unpack_from('<4I',program,0x31626)
 +    phase_wheels=words(program,0,0x9890,16) # High/medium detail, eight authored phases each.
-+    special_phases=words(program,0,0x31ed8,8) # d144: shared frame&7, four repeated extra models.
++    special_phases=words(program,0,0x31ed8,8) # 93:d144: shared frame&7, four repeated extra models.
 +    windows=(0x284a2e4,0x284a2f8)
 +    shadow=0x2843a34
 +    crash_parts=(0x284788c,0x2847878) # Detail1/2, raw5c!=0, same body matrix.
      pointers=set(selectors+wheels+phase_wheels+windows+special_phases+crash_parts+(shadow,))
      for values in cars.values():
          pointers.update(values)
-@@ -174,7 +208,7 @@ def intro_car_models(program, main, graph, race=False):
+@@ -174,8 +208,8 @@ def intro_car_models(program, main, graph, race=False):
                  coverage="body/wheel/canonical window/d144/shadow/low-detail crash bindings; excludes animation and VRAM proof")
  
  
 -def intro_crashes(main, selectors=(0x2896e58,0x2896e5c,0x2896e60)):
+-    """15de0/15e84: three directories, always variant0; authored animation.
 +def intro_crashes(main, selectors=(0x28509a4,0x28509a8,0x28509ac)):
-     """15de0/15e84: three directories, always variant0; authored animation.
++    """167d0/16874: three directories, always variant0; authored animation.
  
      Preserve the unused word in each16-byte row too. No sampled car poses.
+     The first two also serve boundary crashes; the third is global flag28.
 @@ -196,12 +230,15 @@ def intro_crashes(main, selectors=(0x2896e58,0x2896e5c,0x2896e60)):
      return result
  
@@ -1099,11 +1267,13 @@ index 6e59eb1..3c51a20 100644
          pointers = words(main, MAIN_BASE, descriptor, 8)
          logical, map_count = words(main, MAIN_BASE, pointers[1], 2)
          count, lanes = words(main, MAIN_BASE, pointers[5], 2)
-@@ -261,10 +298,10 @@ def road_profiles(program, main):
+@@ -260,11 +297,11 @@ def road_profiles(program, main):
+ 
  
  def race_grid(program, main, roads):
-     """Static01700/e594/e20c inputs, not a capture of already moving cars."""
+-    """Static01700/e594/e20c inputs, not a capture of already moving cars."""
 -    task_count = words(program, 0, 0x2f1f0, 1)[0]
++    """Static01700/f04c/edc4 inputs, not a capture of already moving cars."""
 +    task_count = words(main,MAIN_BASE,0x2802444, 1)[0]
      if not 1 <= task_count <= 1024:
          raise ValueError("invalid task initializer count")
@@ -1262,7 +1432,24 @@ index 6e59eb1..3c51a20 100644
      struct.pack_into("<8I", main, 0, 0, MAIN_BASE+32, MAIN_BASE+52, 0, 0,
                       MAIN_BASE+64, MAIN_BASE+72+164*3, 0)
      struct.pack_into("<5I", main, 32, 2, 3, 0, 0x12340001, 2)
-@@ -661,7 +703,7 @@ if __name__ == "__main__":
+@@ -647,21 +689,21 @@ if __name__ == "__main__":
+         print(json.dumps(report, indent=2))
+     else:
+         if args.images is None:
+-            parser.error("provide the verified daytona93 importer directory")
++            parser.error("provide the verified daytonas importer directory")
+         images = {}
+         for name, (size, digest) in IMAGES.items():
+             path = args.images / name
+             if path.stat().st_size != size:
+-                raise ValueError(f"incorrect daytona93 image size: {name}")
++                raise ValueError(f"incorrect daytonas image size: {name}")
+             data = path.read_bytes()
+             if hashlib.sha256(data).hexdigest() != digest:
+-                raise ValueError(f"unrecognized daytona93 image: {name}")
++                raise ValueError(f"unrecognized daytonas image: {name}")
+             images[name] = data
+         inventory = courses(images["program.bin"], images["main_data.bin"])
          roads = road_profiles(images["program.bin"], images["main_data.bin"])
          camera = intro_camera(images["main_data.bin"])
          crashes = intro_crashes(images["main_data.bin"])
@@ -1375,9 +1562,29 @@ index 5a1a3b1..a8febe8 100644
          if (!native_drive.empty()) daytona::native::check_drive(game.board(),native_drive.c_str());
          if (live_drive) live_drive->report();
 diff --git a/platform/dreamcast-native/tools/prepare_attract_2d.py b/platform/dreamcast-native/tools/prepare_attract_2d.py
-index 691b4a2..32473ac 100644
+index 691b4a2..db26016 100644
 --- a/platform/dreamcast-native/tools/prepare_attract_2d.py
 +++ b/platform/dreamcast-native/tools/prepare_attract_2d.py
+@@ -1,12 +1,12 @@
+-"""The attract's 2D layer (tile layer A over the 3D picture) from verified daytona93, offline.
++"""The attract's 2D layer (tile layer A over the 3D picture) from verified daytonas, offline.
+ 
+ What the attract draws on layer A (1000000, 64 tile words a row, 8x8 tiles) from its phase handlers and objects
+-(include/attract_2d.h has the native ports): the footer 5674 (the SEGA block 2872a2a, the copyright block 2876a84,
+-"CREDIT", the credit count), the blinking line of 5588, the AM2 block 287659c of phase 2, the ranking 2266f8 of
+-phases 4/5 (its title block 2875eae, the course's name block 2268ac[501460], five records with the fonts 18394/18478
+-and the large digits 18ad0, the blocks 2876130 and 2876112 by the record's flags) and the V.R. demo's 224e64 (the
+-text blocks 2367e0/2367f0[53e59a & 1], the view boxes 2882406 / 224f78[501710]). The characters come from the shared
+-loader lists of 5454 (prepare_result_labels.py's reading), the colours from the board's final pens of an attract
++(include/attract_2d.h has the native ports): the footer 5f44 (the SEGA block 281df9a, the copyright block 282619e,
++"CREDIT", the credit count), the blinking line of 5e30, the AM2 block 2825cb6 of phase 2, the ranking 227380 of
++phases 4/5 (its title block 28255c8, the course's name block 227534[501460], five records with the fonts 18b78/18c5c
++and the large digits 19498, the blocks 282584a and 282582c by the record's flags) and the V.R. demo's 93:224e64 (the
++text blocks 234b78/234b88[5fe5ba & 1], the view boxes 2834968 / 222fe8[501710]). The characters come from the shared
++loader lists of 5cfc (prepare_result_labels.py's reading), the colours from the board's final pens of an attract
+ frame (m2segment --dump-frames: pens_N.bin, colour translation and gamma applied; constant through the attract).
+ 
+ usage: prepare_attract_2d.py IMAGES PENS NEW_ASSET_DIR NEW_HEADER [--check-tiles TILES_N.BIN ...]
 @@ -25,17 +25,18 @@ import struct
  
  from inspect_course import IMAGES, MAIN_BASE, words
@@ -1385,8 +1592,8 @@ index 691b4a2..32473ac 100644
 +from prepare_hud import shared_characters
  
  PROGRAM_BASE = 0x200000
- FONT_BASE = 0x8000 | 5 << 7        # 501338/50133c as 5454 leaves them: the 2x3 font, palette 5
- DIGITS_BASE = 0x8500               # 18ad0: 3x4 tiles a digit
+-FONT_BASE = 0x8000 | 5 << 7        # 501338/50133c as 5454 leaves them: the 2x3 font, palette 5
+-DIGITS_BASE = 0x8500               # 18ad0: 3x4 tiles a digit
 -FOOTER_BLOCKS = (0x2872a2a, 0x2876a84)
 -AM2_BLOCK = 0x287659c
 -RANKING_BLOCK, TA_BLOCK, R_BLOCK = 0x2875eae, 0x2876130, 0x2876112
@@ -1394,6 +1601,8 @@ index 691b4a2..32473ac 100644
 -DEMO_TEXT, DEMO_BOXES, DEMO_BOX_PLACES, DEMO_BOXES_DIM = (0x2367e0, 0x2367f0), 0x224f78, 0x224f70, 0x2882406
 -STRINGS = {'credit': 0x56cc, 'credits': 0x56f0, 'free_play': 0x5714, 'insert_coin': 0x5624, 'insert_more': 0x5638,
 -           'push_start': 0x564c, 'blank_line': 0x5660}
++FONT_BASE = 0x8000 | 5 << 7        # 501338/50133c as 5cfc leaves them: the 2x3 font, palette 5
++DIGITS_BASE = 0x8500               # 19498: 3x4 tiles a digit
 +FOOTER_BLOCKS = (0x281df9a, 0x282619e)
 +AM2_BLOCK = 0x2825cb6
 +RANKING_BLOCK, TA_BLOCK, R_BLOCK = 0x28255c8, 0x282584a, 0x282582c
@@ -1429,10 +1638,25 @@ index 691b4a2..32473ac 100644
  
      blocks = {}
  
+@@ -207,7 +192,7 @@ def main():
+         return '"' + ''.join(chr(c) if 32 <= c < 127 and c not in (34, 92) else f'\\{c:03o}' for c in text) + '"'
+ 
+     lines = [
+-        '/* Generated by tools/prepare_attract_2d.py from verified daytona93: ROM-derived, keep under build/. */',
++        '/* Generated by tools/prepare_attract_2d.py from verified daytonas: ROM-derived, keep under build/. */',
+         '#ifndef DAYTONA_NATIVE_ATTRACT_2D_DATA_H', '#define DAYTONA_NATIVE_ATTRACT_2D_DATA_H', '#include <stdint.h>',
+         f'#define NM_A2D_ATLAS_WIDTH {width}u', f'#define NM_A2D_ATLAS_HEIGHT {height}u',
+         f'#define NM_A2D_TILES {count}u', f'#define NM_A2D_BLOCKS {len(block_rows)}u',
 diff --git a/platform/dreamcast-native/tools/prepare_contact.py b/platform/dreamcast-native/tools/prepare_contact.py
-index d0678c3..368c770 100644
+index d0678c3..99ec53c 100644
 --- a/platform/dreamcast-native/tools/prepare_contact.py
 +++ b/platform/dreamcast-native/tools/prepare_contact.py
+@@ -1,4 +1,4 @@
+-"""Prepare one daytona93 course's wheel-contact data, not render triangles.
++"""Prepare one daytonas course's wheel-contact data, not render triangles.
+ 
+ DNC3 retains ordered candidates, surface IDs, heading and recovery height/center.
+ The static vertex-center sum is folded offline with float32 rounding per step.
 @@ -25,7 +25,7 @@ def f32(value):
  def prepare(program, main, copro, slot):
      if slot not in range(4):
@@ -1442,8 +1666,21 @@ index d0678c3..368c770 100644
      pointers = words(main, MAIN_BASE, descriptor, 8)
      grid_address = words(main, MAIN_BASE, pointers[2], 1)[0]
      surface_address = words(main, MAIN_BASE, pointers[3], 1)[0]
+@@ -88,10 +88,10 @@ if __name__ == "__main__":
+     for name, (size, digest) in expected.items():
+         path = args.images/name
+         if path.stat().st_size != size:
+-            raise ValueError(f"incorrect daytona93 image size: {name}")
++            raise ValueError(f"incorrect daytonas image size: {name}")
+         data = path.read_bytes()
+         if hashlib.sha256(data).hexdigest() != digest:
+-            raise ValueError(f"unrecognized daytona93 image: {name}")
++            raise ValueError(f"unrecognized daytonas image: {name}")
+         images[name] = data
+     data = prepare(images["program.bin"], images["main_data.bin"], images["copro_data.bin"], args.slot)
+     with args.output.open("xb") as output:
 diff --git a/platform/dreamcast-native/tools/prepare_damage_bodies.py b/platform/dreamcast-native/tools/prepare_damage_bodies.py
-index 09ddca4..b2201e5 100644
+index 09ddca4..74e2c7f 100644
 --- a/platform/dreamcast-native/tools/prepare_damage_bodies.py
 +++ b/platform/dreamcast-native/tools/prepare_damage_bodies.py
 @@ -2,13 +2,13 @@
@@ -1451,16 +1688,17 @@ index 09ddca4..b2201e5 100644
  python3 platform/dreamcast-native/tools/prepare_damage_bodies.py RACE_CARS_EXPORT ROM_IMAGES CAR.dnm NEW.dnb [--hoods]
  
 ---hoods: the hoods of the hood view instead (a NEW car-hoods.dnb): the automatic car's hood list 231eb0[0][i]
-+--hoods: the hoods of the hood view instead (a NEW car-hoods.dnb): the automatic car's hood list 233aac[i][0]
- (7328..7350, include/player_parts.h nm_player_hood): the clean hood 94fff9 and the three damaged ones, which have
+-(7328..7350, include/player_parts.h nm_player_hood): the clean hood 94fff9 and the three damaged ones, which have
 -its topology as the damaged bodies have the body's. Four records in hood order, index i = 231eb0[0][i], the clean
 -hood first (index 0). The manual car's hoods 231eb0[1] have the same positions with other texture headers: its
++--hoods: the hoods of the hood view instead (a NEW car-hoods.dnb): the automatic car's hood list 233aac[i][0]
++(93:7328..7350, include/player_parts.h nm_player_hood): the clean hood 94fff9 and the three damaged ones, which have
 +its topology as the damaged bodies have the body's. Four records in hood order, index i = 233aac[i][0], the clean
 +hood first (index 0). The manual car's hoods 233aac[i][1] have the same positions with other texture headers: its
  clean hood takes these variants in its own face order, as the manual body takes car-damage.dnb's.
  
 -The body the player's draw takes (7358: +14) is crash_model[v][d] (word 235b5c+4v+8d) once a corner is damaged or the
-+The body the player's draw takes (7358: +14) is crash_model[v][d] (word 2339ac+4v+16d) once a corner is damaged or the
++The body the player's draw takes (93:7358: +14) is crash_model[v][d] (word 2339ac+4v+16d) once a corner is damaged or the
  car crashed (spec-damage.md section 1; include/player_parts.h nm_player_damage_body). The 16 bodies of the automatic
  car have the clean body's topology face for face and vertex for vertex: the same 584 vertices with the same texture
  coordinates, the same 325 faces with the same corners and texture headers (only the arcade's texture distance
@@ -1504,8 +1742,12 @@ index 09ddca4..b2201e5 100644
      else:
          clean_model, damaged = CLEAN, crash_models(program, main)
          order = list(range(1, 17))+[0]       # crash_model[0][0..15], then the clean body
-@@ -182,7 +182,7 @@ def main():
-     parser.add_argument('images', type=Path, help='daytona93 ROM image directory')
+@@ -179,10 +179,10 @@ def prepare(export, images, car, hoods=False):
+ def main():
+     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+     parser.add_argument('export', type=Path, help='m2segment --export-native-race-cars directory')
+-    parser.add_argument('images', type=Path, help='daytona93 ROM image directory')
++    parser.add_argument('images', type=Path, help='daytonas ROM image directory')
      parser.add_argument('car', type=Path, help='the final car.dnm (face ordered, restripped)')
      parser.add_argument('output', type=Path, help='NEW car-damage.dnb (car-hoods.dnb with --hoods)')
 -    parser.add_argument('--hoods', action='store_true', help='the hood view\'s hoods 231eb0[0] instead of the bodies')
@@ -1514,9 +1756,15 @@ index 09ddca4..b2201e5 100644
      if args.output.exists():
          raise SystemExit('output exists; choose a new file')
 diff --git a/platform/dreamcast-native/tools/prepare_drive.py b/platform/dreamcast-native/tools/prepare_drive.py
-index 95349f3..fa1a926 100644
+index 95349f3..720e333 100644
 --- a/platform/dreamcast-native/tools/prepare_drive.py
 +++ b/platform/dreamcast-native/tools/prepare_drive.py
+@@ -1,4 +1,4 @@
+-"""Extract bounded daytona93 vehicle parameters/math tables into a NEW DND27 file.
++"""Extract bounded daytonas vehicle parameters/math tables into a NEW DND27 file.
+ 
+ ROM-derived data stays ignored/local. No sampled poses or generated program.
+ """
 @@ -33,9 +33,9 @@ def prepare(main, tables, program):
      # Scalars, four gears, two67-point curves, three512-point drag tables.
      # Preserve source bits, including zeros; division/force math remains live.
@@ -1547,6 +1795,10 @@ index 95349f3..fa1a926 100644
 -    force += words(main,MAIN_BASE,0x28b57e8,2) + words(main,MAIN_BASE,0x28b57d4,1)
 -    force += words(main,MAIN_BASE,0x28b5850,4)
 -    force += words(main,MAIN_BASE,0x28b5800,5)
+-    # Spin starts at32 (16cf4);15fc4 counts down. Not a captured motion curve.
+-    force += words(program,0,0xebc4,32) + words(main,MAIN_BASE,0x28b5758,1)
+-    force += words(program,0,0x34ac4,12)  # Four local wheel XYZs, not world poses.
+-    force += words(main,MAIN_BASE,0x28b5b00,1)
 +    force = words(main,MAIN_BASE,0x283b898,1) + words(main,MAIN_BASE,0x283b934,1)
 +    force += words(program,0,0x10504,4)
 +    force += words(main,MAIN_BASE,0x283b8ac,1)
@@ -1555,10 +1807,7 @@ index 95349f3..fa1a926 100644
 +    force += words(main,MAIN_BASE,0x283b920,2) + words(main,MAIN_BASE,0x283b90c,1)
 +    force += words(main,MAIN_BASE,0x283b990,4)
 +    force += words(main,MAIN_BASE,0x283b940,5)
-     # Spin starts at32 (16cf4);15fc4 counts down. Not a captured motion curve.
--    force += words(program,0,0xebc4,32) + words(main,MAIN_BASE,0x28b5758,1)
--    force += words(program,0,0x34ac4,12)  # Four local wheel XYZs, not world poses.
--    force += words(main,MAIN_BASE,0x28b5b00,1)
++    # Spin starts at32 (175f4);169c4 counts down. Not a captured motion curve.
 +    force += words(program,0,0x32c8c,32) + words(main,MAIN_BASE,0x283b88c,1)
 +    force += words(program,0,0x31f20,12)  # Four local wheel XYZs, not world poses.
 +    force += words(main,MAIN_BASE,0x283bc40,1)
@@ -1570,11 +1819,12 @@ index 95349f3..fa1a926 100644
 +    lap_word = words(program,0,0x31fb0,1)[0]
      lap = struct.unpack("<b",bytes(((lap_word>>16)&255,)))[0]
 -    middle = 0x28b5b10+(words(main,MAIN_BASE,0x28b5d10,1)[0]>>1)
-+    middle = 0x283bc50+(words(main,MAIN_BASE,0x283be50,1)[0]>>1)
-     # Negative speed indices (include/drive.h nm_drive_drag_bits): ef08 reads the
+-    # Negative speed indices (include/drive.h nm_drive_drag_bits): ef08 reads the
 -    # words before the drag table 0x28b5d20 and 10464/10474 the erased words at
 -    # 0x28b6520/0x28b6d20 + 4*(65536+index). The native code takes indices
-+    # words before the drag table 0x283be60 and 10464/10474 the erased words at
++    middle = 0x283bc50+(words(main,MAIN_BASE,0x283be50,1)[0]>>1)
++    # Negative speed indices (include/drive.h nm_drive_drag_bits): fa6c reads the
++    # words before the drag table 0x283be60 and 10f98/10fa8 the erased words at
 +    # 0x283c660/0x283ce60 + 4*(65536+index). The native code takes indices
      # -131..-5 from guided_targets below, -4 as 0x200 and -3..-1 as 0xffffffff;
 -    # nothing is added to the pack, so check that the ROM agrees.
@@ -1695,7 +1945,8 @@ index 95349f3..fa1a926 100644
 +    indices = [(offset-0xf8)//12 for offset in corners]
      if sorted(indices) != list(range(4)):
          raise ValueError("collision corners are not a permutation")
-     #1469c/147c0 countdown table must be the inverse corner map, not an
+-    #1469c/147c0 countdown table must be the inverse corner map, not an
++    #1469c/152cc countdown table must be the inverse corner map, not an
      #independent runtime copy. Verify all four entries before folding it.
 -    if words(program,0,0x35af8,4)[::-1] != tuple(indices.index(v) for v in range(4)):
 +    if words(program,0,0x33948,4)[::-1] != tuple(indices.index(v) for v in range(4)):
@@ -1734,6 +1985,15 @@ index 95349f3..fa1a926 100644
      assert len(payload) == 284452
      return struct.pack("<4I",0x52444e44,len(payload)+16,0,0) + payload
  
+@@ -217,7 +218,7 @@ if __name__ == "__main__":
+     for name,(size,digest) in expected.items():
+         data = (args.images/name).read_bytes()
+         if len(data) != size or hashlib.sha256(data).hexdigest() != digest:
+-            raise ValueError(f"unrecognized daytona93 image: {name}")
++            raise ValueError(f"unrecognized daytonas image: {name}")
+         images[name] = data
+     data = prepare(images["main_data.bin"],images["copro_tables.bin"],images["program.bin"])
+     with args.output.open("xb") as output:
 diff --git a/platform/dreamcast-native/tools/prepare_face_order.py b/platform/dreamcast-native/tools/prepare_face_order.py
 index f80f63a..71f4dfc 100644
 --- a/platform/dreamcast-native/tools/prepare_face_order.py
@@ -1748,9 +2008,33 @@ index f80f63a..71f4dfc 100644
  
  
 diff --git a/platform/dreamcast-native/tools/prepare_hud.py b/platform/dreamcast-native/tools/prepare_hud.py
-index 38bc3bb..ebf6745 100644
+index 38bc3bb..76e560d 100644
 --- a/platform/dreamcast-native/tools/prepare_hud.py
 +++ b/platform/dreamcast-native/tools/prepare_hud.py
+@@ -1,4 +1,4 @@
+-"""Export the in-race HUD art offline from verified daytona93 (course 0, automatic).
++"""Export the in-race HUD art offline from verified daytonas (course 0, automatic).
+ 
+ Usage: prepare_hud.py ROM_CACHE HUD_TRACE_DIR NEW_DIRECTORY [--first-bank N] [--course-map SLOT TRACE ...]
+                       [--second-marker SLOT TRACE] [cost model: --line-ns --lines --build-ns --tile-ns --px-ns]
+@@ -8,7 +8,7 @@ of a race on it: its flat map polygons become the sprite MAP_C<SLOT> and its mar
+ nm_hud_map_matrix_c<SLOT> and nm_hud_map_leader_c<SLOT> (the markers' turn J is the HUD's and must agree with
+ course 0's); nm_hud_course_maps lists the maps by slot.
+ 
+---second-marker SLOT TRACE: the map's "2" marker (288b5f0, on the second car while the player leads) from a HUD trace
++--second-marker SLOT TRACE: the map's "2" marker (93:288b5f0, on the second car while the player leads) from a HUD trace
+ of a race on a course of --course-map in which the player leads: the sprite MARKER_SECOND.
+ 
+ HUD_TRACE_DIR comes from `m2segment ... --trace-hud NEW_DIR EVERY` (host only): its
+@@ -16,7 +16,7 @@ snapshots supply the final palette colours (colour translation and gamma applied
+ by the board, never guessed RGB555) and the overlay polygons (course map, map
+ markers, tachometer needle, the CONDITION panel and its car icons; its rows the
+ panel's projection, fitted against the cars' positions). Tile art itself is read from the ROM through the
+-shared 5454 loader lists and authored block headers, then checked against the
++shared 5cfc loader lists and authored block headers, then checked against the
+ snapshot's character RAM.
+ 
+ Output (ROM-derived, keep under ignored build/ directories):
 @@ -42,28 +42,28 @@ from prepare_scene import check_pal4
  
  # Tile destinations in the original (layer 0, 64 words per row); see include/hud.h.
@@ -1774,25 +2058,33 @@ index 38bc3bb..ebf6745 100644
  }
  
  
- # ae98 "TIME EXTENSION!!": block, and its two places (row 12 while the lap message 5010dc runs, else row 16).
+-# ae98 "TIME EXTENSION!!": block, and its two places (row 12 while the lap message 5010dc runs, else row 16).
 -EXTENSION = (0x2872c42, 0x1000626, 0x1000826)
-+EXTENSION = (0x281e1b2, 0x1000626, 0x1000826)
- # ab2c "PIT WORK!": destination and block.
+-# ab2c "PIT WORK!": destination and block.
 -PIT = (0x1000a28, 0x2876860)
-+PIT = (0x1000a28, 0x2825f7a)
- # b0c0 gear indicator (manual only): the lever animation rows 23253a[old][new] (16 frames each) of the
- # blocks 23263c[0..7] at 10004c4; after it the digit gear+1 (18698, colour 0x84) at 10004c6 between the brackets
- # 2872a0a (10004c4) and 2872a1a (10004c8), the label 28729de at 10005c2. Program words checked in gear_sprites.
+-# b0c0 gear indicator (manual only): the lever animation rows 23253a[old][new] (16 frames each) of the
+-# blocks 23263c[0..7] at 10004c4; after it the digit gear+1 (18698, colour 0x84) at 10004c6 between the brackets
+-# 2872a0a (10004c4) and 2872a1a (10004c8), the label 28729de at 10005c2. Program words checked in gear_sprites.
 -GEAR = dict(frames=0x23253a, blocks=0x23263c, lever=0x10004c4, digit=0x10004c6, close=0x10004c8, label=0x10005c2,
 -            open_block=0x2872a0a, close_block=0x2872a1a, label_block=0x28729de, colour=0x84)
++# 93:ae98 "TIME EXTENSION!!": block, and its two places (row 12 while the lap message 5010dc runs, else row 16).
++EXTENSION = (0x281e1b2, 0x1000626, 0x1000826)
++# 93:ab2c "PIT WORK!": destination and block.
++PIT = (0x1000a28, 0x2825f7a)
++# cdec gear indicator (manual only): the lever animation rows 231ada[old][new] (16 frames each) of the
++# blocks 231bdc[0..7] at 10004c4; after it the digit gear+1 (18e7c, colour 0x84) at 10004c6 between the brackets
++# 281df7a (10004c4) and 281df8a (10004c8), the label 281df4e at 10005c2. Program words checked in gear_sprites.
 +GEAR = dict(frames=0x231ada, blocks=0x231bdc, lever=0x10004c4, digit=0x10004c6, close=0x10004c8, label=0x10005c2,
 +            open_block=0x281df7a, close_block=0x281df8a, label_block=0x281df4e, colour=0x84)
  
  
  def gear_frame(old, new, index):
-@@ -78,10 +78,10 @@ def gear_frame(old, new, index):
+@@ -76,12 +76,12 @@ def gear_frame(old, new, index):
+ 
+ 
  def gear_blocks(program):
-     """Check b0c0 and its tables against the rule of include/hud.h; returns the seven lever blocks."""
+-    """Check b0c0 and its tables against the rule of include/hud.h; returns the seven lever blocks."""
++    """Check cdec and its tables against the rule of include/hud.h; returns the seven lever blocks."""
      word = lambda a: struct.unpack_from('<I', program, a)[0]
 -    expected = {0xb0f8: GEAR['frames'], 0xb10c: GEAR['label'], 0xb114: GEAR['label_block'], 0xb134: GEAR['blocks'],
 -                0xb13c: GEAR['lever'], 0xb148: 0x8c180000 | GEAR['colour'], 0xb15c: GEAR['digit'], 0xb168: GEAR['label'],
@@ -1805,9 +2097,12 @@ index 38bc3bb..ebf6745 100644
      for address, value in expected.items():
          if word(address) != value:
              raise ValueError(f'unexpected gear indicator b0c0 at {address:x}')
-@@ -101,25 +101,25 @@ def gear_blocks(program):
+@@ -99,27 +99,27 @@ def gear_blocks(program):
+     return blocks[:7]
  
- # ab78..ad30 and d438..d5e0, the rolling start's overlay (course 0, include/hud.h nm_hud_overlay): the hint blocks and
+ 
+-# ab78..ad30 and d438..d5e0, the rolling start's overlay (course 0, include/hud.h nm_hud_overlay): the hint blocks and
++# c798..c9fc and 93:d438..d5e0, the rolling start's overlay (course 0, include/hud.h nm_hud_overlay): the hint blocks and
  # their places, GO!, the digits 1, 2, 3 at one place, the banner and its car; (word of the program, value) of each.
 -ROLLING = dict(hint_accel=(0x28766c8, 0x10009a6), hint_auto=(0x287679c, 0x10009a8), go=(0x2882f14, 0x100072a),
 -               digits=(0x2882dac, 0x2882e24, 0x2882e9c), digit_at=0x1000836, banner=(0x28829f0, 0x1000b8e),
@@ -1824,24 +2119,37 @@ index 38bc3bb..ebf6745 100644
 +                 0xc9c8: 0x1000836, 0xc9d0: 0x28353fe, 0x23c44: 0x1000b8e, 0x23c4c: 0x2834f52, 0x23c58: 0x1000c00,
 +                 0x23c60: 0x283527c, 0x23cc0: 0x10009a6, 0x23cc8: 0x2825de2}
  ROLLING_SPLIT = 28  # tile columns of the banner's first sprite: a sheet is 256 texels wide, the banner 456
- # ad34, the lap message: BEST LAP or LAP TIME (blocks) over the time in the 2x3-tile font of 18414 in colour 5.
+-# ad34, the lap message: BEST LAP or LAP TIME (blocks) over the time in the 2x3-tile font of 18414 in colour 5.
 -LAP_MESSAGE = dict(best=0x28829a0, lap=0x28829c8, label_at=0x10007b0, time_at=0x100082c, colour=5, glyphs='0123456789\'"')
 -LAP_MESSAGE_WORDS = {0xad7c: 0x100082c, 0xada0: 0x10007b0, 0xada8: 0x28829a0, 0xadc8: 0x10007b0, 0xadd0: 0x28829c8,
 -                     0xad8c: 0x5c181e05, 0xadb4: 0x5c181e05}  # the last two: mov 5,r3 before 501338
++# ca00, the lap message: BEST LAP or LAP TIME (blocks) over the time in the 2x3-tile font of 18bf8 in colour 5.
 +LAP_MESSAGE = dict(best=0x281e21e, lap=0x281e246, label_at=0x10007b0, time_at=0x100082c, colour=5, glyphs='0123456789\'"')
 +LAP_MESSAGE_WORDS = {0xca48: 0x100082c, 0xca6c: 0x10007b0, 0xca74: 0x281e21e, 0xca94: 0x10007b0, 0xca9c: 0x281e246,
 +                     0xca58: 0x5c181e05, 0xca80: 0x5c181e05}  # the last two: mov 5,r3 before 501338
  
  
- # CONDITION panel (12c98..13208): zoom table 234dd8 (include/hud.h nm_hud_radar_zooms), the icon of the
- # automatic car 13218[0], the opponents' icon 288b550 (each car's +84 in the race).
+-# CONDITION panel (12c98..13208): zoom table 234dd8 (include/hud.h nm_hud_radar_zooms), the icon of the
+-# automatic car 13218[0], the opponents' icon 288b550 (each car's +84 in the race).
++# CONDITION panel (1386c..13c1c): zoom table 280533c (include/hud.h nm_hud_radar_zooms), the icon of the
++# automatic car 13c2c[0], the opponents' icon 28437dc (each car's +84 in the race).
  RADAR_ZOOMS = (0x3c03126f, 0x3ba3d70a, 0x3b23d70a)
- # 234de8[course*4 + index], the map's scale +38 (include/hud.h nm_hud_map_scales, 12a4c).
+-# 234de8[course*4 + index], the map's scale +38 (include/hud.h nm_hud_map_scales, 12a4c).
 -MAP_SCALES = ((0x339652e8, 0x3356bf95, 0x331652e8), (0x32e7eda1, 0x32bcfa83, 0x32920765), (0x332bcc77, 0x3300d959, 0x32abcc77))
++# 280534c[course*4 + index], the map's scale +38 (include/hud.h nm_hud_map_scales, 13590).
 +MAP_SCALES = ((0x339652e8, 0x3356bf95, 0x331652e8), (0x32e7eda1, 0x32ce288f, 0x32920765), (0x332bcc77, 0x3300d959, 0x32abcc77))
  RADAR_SCALE = 4  # sprite texels per arcade pixel of the radar icons (2 x 5 and 6 x 7 arcade pixels)
  
  
+@@ -134,7 +134,7 @@ def radar_cars(row):
+ 
+ 
+ def radar_inside(before, zoom):
+-    """Opponents inside the circle of radius 0.21/zoom around the player (12e84, 13130), in list order, from
++    """Opponents inside the circle of radius 0.21/zoom around the player (93:12e84, 13b70), in list order, from
+     the car state of the row `before`; None when a car lies within 1e-3 of the circle (where the TGP's own
+     divide and square root decide, include/hud.h)."""
+     radius = 0.21/zoom
 @@ -160,7 +160,7 @@ def radar_polygons(path):
          vertices = [tuple(map(float, v.split(','))) for v in p[9:]]
          if int(p[7]) != 1 or not 1.45 < vertices[0][2] < 1.55:
@@ -1856,8 +2164,9 @@ index 38bc3bb..ebf6745 100644
  
  
 -def map_turn(program, slot):
+-    """12a10..12af0: the map model turns by 234d98[slot].angle; a marker's heading on another course's map by its
 +def map_turn(main, slot):
-     """12a10..12af0: the map model turns by 234d98[slot].angle; a marker's heading on another course's map by its
++    """13554..1360c: the map model turns by 28052fc[slot].angle; a marker's heading on another course's map by its
      difference from course 0's, as a 16-bit angle."""
 -    angle = lambda s: struct.unpack_from('<I', program, 0x34d98+16*s+12)[0]
 +    angle = lambda s: struct.unpack_from('<I', main, 0x28052fc-MAIN_BASE+16*s+12)[0]
@@ -1906,6 +2215,15 @@ index 38bc3bb..ebf6745 100644
  
  
  def block_tiles(main, address):
+@@ -240,7 +244,7 @@ def points(text):
+ 
+ 
+ def needle_angle(rpm):
+-    """afc0: 6a00 + int(min(rpm154, 8500) * 1.18), single precision, round to nearest even."""
++    """ccf0: 6a00 + int(min(rpm154, 8500) * 1.18), single precision, round to nearest even."""
+     value = np.float32(min(rpm, 0x2134))*np.float32(1.18)
+     return (0x6a00+int(np.rint(value))) & 0xffff
+ 
 @@ -630,7 +634,7 @@ def main():
      args = parser.parse_args()
      cost = CostModel(args.line_ns, args.lines, args.build_ns, args.tile_ns, args.px_ns)
@@ -1915,57 +2233,78 @@ index 38bc3bb..ebf6745 100644
      rows = trace_rows(args.trace/'hud.trace')
      by_frame = {int(r['frame']): r for r in rows}
      snapshots = sorted(int(p.stem.split('_')[1]) for p in args.trace.glob('tiles_*.bin'))
-@@ -670,19 +674,20 @@ def main():
+@@ -669,20 +673,21 @@ def main():
+ 
      layout = {}
      blocks = dict(BLOCKS)
-     # a818 wrong way: 236830[53e59a & 1] = (cell x, row, block); unit 1 on this board (as a750's label):
+-    # a818 wrong way: 236830[53e59a & 1] = (cell x, row, block); unit 1 on this board (as a750's label):
 -    # "逆走" 2876914 at (25, 21); unit 0 would be "REVERSE" 28769e0 at (21, 21).
 -    x, y, address = struct.unpack_from('<hhI', program, 0x36830+8*1)
 -    if (x, y, address) != (25, 21, 0x2876914):
++    # c0b4 wrong way: 234bc8[5fe5ba & 1] = (cell x, row, block); unit 1 on this board (as 93:a750's label):
 +    # "逆走" 282602e at (23, 21); unit 0 would be "REVERSE" 28260fa at (21, 21).
 +    x, y, address = struct.unpack_from('<hhI', program, 0x34bc8+8*1)
 +    if (x, y, address) != (23, 21, 0x282602e):
          raise ValueError('unexpected wrong-way message table 236830')
      blocks['REVERSE'] = (address, 0x1000000+2*x+128*y)
-     # ae98: lda 2872c42,g0 (ae98), lda 1000826,g1 (aeac) and lda 1000626,g1 (aeb8): the block and its places.
+-    # ae98: lda 2872c42,g0 (ae98), lda 1000826,g1 (aeac) and lda 1000626,g1 (aeb8): the block and its places.
++    # 93:ae98: lda 281e1b2,g0 (93:ae98), lda 1000826,g1 (aeac) and lda 1000626,g1 (93:aeb8): the block and its places.
      program_word = lambda a: struct.unpack_from('<I', program, a)[0]
 -    if (program_word(0xae9c), program_word(0xaebc), program_word(0xaeb0)) != EXTENSION:
 +    main_word = lambda a: struct.unpack_from('<I', main_data, a-MAIN_BASE)[0]
 +    if (program_word(0xcbb4), program_word(0xcbac), program_word(0xcba0)) != EXTENSION:
          raise ValueError('unexpected time extension message ae98')
      blocks['EXTENSION'] = EXTENSION[:2]
-     # ab2c "PIT WORK!" (a7c0 while the pit's stop count 501a84 > 0): lda 1000a28,g1 / lda 2876860,g0 at ab48 and
-     # ab60, cell (20, 20).
+-    # ab2c "PIT WORK!" (a7c0 while the pit's stop count 501a84 > 0): lda 1000a28,g1 / lda 2876860,g0 at ab48 and
+-    # ab60, cell (20, 20).
 -    if (program_word(0xab4c), program_word(0xab54), program_word(0xab64), program_word(0xab6c)) != PIT*2:
++    # 93:ab2c "PIT WORK!" (93:a7c0 while the pit's stop count 501a8c > 0): lda 1000a28,g1 / lda 2825f7a,g0 at c768 and
++    # c780, cell (20, 20).
 +    if (program_word(0xc76c), program_word(0xc774), program_word(0xc784), program_word(0xc78c)) != PIT*2:
          raise ValueError('unexpected pit message ab2c')
      blocks['PIT'] = (PIT[1], PIT[0])
      layout['EXTENSION_LOW'] = cell(EXTENSION[2])
-@@ -699,10 +704,8 @@ def main():
+@@ -698,23 +703,21 @@ def main():
+         layout[name] = cell(destination)
      # Families are contiguous: sprite = family base + digit.
      for digit in range(10):
-         tile_sprite(f'TIMER_{digit}', 3, 4, [0x8500+12*digit+i for i in range(12)])     # 18b44
+-        tile_sprite(f'TIMER_{digit}', 3, 4, [0x8500+12*digit+i for i in range(12)])     # 18b44
 -    for digit in range(10):
 -        tile_sprite(f'BIG_{digit}', 2, 4, [0x8580+8*digit+i for i in range(8)])         # 18a08
 -    for glyph, name in ((10, 'SLASH'), (11, 'ST'), (12, 'ND'), (13, 'RD'), (14, 'TH')):
 -        tile_sprite(f'BIG_{name}', 2, 4, [0x8580+8*glyph+i for i in range(8)])           # 189b4
++        tile_sprite(f'TIMER_{digit}', 3, 4, [0x8500+12*digit+i for i in range(12)])     # 1950c
 +    for glyph in range(11):  # 19198: the position's digits, 10 = slash (the Saturn revision's: no ST, ND, RD, TH)
 +        tile_sprite('BIG_SLASH' if glyph == 10 else f'BIG_{glyph}', 3, 6, [0xa380+18*glyph+i for i in range(18)])
      for digit in range(10):
-         tile_sprite(f'SPEED_{digit}', 2, 2, [0x8120+4*digit+i for i in range(4)])       # 1891c
-     tile_sprite('SPEED_UNIT', 2, 2, [0x8120+4*10+i for i in range(4)])                   # 188e8(10)
-@@ -712,8 +715,8 @@ def main():
+-        tile_sprite(f'SPEED_{digit}', 2, 2, [0x8120+4*digit+i for i in range(4)])       # 1891c
+-    tile_sprite('SPEED_UNIT', 2, 2, [0x8120+4*10+i for i in range(4)])                   # 188e8(10)
++        tile_sprite(f'SPEED_{digit}', 2, 2, [0x8120+4*digit+i for i in range(4)])       # 19100
++    tile_sprite('SPEED_UNIT', 2, 2, [0x8120+4*10+i for i in range(4)])                   # 190cc(10)
+     for digit in range(10):
+-        tile_sprite(f'LAPNUM_{digit}', 1, 2, [0x8000+(2 << 7)+2*digit+i for i in range(2)])  # 187c0, colour 2
+-    for glyph in range(12):  # 18698: digits, 10 = minute mark, 11 = second mark; colour 13
++        tile_sprite(f'LAPNUM_{digit}', 1, 2, [0x8000+(2 << 7)+2*digit+i for i in range(2)])  # 18fa4, colour 2
++    for glyph in range(12):  # 18e7c: digits, 10 = minute mark, 11 = second mark; colour 13
          tile_sprite(f'TIME_{glyph}', 1, 2, [0x8000+(13 << 7)+2*glyph+i for i in range(2)])
      for glyph in range(12):  # colour 14: the best lap
          tile_sprite(f'BEST_{glyph}', 1, 2, [0x8000+(14 << 7)+2*glyph+i for i in range(2)])
 -    for glyph in (*range(1, 9), 11):  # 18660: lap digits in circles, 11 = slash
 -        tile_sprite(f'CIRCLE_{glyph}', 2, 2, [0x8780+4*glyph+i for i in range(4)])
+-    # b0c0: the gear indicator (sprites GEAR_*; not on screen in this automatic trace, checked against the ROM).
 +    for glyph in (*range(1, 9), 11):  # 193d8: the lap digits, 11 = slash (19384); in circles on '93, hence the name
 +        tile_sprite(f'CIRCLE_{glyph}', 2, 4, [0x8580+8*min(glyph, 10)+i for i in range(8)])
-     # b0c0: the gear indicator (sprites GEAR_*; not on screen in this automatic trace, checked against the ROM).
++    # cdec: the gear indicator (sprites GEAR_*; not on screen in this automatic trace, checked against the ROM).
      gear_words = dict(lever=[])  # tile words for check_hud.py (fit.json)
      for frame, address in enumerate(gear_blocks(program)):
-@@ -729,9 +732,6 @@ def main():
+         width, height, tiles = block_tiles(main_data, address)
+@@ -724,14 +727,11 @@ def main():
+         width, height, tiles = block_tiles(main_data, GEAR[key])
+         tile_sprite(name, width, height, tiles)
+         gear_words[key.split('_')[0]] = tiles
+-    for digit in range(1, 5):  # 18698: 50133c (0x8000) + (501334 << 7) + 2*digit
++    for digit in range(1, 5):  # 18e7c: 50133c (0x8000) + (501334 << 7) + 2*digit
+         tile_sprite(f'GEAR_DIGIT_{digit}', 1, 2, [0x8000+(GEAR['colour'] << 7)+2*digit+i for i in range(2)])
      gear_words['digits'] = [0x8000+(GEAR['colour'] << 7)+2*digit for digit in range(1, 5)]
      layout.update(GEAR_LEVER=cell(GEAR['lever']), GEAR_DIGIT=cell(GEAR['digit']), GEAR_CLOSE=cell(GEAR['close']),
                    GEAR_LABEL=cell(GEAR['label']))
@@ -1975,7 +2314,31 @@ index 38bc3bb..ebf6745 100644
  
      # The tile rules above must reproduce the running game's layer 0 for a steady frame.
      tiles0 = (args.trace/f'tiles_{steady[0]}.bin').read_bytes()
-@@ -881,7 +881,7 @@ def main():
+@@ -762,7 +762,7 @@ def main():
+             if max(abs(u-v) for pa, pb in zip(a, b['xy']) for u, v in zip(pa, pb)) > 1e-3:
+                 raise ValueError('course map moves between steady snapshots')
+ 
+-    # Player marker: v = A*(x,z) + b + P cos(yaw) + Q sin(yaw) for its first polygon (12bf0..12c70).
++    # Player marker: v = A*(x,z) + b + P cos(yaw) + Q sin(yaw) for its first polygon (13710..13790).
+     # The map object runs before the cars in the task table: it draws the positions, headings
+     # and ranks left by the PREVIOUS tick (fit residual 0.7 px without the lag, 0.003 px with it).
+     previous = {int(r['frame']): rows[i-1] for i, r in enumerate(rows) if i}
+@@ -801,7 +801,7 @@ def main():
+     print(f'marker rotation: Q=J*P residual={j_residual:.4f} px')
+     if j_residual > 0.05:
+         raise ValueError('marker rotation is not a fixed linear map')
+-    # Leader marker (12b34..12bd0): drawn at height 0 where the player's is at height 1, so the
++    # Leader marker (13650..136ec): drawn at height 0 where the player's is at height 1, so the
+     # perspective gives it its own, slightly different, affine. Same rotation rule.
+     leader_rows = [r for r in fit_rows if previous[int(r['frame'])].get('leader_id', '255') != '255'
+                    and previous[int(r['frame'])]['rank'] != '0' and 'leader' in r and len(points(r['leader'])) == 4]
+@@ -876,12 +876,12 @@ def main():
+     leader_local, _ = marker_sprite('MARKER_LEADER', 24, 6, ('lx', 'lz', 'lyaw'))
+     player_local, _ = marker_sprite('MARKER_PLAYER', 30, 13, ('x', 'z', 'yaw'))
+ 
+-    # ---- CONDITION panel (12c98..13208) -------------------------------------
++    # ---- CONDITION panel (1386c..13c1c) -------------------------------------
+     # The panel and the player's icon do not move; an opponent's icon lies at T(x-x0, -0.01, z-z0) in the
      # zoomed panel turned by Ry(-(a0)), a0 = +58 + +d6 of the player, and is turned itself by Ry(+58 + +d6).
      # So its first polygon is v = C + B*zoom*(dx cos a0, dx sin a0, dz cos a0, dz sin a0) + P cos(a-a0) +
      # Q sin(a-a0), every icon scaled by zoom/0.005. Like the markers it shows the previous tick's cars.
@@ -1993,6 +2356,15 @@ index 38bc3bb..ebf6745 100644
              raise ValueError(f'course {slot}: the markers do not turn with the map (234d98)')
          xs = [v[0] for p in other['track'] for v in p]; ys = [v[1] for p in other['track'] for v in p]
          left2, top2 = int(np.floor(min(xs))), int(np.floor(min(ys)))
+@@ -1051,7 +1051,7 @@ def main():
+         layout[f'MAP_C{slot}'] = (left2, top2)
+         course_maps[slot] = other
+ 
+-    # Tachometer needle: v_k = pivot + P_k cos(angle) + Q_k sin(angle) (afc0..b0b8, model 288b6a4).
++    # Tachometer needle: v_k = pivot + P_k cos(angle) + Q_k sin(angle) (ccf0..cde8, model 2843930).
+     # The HUD object also runs before the player's update: it shows the previous tick's rpm.
+     needle_rows = [r for r in rows[1:] if r['active'] in ('20', '22') and 'needle' in r and len(points(r['needle'])) == 4][::5]
+     a_rows, values = [], []
 @@ -1079,7 +1079,7 @@ def main():
      # ---- the rolling start's overlay ----------------------------------------
      # Last in the table (index >= NM_HUD_TIGHT_EARLY): the race's hot table nm_hud_tight keeps its place and size.
@@ -2002,6 +2374,24 @@ index 38bc3bb..ebf6745 100644
          raise ValueError('unexpected map scale table 234de8')
      if any(program_word(a) != v for a, v in ROLLING_WORDS.items()):
          raise ValueError('unexpected rolling start overlay ab78, d438')
+@@ -1135,7 +1135,7 @@ def main():
+     print(f'rolling banner: backdrop #{back & 0xffffff:06x}, {len(banner_panel)} translucent rectangles, '
+           f'{sum((b[2]-b[0])*(b[3]-b[1]) for b in banner_panel)} arcade pixels')
+ 
+-    # ---- the lap message (ad34) -----------------------------------------------
++    # ---- the lap message (ca00) -----------------------------------------------
+     if any(program_word(a) != v for a, v in LAP_MESSAGE_WORDS.items()):
+         raise ValueError('unexpected lap message ad34')
+     width, _, best_tiles = block_sprite('MSG_BEST', LAP_MESSAGE['best'])
+@@ -1148,7 +1148,7 @@ def main():
+     lap_words = dict(best=best_tiles[:width], lap=lap_tiles[:width], font=font,
+                      glyphs=[font+(ord(glyph)-32)*6 for glyph in LAP_MESSAGE['glyphs']])
+ 
+-    # ---- the map's "2" marker (12b34: 288b5f0 on the second car while the player leads) -----------------------
++    # ---- the map's "2" marker (13650: 93:288b5f0 on the second car while the player leads) -----------------------
+     second_first = []
+     if args.second_marker:
+         slot, trace = int(args.second_marker[0]), Path(args.second_marker[1])
 @@ -1173,7 +1173,7 @@ def main():
                  if vertices[0][2] < 1e-3:
                      polys.append(([(v[0], v[1]) for v in vertices], p[5]))
@@ -2011,6 +2401,24 @@ index 38bc3bb..ebf6745 100644
              marker = polys[total-13-count:total-13]
              samples.append([[inverse@(np.array(v)-origin) for v in p] for p, _ in marker])
              frame = Image.open(trace/f'frame_{f}.tga').convert('RGB')
+@@ -1201,7 +1201,7 @@ def main():
+         y0, y1 = min(y for _, y in ink), max(y for _, y in ink)+1
+         record['crop'] = (x0, y0, x1-x0, y1-y0)
+         record['colours'] = {p for p in px if p}
+-    # The gear indicator's sprites (b0c0) and the rolling start's are placed after all others, in banks and on sheets:
++    # The gear indicator's sprites (cdec) and the rolling start's are placed after all others, in banks and on sheets:
+     # the others keep the banks and atlas places they had before them, and these go on the space left or further sheets.
+     late = lambda n: n.startswith(('GEAR_', 'ROLL_', 'MSG_')) or n in ('MARKER_SECOND', 'MARKER_TOP')
+     banks = []
+@@ -1316,7 +1316,7 @@ def main():
+                            textured=textured, core_texels=sum(c[2]*c[3] for c in cores), opaque=int(mask.sum()), texels=w*h,
+                            rectangles=cores+pieces, cost_ns=round(model_cost), whole_ns=round(whole_cost))
+         rectangles += cores+pieces
+-    lines = ['/* Generated by tools/prepare_hud.py from owned daytona93; ROM-derived, never commit. */',
++    lines = ['/* Generated by tools/prepare_hud.py from owned daytonas; ROM-derived, never commit. */',
+              '#ifndef DAYTONA_HUD_DATA_H', '#define DAYTONA_HUD_DATA_H', '#include <stdint.h>',
+              '/* at: atlas texel; origin: offset of the cropped rectangle from the element origin, in',
+              ' * sprite texels; scale: sprite texels per arcade pixel. */',
 @@ -1365,7 +1365,7 @@ def main():
                'nm_hud_tight_late+((sprite)-NM_HUD_TIGHT_EARLY))',
                '/* Element origins in the arcade 496x384 layout (tile destinations of a6b4..b25c, a818). */', 'enum {']
@@ -2039,7 +2447,7 @@ index 38bc3bb..ebf6745 100644
                              for slot, o in course_maps.items()},
                 radar=dict(zoom=radar_zoom, centre=radar_centre.tolist(), matrix=radar_matrix.tolist(), turn=turn_sign,
 diff --git a/platform/dreamcast-native/tools/prepare_intro.py b/platform/dreamcast-native/tools/prepare_intro.py
-index d6bb3c6..26c2f14 100644
+index d6bb3c6..984b1f0 100644
 --- a/platform/dreamcast-native/tools/prepare_intro.py
 +++ b/platform/dreamcast-native/tools/prepare_intro.py
 @@ -10,7 +10,7 @@ from pathlib import Path
@@ -2051,16 +2459,18 @@ index d6bb3c6..26c2f14 100644
  
  
  def literal(value):
-@@ -20,7 +20,7 @@ def literal(value):
+@@ -20,24 +20,24 @@ def literal(value):
      return value.hex() + "f"
  
  
 -def stage_arrays(graph, speed, profiles, last_profile=False, noops=(0x2265c0,)):
+-    """noops: the event callbacks that are a bare ret (2265c0 of course 0's graphs; the attract graphs of courses
+-    1 and 2 name 2265c8 and 2265c4, which are the same one-word ret)."""
 +def stage_arrays(graph, speed, profiles, last_profile=False, noops=(0x227220,)):
-     """noops: the event callbacks that are a bare ret (2265c0 of course 0's graphs; the attract graphs of courses
-     1 and 2 name 2265c8 and 2265c4, which are the same one-word ret)."""
++    """noops: the event callbacks that are a bare ret (227220 of course 0's graphs; the attract graphs of courses
++    1 and 2 name 227228 and 227224, which are the same one-word ret)."""
      stages = graph["stages"]
-@@ -28,16 +28,16 @@ def stage_arrays(graph, speed, profiles, last_profile=False, noops=(0x2265c0,)):
+     indices = {s["source"]: i for i, s in enumerate(stages)}
      if not 1 <= len(stages) <= 64 or len(indices) != len(stages):
          raise ValueError("invalid intro stage graph")
      result = []
@@ -2080,7 +2490,29 @@ index d6bb3c6..26c2f14 100644
              raise ValueError('intro player must be the unique first spawn')
          for route, index, packed, updater in stage["spawn"]:
              profile, lateral = packed & 65535, struct.unpack("<h", struct.pack("<H", packed >> 16))[0]
-@@ -77,9 +77,9 @@ def camera_arrays(main, cursor, cars, run_on=False, linked=False, span=None):
+@@ -46,7 +46,7 @@ def stage_arrays(graph, speed, profiles, last_profile=False, noops=(0x2265c0,)):
+             if route >= 8 or profile >= profiles - (0 if last_profile else 1) or updater not in kinds:
+                 raise ValueError("unsupported intro spawn")
+             spawn.append(f"{{{route},{literal(speed(index))},{profile},{lateral},{kinds[updater]}}}")
+-        # 2264f4 (and nm_intro_events_step) fire the events in list order while their time is below the scene
++        # 2270e4 (and nm_intro_events_step) fire the events in list order while their time is below the scene
+         # tick, so a list need not be sorted: course 2's podium stage 2 lists ten at 160, then ten at 128, which
+         # fire together on tick 161.
+         for i, (tick, index, packed, callback) in enumerate(stage["events"]):
+@@ -68,18 +68,18 @@ def stage_arrays(graph, speed, profiles, last_profile=False, noops=(0x2265c0,)):
+ def camera_arrays(main, cursor, cars, run_on=False, linked=False, span=None):
+     """run_on: the track runs on into the next one (the pit tracks of views 0 and 2 run into those of views 1
+     and 3): its keys end where a key's time is not above the last, which the pit never reaches (released
+-    before the last key's time; 5cd0 leaves a key only once the next time is not above the tick).
+-    linked: the sequence may end in a link to another sequence (the standing-start cameras 6474[1], 6474[2]
+-    link to 2864030 after their last key at 6336 ticks, which the start never reaches: c594 calls 62b4 at
++    before the last key's time; 676c leaves a key only once the next time is not above the tick).
++    linked: the sequence may end in a link to another sequence (the standing-start cameras 6e04[1], 6e04[2]
++    link to 2808360 after their last key at 6336 ticks, which the start never reaches: 251b4 calls 6c30 at
+     5010a8 == 192, 128 ticks in). The keys up to the link are exported; the linked sequence is not.
+     span: a stage of SPAN ticks whose sequence links on into others and loops back into one of them, not to its
+-    own start (Expert's podium stages 2865898, 2865930, 28659c8 run on into 2865708, which loops on itself). 5cac
++    own start (Expert's podium stages 280fe5c, 280ff28, 280fff4 run on into 93:2865708, which loops on itself). 6720
      follows a link to the next record, a time-0 key there starts a new shot as an internal zero-time key does; so
      the chain is exported without its links, its loop unrolled until the shots cover more than SPAN ticks: the
      stage's last event (its transition) comes before the native wrap to key 0 (nm_intro_camera_step)."""
@@ -2092,7 +2524,7 @@ index d6bb3c6..26c2f14 100644
          keys = [r for r in records if r["words"][0] != 0xffffffff]
          loop = [i for i, r in enumerate(keys) if r["address"] == data["loop"]]
          if len(loop) != 1 or any(len(r["words"]) != 12 for r in keys):
-@@ -105,7 +105,7 @@ def camera_arrays(main, cursor, cars, run_on=False, linked=False, span=None):
+@@ -105,14 +105,14 @@ def camera_arrays(main, cursor, cars, run_on=False, linked=False, span=None):
      if linked:
          ends = [i for i, r in enumerate(records) if r["words"][0] == 0xffffffff]
          records = records[:ends[0] + 1] if ends else records
@@ -2101,6 +2533,14 @@ index d6bb3c6..26c2f14 100644
          raise ValueError("unsupported camera topology")
      if len(records)<3 or records[-1]["words"][0]!=0xffffffff:
          raise ValueError("unsupported camera topology")
+     keys, times = [], []
+     for record in records[:-1]:
+         row = record["words"]
+-        # 5cd0 leaves a key as soon as the next time is not above the tick, so a
++        # 676c leaves a key as soon as the next time is not above the tick, so a
+         # callback-free key that does not advance its shot never bounds an interval.
+         if times and row[0] and row[0]<=times[-1] and len(row)==12 and not row[11] and row[0]<=0x7fffffff:
+             continue
 @@ -135,7 +135,7 @@ def model_arrays(catalog):
      if len(lists)!=len(catalog['lists']) or any(len(v)!=1 for v in lists.values()):
          raise ValueError('intro part requires one unambiguous mesh per list')
@@ -2119,20 +2559,33 @@ index d6bb3c6..26c2f14 100644
              if special or len(car['lists'])!=1:
                  raise ValueError('unsupported special intro model')
              special = [binding(car['lists'][0])]
-@@ -196,8 +196,8 @@ def source_numbers(program, main, slot=0):
+@@ -196,16 +196,16 @@ def source_numbers(program, main, slot=0):
      def speed(index):
          if not 0 <= index < 512:
              raise ValueError("intro speed index outside table")
 -        return number(0x28b7520 + 4 * index) * number(0x28b573c)
 -    descriptor = words(program, 0, 0x3a48 + 4 * slot, 1)[0]   # 39c0: the course descriptor 3a48[501460]
 +        return number(0x283d660 + 4 * index) * number(0x283b86c)
-+    descriptor = words(program, 0, 0x4838 + 4 * slot, 1)[0]   # 39c0: the course descriptor 3a48[501460]
++    descriptor = words(program, 0, 0x4838 + 4 * slot, 1)[0]   # 47b0: the course descriptor 4838[501460]
      profile_table = words(main, MAIN_BASE, descriptor + 20, 1)[0]
      return number, speed, profile_table, words(main, MAIN_BASE, profile_table, 1)[0] + 1
  
-@@ -224,16 +224,17 @@ def prepare_podium(program, main, slots=(0,)):
+ 
+ def prepare_podium(program, main, slots=(0,)):
+-    """Phase27/28 graph of every course slot of SLOTS (2265a4 -> 2865a70[501460]), same layout as the intro:
++    """Phase27/28 graph of every course slot of SLOTS (93:2265a4 -> 2815aa8[501460]), same layout as the intro:
+     course 0's under the names nm_podium_*, another slot's under nm_podium_cN_*, and nm_podium_courses[3], the
+-    graphs by slot (stages NULL: not in this header). Also the attract graph (226360 -> 2865a60[501460]) of every
++    graphs by slot (stages NULL: not in this header). Also the attract graph (93:226360 -> 2815a78[501460]) of every
+     slot but 0 (nm_attract_cN_*; course 0's is the intro header's nm_intro_stages) and nm_attract_courses[3].
+ 
+     Stage data only: car models, crash rows and speed tables stay in the intro
+@@ -222,18 +222,19 @@ def prepare_podium(program, main, slots=(0,)):
+     for slot in slots:
+         _, speed, profile_table, profiles = source_numbers(program, main, slot)
          if slot:
-             # 226360: the attract's graph 2865a60[501460] (course 0's is the intro header's nm_intro_stages). Its
+-            # 226360: the attract's graph 2865a60[501460] (course 0's is the intro header's nm_intro_stages). Its
++            # 93:226360: the attract's graph 2815a78[501460] (course 0's is the intro header's nm_intro_stages). Its
              # event callbacks are checked to be a bare ret (i960 0a000000) in the program ROM.
 -            graph = intro_stages(main, words(main, MAIN_BASE, 0x2865a60 + 4 * slot, 1)[0])
 +            graph = intro_stages(main, words(main, MAIN_BASE, 0x2815a78 + 4 * slot, 1)[0])
@@ -2151,9 +2604,12 @@ index d6bb3c6..26c2f14 100644
          overrun = profile_table + 8 + 164 * profiles - MAIN_BASE
          if overrun + 164 > len(main) or any(main[overrun:overrun + 164]):
              raise ValueError("podium spawn overrun profile is not zero")
-@@ -260,11 +261,11 @@ def prepare_podium(program, main, slots=(0,)):
+@@ -258,28 +259,28 @@ def prepare_podium(program, main, slots=(0,)):
+ 
+ 
  def race_start_block(program, main, slot):
-     """The start camera (6474[slot], selected by 5b88, played by the keyed updater 5cac as the intro; authored keys,
+-    """The start camera (6474[slot], selected by 5b88, played by the keyed updater 5cac as the intro; authored keys,
++    """The start camera (6e04[slot], selected by 93:5b88, played by the keyed updater 6720 as the intro; authored keys,
      not sampled poses) and the pit tables of course slot SLOT (501460: 0 Beginner, 1 Expert, 2 Advanced)."""
 -    start = words(program, 0, 0x6474 + 4 * slot, 1)[0]
 -    count = words(program, 0, 0x3980 + 4 * slot, 1)[0]
@@ -2166,7 +2622,14 @@ index d6bb3c6..26c2f14 100644
      return ['static const alignas(32) nm_intro_key_t nm_race_start_keys[] = {', ',\n'.join(keys) + '};',
              'static const alignas(32) uint32_t nm_race_start_times[] = {' + ','.join(map(str, times)) + '};',
              f'enum {{ NM_RACE_START_KEYS = {len(keys)} }};'], pit_arrays(program, main, count, slot) + tunnel_lights(program, slot)
-@@ -277,9 +278,9 @@ def tunnel_lights(program, slot):
+ 
+ 
+ def tunnel_lights(program, slot):
+-    """The scene light's tunnel ranges of course SLOT (include/tunnel_light.h; 64bc..6508: count 232352[course],
+-    pointers 23235a + course * 232356): enter and exit profiles (count + 1 each), the tunnel's profiles, the
++    """The scene light's tunnel ranges of course SLOT (include/tunnel_light.h; 6e6c..6eb8: count 2318f2[course],
++    pointers 2318fa + course * 2318f6): enter and exit profiles (count + 1 each), the tunnel's profiles, the
+     point-light mask and the light positions."""
      def u16(address): return struct.unpack_from('<H', program, address - 0x200000)[0]
      def u32(address): return struct.unpack_from('<I', program, address - 0x200000)[0]
      def f32(address): return struct.unpack_from('<f', program, address - 0x200000)[0]
@@ -2179,8 +2642,12 @@ index d6bb3c6..26c2f14 100644
      if count > 32 or stride != 20:
          raise ValueError("unexpected tunnel light table")
      if not count:
-@@ -299,10 +300,10 @@ def light_tables(program):
-     """The normal-race light 235db8 (+c..+14, as lighting.h) and the scene light's glide steps 2323aa (by speed
+@@ -296,13 +297,13 @@ def tunnel_lights(program, slot):
+ 
+ 
+ def light_tables(program):
+-    """The normal-race light 235db8 (+c..+14, as lighting.h) and the scene light's glide steps 2323aa (by speed
++    """The normal-race light 233f94 (+c..+14, as lighting.h) and the scene light's glide steps 23194a (by speed
      index >> 6), shared by every course."""
      f32 = lambda address: struct.unpack_from('<f', program, address - 0x200000)[0]
 -    normal = [f32(0x235db8 + 0xc + 4 * k) for k in range(3)]
@@ -2192,11 +2659,13 @@ index d6bb3c6..26c2f14 100644
      if not all(r < 0 for r in rates):
          raise ValueError("unexpected scene light steps")
      return ['/* 235db8 + c: the normal-race light; 2323aa: the scene light\'s step by speed index >> 6 (tunnel_light.h). */',
-@@ -329,9 +330,9 @@ def prepare_race_start(program, main, slots=(0,)):
+@@ -328,10 +329,10 @@ def prepare_race_start(program, main, slots=(0,)):
+     slots = sorted(set(slots))
      if 0 not in slots or any(slot not in (0, 1, 2) for slot in slots):
          raise ValueError("course slots must be 0, 1 or 2 and include 0")
-     # Crash camera 5c14: car-relative table named by the lda immediate at 5c20.
+-    # Crash camera 5c14: car-relative table named by the lda immediate at 5c20.
 -    if words(program, 0, 0x5c20, 1)[0] != 0x8c183000:
++    # Crash camera 6688: car-relative table named by the lda immediate at 6694.
 +    if words(program, 0, 0x6694, 1)[0] != 0x8c183000:
          raise ValueError("unexpected crash camera selector")
 -    crash_keys, crash_times = camera_arrays(main, words(program, 0, 0x5c24, 1)[0] - 48, 1)
@@ -2204,7 +2673,7 @@ index d6bb3c6..26c2f14 100644
      if any(not key.startswith('{-1,-1,') for key in crash_keys):
          raise ValueError("crash camera keys are expected to be car-relative")
      names = ', '.join(str(slot) for slot in slots)
-@@ -360,7 +361,7 @@ def prepare_race_start(program, main, slots=(0,)):
+@@ -360,14 +361,14 @@ def prepare_race_start(program, main, slots=(0,)):
      return '\n'.join(out)
  
  
@@ -2213,7 +2682,17 @@ index d6bb3c6..26c2f14 100644
  
  
  def prop_arrays(program, main, slots=(0,)):
-@@ -379,7 +380,7 @@ def prop_arrays(program, main, slots=(0,)):
+     """The props of the course slots SLOTS (include/props.h, spec-cones.md): per course the prop actors (handlers
+-    PROP_KINDS, actor table of prepare_world_objects; the collision manager 222d30 first, its argument the footprint,
+-    the sound manager 22302c last), and per kind what its init entry stores (the lda immediates of 223114, 223078,
+-    2230ac, 2230e0: knock sets, rest record, hit limit, sound). One record pool for every course: records are stored
++    PROP_KINDS, actor table of prepare_world_objects; the collision manager 2213b0 first, its argument the footprint,
++    the sound manager 2216e4 last), and per kind what its init entry stores (the lda immediates of 2217cc, 221730,
++    221764, 221798: knock sets, rest record, hit limit, sound). One record pool for every course: records are stored
+     once, tables by their first record. Course 0's data keeps its name nm_race_props; another slot's is
+     nm_race_props_cN; nm_race_prop_courses[3] holds them by slot (NULL: no props in this header)."""
+     import prepare_world_objects as pwo
+@@ -379,17 +380,17 @@ def prop_arrays(program, main, slots=(0,)):
          v &= 0xffff
          return v-65536 if v & 0x8000 else v
  
@@ -2221,8 +2700,11 @@ index d6bb3c6..26c2f14 100644
 +    if u32(0x28508cc) != 0x8c:
          raise ValueError("prop version word 2896d80 is not 0x8c")
      # Each init entry: lda knock,r3 / st r3,+64; lda rest,r3 / st r3,+5c; lda limit,r4 / st r4,+68; lda sound,r3 /
-     # st r3,+70; then b 223144 (223114 falls through to it): the immediates at +4, +10, +1c, +28.
-@@ -389,7 +390,7 @@ def prop_arrays(program, main, slots=(0,)):
+-    # st r3,+70; then b 223144 (223114 falls through to it): the immediates at +4, +10, +1c, +28.
++    # st r3,+70; then b 2217fc (2217cc falls through to it): the immediates at +4, +10, +1c, +28.
+     kinds = []
+     for entry in PROP_KINDS:
+         if any(u32(entry+off) != op for off, op in ((0, 0x8c183000), (8, 0x921f6064), (12, 0x8c183000), (20, 0x921f605c),
                                                      (24, 0x8c203000), (32, 0x92276068), (36, 0x8c183000), (44, 0x921f6070))):
              raise ValueError(f"prop init entry {entry:x} changed")
          kinds.append(dict(knock=u32(entry+4), rest=u32(entry+0x10), limit=u32(entry+0x1c), sound=u32(entry+0x28)))
@@ -2267,9 +2749,14 @@ index d6bb3c6..26c2f14 100644
      out += [f'#define NM_PROP_COURSES {sum(1 << slot for slot in courses)}u /* bit N: slot N has props in this header */',
              'static const nm_prop_data_t *const nm_race_prop_courses[3] = {' +
              ','.join(('&nm_race_props' + (f'_c{slot}' if slot else '')) if slot in courses else '0' for slot in range(3)) + '};']
-@@ -492,9 +493,9 @@ def view_presets(program):
-     """The race's view presets 0..3 (VR1..VR4): 5248..5300 copies program 2320b6 (16 entries of 20 bytes) to the
-     backup RAM table 1d00220 that 62b4/8814 read by 501710. Words +0/+4/+8/+c (eye height, eye forward, window
+@@ -489,12 +490,12 @@ def prop_arrays(program, main, slots=(0,)):
+ 
+ 
+ def view_presets(program):
+-    """The race's view presets 0..3 (VR1..VR4): 5248..5300 copies program 2320b6 (16 entries of 20 bytes) to the
+-    backup RAM table 1d00220 that 62b4/8814 read by 501710. Words +0/+4/+8/+c (eye height, eye forward, window
++    """The race's view presets 0..3 (VR1..VR4): 5af0..5ba8 copies program 231656 (16 entries of 20 bytes) to the
++    backup RAM table 1d00220 that 6c30/9dd4 read by 501710. Words +0/+4/+8/+c (eye height, eye forward, window
      centre offset, focus), halfword +10 (pitch), bytes +12 (adjustment flag) and +13 (camera mode)."""
 -    if list(words(program, 0, 0x52a8, 4)) != [0x8c803000, 0x01d00220, 0x8c883000, 0x002320b6]:
 +    if list(words(program, 0, 0x5b50, 4)) != [0x8c803000, 0x01d00220, 0x8c883000, 0x231656]:
@@ -2279,8 +2766,18 @@ index d6bb3c6..26c2f14 100644
      rows = []
      for view in range(4):
          entry = program[base + 20 * view:base + 20 * view + 20]
-@@ -515,10 +516,12 @@ def pit_arrays(program, main, cars, slot=0):
-     23ad4c of 1ad74, and the keyed camera tracks 234a9c[2] (5af8, entry) and 234aac[2] (5b20, stop) of view
+@@ -509,21 +510,23 @@ def view_presets(program):
+ 
+ 
+ def pit_arrays(program, main, cars, slot=0):
+-    """Course0 pit stop (spec-pitstop.md): the waypoints 234bf8[0] read by e0a8 (seven and the row after them,
+-    which the abort path's fall-through reads), the clean bodies 234bf0[501464] of the repair dedc, the six crew
+-    records 239848[0] of 1abfc with their scripts (32-byte entries up to the 999999 terminator), the sound cues
+-    23ad4c of 1ad74, and the keyed camera tracks 234a9c[2] (5af8, entry) and 234aac[2] (5b20, stop) of view
++    """Course0 pit stop (spec-pitstop.md): the waypoints 23204c[0] read by ec18 (seven and the row after them,
++    which the abort path's fall-through reads), the clean bodies 2818664[501464] of the repair dedc, the six crew
++    records 23822c[0] of 1cfc8 with their scripts (32-byte entries up to the 999999 terminator), the sound cues
++    2398c0 of 1d184, and the keyed camera tracks 231ef8[2] (93:5af8, entry) and 231f08[2] (65c0, stop) of view
      preset 2. Motion and model-set words stay identities for the presentation's binding."""
      def program_words(address, count):
 -        return words(program, 0, address - 0x200000, count)
@@ -2294,6 +2791,12 @@ index d6bb3c6..26c2f14 100644
      rows = []
      for i in range(8):
          x, z, speed, reserved = waypoints[4 * i:4 * i + 4]
+         # The row after the seven is whatever follows the table: course 0's runs into course 2's table, course 1's
+-        # (234ce8, the last) into list pointers (reserved 288d684). e0a8 reads only its x, z and km/h words (the
++        # (93:234ce8, the last) into list pointers (reserved 2845910). ec18 reads only its x, z and km/h words (the
+         # abort path's fall-through; nm_pit_waypoint_step), exported as their bits; the fourth word as it is.
+         if (i < 7 and (reserved or not (number(speed) >= 0))):
+             raise ValueError("unexpected pit waypoint row")
 @@ -531,10 +534,11 @@ def pit_arrays(program, main, cars, slot=0):
                      '{' + ','.join(literal(number(v)) for v in (x, z, speed)) + ',0}')
      if not slot and [number(waypoints[4 * i + 2]) for i in range(7)] != [150.0, 100.0, 60.0, 60.0, 20.0, 0.0, 0.0]:
@@ -2332,7 +2835,8 @@ index d6bb3c6..26c2f14 100644
          out += [f'static const alignas(32) nm_intro_key_t nm_race_pit_{name}_keys[] = {{' + ',\n'.join(keys) + '};',
                  f'static const alignas(32) uint32_t nm_race_pit_{name}_times[] = {{' + ','.join(map(str, times)) + '};',
                  f'enum {{ NM_RACE_PIT_{name.upper()}_KEYS = {len(keys)} }};']
-     # Every view's tracks (5af8/5b20 index the tables by the view 501710 when the camera is armed).
+-    # Every view's tracks (5af8/5b20 index the tables by the view 501710 when the camera is armed).
++    # Every view's tracks (93:5af8/65c0 index the tables by the view 501710 when the camera is armed).
      view_tracks = []
 -    for name, table in (('entry', 0x234a9c), ('stop', 0x234aac)):
 +    for name, table in (('entry', 0x231ca8), ('stop', 0x231cb8)):
@@ -2347,8 +2851,16 @@ index d6bb3c6..26c2f14 100644
              out += [f'static const alignas(32) nm_intro_key_t nm_race_pit_{name}{view}_keys[] = {{' + ',\n'.join(keys) + '};',
                      f'static const alignas(32) uint32_t nm_race_pit_{name}{view}_times[] = {{' + ','.join(map(str, times)) + '};']
              row.append(f'{{nm_race_pit_{name}{view}_keys,nm_race_pit_{name}{view}_times,{len(keys)}}}')
-@@ -602,7 +606,7 @@ def crew_art(program, main, base):
-     turns are code immediates, the lists 288b730 and 288ddc8). Model words are polygon-ROM addresses: the car
+@@ -597,12 +601,12 @@ def crew_art(program, main, base):
+     """The pit crew's presentation (include/pit_crew.h, spec-pitstop.md section 3): every motion the records and
+     scripts name (action 4) as its 76-byte keyframes, (count >> 1) + 2 of them: the draw takes the keyframe of the
+     frame before the script and its successor when the frame after it is odd, up to the motion's count; every
+-    model set the records and scripts name (action 5) with its manual twin 64 bytes further (1ad3c), each of the
+-    16 lists one model; the hierarchy offsets 23ac98 (g7 of 1ad30); the held items of 1b33c (translations and
+-    turns are code immediates, the lists 288b730 and 288ddc8). Model words are polygon-ROM addresses: the car
++    model set the records and scripts name (action 5) with its manual twin 64 bytes further (1d148), each of the
++    16 lists one model; the hierarchy offsets 23980c (g7 of 1d13c); the held items of 1d7e8 (translations and
++    turns are code immediates, the lists 28439bc and 2846054). Model words are polygon-ROM addresses: the car
      pack's catalogue (tools/append_player_parts.py --crew)."""
      def program_words(address, count):
 -        return words(program, 0, address - 0x200000, count)
@@ -2397,7 +2909,7 @@ index d6bb3c6..26c2f14 100644
      stage_tables(out, 'nm_intro', arrays, cameras)
      out.append('/* DNM identity checks and binding indices, not runtime ROM addresses. */')
      for name,values in (('model_ids',addresses),('wheel_models',wheels),('selector_models',selectors),('wheel_phase_models',phases),('special_phase_models',special_phases),('window_models',windows),('crash_models',crash_parts)):
-@@ -716,51 +720,54 @@ def self_test():
+@@ -716,63 +720,66 @@ def self_test():
          raise AssertionError('invalid crash count accepted')
      catalog=dict(lists=[dict(pointer=1,objects=[(0x800100,0,0,0)]),
                          dict(pointer=2,objects=[(0x800000,0,0,0)])],
@@ -2475,7 +2987,8 @@ index d6bb3c6..26c2f14 100644
          except ValueError: continue
          raise AssertionError("spawn beyond exported profiles accepted")
      assert result[0][1][-1] == '{2,0.0f,-1,0,0}'
-@@ -768,11 +775,11 @@ def self_test():
+-    # Unsorted times are the original's (2264f4 fires in list order): accepted as listed.
++    # Unsorted times are the original's (2270e4 fires in list order): accepted as listed.
      unsorted = stage_arrays(dict(stages=[dict(stage, events=[(2, 3, 0, 0), (1, 0, 65535, 100)])]), speed, 196)
      assert [row.split(',')[0] for row in unsorted[0][1]] == ['{2', '{1']
      for broken in (
@@ -2490,10 +3003,28 @@ index d6bb3c6..26c2f14 100644
              dict(stage, events=[(1, 3, 1, 0), (2, 0, 65535, 100)]),
              dict(stage, events=[(1, 3, 0, 0xdeadbeef), (2, 0, 65535, 100)]),
              dict(stage, events=[(2, 0, 65535, 200)])):
+@@ -810,7 +817,7 @@ if __name__ == '__main__':
+         for name, (size, digest) in IMAGES.items():
+             data = (args.images / name).read_bytes()
+             if len(data) != size or hashlib.sha256(data).hexdigest() != digest:
+-                raise ValueError(f'unrecognized daytona93 image: {name}')
++                raise ValueError(f'unrecognized daytonas image: {name}')
+             images[name] = data
+         slots = [int(v) for v in args.courses.split(',')]
+         if slots != [0] and not (args.race_start or args.podium):
 diff --git a/platform/dreamcast-native/tools/prepare_models.py b/platform/dreamcast-native/tools/prepare_models.py
-index f0e4b3b..58738b3 100644
+index f0e4b3b..62e4588 100644
 --- a/platform/dreamcast-native/tools/prepare_models.py
 +++ b/platform/dreamcast-native/tools/prepare_models.py
+@@ -131,7 +131,7 @@ def name_data_header(report):
+     values=lambda rows: ','.join(str(v) for v in rows)
+     floats=lambda rows: ','.join(float(v).hex()+'f' for v in rows)
+     materials=report['name_solid_palette']
+-    lines=['/* Generated from owned daytona93; do not commit ROM-derived data. */',
++    lines=['/* Generated from owned daytonas; do not commit ROM-derived data. */',
+            '#ifndef DAYTONA_NAME_DATA_H', '#define DAYTONA_NAME_DATA_H',
+            '#include "render/ui/name_draw.h"',
+            '_Alignas(32) static const nm_name_layout_t nm_name_layout_data={',
 @@ -244,13 +244,13 @@ def local_model(data, address):
      return local_models(data, [address])
  
@@ -2542,7 +3073,24 @@ index f0e4b3b..58738b3 100644
          check_player_windows(data,windows_rom,address)
      h = HEADER.unpack_from(data)
      vb = HEADER.size+h[2]*MESH.size
-@@ -373,7 +373,7 @@ def intro_cars(data, images, race=False):
+@@ -359,21 +359,21 @@ def car_images(images):
+     for name in ('program.bin', 'main_data.bin'):
+         size, digest = IMAGES[name]
+         if (images/name).stat().st_size != size:
+-            raise ValueError('incorrect daytona93 image size')
++            raise ValueError('incorrect daytonas image size')
+         rom[name] = (images/name).read_bytes()
+         if hashlib.sha256(rom[name]).hexdigest() != digest:
+-            raise ValueError('unrecognized daytona93 image')
++            raise ValueError('unrecognized daytonas image')
+     return rom['program.bin'], rom['main_data.bin']
+ 
+ 
+ def intro_cars(data, images, race=False):
+     """All authored intro body choices/wheels/canonical windows as local bindings.
+ 
+-    Includes d144 phase models, ground shadow and low-detail crash parts; no captured poses.
++    Includes 93:d144 phase models, ground shadow and low-detail crash parts; no captured poses.
      """
      from inspect_course import MAIN_BASE, words, intro_stages, intro_car_models
      program, main = car_images(images)
@@ -2551,7 +3099,14 @@ index f0e4b3b..58738b3 100644
      catalog = intro_car_models(program, main, graph, race)
      addresses = sorted({obj[0] for item in catalog['lists'] for obj in item['objects']})
      return local_models(data, addresses, windows_rom=main)
-@@ -388,23 +388,23 @@ def player_car(data, images, complete=False):
+@@ -382,29 +382,29 @@ def intro_cars(data, images, race=False):
+ def player_car(data, images, complete=False):
+     """Normal player body + wheels, optionally canonical windows and shell.
+ 
+-    Source6484/7300/7384; not crash variants or shadows.
++    Source6484/7ebc/8138; not crash variants or shadows.
+     No recorded matrix survives. Existing DNM instance translations hold the
+     four fixed wheel offsets; native steering/spin replaces them each frame.
      """
      from inspect_course import MAIN_BASE, words
      program, main = car_images(images)
@@ -2594,7 +3149,7 @@ index f0e4b3b..58738b3 100644
          objects=[model_list(main,p) for p in lists]
          if any(len(rows)!=1 or not 1<=rows[0][3]<=128 for rows in objects):
              raise ValueError('presentation list must have one bounded part')
-@@ -728,13 +728,13 @@ if __name__ == "__main__":
+@@ -728,18 +728,18 @@ if __name__ == "__main__":
          report['name_models' if args.name_models else 'result_models']=addresses
          if args.name_models:
              # Original ring and initial-slot tables, not captured screen poses.
@@ -2614,10 +3169,22 @@ index f0e4b3b..58738b3 100644
              if not all(math.isfinite(v) for v in initial_x+
                         [v for r in ring for v in [r['radius'],r['exit_scale'],*r['exit_velocity']]]):
                  raise ValueError('nonfinite name layout')
+             report['name_layout']=dict(ring=ring,initial_x=initial_x)
+-            #5418 copies the shared 3D palette, separate from the 5454/5460 UI
++            #5418 copies the shared 3D palette, separate from the 5cfc/5d08 UI
+             #palettes. a74 builds the boot-mode colour translation, not RGB555.
+             h=HEADER.unpack_from(data)
+             at=HEADER.size+h[2]*MESH.size+h[3]*VERTEX.size+h[4]*FACE.size
 diff --git a/platform/dreamcast-native/tools/prepare_path.py b/platform/dreamcast-native/tools/prepare_path.py
-index 9b81945..51aa88e 100644
+index 9b81945..c7446c7 100644
 --- a/platform/dreamcast-native/tools/prepare_path.py
 +++ b/platform/dreamcast-native/tools/prepare_path.py
+@@ -1,4 +1,4 @@
+-"""Repack one authored daytona93 route, including its eight guard records.
++"""Repack one authored daytonas route, including its eight guard records.
+ 
+ Not a recorded trajectory. Keep ROM-derived output in ignored build/.
+ Only slots0..2 have the verified layout; slot3 has disabled/sentinel entries.
 @@ -17,7 +17,7 @@ MAGIC = 0x31504e44
  def prepare(program, main, slot, route):
      if slot not in range(3) or route not in range(8):
@@ -2636,10 +3203,46 @@ index 9b81945..51aa88e 100644
          end = words(main,MAIN_BASE,next_desc+16,1)[0]
      if address+28*(count+8) != end:
          raise ValueError("unexpected path guard-record extent")
+@@ -47,10 +47,10 @@ if __name__ == "__main__":
+     for name,(size,digest) in IMAGES.items():
+         path = args.images/name
+         if path.stat().st_size != size:
+-            raise ValueError(f"incorrect daytona93 image size: {name}")
++            raise ValueError(f"incorrect daytonas image size: {name}")
+         data = path.read_bytes()
+         if hashlib.sha256(data).hexdigest() != digest:
+-            raise ValueError(f"unrecognized daytona93 image: {name}")
++            raise ValueError(f"unrecognized daytonas image: {name}")
+         images[name] = data
+     data = prepare(images["program.bin"],images["main_data.bin"],args.slot,args.route)
+     with args.output.open("xb") as f:
 diff --git a/platform/dreamcast-native/tools/prepare_podium_screen.py b/platform/dreamcast-native/tools/prepare_podium_screen.py
-index 76f23ba..d4d29de 100644
+index 76f23ba..098c861 100644
 --- a/platform/dreamcast-native/tools/prepare_podium_screen.py
 +++ b/platform/dreamcast-native/tools/prepare_podium_screen.py
+@@ -1,14 +1,14 @@
+-"""The podium's 2D screen ("Congratulations!") from verified daytona93, offline.
++"""The podium's 2D screen ("Congratulations!") from verified daytonas, offline.
+ 
+-The podium object b948 (phase 27 entry 03b84, per tick ba18 in the phases 25, 26 and 28) draws, besides the
+-cinematic: the banner block 2878aec sliding up on tile layer A (baf4), the full-screen block 2884a8e on layer B
+-when the timer 5010a8 reaches 384 (bc80, event table bc00), the staff photo model 288cb94 from its tick 1213 on
++The podium object 24698 (phase 27 entry 48f4, per tick 24768 in the phases 25, 26 and 28) draws, besides the
++cinematic: the banner block 2828206 sliding up on tile layer A (24844), the full-screen block 2836ff0 on layer B
++when the timer 5010a8 reaches 384 (249d0, event table 93:bc00), the staff photo model 2844e20 from its tick 1213 on
+ (befc: T(0, 0, 2) Rx(0x4000) S(0.29 + 0.05 min(n, 26)), n from 40 down, context 5020c0: focus 280), the SEGA
+-2872a2a and AM2 287659c blocks at its tick 1408 (table 233bac, be48), "PRESENTED BY" (string bae0, font 18394)
+-at 1409 (ba7c), all of layer A erased at 1570, and a row-scroll wipe of layer A while the timer runs 42..22 (bcf4).
+-The characters and palettes are those of Shared5454 plus the cleanup's overlay 5460 (2800014, the same as the
++281df9a and AM2 2825cb6 blocks at its tick 1408 (table 28124fc, 24b98), "PRESENTED BY" (string 24830, font 18b78)
++at 1409 (247cc), all of layer A erased at 1570, and a row-scroll wipe of layer A while the timer runs 42..22 (24a44).
++The characters and palettes are those of Shared5454 plus the cleanup's overlay 5d08 (2600014, the same as the
+ name screen's: prepare_result_labels.extract --name-scene); colours from m2segment --export-name-label-colors.
+-The photo's texture comes from m2segment --export-native-objects of list 288cb94.
++The photo's texture comes from m2segment --export-native-objects of list 2844e20.
+ 
+ usage: prepare_podium_screen.py IMAGES NAME_COLOURS PHOTO_EXPORT NEW_ASSET_DIR NEW_HEADER
+ 
 @@ -27,8 +27,8 @@ from prepare_material_crops import block_index
  from prepare_result_labels import extract
  from prepare_scene import check_pal4
@@ -2647,15 +3250,37 @@ index 76f23ba..d4d29de 100644
 -BANNER, SEGA, AM2, BACKGROUND = 0x2878aec, 0x2872a2a, 0x287659c, 0x2884a8e
 -TEXT_STRING, TEXT_PLACE = 0xbae0, 0x1000c2a          # ba7c: string bae0 at layer A offset c2a
 +BANNER, SEGA, AM2, BACKGROUND = 0x2828206, 0x281df9a, 0x2825cb6, 0x2836ff0
-+TEXT_STRING, TEXT_PLACE = 0x24830, 0x1000c2a          # ba7c: string bae0 at layer A offset c2a
++TEXT_STRING, TEXT_PLACE = 0x24830, 0x1000c2a          # 247cc: string 24830 at layer A offset c2a
  CINEMATIC_BANK, STATIC_BANK = 60, 2
  
  
+@@ -76,7 +76,7 @@ def text(program, chars, colours_of):
+     width = 16*len(string)
+     pixels = [0]*(width*24)
+     for i, c in enumerate(string):
+-        first = ((c-32)*6+0x8000+5*128) & 65535   # 18394: 2 x 3 tiles a glyph, font bank 5
++        first = ((c-32)*6+0x8000+5*128) & 65535   # 18b78: 2 x 3 tiles a glyph, font bank 5
+         glyph = tiles_to_pixels(chars, colours_of, 2, 3, [(first+j) & 65535 for j in range(6)])
+         for y in range(24):
+             pixels[y*width+16*i:y*width+16*i+16] = glyph[y*16:y*16+16]
+@@ -84,7 +84,7 @@ def text(program, chars, colours_of):
+ 
+ 
+ def photo(export):
+-    """The exported model 288cb94: one quad, the whole 256 x 256 texture; its 32-bit TGA."""
++    """The exported model 2844e20: one quad, the whole 256 x 256 texture; its 32-bit TGA."""
+     mesh = (export/'mesh_0.txt').read_text().split()
+     if 'face' not in mesh:
+         raise ValueError('photo export has no face')
 diff --git a/platform/dreamcast-native/tools/prepare_race_intents.py b/platform/dreamcast-native/tools/prepare_race_intents.py
-index c44d2cd..8cd1d43 100644
+index c44d2cd..1f17fb9 100644
 --- a/platform/dreamcast-native/tools/prepare_race_intents.py
 +++ b/platform/dreamcast-native/tools/prepare_race_intents.py
-@@ -4,52 +4,68 @@ Usage: prepare_race_intents.py PROGRAM.bin NEW_HEADER.h
+@@ -1,55 +1,71 @@
+-"""Export silent race-event tables from verified daytona93 program.bin.
++"""Export silent race-event tables from verified daytonas program.bin.
+ 
+ Usage: prepare_race_intents.py PROGRAM.bin NEW_HEADER.h
  ROM-derived output must remain ignored/local. No guest code or audio playback.
  """
  import argparse
@@ -2781,7 +3406,7 @@ index c44d2cd..8cd1d43 100644
 -    print(f'Consumers + {sum(map(len, tables))} creator rows: {size} constant bytes; source SHA256 {digest}')
 +    print(f'Consumers + {sum(map(len, tables))} creator rows: {size} constant bytes; source SHA256 {IMAGES["program.bin"][1]}')
 diff --git a/platform/dreamcast-native/tools/prepare_race_records.py b/platform/dreamcast-native/tools/prepare_race_records.py
-index 74e8b2a..748333c 100644
+index 74e8b2a..a5c3a1f 100644
 --- a/platform/dreamcast-native/tools/prepare_race_records.py
 +++ b/platform/dreamcast-native/tools/prepare_race_records.py
 @@ -9,15 +9,17 @@ import struct
@@ -2794,8 +3419,9 @@ index 74e8b2a..748333c 100644
  def extract(program):
      size, digest = IMAGES['program.bin']
      if len(program) != size or hashlib.sha256(program).hexdigest() != digest:
-         raise ValueError('unrecognized daytona93 program image')
+-        raise ValueError('unrecognized daytona93 program image')
 -    directory = words(program, 0x200000, 0x2266e0, 6)
++        raise ValueError('unrecognized daytonas program image')
 +    directory = words(program, 0x200000, 0x23a3a0, 6)
      if directory[1::2] != (0x1d00360, 0x1d005a0, 0x1d007e0):
          raise ValueError('unexpected record owners')
@@ -2906,9 +3532,15 @@ index 1055f13..ff82cc0 100644
          out.write(render(*data))
      print(f'Exported {len(data[1])} targets, 42 keys, 8 initial positions: '
 diff --git a/platform/dreamcast-native/tools/prepare_result_labels.py b/platform/dreamcast-native/tools/prepare_result_labels.py
-index b631aa5..14563b8 100644
+index b631aa5..be66bad 100644
 --- a/platform/dreamcast-native/tools/prepare_result_labels.py
 +++ b/platform/dreamcast-native/tools/prepare_result_labels.py
+@@ -1,4 +1,4 @@
+-"""Extract authored result labels/font pens offline from verified daytona93.
++"""Extract authored result labels/font pens offline from verified daytonas.
+ 
+ Usage: prepare_result_labels.py ROM_CACHE NEW_DIRECTORY
+ Default output is local ROM-derived pen planes. --colors SOURCE_ORACLE_FILE
 @@ -25,20 +25,22 @@ def extract(program, main, name_scene=False):
              raise ValueError(f'unrecognized {name}')
  
@@ -2952,33 +3584,56 @@ index b631aa5..14563b8 100644
          for _ in range(32):
              destination = word(address);address += 4
              if not destination:
-@@ -106,7 +110,7 @@ def extract(program, main, name_scene=False):
+@@ -105,8 +109,8 @@ def extract(program, main, name_scene=False):
+         return asset(name, width, height, [(base+v)&65535 for v in values])
  
      if name_scene:
-         # Original227a4c: rank/time and animated3D are separate from these blocks.
+-        # Original227a4c: rank/time and animated3D are separate from these blocks.
 -        fixed = [block(a) for a in (0x2883100, 0x288484c, 0x2884a0a, 0x2884a4a)]
++        # Original2286a4: rank/time and animated3D are separate from these blocks.
 +        fixed = [block(a) for a in (0x2835662, 0x2836dae, 0x2836f6c, 0x2836fac)]
          countdown=[]
          for glyph in (0x20,*range(0x30,0x3a)):
              first=((glyph-32)*6+0x8000+5*128)&65535
-@@ -118,11 +122,11 @@ def extract(program, main, name_scene=False):
+@@ -118,15 +122,15 @@ def extract(program, main, name_scene=False):
              countdown=countdown,time_glyphs=time_glyphs,rank_glyphs=rank_glyphs,
              tilemap_destinations=[0x1004000, 0x100011e, 0x100150a, 0x1001542],
              caveat='Shared5454 plus name5460; static blocks, countdown, small-time and highscore-rank fonts.')
 -    fixed = [block(a) for a in (0x2878912, 0x287887e, 0x2878596, 0x2872cae)]
 +    fixed = [block(a) for a in (0x282802c, 0x2827f98, 0x2827cb0, 0x281e26e)]
      ranks = []
-     # 42 records: following words at2344ec are audio commands, not rank42.
+-    # 42 records: following words at2344ec are audio commands, not rank42.
++    # 42 records: following words at2812e3c are audio commands, not rank42.
      for rank in range(42):
 -        row = words(program, 0x200000, 0x23424c+rank*16, 4)
 +        row = words(main, MAIN_BASE, 0x2812b9c+rank*16, 4)
          if row[3] or not row[1] or not row[2]:
              raise ValueError('invalid result rank directory')
          ranks.append([block(a) if a else None for a in row[:3]])
+-    # Shared font defaults established by5454: bank5, base8000.
++    # Shared font defaults established by5cfc: bank5, base8000.
+     for glyph in (0x20, 0x22, 0x27, *range(0x30, 0x3a)):
+         first = ((0x8000+glyph-32)*6+0x8000+5*128)&65535
+         asset(f'glyph-{glyph:02x}', 2, 3, [(first+i)&65535 for i in range(6)])
+@@ -255,7 +259,7 @@ def name_render_header(assets, metadata, bindings):
+         if p['texture']!=len(parts):
+             raise ValueError('name glyph order changed')
+         parts.append((p['bank'],p['x'],p['y'],p['width'],p['height'],p['texture_width'],p['texture_height'],1))
+-    lines=['/* Generated from owned daytona93; no runtime tilemap decoding. */',
++    lines=['/* Generated from owned daytonas; no runtime tilemap decoding. */',
+            '#ifndef DAYTONA_NAME_LABEL_DATA_H','#define DAYTONA_NAME_LABEL_DATA_H',
+            '#include "render/ui/name_labels.h"',
+            f'enum {{ NM_NAME_LABEL_TEXTURE_COUNT={len(parts)}, NM_NAME_LABEL_STATIC_COUNT={static_count}, NM_NAME_LABEL_PALETTE_COLORS={16*(max(p[0] for p in parts)-59)} }};',
 diff --git a/platform/dreamcast-native/tools/prepare_road.py b/platform/dreamcast-native/tools/prepare_road.py
-index dc3878d..7aaa89e 100644
+index dc3878d..7c9af72 100644
 --- a/platform/dreamcast-native/tools/prepare_road.py
 +++ b/platform/dreamcast-native/tools/prepare_road.py
+@@ -1,4 +1,4 @@
+-"""Pack authored road profiles/maps for daytona93, folding immutable flags offline.
++"""Pack authored road profiles/maps for daytonas, folding immutable flags offline.
+ 
+ Not sampled poses or collision/render meshes. Output must be NEW and ignored.
+ """
 @@ -7,7 +7,7 @@ import hashlib
  import math
  from pathlib import Path
@@ -3066,6 +3721,15 @@ index dc3878d..7aaa89e 100644
      for speed in speeds:
          guided=f32(speed*inverse)
          if not math.isfinite(guided): raise ValueError("invalid folded guided scale")
+@@ -93,7 +96,7 @@ if __name__ == "__main__":
+     for name,(size,digest) in expected.items():
+         data = (args.images/name).read_bytes()
+         if len(data) != size or hashlib.sha256(data).hexdigest() != digest:
+-            raise ValueError(f"unrecognized daytona93 image: {name}")
++            raise ValueError(f"unrecognized daytonas image: {name}")
+         images[name] = data
+     data = prepare(images["program.bin"],images["main_data.bin"],args.slot,images["copro_tables.bin"])
+     with args.output.open("xb") as f:
 diff --git a/platform/dreamcast-native/tools/prepare_scene.py b/platform/dreamcast-native/tools/prepare_scene.py
 index 5fead42..3de19da 100644
 --- a/platform/dreamcast-native/tools/prepare_scene.py
@@ -3107,9 +3771,17 @@ index 5fead42..3de19da 100644
      args = parser.parse_args()
      prepare(args.sources, args.output, args.title_program)
 diff --git a/platform/dreamcast-native/tools/prepare_visibility.py b/platform/dreamcast-native/tools/prepare_visibility.py
-index e1f1ea4..6c54653 100644
+index e1f1ea4..b6c8d47 100644
 --- a/platform/dreamcast-native/tools/prepare_visibility.py
 +++ b/platform/dreamcast-native/tools/prepare_visibility.py
+@@ -1,6 +1,6 @@
+ """Precompile authored scenery selection tables/cell ranges as DNV1.
+ 
+-Owned daytona93 images + complete cell source export. Output NEW/local only.
++Owned daytonas images + complete cell source export. Output NEW/local only.
+ No recorded camera, player pose, machine scheduler or per-frame ROM decoding.
+ """
+ import argparse
 @@ -12,7 +12,7 @@ import struct
  from inspect_course import IMAGES, MAIN_BASE, road_profiles, words
  from prepare_models import prepare as prepare_models, rows, world_cells
@@ -3145,10 +3817,34 @@ index e1f1ea4..6c54653 100644
      previous=-1
      for _ in range(65):
          lo,hi=struct.unpack('<2H',struct.pack('<I',*words(program,0,pointer,1)))
+@@ -90,7 +90,7 @@ if __name__=='__main__':
+     for name,(size,digest) in SCENERY_IMAGES.items():
+         data=(args.images/name).read_bytes()
+         if len(data)!=size or hashlib.sha256(data).hexdigest()!=digest:
+-            raise ValueError(f'unrecognized daytona93 image: {name}')
++            raise ValueError(f'unrecognized daytonas image: {name}')
+         images[name]=data
+     data=prepare(images['program.bin'],images['main_data.bin'],images['polygons.bin'],args.slot,args.sources)
+     with args.output.open('xb') as out: out.write(data)
 diff --git a/platform/dreamcast-native/tools/prepare_world_objects.py b/platform/dreamcast-native/tools/prepare_world_objects.py
-index f158256..9a9ab4e 100644
+index f158256..0a1d34e 100644
 --- a/platform/dreamcast-native/tools/prepare_world_objects.py
 +++ b/platform/dreamcast-native/tools/prepare_world_objects.py
+@@ -1,11 +1,11 @@
+ """World objects the arcade draws outside the scenery cells (course actor table).
+ 
+-The original keeps, per course, 256 pointers (program 236940[course] -> table,
++The original keeps, per course, 256 pointers (program 234dd8[course] -> table,
+ one entry per scenery cell) to lists of 24-byte actor records
+     x, y, z (float), heading (int16), spare byte, id byte, handler, argument
+ which 2002c turns into tasks at scene start. Each handler draws object lists
+-(16-byte records model, uv, headers, count; routine 1786c) when the cell of
+-its position, ((int(x)+1024)>>7 & 15) + 16*((int(z)+1024)>>7 & 15) (16e10), is
++(16-byte records model, uv, headers, count; routine 17fd8) when the cell of
++its position, ((int(x)+1024)>>7 & 15) + 16*((int(z)+1024)>>7 & 15) (1778c), is
+ in the frame's draw bitmap 501520 or in its near bitmap 501540.
+ 
+   prepare_world_objects.py lists IMAGES NEW_LISTS.txt [--course N] [--extra-models LOG_ADDRESSES.txt]
 @@ -41,12 +41,37 @@ import numpy as np
  
  import prepare_models as pm
@@ -3191,6 +3887,33 @@ index f158256..9a9ab4e 100644
  HANDLERS = {
      0x222d30: ('-', None, 'prop collision manager (5036xx), no model'),
      0x22302c: ('-', None, 'prop sound manager, no model'),
+@@ -65,7 +90,7 @@ HANDLERS = {
+     0x221d24: ('b', 'draw', 'gantry board: one of three models by race state'),
+     0x221dd8: ('c', 'draw', 'leader board: five car-number models from the ranking 503080'),
+     0x223b08: ('b', 'draw', 'one of 64 models by the camera bearing from a fixed point'),
+-    # Advanced: animations of the frame counter 5010b0, list[(5010b0 >> shift) & mask] in world coordinates
++    # Advanced: animations of the frame counter 540058, list[(540058 >> shift) & mask] in world coordinates
+     # (meshpack.h NM_OBJECT_CLOCK; CLOCK_ACTORS below).
+     0x220304: ('c', 'draw', 'animation, 64 lists by (5010b0 & 7f) >> 1, cells 238b14/238b16'),
+     0x2209e4: ('c', 'draw', 'animation, 64 lists by 5010b0 & 3f, cells 7a/6a'),
+@@ -75,7 +100,7 @@ HANDLERS = {
+     0x222090: ('c', 'near', 'animation 2391b8 (completed laps 0..2) or 2392b8 by 5010b0 & 3f'),
+     0x222c48: ('c', 'near', 'animation, 32 lists by 5010b0 & 1f, cells 2393c0/c2/c4'),
+     0x222cf0: ('c', '-', 'animation, 64 lists by 5010b0 & 3f, always drawn'),
+-    # Expert (EXPERT_ACTORS below): animations of 5010b0 placed by the TGP's matrix commands, a model by the bearing,
++    # Expert (EXPERT_ACTORS below): animations of 540058 placed by the TGP's matrix commands, a model by the bearing,
+     # one by the player's profile, and the birds and the statue (include/expert_actors.h).
+     0x22108c: ('c', 'near', 'nine figures T Ry 238d20.. [(5010b0>>3)&3]; not near: thirteen T Rz Ry Rx while racing profiles 2f8..33e'),
+     0x22214c: ('c', 'near', 'animation T S Ry 239548[5010b0 & 3f] (completed laps 0) or 239748'),
+@@ -111,7 +136,7 @@ class Rom:
+ 
+ 
+ def cell_of(x, z):
+-    """16e10: cvtri rounds to nearest even; coordinates here are far from ties."""
++    """1778c: cvtri rounds to nearest even; coordinates here are far from ties."""
+     return ((int(np.rint(np.float32(x)))+1024) >> 7 & 15)+16*((int(np.rint(np.float32(z)))+1024) >> 7 & 15)
+ 
+ 
 @@ -129,10 +154,13 @@ def actors(rom, course):
              heading = word & 0xffff
              out.append(dict(list_cell=entry, record=r, x=rom.f32(r), y=rom.f32(r+4), z=rom.f32(r+8),
@@ -3207,7 +3930,7 @@ index f158256..9a9ab4e 100644
      return out
  
  
-@@ -142,39 +170,45 @@ def actor_lists(rom, actor, course):
+@@ -142,57 +170,63 @@ def actor_lists(rom, actor, course):
      if h in (0x223114, 0x223078, 0x2230ac, 0x2230e0, 0x2203a4, 0x220450, 0x220be4, 0x220c94, 0x220b14):
          return [arg]
      if h == 0x221d24:
@@ -3243,26 +3966,67 @@ index f158256..9a9ab4e 100644
 +        return [rom.u32(0x234d58+4*k) for k in range(32)]
      if h in (0x224854, 0x224cd0):
 -        return [rom.u32(0x236840+4*k) for k in range(32)]
-+        return [rom.u32(0x234cd8+4*k) for k in range(32)]
-     if h == 0x22302c and arg == 0x222264:   # Expert's sound manager draws the statue 288f614 (222288)
+-    if h == 0x22302c and arg == 0x222264:   # Expert's sound manager draws the statue 288f614 (222288)
 -        return [0x288f614]
++        return [rom.u32(0x234cd8+4*k) for k in range(32)]
++    if h == 0x22302c and arg == 0x222264:   # Expert's sound manager draws the statue 28478a0 (93:222288)
 +        return [0x28478a0]
      return []
  
  
+-# 22108c's figures: the four-step tables its draws index by (5010b0 >> 3) & 3 (238d40 is not one of them).
+-FIGURE_TABLES = (0x238d20, 0x238d30, 0x238d50, 0x238d60, 0x238d70, 0x238d80, 0x238d90, 0x238da0, 0x238db0)
 +def placed_record(rom, actor):
 +    """The scale and the two animation tables (up to the last lap, in the last lap) of a 221144 actor."""
 +    at = PLACED_TABLE+24*actor['id']
 +    return rom.f32(at), (rom.u32(at+16), rom.u32(at+20))
 +
 +
- # 22108c's figures: the four-step tables its draws index by (5010b0 >> 3) & 3 (238d40 is not one of them).
--FIGURE_TABLES = (0x238d20, 0x238d30, 0x238d50, 0x238d60, 0x238d70, 0x238d80, 0x238d90, 0x238da0, 0x238db0)
++# 93:22108c's figures: the four-step tables its draws index by (540058 >> 3) & 3 (2371d8 is not one of them).
 +FIGURE_TABLES = (0x2371b8, 0x2371c8, 0x2371e8, 0x2371f8, 0x237208, 0x237218, 0x237228, 0x237238, 0x237248)
  
  
  # The frame-counter animations of Advanced (meshpack.h NM_OBJECT_CLOCK, include/clock_actors.h). Each handler draws
-@@ -208,21 +242,22 @@ def clock_groups(rom, actor):
+-# list[(5010b0 >> shift) & (frames-1)] in world coordinates (with the view matrix itself) when its condition holds, read
++# list[(540058 >> shift) & (frames-1)] in world coordinates (with the view matrix itself) when its condition holds, read
+ # in its tick (the code behind each init entry):
+-#   220304 (220320..2203a0) cell 238b14 or 238b16 in the draw bitmap 501520: lists arg[(5010b0 & 7f) >> 1]
+-#   2209e4 (220a00..220a78) cell 7a or 6a in the draw bitmap: arg[5010b0 & 3f]
+-#   220a7c (220a98..220b10) cell 99 or 89 in the near bitmap 501540: arg[5010b0 & 3f]
+-#   221f10 (221f30..22202c) while 501090 & 0x400000 (phase 22, racing) the player's (501220) profile +128 (ldos) in
+-#          fa..168 (cmpo: unsigned), else its own cell +2e (16e10 at the init) in the draw bitmap: 238eb8[5010b0 & 3f],
+-#          then 288bbe0 and 288bbf4 (one group: the three lists are always drawn together)
+-#   222030 (222050..22208c) its own cell in the near bitmap: arg[5010b0 & 3f]
+-#   222090 (2220b0..222148) its own cell in the near bitmap: with the player's completed laps +6d (ldob) 0, 1 or 2
+-#          2391b8[5010b0 & 3f], else 2392b8[5010b0 & 3f] (two groups, the alternatives of one selection run)
+-#   222c48 (222c64..222cec) cell 2393c0, 2393c2 or 2393c4 in the near bitmap: arg[5010b0 & 1f]
+-#   222cf0 (222d10..222d2c) always: arg[5010b0 & 3f]
++#   2202c4 (2202e0..220360) cell 236fac or 236fae in the draw bitmap 501520: lists arg[(540058 & 7f) >> 1]
++#   220698 (2206b4..22072c) cell 7a or 6a in the draw bitmap: arg[540058 & 3f]
++#   220730 (22074c..2207c4) cell 99 or 89 in the near bitmap 501540: arg[540058 & 3f]
++#   220dd8 (220df8..220ef4) while 501090 & 0x400000 (phase 22, racing) the player's (501220) profile +128 (ldos) in
++#          fa..168 (cmpo: unsigned), else its own cell +2e (1778c at the init) in the draw bitmap: 23738c[540058 & 3f],
++#          then 2843e6c and 2843e80 (one group: the three lists are always drawn together)
++#   93:222030 (93:222050..22208c) its own cell in the near bitmap: arg[540058 & 3f]
++#   93:222090 (93:2220b0..222148) its own cell in the near bitmap: with the player's completed laps +6d (ldob) 0, 1 or 2
++#          23768c[540058 & 3f], else 23778c[540058 & 3f] (two groups, the alternatives of one selection run)
++#   2212a0 (2212bc..221344) cell 237894, 237896 or 237898 in the near bitmap: arg[540058 & 1f]
++#   221348 (93:222d10..222d2c) always: arg[540058 & 3f]
+ # Every bitmap is the pass before's (the actors run before the scenery object), as for the other world actors.
+-# Conditions (include/clock_actors.h NM_CLOCK_*): RUN the cells; ALWAYS; PROFILE (221f10); LAPS_LOW / LAPS_HIGH (222090).
++# Conditions (include/clock_actors.h NM_CLOCK_*): RUN the cells; ALWAYS; PROFILE (220dd8); LAPS_LOW / LAPS_HIGH (93:222090).
+ CLOCK_RUN, CLOCK_ALWAYS, CLOCK_PROFILE, CLOCK_LAPS_LOW, CLOCK_LAPS_HIGH = 0, 1, 2, 3, 4
+ KIND_CLOCK = 15  # meshpack.h NM_OBJECT_CLOCK
+ CLOCK_ACTORS = {0x220304, 0x2209e4, 0x220a7c, 0x221f10, 0x222030, 0x222090, 0x222c48, 0x222cf0}
+@@ -201,28 +235,29 @@ CLOCK_ACTORS = {0x220304, 0x2209e4, 0x220a7c, 0x221f10, 0x222030, 0x222090, 0x22
+ def clock_groups(rom, actor):
+     """The groups of a frame-counter actor: dicts of frames (per frame the list pointers drawn, in drawing order), shift,
+     cells (the first is the instance's cell), near, condition, profile window and variant (its place in the selection
+-    run: 222090's two alternatives)."""
++    run: 93:222090's two alternatives)."""
+     h, arg = actor['handler'], actor['argument']
+     u16 = lambda at: struct.unpack_from('<H', rom.program, at & 0x1fffff)[0]
+     table = lambda base, count: [[rom.u32(base+4*i)] for i in range(count)]
      own = actor['cell']
      plain = dict(shift=0, near=0, cond=CLOCK_RUN, window=(0, 0), variant=0)
      if h == 0x220304:
@@ -3357,7 +4121,7 @@ index f158256..9a9ab4e 100644
 -            at += 4; continue
 -        raise ValueError(f'22108c block {start:x}: instruction {w:08x} at {at:x}')
 -    flush()
-+STATUE_ROUTINE, STATUE_LIST = 0x222264, 0x28478a0   # the sound manager 22302c's argument on Expert, and what 222288 draws
++STATUE_ROUTINE, STATUE_LIST = 0x222264, 0x28478a0   # the sound manager 2216e4's argument on Expert, and what 93:222288 draws
 +SCALED = {0x22214c, 0x222594, 0x222678, 0x22275c, 0x222840}   # T S(s, 1, s) Ry animations: placed_record's scale
 +# 220948's two groups of figures: first and last profile of the player's that shows them, count, records of 24 bytes
 +# (list table, x, y, z, three angles).
@@ -3365,7 +4129,7 @@ index f158256..9a9ab4e 100644
 +
 +
 +def figure_draws(rom, block):
-+    """The draws of one of 22108c's groups: [(table, placement)]. The records hold the angles in the order X, Y, Z;
++    """The draws of one of 93:22108c's groups: [(table, placement)]. The records hold the angles in the order X, Y, Z;
 +    this set's routine turns by the first about Z and the last about X (the older sets the right way round, which
 +    stands the figures on their slope: kept)."""
 +    count, records = rom.u32(FIGURE_GROUPS+16*block+8), rom.u32(FIGURE_GROUPS+16*block+12)
@@ -3419,21 +4183,42 @@ index f158256..9a9ab4e 100644
      placed = dict(plain, cond=CLOCK_ACTOR, placed=GROUP_PLACED)
      if h == 0x22430c:
          return [dict(placed, frames=birds, actor=actor_of(XA_BIRDS), variant=k) for k in range(7)]
-@@ -698,11 +689,11 @@ def clock_dna(rom, args):
+@@ -696,17 +687,17 @@ def clock_dna(rom, args):
+ 
+ # Selector kinds of an object instance (meshpack.h, NM_OBJECT_*).
  KIND_ALWAYS, KIND_BOARD, KIND_BEARING, KIND_TURN, KIND_CREW, KIND_SCREEN, KIND_RANK, KIND_SLOT, KIND_CONE = 0, 1, 2, 3, 4, 5, 6, 11, 14
- # Leader board 221dd8: the panel translations 238dc0 (3 floats each, 221e48) and the
- # 46 lists 238dfc indexed by a car's spawn slot (221e5c); 238dfc[0] is the player's.
+-# Leader board 221dd8: the panel translations 238dc0 (3 floats each, 221e48) and the
+-# 46 lists 238dfc indexed by a car's spawn slot (221e5c); 238dfc[0] is the player's.
 -RANK_OFFSETS, RANK_PANELS = 0x238dc0, 5
+-# Slot machine 2204fc: reel k's draw in 220534 (22061c, 2206b0, 220744) loads x, y, z and the Y angle as lda
+-# immediates at base+4, +12, +20, +28, then draws list 2385f8[reel] (65 entries, 64 is 0). The record's position
++# Leader board 220b48: the panel translations 237258 (3 floats each, 220c04) and the
++# 46 lists 2372d4 indexed by a car's spawn slot (220c18); 2372d4[0] is the player's.
 +RANK_OFFSETS, RANK_PANELS = 0x237258, 5
- # Slot machine 2204fc: reel k's draw in 220534 (22061c, 2206b0, 220744) loads x, y, z and the Y angle as lda
- # immediates at base+4, +12, +20, +28, then draws list 2385f8[reel] (65 entries, 64 is 0). The record's position
++# Slot machine 220364: reel k's draw in 93:220534 (93:22061c, 93:2206b0, 93:220744) loads x, y, z and the Y angle as lda
++# immediates at base+4, +12, +20, +28, then draws list 236a90[reel] (65 entries, 64 is 0). The record's position
  # is not used (reel 1's z is 430cb474, the record's 430cb47b).
 -SLOT_CODE, SLOT_LISTS, SLOT_MODELS = (0x22061c, 0x2206b0, 0x220744), 0x2385f8, 64
 +SLOT_CODE, SLOT_LISTS, SLOT_MODELS = (0x220538, 0x22056c, 0x2205a0), 0x236a90, 64
  # Placement flags of an object instance (meshpack.h, NM_OBJECT_PLACED/SPIN/MESHES).
  OBJECT_PLACED, OBJECT_SPIN, OBJECT_MESHES = 0x200, 0x400, 0x800
- # Rest height of a prop above y of its record: its ground height (11620: 0x3dcccccc in cell 122, -0 in
-@@ -945,7 +936,7 @@ def build(rom, table, args):
+-# Rest height of a prop above y of its record: its ground height (11620: 0x3dcccccc in cell 122, -0 in
+-# cell 118) plus the height 0.6 of the rest record 2896d84 (223500), in single precision; course 0, both
++# Rest height of a prop above y of its record: its ground height (120e8: 0x3dcccccc in cell 122, -0 in
++# cell 118) plus the height 0.6 of the rest record 28508d0 (221c48), in single precision; course 0, both
+ # groups on level ground (no slope turn). spec-cones.md section 4; the reference display lists agree.
+ PROP_REST_Y = {122: struct.unpack('<f', struct.pack('<I', 0x3f333334))[0], 118: struct.unpack('<f', struct.pack('<I', 0x3f19999a))[0]}
+ 
+@@ -817,7 +808,7 @@ def simplify(levels, tolerance):
+ 
+ 
+ def glass(rom, args):
+-    """The slot machine's glass (face 4 of every reel list 2385f8[k]: a screen-checker face, texture header
++    """The slot machine's glass (face 4 of every reel list 236a90[k]: a screen-checker face, texture header
+     e401 with texel 15 transparent) as Gouraud bands for the translucent list (render/scene/slot_glass.c): the
+     texture's opaque columns along u (the reel's height) are bands across the face; each band a strip of
+     levels at its edges and at its texel centres, coloured with those texels (the bilinear reading of the
+@@ -945,35 +936,35 @@ def build(rom, table, args):
                  # the rest record's height (the kind's init entry, +0x10) on the actor's y, heading only.
                  if a['y'] or not 1 <= a['id'] <= 35:
                      raise ValueError('prop actor off the ground plane')
@@ -3442,12 +4227,15 @@ index f158256..9a9ab4e 100644
              share = bool(specials) and specials[-1]['kind'] == KIND_CONE and specials[-1]['pointer'] == pointers[0]
              specials.append(dict(cell=a['cell'], near=0, kind=KIND_CONE, pointer=pointers[0],
                                   meshes='previous' if share else [list_faces(pointers[0])], record=a['record'],
-@@ -955,12 +946,12 @@ def build(rom, table, args):
+                                  instances=[(a['id']-1, OBJECT_PLACED, placement((a['x'], rest, a['z']), a['heading']))]))
+             continue
+-        elif h == 0x221d24:   # drawn with the view matrix itself: 221db4
++        elif h == 0x221d24:   # drawn with the view matrix itself: 220b10
              members = [(KIND_BOARD, v, p, (0, 0, 0), 0) for v, p in enumerate(pointers)]
          elif h == 0x223b08:
              members = [(KIND_BEARING, v, p, (0, 0, 0), 0) for v, p in enumerate(pointers)]
 -        elif h == 0x220be4:   # die: heading int16(26031 + 256n) at the n-th near tick (220c34..220c48)
-+        elif h in (0x220be4, 0x220c94):   # die: heading int16(26031 -+ 256n) at the n-th near tick (2208e4..208f0)
++        elif h in (0x220be4, 0x220c94):   # die: heading int16(26031 -+ 256n) at the n-th near tick (93:2208e4..208f0)
              # 256 baked poses (its side faces' light follows the angle) behind one MESHES instance
              meshes = []
              for n in range(256):
@@ -3457,6 +4245,32 @@ index f158256..9a9ab4e 100644
              specials.append(dict(cell=a['cell'], near=1, kind=KIND_TURN, meshes=meshes, record=a['record'],
                                   instances=[(0, OBJECT_MESHES, None)]))
              continue
+-        elif h == 0x220b14:   # symbol wheel: T Ry(0) Rz(int16(256n)) (220b64..220b80); its light does not change
++        elif h == 0x220b14:   # symbol wheel: T Ry(0) Rz(int16(256n)) (220818..220834); its light does not change
+             mode, faces, addresses = list_faces(pointers[0])
+             specials.append(dict(cell=a['cell'], near=1, kind=KIND_ALWAYS, meshes=[(mode, faces, addresses)], record=a['record'],
+                                  instances=[(0, OBJECT_PLACED | OBJECT_SPIN, placement((a['x'], a['y'], a['z']), 0))]))
+             continue
+-        elif h == 0x220d44:   # pit crew: lists A, B, C, B by (n mod 25)/8 (220dc0..220e64); T Ry(heading)
++        elif h == 0x220d44:   # pit crew: lists A, B, C, B by (n mod 25)/8 (220238..2202ac); T Ry(heading)
+             members = [(KIND_CREW, v, p, (a['x'], a['y'], a['z']), a['heading']) for v, p in enumerate(pointers)]
+-        elif h == 0x22024c:   # video screen: list 238b04[(5010b0>>3)&3], T Ry(heading) (2202a8..2202f0)
++        elif h == 0x22024c:   # video screen: list 236f9c[(540058>>3)&3], T Ry(heading) (93:2202a8..2202f0)
+             members = [(KIND_SCREEN, v, p, (a['x'], a['y'], a['z']), a['heading']) for v, p in enumerate(pointers)]
+-        elif h == 0x221dd8:   # leader board: panel k at 238dc0[k], list 238dfc[slot] (221e3c..221e88)
++        elif h == 0x221dd8:   # leader board: panel k at 237258[k], list 2372d4[slot] (220bf8..220c44)
+             # the numbers of slots 0.. (the drawable lists; 41..45 are blank) in model coordinates, shared by
+             # five PLACED instances; each panel only translates, so the baked light holds
+             numbers = []
+@@ -987,7 +978,7 @@ def build(rom, table, args):
+                                      record=a['record'], instances=[(len(numbers)-1, OBJECT_PLACED | OBJECT_MESHES,
+                                                                      placement(offset, 0))]))
+             continue
+-        elif h == 0x2204fc:   # slot machine: reel k is T(p_k) Ry(angle) list 2385f8[r_k]
++        elif h == 0x2204fc:   # slot machine: reel k is T(p_k) Ry(angle) list 236a90[r_k]
+             # 64 meshes with Ry baked in (their light follows the rotated normals), in model coordinates around
+             # the reel's centre and shared by three PLACED instances that only translate, as the leader board.
+             # Face 4 of every list is the glass in front of the reel, a screen-checker (stipple) face: the
 @@ -1194,11 +1185,11 @@ def main():
          if args.extra_models:
              for word in args.extra_models.read_text().split():
@@ -3578,9 +4392,29 @@ index c8e229e..52583a0 100644
              image[offset] = names.index(choice)
      seal(image)
 diff --git a/platform/dreamcast-native/tools/trace_frontend.hpp b/platform/dreamcast-native/tools/trace_frontend.hpp
-index 749d214..0835cb8 100644
+index 749d214..c35eb92 100644
 --- a/platform/dreamcast-native/tools/trace_frontend.hpp
 +++ b/platform/dreamcast-native/tools/trace_frontend.hpp
+@@ -1,16 +1,16 @@
+ // Host-only trace of the ORIGINAL's front end: one F row per main-loop iteration (sampled when the loop
+-// at 1240 calls its vblank wait 12a8, after the phase handler 1898 and the object chain 1838 of that
++// at 1330 calls its vblank wait 13a0, after the phase handler 1978 and the object chain 1918 of that
+ // iteration; lag frames add no row) from the attract to the race entry (phases 2..19) and from the
+ // results back to the attract (25..30 -> 2), and P rows (the entity pool's carried words) on the
+ // iterations around the game start. Read-only. Output is ROM-run-derived
+ // evidence; keep it under ignored build/ directories. Read by platform/dreamcast-native/tests/trace_frontend_native.c
+ // and trace_race_native.c (frontend mode).
+ //
+-// F row: the frame counter 5010b0 (`b0`, one per main-loop iteration: lag frames repeat it), the phase
++// F row: the frame counter 540058 (`b0`, one per main-loop iteration: lag frames repeat it), the phase
+ // bytes, the phase-18 substate 5010f8 and timer 5010a8, the select object 501218 (+62 state, +56/+58/
+ // +54 timers, +5f, +5e chosen slot), the select outputs (501468 slot, 501460 course, 501464
+ // transmission, 501a80 time attack), the inputs the select reads (decoded steer 501050 and its previous
+-// 50105c, accelerator 501054 and its high edge 501068, held buttons 53e120), the sort pass's leading
++// 50105c, accelerator 501054 and its high edge 501068, held buttons 5fe140), the sort pass's leading
+ // lap 5014ba.
+ // P rows (`P n=ROW id=K ...`): entity K of the car pool (504e00 + K*0x300, K < 44): flags, profile,
+ // lap byte, position, the carried collision words (+28c/+290 saved XZ, +294/+298 travel, +27d side,
 @@ -40,7 +40,7 @@ struct FrontendTrace {
  
      static void observe_call(void *context, const rt::Cpu &cpu, uint32_t target, int type) {
@@ -3621,15 +4455,18 @@ index 749d214..0835cb8 100644
          if (active == 18) ++select_frames; else select_frames = 0;
          if ((active == 3 && phase == 12) || active == 12 || active == 17 ||
 diff --git a/platform/dreamcast-native/tools/trace_hud.hpp b/platform/dreamcast-native/tools/trace_hud.hpp
-index 259f368..7b91adf 100644
+index 259f368..83c4dc5 100644
 --- a/platform/dreamcast-native/tools/trace_hud.hpp
 +++ b/platform/dreamcast-native/tools/trace_hud.hpp
-@@ -41,13 +41,14 @@ struct HudTrace {
+@@ -40,14 +40,15 @@ struct HudTrace {
+     // Model draws of the frame before a snapshot: call site, target, model (g0), task (g13).
      bool log_calls = false;
      std::vector<std::array<uint32_t,4>> calls;
-     uint32_t radar_task = 0; // the map object (task g13) that draws the CONDITION panel 288b578 (12d3c)
+-    uint32_t radar_task = 0; // the map object (task g13) that draws the CONDITION panel 288b578 (12d3c)
+-    bool leads = false;      // the player led on the row before: the map shows 288b5f0 (14 polygons), not 288b5dc (6)
++    uint32_t radar_task = 0; // the map object (task g13) that draws the CONDITION panel 2843804 (1391c)
 +    uint64_t lead_frame = 0;
-     bool leads = false;      // the player led on the row before: the map shows 288b5f0 (14 polygons), not 288b5dc (6)
++    bool leads = false;      // the player led on the row before: the map shows 93:288b5f0 (14 polygons), not 93:288b5dc (6)
      static void observe_call(void *context, const rt::Cpu &cpu, uint32_t target, int type) {
          auto &self = *static_cast<HudTrace *>(context);
 -        if (!type && target == 0x1786c && cpu.m_r[16] == 0x288b578) self.radar_task = cpu.m_r[29];
@@ -3651,7 +4488,7 @@ index 259f368..7b91adf 100644
          const bool racing = (phase >= 19 && phase <= 26) || (active >= 19 && active <= 26);
          if (!racing || !entity_address(player)) { calls.clear(); return; }
          std::fprintf(file, "H n=%" PRIu64 " frame=%" PRIu64 " phase=%u active=%u flags=%x remaining=%d clock=%u",
-@@ -125,19 +129,19 @@ struct HudTrace {
+@@ -125,30 +129,30 @@ struct HudTrace {
          // Source variables read by the HUD owners (see docs in include/hud.h).
          std::fprintf(file, " lap=%u done=%u rank=%u si=%d spd=%08x gear=%u rpm=%d prof=%u key=%u count=%u laps=%u view=%d"
              " x=%08x z=%08x yaw=%u rpm2=%d unit=%u best=%u lapstart=%u hold=%d",
@@ -3665,10 +4502,11 @@ index 259f368..7b91adf 100644
              b.read_dword(player + 0x1c), b.read_dword(player + 0x24), b.read_word(player + 0x58),
 -            std::bit_cast<int32_t>(b.read_dword(player + 0x154)), b.read_word(0x53e59a), b.read_word(player + 0x64),
 -            b.read_word(player + 0x68), std::bit_cast<int32_t>(b.read_dword(0x501a84)));
+-        {   // 12b34..12be0: the opponent whose rank byte is 0, or 1 when the player leads.
+-            const unsigned wanted = b.read_byte(player + 0x6a) == 0;
 +            std::bit_cast<int32_t>(b.read_dword(player + 0x158)), b.read_word(0x5fe5ba), b.read_word(player + 0x68),
 +            b.read_word(player + 0x64), std::bit_cast<int32_t>(b.read_dword(0x501a8c)));
-         {   // 12b34..12be0: the opponent whose rank byte is 0, or 1 when the player leads.
--            const unsigned wanted = b.read_byte(player + 0x6a) == 0;
++        {   // 13650..136fc: the opponent whose rank byte is 0, or 1 when the player leads.
 +            const unsigned wanted = b.read_byte(player + 0x6c) == 0;
              uint32_t at = b.read_dword(0x501224);
              unsigned found = 0;
@@ -3678,11 +4516,13 @@ index 259f368..7b91adf 100644
              if (found) std::fprintf(file, " leader_id=%u lx=%08x lz=%08x lyaw=%u", b.read_byte(at + 4), b.read_dword(at + 0x1c),
                  b.read_dword(at + 0x24), b.read_word(at + 0x58));
              else std::fputs(" leader_id=255 lx=0 lz=0 lyaw=0", file);
-@@ -145,10 +149,10 @@ struct HudTrace {
+         }
          std::fprintf(file, " start=%x scroll=%x.%x", b.read_dword(0x501854), b.read_word(0x0100a000), b.read_word(0x0100a008));
-         // a818 wrong way: frame counter 5010b0 (bit 3 blinks the message), the HUD object's flags
-         // (object 501268, bit 28 set by a818) and the player's flags (bit 28).
+-        // a818 wrong way: frame counter 5010b0 (bit 3 blinks the message), the HUD object's flags
+-        // (object 501268, bit 28 set by a818) and the player's flags (bit 28).
 -        std::fprintf(file, " counter=%u hudflags=%x pflags=%x", b.read_dword(0x5010b0), b.read_dword(b.read_dword(0x501268)),
++        // c0b4 wrong way: frame counter 540058 (bit 3 blinks the message), the HUD object's flags
++        // (object 501268, bit 28 set by c0b4) and the player's flags (bit 28).
 +        std::fprintf(file, " counter=%u hudflags=%x pflags=%x", b.read_dword(0x540058), b.read_dword(b.read_dword(0x501268)),
              b.read_dword(player));
          std::fputs(" laptimes=", file);
@@ -3691,40 +4531,74 @@ index 259f368..7b91adf 100644
          // Tile words under each numeric HUD element (layer 0, 64 words per row).
          words("timer", 0x010000b8, 6);                    // row 1, columns 28..33 (top row of the 3x4 digits)
          for (unsigned row = 0; row < 20; ++row) {         // lap block: rows 0..19, columns 0..15
-@@ -173,7 +177,7 @@ struct HudTrace {
-         // ad34, the lap message: the label's row 15 from column 24 (its time is in X16) and the lap's ticks +66;
+@@ -163,32 +167,32 @@ struct HudTrace {
+             char name[8]; std::snprintf(name, sizeof name, "S%u", row);
+             words(name, 0x01000000 + row * 0x80 + 22 * 2, 15);
+         }
+-        words("M25", 0x01000000 + 25 * 0x80 + 25 * 2, 16); // a818 message (rows 21..26, columns 25..40): its row 25
+-        // ae98 "TIME EXTENSION!!" (block 2872c42, 24x2 tiles at column 19 of row 12 or 16): the first row of
++        words("M25", 0x01000000 + 25 * 0x80 + 25 * 2, 16); // c0b4 message (rows 21..26, columns 25..40): its row 25
++        // 93:ae98 "TIME EXTENSION!!" (block 281e1b2, 24x2 tiles at column 19 of row 12 or 16): the first row of
+         // both places, its counter 5010d4 and the lap message counter 5010dc that chooses the place.
+         words("X12", 0x01000000 + 12 * 0x80 + 19 * 2, 24);
+         words("X16", 0x01000000 + 16 * 0x80 + 19 * 2, 24);
+         std::fprintf(file, " ext=%d lapmsg=%d", std::bit_cast<int32_t>(b.read_dword(0x5010d4)),
+             std::bit_cast<int32_t>(b.read_dword(0x5010dc)));
+-        // ad34, the lap message: the label's row 15 from column 24 (its time is in X16) and the lap's ticks +66;
++        // ca00, the lap message: the label's row 15 from column 24 (its time is in X16) and the lap's ticks +66;
          // flags8 (5010d8 below): bit1 hides it.
          words("M15", 0x01000000 + 15 * 0x80 + 24 * 2, 14);
 -        std::fprintf(file, " lastlap=%u", b.read_word(player + 0x66));
+-        // The rolling start's overlay: the hint (ab78, d438) on row 19 from column 19, the digits and GO! on row 18
+-        // from column 21, the banner and its car (d448..d46c) on row 24, their line scroll (d56c..d5a4: lines
 +        std::fprintf(file, " lastlap=%u", b.read_word(player + 0x6a));
-         // The rolling start's overlay: the hint (ab78, d438) on row 19 from column 19, the digits and GO! on row 18
-         // from column 21, the banner and its car (d448..d46c) on row 24, their line scroll (d56c..d5a4: lines
++        // The rolling start's overlay: the hint (c798, 93:d438) on row 19 from column 19, the digits and GO! on row 18
++        // from column 21, the banner and its car (23c40..23c64) on row 24, their line scroll (23d50..23d9c: lines
          // 184..239, first word), the accelerator 501054 the hint reads and the start stage 501850.
-@@ -184,11 +188,11 @@ struct HudTrace {
+         words("R19", 0x01000000 + 19 * 0x80 + 19 * 2, 25);
+         words("R18", 0x01000000 + 18 * 0x80 + 21 * 2, 20);
+         words("R24", 0x01000000 + 24 * 0x80, 64);
+         std::fprintf(file, " lscroll=%x accel=%u stage=%d flags8=%x", b.read_word(0x01008170), b.read_word(0x501054),
              int16_t(b.read_word(0x501850)), b.read_dword(0x5010d8));
-         // CONDITION panel 12c98..13208: the player's yaw offset +d6, the map task's zoom +34 and its index +53,
+-        // CONDITION panel 12c98..13208: the player's yaw offset +d6, the map task's zoom +34 and its index +53,
++        // CONDITION panel 1386c..13c1c: the player's yaw offset +d6, the map task's zoom +34 and its index +53,
          // and every opponent of the list 501224 as id,x,z,+58,+d6 (positions as float bits).
 -        std::fprintf(file, " pd6=%d", int16_t(b.read_word(player + 0xd6)));
 -        if (radar_task) std::fprintf(file, " zoom=%08x zix=%u", b.read_dword(radar_task + 0x34), b.read_byte(radar_task + 0x53));
-+        std::fprintf(file, " pd6=%d", int16_t(b.read_word(player + 0xa4)));
-+        if (radar_task) std::fprintf(file, " zoom=%08x zix=%u", b.read_dword(radar_task + 0x34), b.read_byte(radar_task + 0x4b));
-         // The same task's map size: index +52 (129d0..12a04, START + VR1 and VR2/3/4) and the scale +38; the held inputs.
+-        // The same task's map size: index +52 (129d0..12a04, START + VR1 and VR2/3/4) and the scale +38; the held inputs.
 -        if (radar_task) std::fprintf(file, " mix=%u mscale=%08x", b.read_byte(radar_task + 0x52), b.read_dword(radar_task + 0x38));
 -        std::fprintf(file, " held=%x", b.read_dword(0x53e120));
++        std::fprintf(file, " pd6=%d", int16_t(b.read_word(player + 0xa4)));
++        if (radar_task) std::fprintf(file, " zoom=%08x zix=%u", b.read_dword(radar_task + 0x34), b.read_byte(radar_task + 0x4b));
++        // The same task's map size: index +52 (13510..13544, START + VR1 and VR2/3/4) and the scale +38; the held inputs.
 +        if (radar_task) std::fprintf(file, " mix=%u mscale=%08x", b.read_byte(radar_task + 0x4a), b.read_dword(radar_task + 0x38));
 +        std::fprintf(file, " held=%x", b.read_dword(0x5fe140));
          {
              std::fputs(" cars=", file);
              uint32_t at = b.read_dword(0x501224);
-@@ -196,7 +200,7 @@ struct HudTrace {
+@@ -196,10 +200,10 @@ struct HudTrace {
              for (uint32_t left = b.read_dword(0x501084); left && entity_address(at); --left, at += b.read_dword(at + 8))
                  std::fprintf(file, "%s%u,%08x,%08x,%d,%d", n++ ? ";" : "", b.read_byte(at + 4), b.read_dword(at + 0x1c),
                      b.read_dword(at + 0x24), int16_t(b.read_word(at + 0x58)),
 -                    int16_t(b.read_word(at + 0xd6)));
 +                    int16_t(b.read_word(at + 0xa4)));
          }
-         // Overlay polygons: the tachometer needle (afc0, model 288b6a4) and the first polygon
-         // of each course-map marker (12b34..12c70; the map's polygons come first).
+-        // Overlay polygons: the tachometer needle (afc0, model 288b6a4) and the first polygon
+-        // of each course-map marker (12b34..12c70; the map's polygons come first).
++        // Overlay polygons: the tachometer needle (ccf0, model 2843930) and the first polygon
++        // of each course-map marker (13650..13790; the map's polygons come first).
+         const rt::Video &video = b.video();
+         const auto project = [&](const rt::GeoPoly &poly, const char *name) {
+             std::fprintf(file, " %s=", name);
+@@ -211,7 +215,7 @@ struct HudTrace {
+             }
+         };
+         // The map's polygons come first (24 on course 0, 98 on Advanced), then the leader's 6 (the "2" while the player
+-        // leads: 14, 12b34 with the rank of the tick the polygons come from) and the player's 13: the markers' first
++        // leads: 14, 13650 with the rank of the tick the polygons come from) and the player's 13: the markers' first
+         // polygons are counted from the end (on course 0 with every polygon drawn, 24 and 30).
+         const unsigned leader_end = leads ? 27 : 19;
+         unsigned overlay = 0, overlays = 0; bool needle = false;
 @@ -242,7 +246,7 @@ struct HudTrace {
                      const float z = v.p[0] + std::numeric_limits<float>::min();
                      const float x = float(video.crtc_x() + poly.center[0]) + v.x / z;
@@ -3744,9 +4618,46 @@ index 259f368..7b91adf 100644
          ++rows;
          calls.clear();
 diff --git a/platform/dreamcast-native/tools/trace_race.hpp b/platform/dreamcast-native/tools/trace_race.hpp
-index e99dba5..07384b0 100644
+index e99dba5..fb3da5b 100644
 --- a/platform/dreamcast-native/tools/trace_race.hpp
 +++ b/platform/dreamcast-native/tools/trace_race.hpp
+@@ -1,7 +1,7 @@
+ // Host-only whole-race trace of the ORIGINAL game: one row set per board frame
+ // while the race phases are selected. Read-only: never writes guest memory,
+ // except on request: M2_POKE_ROW=N M2_POKE_SPEED=HEX writes the player's speed
+-// (+34) at its block entry (d834) in the frame of trace row N, a test input for
++// (+34) at its block entry (e188) in the frame of trace row N, a test input for
+ // states live play reaches rarely (trace_race_native --poke-speed N:HEX).
+ // Output is ROM-run-derived evidence; keep it under ignored build/ directories.
+ // Entity offsets are the ones already proven by check_player.hpp/check_race.hpp
+@@ -33,20 +33,20 @@ struct RaceTrace {
+     uint32_t entry_remaining = 0;
+     std::array<uint32_t,16> entry_cells{}; // Bitmap501520 as the player's update sees it.
+     bool entry_valid = false;
+-    // --trace-clock: the calls of 1786c the frame-counter animations' ticks make (include/clock_actors.h;
+-    // tests/test_clock_lockstep.py): "D frame ip task list 5010b0" a call, "F frame 5010b0 501090 5010a4" a frame.
++    // --trace-clock: the calls of 17fd8 the frame-counter animations' ticks make (include/clock_actors.h;
++    // tests/test_clock_lockstep.py): "D frame ip task list 540058" a call, "F frame 540058 501090 5010a4" a frame.
+     std::FILE *clock_file = nullptr;
+     bool expert_clock = false;   // --trace-clock-expert: also Expert's actors (X and V lines, the longer F line)
+     uint64_t running = 0;   // the frame passed to the input script, set before each run_frame
+     // --trace-props: every tick of the course props in execution order, as a binary run of tests/test_props.c: records
+-    // tag, frame (u64), body size (u32), body. C the course and I 222d30 at the manager's init (a scene's first tick),
+-    // M the manager's tick (the player entity 5012f0 and the view 501560), T a prop's tick (its task and the draw
+-    // bitmap 501520), X a prop's draw (its task, 1, the TGP's matrix), S a call of 19bdc (the command), E the sound
+-    // manager's entry (the tasks from the manager 50ef80 to its own, then 503600..50367f), then I 22302c.
++    // tag, frame (u64), body size (u32), body. C the course and I 2213b0 at the manager's init (a scene's first tick),
++    // M the manager's tick (the player entity 54004c and the view 501560), T a prop's tick (its task and the draw
++    // bitmap 501520), X a prop's draw (its task, 1, the TGP's matrix), S a call of 1a53c (the command), E the sound
++    // manager's entry (the tasks from the manager 50ef80 to its own, then 93:503600..50367f), then I 2216e4.
+     std::FILE *props_file = nullptr;
+     uint32_t props_body[2048];
+     // --trace-attract: rows also in the attract loop (phases 2..11): the cinematic (3..5) and the V.R. demo (6, 7)
+-    // with the pool's cars, the title and the rest (2, 8..11) with the T row alone (the timeline, 5010b0, course).
++    // with the pool's cars, the title and the rest (2, 8..11) with the T row alone (the timeline, 540058, course).
+     bool attract = false;
+ 
+     void open_clock(const std::string &path) {
 @@ -72,46 +72,45 @@ struct RaceTrace {
      void props_call(const rt::Cpu &cpu, uint32_t target) {
          const uint32_t task = cpu.m_r[29];
@@ -3810,7 +4721,15 @@ index e99dba5..07384b0 100644
          for (uint32_t t : ticks) if (target == t) return true;
          return false;
      }
-@@ -146,23 +145,23 @@ struct RaceTrace {
+@@ -140,29 +139,29 @@ struct RaceTrace {
+         for (unsigned i = 0; i < 16; ++i) entry_cells[i] = b.read_dword(0x501520+4*i);
+         entry_valid = true;
+     }
+-    // Same entry points LiveDriveCheck uses: rolling d354->d3f4, normal player
+-    // block entered when e938 returns to d834.
++    // Same entry points LiveDriveCheck uses: rolling dd68->de70, normal player
++    // block entered when f570 returns to e188.
+     static void observe_call(void *context, const rt::Cpu &cpu, uint32_t target, int type) {
          if (type) return;
          auto &self = *static_cast<RaceTrace *>(context);
          if (self.props_file) self.props_call(cpu, target);
@@ -3873,13 +4792,14 @@ index e99dba5..07384b0 100644
 +            b.read_dword(at+0x290), b.read_dword(at+0x294), b.read_dword(at+0x298), b.read_dword(at+0x29c),
 +            b.read_byte(at+0x281), b.read_dword(at+0x2a8),
              // Damage (spec-damage.md): +208 corner/wheel/crash bits, +14 body list, +c7 crash count, the
-             // shake 501844 (shared) and the pitch +52 it feeds (11b7c).
+-            // shake 501844 (shared) and the pitch +52 it feeds (11b7c).
 -            b.read_dword(at+0x208), b.read_dword(at+0x14), b.read_byte(at+0xc7),
++            // shake 501844 (shared) and the pitch +52 it feeds (12598).
 +            b.read_dword(at+0x20c), b.read_dword(at+0x14), b.read_byte(at+0xd1),
              int(std::bit_cast<int16_t>(b.read_word(0x501844))), int(std::bit_cast<int16_t>(b.read_word(at+0x52))));
      }
  
-@@ -213,16 +212,16 @@ struct RaceTrace {
+@@ -213,20 +212,20 @@ struct RaceTrace {
      void sample(uint64_t consumed) {
          auto &b = *board;
          if (clock_file && !expert_clock)
@@ -3887,7 +4807,8 @@ index e99dba5..07384b0 100644
 +            std::fprintf(clock_file, "F %" PRIu64 " %u %x %u\n", consumed, b.read_dword(0x540058), b.read_dword(0x501090),
                           b.read_byte(0x5010a4));
          // With Expert's actors also the statue's shared words 5036fc/5036fe, the phase timer 5010a8 and the input
-         // word 53e584 (bit 4: a START edge).
+-        // word 53e584 (bit 4: a START edge).
++        // word 5fe5a4 (bit 4: a START edge).
          // And the camera entity 501240's x, z (+1c, +24: the bearing actor's).
          if (clock_file && expert_clock) {
              const uint32_t camera = b.read_dword(0x501240);
@@ -3898,7 +4819,13 @@ index e99dba5..07384b0 100644
 +                         std::bit_cast<int32_t>(b.read_dword(0x5010a8)), b.read_dword(0x5fe5a4),
                           entity_address(camera) ? b.read_dword(camera+0x1c) : 0u, entity_address(camera) ? b.read_dword(camera+0x24) : 0u);
          }
-         // The camera object (pointer 501240, updater 6510): +60..+68 the world light 72c4/709c keep, +84 the
+-        // The camera object (pointer 501240, updater 6510): +60..+68 the world light 72c4/709c keep, +84 the
+-        // tunnel light index of 7030 (byte).
++        // The camera object (pointer 501240, updater 6ee4): +60..+68 the world light 7e80/7d0c keep, +84 the
++        // tunnel light index of 7ca0 (byte).
+         const auto camera_word = [&](uint32_t offset) -> uint32_t {
+             const uint32_t object = b.read_dword(0x501240);
+             return entity_address(object) ? b.read_dword(object + offset) : 0u;
 @@ -256,22 +255,22 @@ struct RaceTrace {
                  std::bit_cast<int32_t>(b.read_dword(0x501050)), b.read_word(0x501054), b.read_word(0x501058),
                  entry_valid, entry_steer, entry_accel, entry_brake, entry_remaining,
@@ -3919,9 +4846,11 @@ index e99dba5..07384b0 100644
 +            std::fprintf(file, " target=%d ptimer=%d notify=%x vticks=%u.%u.%u.%u", entity_address(b.read_dword(0x54004c)) ? int(b.read_byte(b.read_dword(0x54004c)+4)) : -1,
                  std::bit_cast<int32_t>(b.read_dword(0x5010a8)), b.read_dword(0x501398),
                  b.read_dword(0x501700), b.read_dword(0x501704), b.read_dword(0x501708), b.read_dword(0x50170c));
-             // View buttons held 53e120 (bit 0 START, bits 1-4 VR1..VR4: 53e120 bits 4-7 and 16) and the view
-             // preset 501710 they select (8814), for the view replay of trace_race_native.
+-            // View buttons held 53e120 (bit 0 START, bits 1-4 VR1..VR4: 53e120 bits 4-7 and 16) and the view
+-            // preset 501710 they select (8814), for the view replay of trace_race_native.
 -            const uint32_t held = b.read_dword(0x53e120);
++            // View buttons held 5fe140 (bit 0 START, bits 1-4 VR1..VR4: 5fe140 bits 4-7 and 16) and the view
++            // preset 501710 they select (9dd4), for the view replay of trace_race_native.
 +            const uint32_t held = b.read_dword(0x5fe140);
              std::fprintf(file, " vr=%u preset=%d", unsigned((held >> 4) & 15u) | unsigned((held >> 16) & 1u) << 4, view);
              std::fprintf(file, " ctick=%u stage=%d ctr=%u ckey=%x aux=%x view=", b.read_dword(0x5014a0), std::bit_cast<int16_t>(b.read_word(0x501850)),
@@ -3931,10 +4860,26 @@ index e99dba5..07384b0 100644
              std::fputs(" cells=", file);
              for (unsigned i = 0; i < 16; ++i) std::fprintf(file, "%s%x", i ? "." : "", b.read_dword(0x501520+4*i));
 diff --git a/scripts/recompile.py b/scripts/recompile.py
-index 5ea9da5..86386ae 100755
+index 5ea9da5..8f9b780 100755
 --- a/scripts/recompile.py
 +++ b/scripts/recompile.py
-@@ -57,7 +57,7 @@ def tool(build, config, name):
+@@ -2,11 +2,12 @@
+ """Recompile the game's i960 code, its TGP program and the sound board's 68000
+ program to native C++ and build them. Same steps on Linux, macOS and Windows.
+ 
+-  recompile.py [--set daytona93|daytona] [--build-dir build] [--config Release] [--fast_inaccuracy]
++  recompile.py [--set daytona93|daytona|daytonas] [--build-dir build] [--config Release] [--fast_inaccuracy]
+ 
+ Needs the user's ROM set at roms/<set>.zip or roms/<set>.7z (git-ignored):
+-daytona93 (Daytona USA Deluxe '93, the default) or daytona (Revision A,
+-1994; give it its own build directory, e.g. --build-dir build-daytona).
++daytona93 (Daytona USA Deluxe '93, the default), daytona (Revision A, 1994)
++or daytonas (With Saturn Adverts); give each its own build directory, e.g.
++--build-dir build-daytona.
+ Everything
+ derived from it (images, generated C++) goes under the build directory,
+ which is git-ignored: never commit it.
+@@ -57,7 +58,7 @@ def tool(build, config, name):
  
  def main():
      ap = argparse.ArgumentParser()
@@ -3944,9 +4889,18 @@ index 5ea9da5..86386ae 100755
      ap.add_argument("--config", default="Release")
      ap.add_argument("--fast_inaccuracy", action="store_true",
 diff --git a/scripts/seed_scan.py b/scripts/seed_scan.py
-index 013a645..647ff63 100644
+index 013a645..a8fa904 100644
 --- a/scripts/seed_scan.py
 +++ b/scripts/seed_scan.py
+@@ -2,7 +2,7 @@
+ """Find i960 entry points the MAME harvest never reached, by static analysis
+ of the user's ROM set, and list them as seeds.
+ 
+-  seed_scan.py [--set daytona93|daytona] [--build-dir build] [--config Release] [--append]
++  seed_scan.py [--set daytona93|daytona|daytonas] [--build-dir build] [--config Release] [--append]
+ 
+ The game calls code it has only as a pointer: state machines store the next
+ state's address (lda 0x2266f8,r5; st r5,0xc(r3)), jump tables are indexed
 @@ -55,7 +55,7 @@ def words(data):
  
  def main():
@@ -4719,9 +5673,20 @@ index 0000000..5059cc0
 +00018214 scenery_budget_check
 +0001823c scenery_cost
 diff --git a/src/runtime/rom_import.cpp b/src/runtime/rom_import.cpp
-index bfb8a9f..0df47c2 100644
+index bfb8a9f..9f9e00c 100644
 --- a/src/runtime/rom_import.cpp
 +++ b/src/runtime/rom_import.cpp
+@@ -23,8 +23,8 @@ struct Load {
+                            // the sound regions load whole files (see import_rom_set)
+ };
+ 
+-// MAME model2.cpp ROM_START(daytona93), ROM_START(daytona) and
+-// MODEL2_CPU_BOARD at dddd7368. The parts both sets share come first.
++// MAME model2.cpp ROM_START(daytona93), ROM_START(daytona), ROM_START(daytonas) and
++// MODEL2_CPU_BOARD at dddd7368. The parts the sets share come first.
+ #define SHARED_LOADS                                                         \
+     {"mpr-16528.10", 0x9CE591F6, MainData, 0x000000, 0x200000},              \
+     {"mpr-16529.11", 0xF7095EAF, MainData, 0x000002, 0x200000},              \
 @@ -87,6 +87,23 @@ const Load kDaytona[] = {
      {"epr-16721.8", 0x1BB3B7B7, SoundProgram, 0x020000, 0x020000},
      SHARED_LOADS,
@@ -4754,3 +5719,17 @@ index bfb8a9f..0df47c2 100644
  };
  
  const Set &this_set() {
+diff --git a/src/runtime/rom_import.h b/src/runtime/rom_import.h
+index cdf3c55..6b83a37 100644
+--- a/src/runtime/rom_import.h
++++ b/src/runtime/rom_import.h
+@@ -1,7 +1,8 @@
+ // Load the user's ROM set (a MAME-format zip or 7z) into the memory images
+ // the board runs from, in memory: every file CRC-checked against MAME's
+ // ROM_START for the set this build was recompiled from (M2_ROMSET:
+-// daytona93, the default, or daytona, Revision A), then laid out as MAME
++// daytona93, the default, daytona, Revision A, or daytonas, With Saturn
++// Adverts), then laid out as MAME
+ // loads it (ROM_LOAD32_WORD interleave, ROM_COPY mirrors). The build's
+ // importer (tools/m2import) uses the same tables; scripts/m2import.py is the
+ // zip-only daytona93 reference they were checked against.

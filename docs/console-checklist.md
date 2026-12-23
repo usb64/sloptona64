@@ -4,6 +4,8 @@
 
 They replace all earlier ones; what was not answered about it is still below.
 
+In `out/daytonasaturn/`:
+
 | ROM | Built at | What |
 |---|---|---|
 | `sloptona64-bench-usa.z64` | `7aa12fc` | The benchmark: boots straight into it, about eight minutes, ends on one table (22 lines) |

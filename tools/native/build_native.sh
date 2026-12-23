@@ -4,7 +4,7 @@
 #   build_native.sh packs   IMAGES EXPORT OUT     OUT/*.dnd .dnc .dnr .dnp .dnv
 #   build_native.sh headers IMAGES OUT            OUT/*/*.h
 #
-# IMAGES: upstream's build/rom_cache/daytonas; EXPORT: build/romdata/daytonas/export, for each course's cells. All of it is
+# IMAGES: upstream's build/rom_cache/daytonas; EXPORT: build/daytonasaturn/romdata/export, for each course's cells. All of it is
 # ROM-derived: keep it under build/. Run by `make game`.
 set -eu
 what=$1; images=$(realpath "$2"); root=$(realpath "$(dirname "$0")/../..")
