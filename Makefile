@@ -256,6 +256,8 @@ racetest: sloptona64-racetest.z64
 # The game (game/): upstream's native game on the renderer. Needs the arcade's
 # exports (above) and the native packs (docs/building.md).
 GAME_FS := $(BUILD_DIR)/game/filesystem
+# Made here: several of the rules below write into it at once (make -j).
+$(shell mkdir -p $(GAME_FS))
 COURSES := 0 1 2
 $(EXPORT)/racecars/instances.txt:
 	@mkdir -p $(EXPORT)

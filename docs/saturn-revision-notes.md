@@ -22,8 +22,7 @@ the user halted that and had it undone. This page keeps what it found. The work 
   benchmark is not affected: it uses the first 2,300 ticks. To fix it, search a race with `-DNM_NATIVE_MATH` (about a
   minute; the Saturn one, `68f97fd:tools/native/watch_race.txt`, then matched the console build tick for tick), and
   make the script header from it with `68f97fd:tools/native/race_script.py`.
-- **A build into an empty `build/game/filesystem` with `make -j`** stops on `course1.scn`: its rule does not make the
-  folder. `mkdir -p build/game/filesystem` first.
+- **`make -j` into an empty `build/game/filesystem`** stopped: some rules did not make the folder. Fixed (Makefile).
 - **A new timestamp on `tools/native/prepare_hud_region.py`** (a checkout, a revert) packs the HUD art again, 20 to 30
   minutes, for the same result.
 - gcc's `stringop-overflow` warning in `car_detail.h` is harmless: the array is passed one entry in, with one car less.
