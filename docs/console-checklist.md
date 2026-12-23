@@ -6,8 +6,8 @@ They replace the ones before; what was not answered about those is still below.
 
 | ROM | Built at | What |
 |---|---|---|
-| `sloptona64-bench-usa.z64` | BUILD | The benchmark: boots straight into it, about six minutes, ends on one table (23 lines) |
-| `sloptona64-usa.z64` | BUILD | The game: a settings screen at power-on (WEATHER, TIME TRIAL, SPECTATOR, RESOLUTION, SUPERSPEED, MUSIC, ENGINE VOL, CLEAR SAVED DATA) |
+| `sloptona64-bench-usa.z64` | `a555f3a` | The benchmark: boots straight into it, about six minutes, ends on one table (23 lines) |
+| `sloptona64-usa.z64` | `a555f3a` | The game: a settings screen at power-on (WEATHER, TIME TRIAL, SPECTATOR, RESOLUTION, SUPERSPEED, MUSIC, ENGINE VOL, CLEAR SAVED DATA) |
 
 ## 1. Benchmark: one photo
 - [ ] **One photo of the final table.** New rows: `tris all` (the triangles too small to see drawn again: `base` and `race`
