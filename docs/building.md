@@ -19,6 +19,8 @@ reads one):
 mkdir -p ~/roms/merged && python3 tools/merge_romset.py ~/roms/daytona93.zip ~/roms/daytona.zip ~/roms/merged/daytona93.zip
 ```
 
+A full `daytona93.zip` (40 files, the user's of 23 December 2026) holds everything already: link it as it is, no merging.
+
 Older MAME `daytona93` sets carry Revision A's sound program
 (`epr-16720`/`16721`) instead of `epr-16489`/`16490`. Upstream's importer
 expects the latter; `patches/upstream/0001-daytona93-reva-sound.patch` adds
