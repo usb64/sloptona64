@@ -693,20 +693,28 @@ static void watch_tick(void) {
     watch.set = 1;
 }
 
-/* What the watched car's camera sees, for the frame: the cars from near to far, all at the arcade's nearest level (car_parts
- * lowers it by their size), and the scenery's cells. */
+/* What the watched car's camera sees, for the frame: the cars from near to far, at the arcade's levels for their distance
+ * and within its budget of each (the whole grid at the nearest took all the memory), and the scenery's cells. */
 static void watch_frame(void) {
+    const float BEHIND = 1e5f;   /* these after all those ahead */
     float depth[44];
     unsigned n = 0;
     for (unsigned i = 0; i < race.count; ++i) {
         const float *p = race.cars[i].car.boundary.ground.position, *V = watch.view;
         const float z = V[2] * p[0] + V[5] * p[1] + V[8] * p[2] + V[11];
-        watch.level[i] = z > -60.0f && z < 600.0f ? 4 : 0;   /* behind too: the free camera may turn to them */
-        const float key = z < 0 ? 1000.0f - z : z;
+        const float key = z < 0 ? BEHIND - z : z;
         unsigned at = n++;
         for (; at && depth[at - 1] > key; --at) { depth[at] = depth[at - 1]; watch.order[at] = watch.order[at - 1]; }
         depth[at] = key; watch.order[at] = (uint8_t)i;
     }
+    uint8_t asked[44], given[44];
+    for (unsigned k = 0; k < n; ++k) {   /* behind too, the far levels: the free camera may turn to them */
+        const float d = depth[k];
+        asked[k] = !watch.order[k] ? 0 : d >= BEHIND ? d < BEHIND + 60.0f : nm_intro_detail_level(0, 0, (int32_t)d);
+    }
+    memset(watch.level, 0, sizeof watch.level);
+    if (nm_intro_detail_assign(asked, n, given)) for (unsigned k = 0; k < n; ++k) watch.level[watch.order[k]] = given[k];
+    watch.level[watched] = 4;
     const nm_player_t *car = &race.cars[watched].car;
     float from[2];
     uint16_t cell;
