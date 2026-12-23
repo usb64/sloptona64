@@ -46,16 +46,15 @@ Dreamcast port takes its music from vgmrips' logs, about 8 cents flat).
   race's start makes it Pounding Pavement** on any course
   (the user, 22 December; the arcade picks among its four by the view buttons held at 30c0, upstream's
   `include/audio/music_select.h`). The finish's and the podium's pieces follow the choice.
-- **The settings screen plays one of the four "hidden" short versions, at random each time** (the user, 23 December): The
-  King of Speed (`ae102c`, t44), Pounding Pavement (`ae102d`, t42), Let's Go Away (`ae102e`, t41), Sky High (`ae102f`, t43),
+- **The settings screen plays one of three "hidden" short versions, at random each time** (the user, 23 December): Pounding Pavement (`ae102d`, t42), Let's Go Away (`ae102e`, t41), Sky High (`ae102f`, t43),
   which the arcade's program holds but never plays. Rendered from the ROM set like all the music, in the race pieces'
-  format (VADPCM, 32 kHz mono; 0.76 MB for the four). Each is cut or padded to the end of a bar (10.27, 8.91, 10.31 and
-  17.86 s for t41 to t44: `SETTINGS_SECONDS`) and loops whole. Matched by spectrum against the soundtrack's recordings.
+  format (VADPCM, 32 kHz mono; 0.48 MB for the three). Each is cut or padded to the end of a bar (10.27, 8.91 and 10.31 s
+  for t41 to t43: `SETTINGS_SECONDS`) and loops whole. Matched by spectrum against the soundtrack's recordings. The row MENU MUSIC
+  turns it off. The fourth, The King of Speed (`ae102c`, t44), played here on 22 December and is unused again.
 - **The pause plays a drum loop** (`sound_pause`): the mixer stands still with the race's sound in it, and the output's
   buffers are filled from `pause.raw` (112 KB, one bar) instead; the race's sound goes on from the same sample. The loop
-  is the user's own file, `assets/music/king_of_speed_drum_loop.mp3` (ignored by git; without it the pause is silent;
-  `make game` turns it into `pause.raw` with ffmpeg). The ROM set has no clean copy: the drums play alone for that one bar
-  at 3:46 of The King of Speed, under the last chord's tail.
+  is one of the MultiPCM's own samples (`pcm1.bin`, bank 2, sample 103: 8-bit, 24,750 Hz), resampled as a loop by
+  `tools/pause_loop.py` in `make game`; until 23 December it was the user's MP3 of the same sample.
 - **Splitting the race pieces into repeated chunks would not pay** (the user's question, 22 December): compared in two-second
   windows, 20 to 38% of The King of Speed, Sky High and Pounding Pavement sound nearly the same as an earlier place
   (7% of Let's Go Away), but 5% or less is close to identical, as the melody, the voices and the free-running LFOs differ
@@ -115,7 +114,7 @@ The music is mono (`--wav-mono`, the user's choice for speed: half the decoding;
 Effects: VADPCM, the cheapest to decode (about 8.5 MB), mono where the
 recording is. Cartridge total for audio: about 35 MB (32 kHz; below).
 
-**Since 17 December the four race pieces (t03-t06; since the 23rd the settings' t41-t44 too) are
+**Since 17 December the four race pieces (t03-t06; since the 23rd the settings' t41-t43 too) are
 VADPCM**, the rest of the music ULC (plan row 41). On the console the race
 spent 11.0 ms a frame on the music (benchmark, ULC): ULC unpacks its bitstream
 on the CPU and runs its transform as a high-priority RSP job the CPU waits

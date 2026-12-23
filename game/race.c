@@ -350,13 +350,14 @@ uint8_t nm_race_solo;
 void race_set_solo(int on) { nm_race_solo = on != 0; }
 
 /* Superspeed (race_set_superspeed; patch 0011): how far the cars move a tick against the arcade's, 1, 2 or 4. */
-static const nm_race_pace_t PACE_ARCADE = { 1, 1, 1, 1 };
-nm_race_pace_t nm_race_pace = { 1, 1, 1, 1 };
+static const nm_race_pace_t PACE_ARCADE = { 1, 1, 1, 1, 0 };
+nm_race_pace_t nm_race_pace = { 1, 1, 1, 1, 0 };
 static int superspeed = 1;
 static int coasting;   /* race_set_coasting's mode */
 void race_set_superspeed(unsigned level) {
     superspeed = level > 1 ? 4 : level ? 2 : 1;
     nm_race_pace = PACE_ARCADE;
+    nm_race_pace.flips = level > 2;
     race_set_coasting(coasting);
 }
 /* Before a tick: the pace taken up over about a second once the rolling start is over. The pit runs at the arcade's (its

@@ -36,7 +36,7 @@ AUDIOCONV = os.path.join(os.environ.get("N64_INST", "/opt/libdragon"), "bin", "a
 ULC_QUALITY = os.environ.get("ULC_QUALITY", "85")
 # The settings screen's pieces (game/sound.c SOUND_MUSIC_SETTINGS) loop whole: each cut or padded with silence to the end
 # of a bar after its last chord, so that it starts again in time: {track: bars * seconds a bar}.
-SETTINGS_SECONDS = {41: 5 * 2.054, 42: 6 * 1.4848, 43: 6 * 1.7186, 44: 10 * 1.786}
+SETTINGS_SECONDS = {41: 5 * 2.054, 42: 6 * 1.4848, 43: 6 * 1.7186}
 BENCH_ULC_TRACK = 3   # the scripted Beginner race's piece (game/main.c bench_race)
 # +3 dB over the board's level, with soft_limit's knee near full scale; render_audio writes 12 dB down (it keeps
 # the peaks the chip's 16-bit clamp cut, up to 7.9 dB over full scale), hence +15 dB from its files.

@@ -1506,7 +1506,8 @@ int main(void) {
     settings.weather = (uint8_t)testopt("weather", settings.weather) & 3;
     settings.time_trial = (uint8_t)testopt("time_trial", settings.time_trial) & 1;
     settings.resolution = (uint8_t)testopt("resolution", settings.resolution) & 3;
-    settings.superspeed = (uint8_t)testopt("superspeed", settings.superspeed) % 3;
+    settings.superspeed = (uint8_t)testopt("superspeed", settings.superspeed) & 3;
+    settings.menu_music_off = !testopt("menu_music", !settings.menu_music_off);
 #ifdef GAME_BENCH
     render_room(384, 240);
 #else

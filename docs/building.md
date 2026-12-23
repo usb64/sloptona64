@@ -100,10 +100,6 @@ conversion and the game at that rate:
 `SOUND_RATE=22050 make build/soundtest/filesystem/index.txt`, then
 `make game GAMEFLAGS=-DSOUND_RATE=22050`.
 
-The pause's drum loop is optional: your own recording of it as
-`assets/music/king_of_speed_drum_loop.mp3` (`assets/` is ignored by git),
-which `make game` converts with ffmpeg. Without the file the pause is silent.
-
 ## Scene
 
 The renderer's data come from upstream's `m2segment`, built with clang and

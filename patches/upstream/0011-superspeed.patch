@@ -1,3 +1,14 @@
+--- a/platform/dreamcast-native/include/collision.h
++++ b/platform/dreamcast-native/include/collision.h
+@@ -633,6 +633,8 @@
+                 if (other->entity_id) {
+                     other->damage.override_count = 32; other->damage.flags |= 1u<<6;
+                 } else if (!other->damage.inhibit_ticks &&
++                    /* Superspeed (yaw.h): the player's car flips on the speeds of the arcade's pace, but in Chaos */
++                    (nm_race_pace.flips || (float)strength >= p->collision_threshold[2][selector]*nm_race_pace.player) &&
+                     !nm_crash_begin(p,in->curve,other->entity_id,in->global_flags,&other->damage)) return 0;
+             } else directional = 1;
+         }
 --- a/platform/dreamcast-native/include/damage.h
 +++ b/platform/dreamcast-native/include/damage.h
 @@ -44,8 +44,14 @@
@@ -20,7 +31,7 @@
      s.spin_heading = nm_yaw_angle((uint32_t)((int)in->heading-s.spin_rotation));
      s.spin_ticks = s.override_count = 32;
      if (!(s.damage&256)) s.body_model = p->crash_model[in->curve][s.damage&15];
-+    const int32_t impact = nm_race_pace.player == 1.0f ? in->speed_index : (int32_t)((float)in->speed_index*nm_race_pace.player);
++    const int32_t impact = !nm_race_pace.flips ? in->speed_index : (int32_t)((float)in->speed_index*nm_race_pace.player);
      if (!s.inhibit_ticks &&
 -        (in->speed_index >= p->crash_threshold[in->curve][0][s.crash_count&15] ||
 -         in->speed_index >= p->crash_threshold[in->curve][1][s.crash_count&15])) {
@@ -128,24 +139,25 @@
      return nm_opponent_road_tail_inplace(math,road,c);
 --- a/platform/dreamcast-native/include/yaw.h
 +++ b/platform/dreamcast-native/include/yaw.h
-@@ -2,6 +2,16 @@
+@@ -2,6 +2,17 @@
  #define DAYTONA_NATIVE_YAW_H
  #include "force_math.h"
  
 +/* N64 port, not the arcade: the game's Superspeed. The physics runs at the arcade's speeds (grip, gears, thresholds);
 + * the cars then move `player` or `field` times as far a tick, turning as much more, and a crash's height and turns grow
-+ * by crash_height and crash_turns. NM_RACE_PACE_EXTERN: the game sets it per tick; otherwise all 1, the arcade's. */
-+typedef struct { float player, field, crash_height; int crash_turns; } nm_race_pace_t;
++ * by crash_height and crash_turns; flips: the player's car also flips as easily as that pace makes it (Chaos), not as at
++ * the arcade's. NM_RACE_PACE_EXTERN: the game sets it per tick; otherwise all 1, the arcade's. */
++typedef struct { float player, field, crash_height; int crash_turns, flips; } nm_race_pace_t;
 +#ifdef NM_RACE_PACE_EXTERN
 +extern nm_race_pace_t nm_race_pace;
 +#else
-+static const nm_race_pace_t nm_race_pace={1.0f,1.0f,1.0f,1};
++static const nm_race_pace_t nm_race_pace={1.0f,1.0f,1.0f,1,0};
 +#endif
 +
  typedef struct {
      float speed;
      int16_t steer_angle, tire_angle[2], steer, speed_index, road_heading;
-@@ -51,7 +61,9 @@
+@@ -51,7 +62,9 @@
      rotation = rotation*p->turn_scale;
      int32_t delta;
      if (!nm_drive_round_i32(rotation,&delta)) return 0;
@@ -156,7 +168,7 @@
      result.yaw_delta = nm_yaw_angle((uint32_t)delta);
      int offset = (front_angle == rear_angle ? front_angle : direction)-quarter;
      if (in->fixed_offset == 1) offset = state->offset;
-@@ -61,6 +73,7 @@
+@@ -61,6 +74,7 @@
      result.heading = nm_yaw_angle((uint32_t)heading);
      float target = nm_drive_sine(p,(uint16_t)heading_change)*in->speed;
      target = p->inertial_scale[0]*target;

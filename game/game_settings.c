@@ -16,7 +16,8 @@ static const row_t rows[] = {
     { { "WEATHER   NORMAL", "WEATHER   NIGHT ", "WEATHER   SNOW  ", "WEATHER   RAIN  " }, 4, &settings.weather },
     { { "TIME TRIAL   OFF", "TIME TRIAL    ON" }, 2, &settings.time_trial },
     { { "RESOLUTION    LOW", "RESOLUTION NORMAL", "RESOLUTION   HIGH", "RESOLUTION ARCADE" }, 4, &settings.resolution },
-    { { "SUPERSPEED  OFF", "SUPERSPEED   X1", "SUPERSPEED   X2" }, 3, &settings.superspeed },
+    { { "SUPERSPEED   OFF", "SUPERSPEED    X1", "SUPERSPEED    X2", "SUPERSPEED CHAOS" }, 4, &settings.superspeed },
+    { { "MENU MUSIC    ON", "MENU MUSIC   OFF" }, 2, &settings.menu_music_off },
 };
 enum { ROWS = sizeof rows / sizeof rows[0] };
 
@@ -34,7 +35,8 @@ void settings_load(void) {
     settings.time_trial = b[3] >> 2 & 1;
     settings.resolution = b[3] >> 3 & 3;
     if (settings.resolution < 2) settings.resolution ^= 1;   /* normal is saved as 0 */
-    settings.superspeed = (b[3] >> 5 & 3) % 3;
+    settings.superspeed = b[3] >> 5 & 3;
+    settings.menu_music_off = b[3] >> 7;
     debugf("SETTINGS read: weather %u, time trial %u, resolution %u, superspeed %u\n", settings.weather, settings.time_trial,
            settings.resolution, settings.superspeed);
 }
@@ -42,8 +44,13 @@ void settings_load(void) {
 static void settings_save(void) {
     if (!present()) return;
     uint8_t b[4] = { MAGIC[0], MAGIC[1], MAGIC[2], (uint8_t)(settings.weather | settings.time_trial << 2 | (settings.resolution < 2 ? settings.resolution ^ 1 : settings.resolution) << 3 |
-                                                             settings.superspeed << 5) };
+                                                             settings.superspeed << 5 | settings.menu_music_off << 7) };
     eeprom_write_bytes(b, SETTINGS_AT, 4);
+}
+
+static void menu_music(void) {
+    sound_music_enable(!settings.menu_music_off);
+    sound_command(SOUND_MUSIC_SETTINGS + getentropy32() % 3);   /* one of the three, at random */
 }
 
 void settings_run(void) {
@@ -54,7 +61,7 @@ void settings_run(void) {
     const game_settings_t before = settings;
     unsigned at = 0, stick_armed = 1;
     uint32_t frame = 0;
-    sound_command(SOUND_MUSIC_SETTINGS + (getentropy32() & 3));   /* one of the four, at random */
+    menu_music();
     debugf("GAME settings\n");
     for (;; ++frame) {
         game_poll();
@@ -66,7 +73,10 @@ void settings_run(void) {
         if (stick_armed && (pad.stick_y <= -40 || pad.stick_y >= 40)) { down = pad.stick_y > 0 ? -1 : 1; stick_armed = 0; }
         if (pad.stick_x > -20 && pad.stick_x < 20 && pad.stick_y > -20 && pad.stick_y < 20) stick_armed = 1;
         if (down) at = (at + ROWS + (unsigned)down) % ROWS;
-        if (across) *rows[at].value = (uint8_t)((*rows[at].value + rows[at].count + across) % rows[at].count);
+        if (across) {
+            *rows[at].value = (uint8_t)((*rows[at].value + rows[at].count + across) % rows[at].count);
+            if (rows[at].value == &settings.menu_music_off) menu_music();
+        }
         if (pressed.start) break;
 
         render_begin_2d();
@@ -80,11 +90,12 @@ void settings_run(void) {
         }
         attract_layer_text("SETTINGS", 10);
         for (unsigned r = 0; r < ROWS; ++r)   /* the chosen row blinks */
-            if (r != at || (frame & 16)) attract_layer_text(rows[r].line[*rows[r].value % rows[r].count], 20 + 4 * r);
+            if (r != at || (frame & 16)) attract_layer_text(rows[r].line[*rows[r].value % rows[r].count], 17 + 4 * r);
         attract_layer_text("PUSH START", 38);
         render_end();
         sound_update();
     }
+    sound_music_enable(1);   /* MENU MUSIC OFF is this screen's only */
     if (memcmp(&before, &settings, sizeof settings)) settings_save();
     debugf("GAME settings: weather %u, time trial %u, resolution %u, superspeed %u\n", settings.weather, settings.time_trial,
            settings.resolution, settings.superspeed);

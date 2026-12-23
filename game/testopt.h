@@ -20,7 +20,8 @@
  *   no_anim=1  the moving scenery (the frame-counter animations) left out, as the benchmark's "no anim" row
  *   settings=0 no settings screen at boot (an emulator run has no pad to press START)
  *   resolution=N the settings screen's resolution: 0 low, 1 normal, 2 high, 3 arcade
- *   superspeed=N the settings screen's Superspeed: 0 off, 1 X1, 2 X2
+ *   superspeed=N the settings screen's Superspeed: 0 off, 1 X1, 2 X2, 3 Chaos
+ *   menu_music=0 the settings screen silent
  *   music=N    the race's music (race_set_music): 0 The King of Speed, 1 Sky High, 2 Let's Go Away, 3 Pounding Pavement
  *   weather=N  the settings screen's weather, over what the EEPROM holds: 0 normal, 1 night, 2 snow, 3 rain
  *              (with course: a race in it) */

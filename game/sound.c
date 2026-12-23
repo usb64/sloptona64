@@ -324,7 +324,7 @@ void sound_command(uint32_t command) {
     for (unsigned i = 0; i < sizeof nm_music_map / sizeof nm_music_map[0]; ++i)
         if (nm_music_map[i].command == command) {
             debugf("SOUND %06lx: music t%02u\n", (unsigned long)command, nm_music_map[i].track);
-            play_music(nm_music_map[i].track, nm_music_map[i].loops || command - SOUND_MUSIC_SETTINGS < 4u);
+            play_music(nm_music_map[i].track, nm_music_map[i].loops || command - SOUND_MUSIC_SETTINGS < 3u);
             return;
         }
     /* Kit notes come as 9exx (velocity 127) or 9exxvv: the index's 9exx7f at vv/127 (the tyre skid's 9e135f). */

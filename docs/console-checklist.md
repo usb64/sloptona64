@@ -7,7 +7,7 @@ They replace the 21 December pairs; what was not answered about it is still belo
 | ROM | Built at | What |
 |---|---|---|
 | `sloptona64-bench-usa.z64` | `b362c69` | The benchmark: boots straight into it, about eight minutes, ends on one table (22 lines) |
-| `sloptona64-usa.z64` | `419e44b` | The game: a settings screen at power-on (WEATHER, TIME TRIAL, RESOLUTION, SUPERSPEED) |
+| `sloptona64-usa.z64` | 23 December | The game: a settings screen at power-on (WEATHER, TIME TRIAL, RESOLUTION, SUPERSPEED, MENU MUSIC) |
 
 ## 1. Benchmark: one photo
 - [ ] **One photo of the final table.** The race lines read `fr` (frame ms), `r` (the RDP busy, ms a frame), `w` (the CPU
@@ -18,6 +18,7 @@ They replace the 21 December pairs; what was not answered about it is still belo
 ## 2. In the game (`sloptona64-usa.z64`)
 - [ ] **Superspeed (new, 22 December).** SETTINGS, `SUPERSPEED X1` and `X2`: can the car still be steered at each? Are the
       crashes (hit a wall hard, or another car) wild enough, or too much? Is the race as smooth as with it off?
+      Since 23 December your car flips far less at X1 and X2 (the others as before); `CHAOS` is X2 as it was. Still too often?
 - [ ] **Rain (faster, 22 December).** The fog now deepens smoothly with distance. Does it look right on each course, and is a
       race in rain as smooth as a clear one?
 - [ ] **Night (faster, 22 December).** Nothing should look or sound different: the headlights on the road, the echo clean,
@@ -38,8 +39,9 @@ They replace the 21 December pairs; what was not answered about it is still belo
       seconds, then the photo. START skips it.
 - [ ] **Pounding Pavement (new, 22 December).** Press or hold any C button between the transmission screen and the race's
       start (the loading included): the race plays Pounding Pavement on any course, and its own finish music.
-- [ ] **Settings music (new, 23 December), pause music (22 December).** The settings screen plays one of the four hidden
+- [ ] **Settings music (new, 23 December), pause music (22 December).** The settings screen plays one of three hidden
       short versions, at random at each start and each Z+START. Does each start again in time, without a click?
+      `MENU MUSIC OFF` silences it at once and stays off over a power cycle.
       Pause a race: the drum loop, then the race's music goes on where it was. Any click or gap, in Arcade resolution too?
 - [ ] **Weather in the attract (new, 22 December).** Choose night, snow or rain: the attract's drive-bys and demo races show it
       (rain with its sound).
@@ -107,7 +109,7 @@ They replace the 21 December pairs; what was not answered about it is still belo
       before. Say if any face is missing, a hole shows, or a part flickers.
 - [ ] **Two crashes fixed.** A sound effect could stop the game early in a race ("cannot play stereo waveform"), and a
       long race could run out of memory ("Out of memory" in rdpq). If you saw either, it should be gone.
-- [ ] **Settings screen.** At power-on: SETTINGS, the rows WEATHER, TIME TRIAL, RESOLUTION and SUPERSPEED (the chosen one blinks), PUSH
+- [ ] **Settings screen.** At power-on: SETTINGS, the rows WEATHER, TIME TRIAL, RESOLUTION, SUPERSPEED and MENU MUSIC (the chosen one blinks), PUSH
       START. Up and down pick a row, left and right (or A) change it; START goes on to the attract. The choices are
       saved over a power cycle.
 - [ ] **Snow.** The grass, trees and ground white, the road and walls frosted, a grey sky the windows reflect, flakes
