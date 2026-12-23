@@ -1,7 +1,7 @@
 # Performance, stability, z-fighting and memory: diagnosis and plan
 
-**Status (22 December 2026):** the race runs at 30 fps on the console (33.0 ms a frame, §0), from 17 on 19 December. The
-RDP sets the pace. What has landed since that measurement is in §7 (rows 80 to 90) and waits for the user's console.
+**Status (23 December 2026):** the race runs at 29 to 30 fps on the console (34.0 ms a frame, §0), from 17 on 19 December.
+The RDP and the CPU now set the pace together: the simulation's 10.4 ms a tick is the first thing to cut.
 
 How to read this file: §0 the console's numbers, newest first; §6 the hand-off (where things stand, what is next, how to
 set up a machine); §7 every problem and change, a row each. §§1-5 are the original diagnosis of early December, written
@@ -12,6 +12,36 @@ References used: libdragon preview `39d0d60` (the pinned build) and tiny3d
 `f2eccc3` (the submodule).
 
 ## 0. Console measurements
+
+### 23 December 2026 (the user's photo; benchmark build `b362c69` or `7d52deb`, the table does not say): the CPU is a limit again
+
+| Row | frame | RDP busy | CPU |
+|---|---|---|---|
+| base | 25.6 23.9 23.8 25.2 25.6 | 20.9 21.8 21.3 22.9 23.5 | 4.4 4.2 4.7 3.9 4.4 |
+| no objs | 19.7 17.3 17.7 19.5 17.2 | 18.1 15.9 15.5 17.5 13.8 | 3.0 2.8 3.4 3.1 2.9 |
+| objs last | 24.5 23.7 26.7 25.3 26.1 | 21.3 21.8 21.7 22.9 23.5 | 4.4 4.2 4.6 3.9 4.3 |
+
+| Race stage | frame | RDP busy | wait | objects | sound | dropped |
+|---|---|---|---|---|---|---|
+| **race** (sim 10.38 ms a tick) | **34.0** | 30.1 | 7.0 | 6.0 | | 1 |
+| low 256 | 32.7 | 25.0 | 3.7 | 6.1 | 0.9 | 1 |
+| mid 288 | 33.8 | 28.7 | 4.2 | 5.9 | 1.0 | 2 |
+| high 384 | 35.9 | 31.5 | 7.6 | 6.5 | 0.9 | 2 |
+| night | 45.2 | 31.2 | 1.6 | 7.4 | 2.2 | 8 |
+| rain | 37.8 | 29.9 | 3.7 | 8.2 | 1.2 | 5 |
+| rain sheets | 38.7 | 33.6 | 5.6 | 7.7 | 1.2 | 2 |
+| freecam | 37.7 | 30.3 | 7.0 | 6.8 | 1.0 | 6 |
+| speed X1 (sim 10.5) | 35.9 | 28.9 | 6.9 | 6.7 | | 13 |
+| speed X2 (sim 11.2) | 40.7 | 27.7 | 3.1 | 7.5 | | 31 |
+
+- **The simulation went from 7.92 to 10.38 ms a tick**, about 5 ms more a frame, and the CPU's wait from 13.6 to 7.0. The
+  arcade's full AI, on by default since 22 December, is about 1.4 of the 2.5 (18 December: 8.05 against 6.63). The other
+  1 ms is not measured: Superspeed's per-tick factors (row 90, in the code with the setting off too) are one suspect.
+- **So CPU savings show again**, against 21 December's reading: Low has 5 ms less RDP work and is 1.3 ms faster, not 6.
+- **Night 36.7 to 45.2 ms**, the RDP the same: no wait left (1.6), so row 88's echo made in the waits has none to use.
+  The simulation's rise explains most of it at least; whether row 88 costs anything itself is not known.
+- Rain's new fog (row 87) takes 3.7 ms off the RDP and 0.9 off the frame: kept; the rest waits behind the CPU.
+- Superspeed's X1 costs 1.9 ms and X2 6.7. Beginner mid-lap (`Blap`) 26.9 to 23.9 ms; the other stops as before.
 
 ### 22 December 2026 (build `4c59cd6`, the user's photo): rows 75 to 79, and the 60 fps mode's last table
 
@@ -504,7 +534,8 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
 
 ### What to do next, in order
 
-**The race runs at 30 fps on the console** (§0, 22 December: 33.0 ms, the RDP busy for 29.9). What is left is pixels:
+**The race runs at 29 to 30 fps on the console** (§0, 23 December: 34.0 ms). First the simulation's 2.5 ms a tick more
+than on 22 December (§0): the far opponents coasting again (`coast=1`), then what else it holds. After that, pixels:
 - **Waiting for the console:** row 81's sizes (`low 256`, `mid 288`, `high 384` against `race`), rows 80 to 84,
   86 and 89 by eye; rain (`rain` against `rain sheets`) and `night` against §0's 37.2 and 36.7 ms.
 - **The resolution's Low** is the speed option now: if `low 256` is well under 33 ms, say so to the user; `mid 288` in its
