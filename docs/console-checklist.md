@@ -1,19 +1,20 @@
 # Console checklist
 
-## This batch (built from `dev`, 22 December): two ROMs
+## This batch (built from `dev`, 23 December): two ROMs
 
-They replace the 21 December pairs; what was not answered about it is still below.
+They replace all earlier ones; what was not answered about it is still below.
 
 | ROM | Built at | What |
 |---|---|---|
-| `sloptona64-bench-usa.z64` | `b362c69` | The benchmark: boots straight into it, about eight minutes, ends on one table (22 lines) |
-| `sloptona64-usa.z64` | 23 December | The game: a settings screen at power-on (WEATHER, TIME TRIAL, RESOLUTION, SUPERSPEED, SATURN ADS, MENU MUSIC) |
+| `sloptona64-bench-usa.z64` | `7aa12fc` | The benchmark: boots straight into it, about eight minutes, ends on one table (22 lines) |
+| `sloptona64-usa.z64` | `7aa12fc` | The game: a settings screen at power-on (WEATHER, TIME TRIAL, RESOLUTION, SUPERSPEED, SATURN ADS, MENU MUSIC) |
 
 ## 1. Benchmark: one photo
 - [ ] **One photo of the final table.** The race lines read `fr` (frame ms), `r` (the RDP busy, ms a frame), `w` (the CPU
       waiting), `o` (objects), `s` (sound), `d` (ticks dropped). The last table had `race` at 33.0 ms (30 fps).
       New: `low 256`, `mid 288`, `high 384`, the race at other resolutions; `rain` against `rain sheets` (the old fog);
       `night` (36.7 in the last photo); `speed X1` and `speed X2`, Superspeed's cost. What each line is: docs/hardware.md §4.
+      The scripted race is a new one since the Saturn revision, so small differences from older photos are not a verdict.
 
 ## 2. In the game (`sloptona64-usa.z64`)
 - [ ] **The Saturn revision (new, 23 December).** The game is now built from the Saturn advert revision's ROMs. Drive a whole
