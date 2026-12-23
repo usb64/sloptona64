@@ -650,6 +650,7 @@ static void crash_camera(void) {
     presentation.sky_scroll = (uint16_t)(presentation.sky_scroll - (int)(210.0f * tanf(V[4] < 0 ? -tilt : tilt))) & 4095;
 }
 
+static void watch_tick(void);
 /* The picture to another car (spectator mode), by their places on the road: by 1 the one ahead, -1 the one behind, round
  * from the first to the last; 0 back to the player's. The far cars then take the arcade's full steps: the picture is no
  * longer near the player's car, about which they are thinned out. */
@@ -667,6 +668,7 @@ void race_watch(int by) {
         static int before;
         if (watched) { before = coasting; race_set_coasting(-1); } else race_set_coasting(before);
     }
+    watch_tick();   /* its camera now: a picture may come before the next tick */
 }
 
 /* The camera behind the watched car, after its tick: where the arcade's follow camera (the default view) stands
@@ -694,7 +696,7 @@ static void watch_tick(void) {
 }
 
 /* What the watched car's camera sees, for the frame: the cars from near to far, at the arcade's levels for their distance
- * and within its budget of each (the whole grid at the nearest took all the memory), and the scenery's cells. */
+ * and within its budget of each, and the scenery's cells. */
 static void watch_frame(void) {
     const float BEHIND = 1e5f;   /* these after all those ahead */
     float depth[44];
