@@ -1,30 +1,35 @@
 # Console checklist
 
-## This batch (built from `dev`, 23 December, evening): two ROMs
+## This batch (built from `dev`, 23 December, night): two ROMs
 
 They replace the ones before; what was not answered about those is still below.
 
 | ROM | Built at | What |
 |---|---|---|
-| `sloptona64-bench-usa.z64` | `a555f3a` | The benchmark: boots straight into it, about six minutes, ends on one table (23 lines) |
-| `sloptona64-usa.z64` | `a555f3a` | The game: a settings screen at power-on (WEATHER, TIME TRIAL, SPECTATOR, RESOLUTION, SUPERSPEED, MUSIC, ENGINE VOL, CLEAR SAVED DATA) |
+| `sloptona64-bench-usa.z64` | BUILD | The benchmark: boots straight into it, about six minutes, ends on one table (23 lines) |
+| `sloptona64-usa.z64` | BUILD | The game: the boot menu and its options menu at power-on |
 
 ## 1. Benchmark: one photo
-- [ ] **One photo of the final table.** New rows: `tris all` (the triangles too small to see drawn again: `base` and `race`
-      should be faster), `one pixel` (what the triangles alone cost: decides the next step), `potato` (that mode's race).
-      Last time `race` was 32.4 ms and `night` 36.1.
+- [ ] **One photo of the final table.** New rows: `no depth`, at the stops and as a race line: the picture looks wrong while it
+      runs, that is meant. It says what the depth buffer costs, which decides the next step. Last time `race` was 30.8 ms.
 
 ## 2. In the game (`sloptona64-usa.z64`)
-New on 23 December, evening (plan rows 102 to 109):
-- [ ] **Potato.** RESOLUTION, POTATO: how smooth is a race on each course (the L report's fps)? Can the HUD be read?
+New on 23 December, night (plan rows 111 to 113):
+- [ ] **Boot menu.** Each button starts its mode; multiplayer does nothing. OPTIONS MENU: a change is kept on going back (A or
+      START) and over a power cycle.
+- [ ] **FPS COUNTER.** The rate at the bottom left in a race; does it hide anything?
+- [ ] **DEBUG MODE.** Off: L does nothing in a race. On: L opens the report as before.
+
+Evening (plan rows 102 to 109):
+- [ ] **Potato.** RESOLUTION, POTATO: how smooth is a race on each course (FPS COUNTER)? Can the HUD be read?
 - [ ] **Saves.** Your settings and records should come over from the last ROM. Change a setting, set a record, switch off,
-      on again: both kept? CLEAR SAVED DATA (press twice): settings and records back to the start, also after a power cycle.
+      on again: both kept? CLEAR SAVED DATA (right twice): settings and records back to the start, also after a power cycle.
 - [ ] **MUSIC.** ON, NOT IN MENU (silent on this screen only), OFF (no music anywhere; effects and voices stay).
 - [ ] **Night lights.** No horizontal lines or flicker, in LOW, NORMAL, HIGH and ARCADE?
 - [ ] **Attract music.** Starts with the picture, not before (a short silence is meant).
 - [ ] **Settings music at power-on.** No stutter?
 - [ ] **"Rolling start"** and the other courses' first sounds: only once the race is on the screen?
-- [ ] **Spectator.** SPECTATOR ON, then a race as usual: the computer drives. C buttons and R as when you drive; D-pad left
+- [ ] **Spectator.** START SPECTATOR MODE, then a race as usual: the computer drives. C buttons and R as when you drive; D-pad left
       and right go to the car behind or ahead (free camera, its place and speed, no lap times). At the end your car's place,
       GAME OVER and the intro, no initials. Does its driving look natural?
 - [ ] **Tiny triangles.** Nothing should look different. Say if far scenery sparkles, has holes, or far cars vanish.
@@ -110,7 +115,7 @@ Before:
 - [ ] **Time trial: no "/40" (18 December)** next to your place on the HUD.
 - [ ] **No engine over the results and GAME OVER (18 December).**
 - [ ] **Snow's Santa voices are gone (18 December):** snow has the normal announcer.
-- [ ] **Time trial (new, 18 December).** SETTINGS, `TIME TRIAL ON`: each course with your car alone. With the L report open,
+- [ ] **Time trial (new, 18 December).** START TIME TRIAL GAME: each course with your car alone. With the L report open,
       the fps on each course, against a normal race at the same spots. Say if anything looks or sounds wrong (the
       start, the finish, the results).
 - [ ] **Expert (fixed, 18 December).** The course and your car should no longer vanish, and the L report's

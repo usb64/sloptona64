@@ -30,10 +30,12 @@ trace of every car) and how many FPU operations were completed in software.
 
 ## 3. sloptona64.z64, the game
 
-The game starts at the settings screen: up and down pick a row (WEATHER, TIME
-TRIAL, SPECTATOR, RESOLUTION, SUPERSPEED, MUSIC, ENGINE VOL, CLEAR SAVED
-DATA), left and right (or A) change it, START goes on. The
-resolution holds for every screen after it; the report does not change it.
+The game starts at the BOOT MENU: up and down pick START SOLO GAME, START
+MULTIPLAYER GAME (does nothing yet), START TIME TRIAL GAME, START SPECTATOR
+MODE or OPTIONS MENU, A or START take it. In the OPTIONS MENU (WEATHER,
+RESOLUTION, SUPERSPEED, MUSIC, ENGINE VOL, FPS COUNTER, DEBUG MODE, CLEAR SAVED
+DATA) left and right change a row, A or START save and go back; CLEAR SAVED DATA
+is right twice. The resolution holds for every screen after it; the report does not change it.
 Then the attract; START (or A) on it or on the title goes to the
 course select (left/right, A or START to confirm), the transmission select
 and the race (any C button pressed or held from the transmission screen to the
@@ -49,8 +51,8 @@ hits and rubs and the skids. After it: the victory lap and the podium (top three
 the results, and with a top-six time the name entry (the stick picks a letter,
 A takes it). The best times are saved on the cartridge (16 kbit EEPROM: the
 flash cart must provide it; the log says "SAVE records written (read back
-equal)"). **L** shows the report (the frame rate is no longer shown without it) and again hides it; with the free
-camera on, L is its zoom instead. **Z+START** (hold Z, press START) restarts the game at the settings screen, from
+equal)"). With DEBUG MODE on, **L** shows the report and again hides it (FPS COUNTER shows the frame rate alone); with the free
+camera on, L is its zoom instead. **Z+START** (hold Z, press START) restarts the game at the boot menu, from
 anywhere. The report is updated every two seconds:
 
 | line | meaning |
@@ -94,10 +96,10 @@ and ends on one table, three blocks of option by place:
 | CPU ms | building and submitting the frame, its waits left out |
 
 The options: base (the game as it is), no objs (every object left out: what
-simpler cars could save at most), tris all (the triangles under a pixel drawn
-too, as before plan row 102: base should be under it), one pixel (every
+simpler cars could save at most), no depth (no depth buffer, the picture wrong:
+what it costs, plan row 110), one pixel (every
 triangle worked out, one pixel shown: what no resolution changes). Rows answered on the console and dropped:
-`objs last` (row 76, kept), `rdpq cmds` (row 71, kept), `tri list` (the strips, plan row 57, kept), `no submit` (sending the objects is
+`tris all` (row 102, kept), `objs last` (row 76, kept), `rdpq cmds` (row 71, kept), `tri list` (the strips, plan row 57, kept), `no submit` (sending the objects is
 most of their cost: plan §0, 18 December), `old sky` and `all anim` (rows 50 and
 51, kept), and before them `cull all`, `half scr` and `no anim`. Where frame ms is well
 above both RDP and CPU, the RSP is what takes the time, or the processors wait
@@ -113,7 +115,7 @@ plan row 91 without the ticks run in them), `t` the simulation's time per tick
 (its sound left out), `o` the objects' CPU time a frame (lighting, colouring,
 submission), `s` the sound's a frame (the ticks' and the night echo's in it),
 `d` the ticks dropped. `race` is the game as it is; the others change one thing:
-`tris all` as in the table; `night` (its light, its music in the cave:
+`no depth` as in the table; `night` (its light, its music in the cave:
 docs/audio.md); `rain`; `freecam`, the free camera turned 60 degrees (row 78); `low 256`
 and `high 384`, 256x192 (the settings' Low) and 384x240 (High) (row 81);
 `potato`, that setting's race (row 103).

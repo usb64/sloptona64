@@ -31,18 +31,18 @@ them on your machine. Built ROMs hold converted game data: never share them.
   through the recompiled sound program and MAME's MultiPCM, then compressed
   for the cartridge; the engine's ten layers played live from the arcade's
   tables ([docs/audio.md](docs/audio.md)).
-- **Options** (a screen at boot): weather (normal, night with floodlights and
-  headlights, snow, rain with its sound and fog), a time trial (your car
-  alone on the course, saving the opponents' CPU and drawing) and the
-  resolution of every other screen: Low (256x192, faster), Normal (320x240),
+- **Boot menu**: a solo game, a time trial (your car alone on the course) or
+  Spectator mode: the computer drives, you move the camera and, with the
+  D-pad's left and right, from car to car. (Multiplayer is only a button so far.)
+- **Options** (from the boot menu): weather (normal, night with floodlights and
+  headlights, snow, rain with its sound and fog); the resolution of every other screen: Low (256x192, faster), Normal (320x240),
   High (384x240), Arcade (the arcade's 496x384, interlaced; an experiment,
   slow) and Potato (races at 160x120 with everything cut that can be, for speed);
   Superspeed: every car at twice (X1) or four times (X2) the speed
   and acceleration, where any car you touch flies, or Chaos: X2 with
-  your car flipping far more easily; Spectator: the computer drives, you move
-  the camera and, with the D-pad's left and right, from car to car; the music
-  (on, not on this screen, off); the engines' volume (normal, low, off); and
-  clearing the saved settings and records.
+  your car flipping far more easily; the music (on, not in the menus, off);
+  the engines' volume (normal, low, off); an FPS counter; a debug screen (L in
+  a race); and clearing the saved settings and records.
 - **Music**: press or hold any C button between the transmission screen and
   the start of the race to hear Pounding Pavement, on any course.
 - **Extras**: Z+START restarts at the options screen from anywhere; Rumble Pak;

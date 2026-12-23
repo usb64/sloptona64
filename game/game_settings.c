@@ -1,5 +1,5 @@
-/* The settings screen: game/game_settings.h. The course select's art (select.t2d) darkened behind the arcade's
- * characters (the attract layer's atlas); one row a setting, from the table below. */
+/* The boot menu and its options menu: game/game_settings.h. The course select's art (select.t2d) darkened behind the
+ * arcade's characters (the attract layer's atlas); in the options menu one row a setting, from the table below. */
 #include <libdragon.h>
 #include <string.h>
 #include "game_settings.h"
@@ -19,16 +19,19 @@ typedef struct { const char *line[5]; uint8_t count, saved, *value; } row_t;
 static const row_t rows[] = {
     { { "WEATHER     NORMAL", "WEATHER      NIGHT", "WEATHER       SNOW",
         "WEATHER       RAIN" }, 4, 0, &settings.weather },
-    { { "TIME TRIAL     OFF", "TIME TRIAL      ON" }, 2, 1, &settings.time_trial },
-    { { "SPECTATOR      OFF", "SPECTATOR       ON" }, 2, 6, &settings.spectator },
     { { "RESOLUTION     LOW", "RESOLUTION  NORMAL", "RESOLUTION    HIGH",
         "RESOLUTION  ARCADE", "RESOLUTION  POTATO" }, 5, 2, &settings.resolution },
     { { "SUPERSPEED     OFF", "SUPERSPEED      X1", "SUPERSPEED      X2",
         "SUPERSPEED   CHAOS" }, 4, 3, &settings.superspeed },
     { { "MUSIC           ON", "MUSIC  NOT IN MENU", "MUSIC          OFF" }, 3, 4, &settings.music },
     { { "ENGINE VOL  NORMAL", "ENGINE VOL     LOW", "ENGINE VOL     OFF" }, 3, 5, &settings.engine },
+    { { "FPS COUNTER    OFF", "FPS COUNTER     ON" }, 2, 7, &settings.fps },   /* 1 and 6 were TIME TRIAL and SPECTATOR */
+    { { "DEBUG MODE     OFF", "DEBUG MODE      ON" }, 2, 8, &settings.debug },
 };
 enum { ROWS = sizeof rows / sizeof rows[0], CLEAR_ROW = ROWS, LINES = ROWS + 3 };   /* and the title, CLEAR, PUSH START */
+static const char *const boot_rows[] = { "START SOLO GAME", "START MULTIPLAYER GAME", "START TIME TRIAL GAME",
+                                         "START SPECTATOR MODE", "OPTIONS MENU" };
+enum { BOOT_SOLO, BOOT_MULTIPLAYER, BOOT_TIME_TRIAL, BOOT_SPECTATOR, BOOT_OPTIONS, BOOT_ROWS };
 enum { CLEAR_IDLE, CLEAR_ASK, CLEAR_DONE };
 
 enum { SAVED_BYTES = 16 };   /* room for more rows */
@@ -39,7 +42,6 @@ static void old_settings(void) {
     eeprom_read_bytes(b, 2043, 5);
     if (memcmp(b + 1, "SET", 3)) return;
     settings.weather = b[4] & 3;
-    settings.time_trial = b[4] >> 2 & 1;
     settings.resolution = b[4] >> 3 & 3;
     if (settings.resolution < 2) settings.resolution ^= 1;   /* normal was 0 */
     settings.superspeed = b[4] >> 5 & 3;
@@ -83,35 +85,41 @@ void settings_run(void) {
     const int have_art = screen2d_load(&art, "rom:/select.t2d");
     if (!attract_layer_load()) { if (have_art) screen2d_free(&art); return; }
     game_settings_t before = settings;
-    unsigned at = 0, stick_armed = 1, clear = CLEAR_IDLE;
+    unsigned at = 0, options = 0, stick_armed = 1, clear = CLEAR_IDLE;   /* options: the options menu, not the boot menu */
     uint32_t frame = 0;
     menu_music();
-    debugf("GAME settings\n");
+    debugf("GAME boot menu\n");
     for (;; ++frame) {
         game_poll();
         const joypad_buttons_t pressed = joypad_get_buttons_pressed(JOYPAD_PORT_1);
         const joypad_inputs_t pad = joypad_get_inputs(JOYPAD_PORT_1);
-        int across = pressed.d_left || pressed.c_left ? -1 : pressed.d_right || pressed.c_right || pressed.a ? 1 : 0;
+        int across = pressed.d_left || pressed.c_left ? -1 : pressed.d_right || pressed.c_right ? 1 : 0;
         int down = pressed.d_up ? -1 : pressed.d_down ? 1 : 0;
         if (stick_armed && (pad.stick_x <= -40 || pad.stick_x >= 40)) { across = pad.stick_x < 0 ? -1 : 1; stick_armed = 0; }
         if (stick_armed && (pad.stick_y <= -40 || pad.stick_y >= 40)) { down = pad.stick_y > 0 ? -1 : 1; stick_armed = 0; }
         if (pad.stick_x > -20 && pad.stick_x < 20 && pad.stick_y > -20 && pad.stick_y < 20) stick_armed = 1;
-        if (down) { at = (at + ROWS + 1 + (unsigned)down) % (ROWS + 1); clear = CLEAR_IDLE; }
-        if (at == CLEAR_ROW) {   /* asked first: A again clears, anything else does not */
-            if (clear == CLEAR_ASK && pressed.a) {
+        const unsigned count = options ? ROWS + 1 : BOOT_ROWS;
+        if (down) { at = (at + count + (unsigned)down) % count; clear = CLEAR_IDLE; }
+        if (options && at == CLEAR_ROW) {   /* asked first: right again clears, anything else does not */
+            if (clear == CLEAR_ASK && across > 0) {
                 const int music = settings.music;
                 clear_all();
                 before = settings;
                 clear = CLEAR_DONE;
                 if (music != settings.music) menu_music();
-            } else if (clear == CLEAR_ASK && (across || pressed.b)) clear = CLEAR_IDLE;
-            else if (pressed.a) clear = CLEAR_ASK;
-        } else if (across) {
+            } else if (across) clear = across > 0 ? CLEAR_ASK : CLEAR_IDLE;
+        } else if (options && across) {
             const int music = settings.music;
             *rows[at].value = (uint8_t)((*rows[at].value + rows[at].count + across) % rows[at].count);
             if ((music == 0) != (settings.music == 0)) menu_music();
         }
-        if (pressed.start) break;
+        if (pressed.a || pressed.start) {
+            if (options) {
+                if (memcmp(&before, &settings, sizeof settings)) settings_save();
+                options = 0; at = BOOT_OPTIONS; clear = CLEAR_IDLE;
+            } else if (at == BOOT_OPTIONS) { before = settings; options = 1; at = 0; }
+            else if (at != BOOT_MULTIPLAYER) break;   /* no such mode yet: the button does nothing */
+        }
 
         render_begin_2d();
         if (have_art) {
@@ -125,11 +133,11 @@ void settings_run(void) {
         const char *line[LINES];
         uint8_t place[LINES];
         unsigned n = 0;
-        line[n] = "SETTINGS"; place[n++] = 6;
-        for (unsigned r = 0; r <= ROWS; ++r) {   /* the chosen row blinks */
-            const char *text = r < ROWS ? rows[r].line[*rows[r].value % rows[r].count]
-                               : clear == CLEAR_ASK ? "CLEAR ALL?  A YES  B NO" : clear == CLEAR_DONE ? "SAVED DATA CLEARED" : "CLEAR SAVED DATA";
-            line[n] = r != at || (frame & 32) ? text : NULL; place[n++] = (uint8_t)(11 + 4 * r);
+        line[n] = options ? "OPTIONS MENU" : "BOOT MENU"; place[n++] = 6;
+        for (unsigned r = 0; r < (options ? ROWS + 1 : BOOT_ROWS); ++r) {   /* the chosen row blinks */
+            const char *text = !options ? boot_rows[r] : r < ROWS ? rows[r].line[*rows[r].value % rows[r].count]
+                               : clear == CLEAR_ASK ? "CLEAR ALL?  RIGHT AGAIN" : clear == CLEAR_DONE ? "SAVED DATA CLEARED" : "CLEAR SAVED DATA";
+            line[n] = r != at || (frame & 32) ? text : NULL; place[n++] = (uint8_t)(options ? 11 + 4 * r : 14 + 5 * r);
         }
         line[n] = "PUSH START"; place[n++] = 44;
         attract_layer_lines(line, place, n);
@@ -137,7 +145,8 @@ void settings_run(void) {
         sound_update();
     }
     sound_music_enable(settings.music < 2);   /* 1: only this screen silent */
-    if (memcmp(&before, &settings, sizeof settings)) settings_save();
+    settings.time_trial = at == BOOT_TIME_TRIAL;
+    settings.spectator = at == BOOT_SPECTATOR;
     debugf("GAME settings: weather %u, time trial %u, spectator %u, resolution %u, superspeed %u, music %u, engine %u\n", settings.weather,
            settings.time_trial, settings.spectator, settings.resolution, settings.superspeed, settings.music, settings.engine);
     if (have_art) screen2d_free(&art);

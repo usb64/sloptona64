@@ -58,8 +58,8 @@ same (same lines and speeds, lap times within a small margin). The renderer, sou
   the user on 18 December 2026: leave it off; offer it again only when they ask
   about speed.
 - 2D drawing goes through `screen2d_mode`, `screen2d_blit` and `screen2d_darken` (`game/screen2d.h`), in 320x240
-  coordinates: every screen but the settings runs at the chosen resolution, which nothing else may switch.
-- Settings players see are rows of the boot settings screen
+  coordinates: every screen but the boot menu and its options runs at the chosen resolution, which nothing else may switch.
+- The boot menu starts a mode (not saved); settings players see are rows of its options menu
   (`game/game_settings.c`, saved by `game/save.c`: two copies of each block with a
   number and a CRC, written in turn; after a change there run `tools/save_test.c`, its build line in it). Modes such as the time trial change
   nothing in the normal game: their cuts apply in their race only.

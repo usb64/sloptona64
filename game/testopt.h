@@ -18,14 +18,16 @@
  *   small_tex=1 the scenery's 64-wide textures halved across at load (plan row 47: no gain on the console)
  *   tgp_math=1 the arcade's TGP tables for divide, length and sine, not the FPU (plan row 53)
  *   no_anim=1  the moving scenery (the frame-counter animations) left out, as the benchmark's "no anim" row
- *   settings=0 no settings screen at boot (an emulator run has no pad to press START)
- *   resolution=N the settings screen's resolution: 0 low, 1 normal, 2 high, 3 arcade, 4 potato
- *   superspeed=N the settings screen's Superspeed: 0 off, 1 X1, 2 X2, 3 Chaos
- *   music_set=N the settings screen's music row: 0 on, 1 off on that screen, 2 off everywhere
- *   spectator=1 the settings screen's Spectator; watch=N with it: the picture on the car N places ahead of the player's
+ *   settings=0 no boot menu (an emulator run has no pad to press START)
+ *   resolution=N the options menu's resolution: 0 low, 1 normal, 2 high, 3 arcade, 4 potato
+ *   superspeed=N the options menu's Superspeed: 0 off, 1 X1, 2 X2, 3 Chaos
+ *   music_set=N the options menu's music row: 0 on, 1 off in the menus, 2 off everywhere
+ *   spectator=1 the boot menu's Spectator; watch=N with it: the picture on the car N places ahead of the player's
+ *   time_trial=1 the boot menu's Time Trial
+ *   fps=1      the FPS counter; debug=1: L opens the report
  *   engine_vol=N the engines' volume: 0 normal, 1 low, 2 off
  *   music=N    the race's music (race_set_music): 0 The King of Speed, 1 Sky High, 2 Let's Go Away, 3 Pounding Pavement
- *   weather=N  the settings screen's weather, over what the EEPROM holds: 0 normal, 1 night, 2 snow, 3 rain
+ *   weather=N  the options menu's weather, over what the EEPROM holds: 0 normal, 1 night, 2 snow, 3 rain
  *              (with course: a race in it) */
 void testopt_load(void);
 /* The switch's value, or fallback when the ROM does not set it. */

@@ -78,6 +78,13 @@ void attract_layer_lines(const char *const *words, const uint8_t *rows, unsigned
     draw_layer(&text);
 }
 
+void attract_layer_corner(const char *word) {
+    static nm_a2d_t text;
+    memset(&text, 0, sizeof text);
+    nm_a2d_string(&text, word, 0x1000000u + 128u * 45);
+    draw_layer(&text);
+}
+
 static void draw_layer(const nm_a2d_t *l) {
     const screen2d_part_t *p = screen2d_part(&atlas, 0);
     if (!p) return;

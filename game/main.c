@@ -169,7 +169,7 @@ static race_input_t read_pad(int *start_latch, int racing, int *pause) {
     r.stick = (int8_t)(x > 127 ? 127 : x < -127 ? -127 : x);
     r.accel = in.btn.a ? 255 : 0;
     r.brake = (in.btn.b || in.btn.z) ? 255 : 0;
-    if (pressed.l && !freecam.on) {   /* with the free camera on, L held is its zoom */
+    if (pressed.l && settings.debug && !freecam.on) {   /* with the free camera on, L held is its zoom */
         report_on = !report_on; report_dirty = 1;
         options.pass_timing = (uint8_t)(report_on && !no_pass_timing);
         apply_options();
@@ -343,6 +343,22 @@ static void overlay(const report_t *r) {
     /* Without the report nothing: the fps is in its first line (L). */
 }
 
+/* The setting FPS COUNTER: over the frame just begun, the frames of the last second (none after a load, until known). */
+static void fps_draw(void) {
+    static uint64_t since, last;
+    static unsigned frames;
+    static char text[12];
+    if (!settings.fps || !attract_layer_load()) return;
+    const uint64_t now = get_ticks();
+    if (now - last > TICKS_PER_SECOND / 2) { since = now; frames = 0; text[0] = 0; }
+    else if (++frames, now - since >= TICKS_PER_SECOND) {
+        snprintf(text, sizeof text, "%.0f FPS", frames * (double)TICKS_PER_SECOND / (now - since));
+        since = now; frames = 0;
+    }
+    last = now;
+    attract_layer_corner(text);
+}
+
 static render_object_t objects[RENDER_MAX_OBJECTS];
 
 static void results_overlay(void *arg) { results_draw(arg); }
@@ -373,6 +389,7 @@ static void run_victory(void) {
         sound_update();
         render_begin(&f);
         podium_banner_draw((int32_t)ticked);   /* direct, as the attract's layer */
+        fps_draw();
         render_end();
         sound_update();
     }
@@ -872,6 +889,7 @@ static void run_race(int course, int watch, unsigned transmission, unsigned musi
         report.cells_drawn = render_cells_drawn();
         const uint64_t r0 = get_ticks();
         overlay(&report);
+        fps_draw();
         const uint64_t r1 = get_ticks();
         /* Sound is mixed once a frame (after the ticks): each mixing round waits for the RSP
          * (rspq_highpri_sync), behind whatever it is drawing; four 40 ms buffers cover the
@@ -1068,6 +1086,7 @@ static int run_attract(void) {
         sound_update();
         render_begin(&f);
         if (layer) attract_layer_draw();   /* direct, not in the frame's recorded block (its memory) */
+        fps_draw();
         render_end();
         sound_update();
         ++drawn;
@@ -1160,13 +1179,13 @@ static const struct { int course, script, accel; uint32_t tick; } bench_stops[] 
 };
 static const char *const bench_stop_names[] = { "Bgrd", "Blap", "Egrd", "E700", "Agrd" };
 #define BENCH_STOPS (sizeof bench_stops / sizeof bench_stops[0])
-static const char *const bench_names[] = { "base", "tris all", "one pixel", "no objs" };
+static const char *const bench_names[] = { "base", "no depth", "one pixel", "no objs" };
 #define BENCH_OPTS (sizeof bench_names / sizeof bench_names[0])
 static render_options_t bench_option(unsigned i) {
     render_options_t o = { 0 };
     /* Answered on the console (§0, 18 December) and dropped, so the table fits the screen: "no submit" (row 45),
      * "old sky" (row 50), "all anim" (row 51), "tri list" (row 57: the strips 0.1 to 1.1 ms faster). */
-    if (i == 1) o.small_tri = 1;                     /* the triangles under a pixel drawn too (before plan row 102) */
+    if (i == 1) o.no_zbuf = 1;                       /* no depth test, write or clear: what the z-buffer costs at full size (row 110) */
     if (i == 2) o.half_screen = 2;                   /* every triangle, one pixel shown: the cost no resolution changes */
     if (i == 3) o.no_objects = 1;                    /* every object: #28 at most */
     return o;
@@ -1224,7 +1243,7 @@ static struct { float frame_ms, sim_ms, sound_ms, obj_ms, rdp_ms, wait_ms; unsig
  * TGP tables for divide, length and sine instead of the FPU (plan row 53): its sim ms a tick against [0]'s. [12] the
  * simulation built -Os (plan row 54): answered on the console (12% slower) and the build dropped. */
 /* [13] rain with its fog as two sheets across the view, as before plan row 87; [14] rain without fog. */
-/* 21 December, second table: [26] the triangles under a pixel drawn too (before plan row 102; it was the objects after the scenery, row 76); [27] the free camera turned 60
+/* 21 December, second table: [26] no depth buffer (row 110; it was the triangles under a pixel, row 102: 0.8 ms); [27] the free camera turned 60
  * degrees (row 78). 22 December: the race at other sizes (row 81): [18] the low setting's 256x192, [20] potato (row 103; it was 288x216), [22] the
  * high setting's. ([18] to [23] were the 60 fps mode, removed that day: its numbers are in the plan's §0.) [19] and [21]: Superspeed (row 90), their sim ms a tick against [0]'s. */
 /* Plan row 61, frame against [0]'s: [15] the nearest opponents as before plan row 79 (race_set_near_cars 0);
@@ -1237,7 +1256,7 @@ static const char *const bench_race_names[28] = { "race", "no music", "no effect
                                                    "sim Os", "rain sheets", "rain nofog", "cars old", "far 120",
                                                    "no HUD", "low 256", "speed X1", "potato", "speed X2",
                                                    "high 384", "night dry",
-                                                   "old loop", "no queue", "tris all", "freecam" };
+                                                   "old loop", "no queue", "no depth", "freecam" };
 static void bench_race(unsigned slot) {
     const uint32_t race_ticks = BENCH_RACE_TICKS;
     sound_music_enable(slot != 1);   /* every stage with its music: the last one's end switched it off */
@@ -1250,7 +1269,7 @@ static void bench_race(unsigned slot) {
     o.rain_fog = slot == 13 ? 1 : slot == 14 ? 2 : 0;
     o.far_from = slot == 16 ? 120 : 0;
     o.direct = slot == 24 || slot == 25;
-    o.small_tri = slot == 26;
+    o.no_zbuf = slot == 26;
     render_set_options(&o);
     const unsigned w = slot == 18 ? 256 : slot == 22 ? 384 : 320, h = w > 320 ? 240 : w * 3 / 4;
     render_resolution(w, h);
@@ -1509,6 +1528,8 @@ int main(void) {
     settings.music = (uint8_t)testopt("music_set", settings.music) % 3;
     settings.spectator = (uint8_t)testopt("spectator", settings.spectator) & 1;
     settings.engine = (uint8_t)testopt("engine_vol", settings.engine) % 3;
+    settings.fps = (uint8_t)testopt("fps", settings.fps) & 1;
+    settings.debug = (uint8_t)testopt("debug", settings.debug) & 1;
 #ifdef GAME_BENCH
     render_room(384, 240);
 #else
@@ -1539,6 +1560,7 @@ int main(void) {
     reboot_armed = 1;
     if (testopt("settings", 1)) settings_run();   /* settings=0: runs with no pad (an emulator) go past it */
     sound_engine_volume(settings.engine);
+    if (!settings.debug) report_on = testopt("report", 0);   /* left open before the reboot */
 #ifdef GAME_ROOM_TEST
     settings.resolution = GAME_ROOM_TEST;   /* a check without a pad: the setting changed on the screen */
 #endif
