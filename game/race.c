@@ -350,14 +350,15 @@ uint8_t nm_race_solo;
 void race_set_solo(int on) { nm_race_solo = on != 0; }
 
 /* Superspeed (race_set_superspeed; patch 0011): how far the cars move a tick against the arcade's, 1, 2 or 4. */
-static const nm_race_pace_t PACE_ARCADE = { 1, 1, 1, 1, 0 };
-nm_race_pace_t nm_race_pace = { 1, 1, 1, 1, 0 };
+static const nm_race_pace_t PACE_ARCADE = { 1, 1, 1, 1, 0, 0 };
+nm_race_pace_t nm_race_pace = { 1, 1, 1, 1, 0, 0 };
 static int superspeed = 1;
 static int coasting;   /* race_set_coasting's mode */
 void race_set_superspeed(unsigned level) {
     superspeed = level > 1 ? 4 : level ? 2 : 1;
     nm_race_pace = PACE_ARCADE;
     nm_race_pace.flips = level > 2;
+    nm_race_pace.knocks = level > 0;   /* any touch crashes an opponent (the user, 23 December) */
     race_set_coasting(coasting);
 }
 /* Before a tick: the pace taken up over about a second once the rolling start is over. The pit runs at the arcade's (its
@@ -394,19 +395,35 @@ static int spin_tick(void) {
     return nm_spin_smoke_tick(math, &spin_smoke, race.active_phase, &race.cars[owner].car, &race.cars[0].car, race.view);
 }
 
+/* Beginner's rolling-start camera about the player's car, as the user's recording of the arcade shows it: this ROM set's
+ * keys hang the same moves on cars 3, 7, 4 and 2, which race far ahead: the picture went through the rocks and trees. */
+static const nm_race_keyed_track_t *start_track_on_player(const nm_race_keyed_track_t from[3]) {
+    static nm_race_keyed_track_t tracks[3];
+    static nm_intro_key_t keys[8];
+    memcpy(tracks, from, sizeof tracks);
+    assertf(from[0].count <= 8, "rolling start: %u camera keys", (unsigned)from[0].count);
+    memcpy(keys, from[0].keys, from[0].count * sizeof *keys);
+    for (unsigned i = 0; i < from[0].count; ++i) keys[i].position_anchor = keys[i].target_anchor = 0;
+    tracks[0].keys = keys;
+    return tracks;
+}
+
 static int course_packs(const char *root, unsigned course) {
     char path[256];
 #define ASSET(kind, route) (nm_course_asset(path, sizeof path, root, course, kind, route) ? path : "")
     if (!race_load_drive(root)) return 0;
     started = 1;   /* from here race_stop unloads whatever loaded, a partial load too (the unloads take empty packs) */
-    if (!nm_contact_load(&contact, ASSET(NM_COURSE_CONTACT, 0)) || !nm_road_load(&road, ASSET(NM_COURSE_ROAD, 0)) ||
+    nm_contact_load_idle = render_idle;   /* the music plays on through the load */
+    if (!nm_contact_load(&contact, ASSET(NM_COURSE_CONTACT, 0)) || (render_idle(), !nm_road_load(&road, ASSET(NM_COURSE_ROAD, 0))) ||
         !nm_scenery_load(&scenery, ASSET(NM_COURSE_VISIBILITY, 0))) { debugf("RACE course packs\n"); return 0; }
-    for (unsigned i = 0; i < 8; ++i)
+    for (unsigned i = 0; i < 8; ++i) {
+        render_idle();
         if (!nm_path_load(paths + i, ASSET(NM_COURSE_ROUTE, i))) { debugf("RACE route %u\n", i); return 0; }
+    }
 #undef ASSET
     const nm_race_course_start_t *tables = nm_race_course_starts + course;
     if (!tables->tracks) { debugf("RACE no start tables for course %u\n", course); return 0; }
-    cameras.tracks = tables->tracks; cameras.tunnel = tables->tunnel;
+    cameras.tracks = course ? tables->tracks : start_track_on_player(tables->tracks); cameras.tunnel = tables->tunnel;
 #ifdef NM_RACE_VIEW_DATA
     cameras.pit_views = tables->pit_views;
 #endif
@@ -435,25 +452,30 @@ int race_start(const char *root, unsigned course, unsigned gearbox) {
         debugf("RACE the drive pack's shifter table is not the one expected: automatic\n");
         transmission = 0;
     }
-    /* Alone: the opponents left on the grid unstepped, undrawn, out of the interactions (patch 0010). Off
-     * Beginner the fewest cars upstream's scene takes (3), so every per-car pass runs over 3 in place of the grid's
-     * 20; Beginner's rolling-start camera is keyed on cars of the whole grid ("start camera" fails with 3). */
-    if (nm_race_solo && course && road.grid_count > 3) road.grid_count = 3;
+    /* Alone: the opponents left on the grid unstepped, undrawn, out of the interactions (patch 0010), and the fewest
+     * cars upstream's scene takes (3), so every per-car pass runs over 3 in place of the grid's 20 to 40. */
+    if (nm_race_solo && road.grid_count > 3) road.grid_count = 3;
+    render_idle();
     nm_steer_table_build(steer_table, NM_STEER_CURVE, NM_STEER_DEADZONE);
     if (!nm_race_scene_start_carried(&race, math, &contact, &road, paths, NM_DIFFICULTY_NORMAL, transmission, &marks,
                                      road.profile_count, tables->pit, NULL)) { debugf("RACE start rejected\n"); race_stop(); return 0; }
 #ifdef NM_RACE_VIEW_DATA
     race.view_presets = nm_race_view_presets;
 #endif
+    render_idle();
     if (nm_race_solo) race.cars[0].rank = 0;   /* no traffic pass ranks the player: first, the HUD's place */
     for (unsigned i = 0; i < race.count; ++i) { presentation.detail_order[i] = (uint8_t)i; presentation.detail_depth[i] = INT16_MAX; }
     const char *why = nm_race_camera_pass(&race, &presentation, math, &scenery, &cameras, view_held);
     if (why) { debugf("RACE initial camera pass: %s\n", why); race_stop(); return 0; }
+    render_idle();
     sound(nm_music_race[music]);   /* as the game starts it */
     hud_race_start(&race, math, course, transmission);
     signal_load(course);
+    render_idle();
     world_load(course);
+    render_idle();
     clock_load(course);
+    render_idle();
     return 1;
 }
 
@@ -498,6 +520,7 @@ int race_victory_start(void) {
     nm_frontend_podium_start(&presentation, &race);
     presentation.object_clock = race.ticks + NM_PODIUM_CLOCK_OFFSET;
     presentation.phase_clock = race.counter_base + presentation.object_clock + 1u;
+    nm_intro_scene_light(&presentation, nm_race_course_starts[race.course].tunnel);
     tunnel_windows[0] = tunnel_windows[1] = 0;
     attract = 1;
     if (!nm_intro_scene_detail(&presentation, math, &scenery)) return 0;
@@ -742,6 +765,9 @@ static unsigned catalog_entry(uint32_t address) {
     for (unsigned i = 0; i < catalog_address_count; ++i) if (catalog_addresses[i] == address) return i;
     return UINT32_MAX;
 }
+/* The intro tables' model numbers count a shorter list than the catalogue's (the same up to 173): each one's entry. */
+enum { INTRO_MODELS = sizeof nm_intro_model_ids / sizeof nm_intro_model_ids[0] };
+static uint16_t intro_entries[INTRO_MODELS];
 
 /* The damaged bodies crash_model[transmission][d] (word 235b5c+4v+8d): the automatic ones are in the race-car
  * export, the manual ones made from them (tools/scene/convert_start.py manual_crash_bodies). */
@@ -781,6 +807,7 @@ static unsigned player_parts(const float view[12], const uint16_t *catalog, unsi
         }
         unsigned entry = catalog_entry(model);
         if (part == NM_PLAYER_PART_GLASS) entry = nm_intro_window_models[0];
+        if (part == NM_PLAYER_PART_SHADOW) entry = intro_entries[nm_intro_shadow_model];   /* its own is not in the export */
         if (entry < catalog_count && catalog[entry] != 0xffff && n < room) {
             out[n].mesh = tunnel_mesh(catalog[entry], part == NM_PLAYER_PART_GLASS && tunnel_windows[1]);
             /* the glass reflects the sky (2), or the tunnel (1) */
@@ -817,7 +844,8 @@ static unsigned player_parts(const float view[12], const uint16_t *catalog, unsi
 
 /* What render/scene/practice.c draws of the cars (nm_practice_render_parts, the
  * race's case): in the detail pass's order, each car at its level of detail:
- * body (and a crash attachment), window and wheels, shadow. `catalog` maps
+ * body (and a crash attachment), window and wheels; a shadow under the player's
+ * only (the user, 23 December). `catalog` maps
  * upstream's model numbers (the race-car export's instances) to actor meshes. */
 #ifndef GAME_LOD_LOW
 #define GAME_LOD_LOW 24.0f
@@ -829,7 +857,7 @@ static unsigned player_parts(const float view[12], const uint16_t *catalog, unsi
 #define GAME_LOD_SKIP 2.5f      /* opponents smaller than this (rows) are not drawn: under 2 pixels on the N64 */
 #endif
 #ifndef GAME_LOD_TINY
-#define GAME_LOD_TINY 24.0f     /* opponents smaller than this: the level-1 body alone (no windows, wheels, shadow) */
+#define GAME_LOD_TINY 24.0f     /* opponents smaller than this: the level-1 body alone (no windows, wheels) */
 #endif
 #ifndef GAME_LOD_NEAR
 #define GAME_LOD_NEAR 10.0f     /* the nearest opponents this tall or more keep the arcade's level (about 27 units away) */
@@ -838,9 +866,9 @@ static unsigned near_cars = 6;  /* how many of them (race_set_near_cars): the st
 void race_set_near_cars(unsigned count) { near_cars = count; }
 static unsigned car_parts(const float view[12], float focus, const uint16_t *catalog, unsigned catalog_count,
                           render_object_t *out, unsigned room) {
-    unsigned n = 0, crash_shadows = 0, near = 0;
+    unsigned n = 0, near = 0;
 #define EMIT(model, mtx) do { \
-        const unsigned m_ = (model); \
+        const unsigned m_ = intro_entries[model]; \
         if (n < room && m_ < catalog_count && catalog[m_] != 0xffff) { \
             out[n].mesh = catalog[m_]; out[n].light = 0; out[n].scroll = 0; out[n].anim = 0; memcpy(out[n].matrix, (mtx), 48); ++n; } } while (0)
     const unsigned count = attract == 1 ? presentation.count : race.count;
@@ -869,7 +897,7 @@ static unsigned car_parts(const float view[12], float focus, const uint16_t *cat
          * level 2, level 1 under GAME_LOD_LOW, its level-1 body alone under GAME_LOD_TINY (a few pixels: the
          * low-poly stand-in) and left out under GAME_LOD_SKIP (under 2 pixels, so the pop is barely seen).
          * The nearest few (near_cars; the list runs from near to far) escape all that down to GAME_LOD_NEAR: they
-         * keep the arcade's level, with its wheels, windows and shadow (plan row 79). */
+         * keep the arcade's level, with its wheels and windows (plan row 79). */
         unsigned drawn = level;
         const float rows = M[11] > 0.1f ? 1.28f * focus / M[11] : 1e9f;
         if (i && rows < GAME_LOD_SKIP) continue;
@@ -890,11 +918,6 @@ static unsigned car_parts(const float view[12], float focus, const uint16_t *cat
                 out[n - 1].mesh = tunnel_mesh(out[n - 1].mesh, tunnel_windows[0]);
             }
             EMIT(nm_intro_wheel_phase_models[phase], M);
-        }
-        if (nm_intro_shadow_select(level, car->boundary.damage.overlay_model, &crash_shadows)) {
-            float part[12], S[12];
-            if ((i == 0 ? nm_player_part_pose(math, car, 1, part) : nm_intro_shadow_pose(math, car, part)) &&
-                nm_pose_compose(view, part, S)) EMIT(nm_intro_shadow_model, S);
         }
     }
 #undef EMIT
@@ -1117,6 +1140,7 @@ void race_frame(render_frame_t *f, const uint16_t *catalog, unsigned catalog_cou
     f->ahead_cells = attract ? NULL : cells_ahead();
     f->sky_heading5 = (uint16_t)presentation.heading >> 5;
     f->sky_scroll = presentation.sky_scroll & 1023;
+    f->light = attract == 1 ? presentation.scene_light.light : race.scene_light.light;
     /* The speed's phase (reflection.h u_offset) moves the export's first texture coordinate, the heading's offset
      * (v_offset) the second: driving straight, the windows' reflection runs down (the user, 18 December; the other
      * way round it ran sideways). */
@@ -1145,12 +1169,6 @@ int race_player_point(float p[3]) {
     return 1;
 }
 
-/* The player's car's ground frame in the world (its shadow's pose: on the road under it, y up, z ahead); 0 before a
- * race. */
-int race_player_ground(float pose[12]) {
-    return math && nm_intro_shadow_pose(math, &race.cars[0].car, pose);
-}
-
 void race_status(race_status_t *s) {
     const nm_player_t *car = &race.cars[0].car;
     s->ticks = race.ticks;
@@ -1160,7 +1178,6 @@ void race_status(race_status_t *s) {
     s->laps = road.total_laps;
     s->speed_index = car->speed_index;
     s->remaining = race.award.remaining;
-    s->intro = race.course == 0 && race.start_stage >= 0 && race.start_stage < 2;
     s->crash = race.cars[0].car.camera_mode == 1 && !race.cars[0].car.camera_transition;
 }
 
@@ -1219,6 +1236,7 @@ void race_set_tunnel_twins(const uint16_t *pairs, unsigned count) {
 void race_set_catalog(const uint32_t *addresses, unsigned count) {
     catalog_addresses = addresses;
     catalog_address_count = count;
+    for (unsigned i = 0; i < INTRO_MODELS; ++i) intro_entries[i] = (uint16_t)catalog_entry(nm_intro_model_ids[i]);
 }
 
 unsigned race_sound_commands(uint32_t *out, unsigned room) {

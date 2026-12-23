@@ -1,0 +1,113 @@
+diff --git a/platform/dreamcast-native/code/contact.c b/platform/dreamcast-native/code/contact.c
+index 25e0881..c96263a 100644
+--- a/platform/dreamcast-native/code/contact.c
++++ b/platform/dreamcast-native/code/contact.c
+@@ -16,6 +16,19 @@ void nm_contact_unload(nm_contact_pack_t *p) {
+     if (p) { free(p->storage); nm_memset(p,0,sizeof(*p)); }
+ }
+ 
++void (*nm_contact_load_idle)(void);
++static void load_idle(void) { if (nm_contact_load_idle) nm_contact_load_idle(); }
++
++/* fread in pieces, the host's idle between them. */
++static int read_pieces(void *to, uint32_t bytes, FILE *f) {
++    for (uint32_t at = 0; at < bytes; at += 64*1024) {
++        const uint32_t piece = bytes-at < 64*1024 ? bytes-at : 64*1024;
++        if (fread((uint8_t *)to+at,1,piece,f) != piece) return 0;
++        load_idle();
++    }
++    return 1;
++}
++
+ int nm_contact_load(nm_contact_pack_t *p, const char *path) {
+     const uint32_t endian = 1;
+     if (!p || p->storage || !path || *(const uint8_t *)&endian != NM_PACK_LOW_BYTE) return 0;
+@@ -32,7 +45,7 @@ int nm_contact_load(nm_contact_pack_t *p, const char *path) {
+         ok = h[1] == sizeof(h)+bytes;
+         if (ok) {
+             next.storage = nm_alloc(bytes);
+-            ok = next.storage && fread(next.storage,1,bytes,f) == bytes &&
++            ok = next.storage && read_pieces(next.storage,bytes,f) &&
+                 fgetc(f) == EOF && !ferror(f);
+             next.payload_bytes = bytes;
+             next.slot = h[2]; next.list_words = h[3]; next.quad_count = h[4]; next.max_candidates = h[5];
+@@ -50,6 +63,7 @@ int nm_contact_load(nm_contact_pack_t *p, const char *path) {
+         unsigned at = 0, peak = 0;
+         while (at < next.list_words && ok) {
+             starts[at>>3] |= (uint8_t)(1u<<(at&7));
++            if (at%64 == 0) load_idle();
+             const unsigned count = next.lists[at++];
+             if (count > next.max_candidates || count > next.list_words-at) { ok = 0; break; }
+             if (count > peak) peak = count;
+@@ -63,6 +77,7 @@ int nm_contact_load(nm_contact_pack_t *p, const char *path) {
+         }
+         if ((next.list_words&1) && next.lists[next.list_words]) ok = 0;
+         for (unsigned i = 0; i < next.quad_count; ++i) {
++            if (i%512 == 0) load_idle();
+             if (next.quads[i].surface > 255) ok = 0;
+             if (!isfinite(next.quads[i].recovery_height)) ok = 0;
+             for (unsigned a = 0; a < 3; ++a) if (!isfinite(next.quads[i].recovery_center[a])) ok = 0;
+diff --git a/platform/dreamcast-native/include/collision.h b/platform/dreamcast-native/include/collision.h
+index e2855e4..a8f2752 100644
+--- a/platform/dreamcast-native/include/collision.h
++++ b/platform/dreamcast-native/include/collision.h
+@@ -618,6 +618,9 @@ static inline int nm_collision_damage(const nm_drive_params_t *p,
+     int32_t strength;
+     if (!nm_drive_round_i32(p->speed_index_scale*magnitude,&strength)) return 0;
+     a.damage.flags &= ~(1u<<26);
++    /* Superspeed (yaw.h): the opponent the player's car touches, from any side and at any speed, crashes (flag 6). */
++    nm_collision_damage_body_t *const knocked = !nm_race_pace.knocks || !a.entity_id == !other->entity_id ? 0 :
++        a.entity_id ? &a : other;
+     if (other->entity_id || (other->contact_side == 3 && !a.damage.inhibit_ticks && !in->control)) {
+         int directional = 0;
+         if (strength <= p->collision_threshold[1][selector]) {
+@@ -638,13 +641,14 @@ static inline int nm_collision_damage(const nm_drive_params_t *p,
+                     !nm_crash_begin(p,in->curve,other->entity_id,in->global_flags,&other->damage)) return 0;
+             } else directional = 1;
+         }
+-        if (directional) {
++        if (directional && !knocked) {
+             const unsigned side = other->damage.side&3;
+             a.damage.flags |= p->collision_flags[0][side];
+             other->damage.flags |= p->collision_flags[1][side];
+             other->damage.flags &= ~2u;
+         }
+     }
++    if (knocked) { knocked->damage.override_count = 32; knocked->damage.flags |= 1u<<6; }
+     *first = a;
+     if (first != second) *second = b;
+     *severity = strength;
+diff --git a/platform/dreamcast-native/include/contact.h b/platform/dreamcast-native/include/contact.h
+index 0ecab39..9178ad1 100644
+--- a/platform/dreamcast-native/include/contact.h
++++ b/platform/dreamcast-native/include/contact.h
+@@ -19,6 +19,8 @@ extern "C" {
+ #endif
+ /* Load once before gameplay; zero-initialize pack, unload before replacing.
+  * Packed data is immutable while queries run. No query allocation or ROM bus. */
++/* Called every few milliseconds of a load, when set: a host's sound. */
++extern void (*nm_contact_load_idle)(void);
+ int nm_contact_load(nm_contact_pack_t *pack, const char *path);
+ void nm_contact_unload(nm_contact_pack_t *pack);
+ int nm_contact_cell(float x, float z, unsigned *cell);
+diff --git a/platform/dreamcast-native/include/yaw.h b/platform/dreamcast-native/include/yaw.h
+index 977ffd4..54a4d55 100644
+--- a/platform/dreamcast-native/include/yaw.h
++++ b/platform/dreamcast-native/include/yaw.h
+@@ -5,12 +5,13 @@
+ /* N64 port, not the arcade: the game's Superspeed. The physics runs at the arcade's speeds (grip, gears, thresholds);
+  * the cars then move `player` or `field` times as far a tick, turning as much more, and a crash's height and turns grow
+  * by crash_height and crash_turns; flips: the player's car also flips as easily as that pace makes it (Chaos), not as at
+- * the arcade's. NM_RACE_PACE_EXTERN: the game sets it per tick; otherwise all 1, the arcade's. */
+-typedef struct { float player, field, crash_height; int crash_turns, flips; } nm_race_pace_t;
++ * the arcade's; knocks: every car the player's touches flips and crashes. NM_RACE_PACE_EXTERN: the game sets it
++ * per tick; otherwise all 1, the arcade's. */
++typedef struct { float player, field, crash_height; int crash_turns, flips, knocks; } nm_race_pace_t;
+ #ifdef NM_RACE_PACE_EXTERN
+ extern nm_race_pace_t nm_race_pace;
+ #else
+-static const nm_race_pace_t nm_race_pace={1.0f,1.0f,1.0f,1,0};
++static const nm_race_pace_t nm_race_pace={1.0f,1.0f,1.0f,1,0,0};
+ #endif
+ 
+ typedef struct {

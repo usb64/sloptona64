@@ -18,10 +18,12 @@ static const row_t rows[] = {
     { { "RESOLUTION    LOW", "RESOLUTION NORMAL", "RESOLUTION   HIGH", "RESOLUTION ARCADE" }, 4, &settings.resolution },
     { { "SUPERSPEED   OFF", "SUPERSPEED    X1", "SUPERSPEED    X2", "SUPERSPEED CHAOS" }, 4, &settings.superspeed },
     { { "MENU MUSIC    ON", "MENU MUSIC   OFF" }, 2, &settings.menu_music_off },
+    { { "ENGINE VOL NORMAL", "ENGINE VOL    LOW", "ENGINE VOL    OFF" }, 3, &settings.engine },
 };
 enum { ROWS = sizeof rows / sizeof rows[0] };
 
-enum { SETTINGS_AT = 2044 };   /* the 16 kbit EEPROM's last 4 bytes; the records end at 1744 */
+enum { SETTINGS_AT = 2044,      /* the 16 kbit EEPROM's last 4 bytes; the records end at 1744 */
+       ENGINE_AT = 2043, ENGINE_MAGIC = 0x50 };
 static const uint8_t MAGIC[3] = { 'S', 'E', 'T' };
 
 static int present(void) { return eeprom_present() == EEPROM_16K; }
@@ -37,8 +39,11 @@ void settings_load(void) {
     if (settings.resolution < 2) settings.resolution ^= 1;   /* normal is saved as 0 */
     settings.superspeed = b[3] >> 5 & 3;
     settings.menu_music_off = b[3] >> 7;
-    debugf("SETTINGS read: weather %u, time trial %u, resolution %u, superspeed %u\n", settings.weather, settings.time_trial,
-           settings.resolution, settings.superspeed);
+    uint8_t engine;
+    eeprom_read_bytes(&engine, ENGINE_AT, 1);
+    if ((engine & 0xfc) == ENGINE_MAGIC && (engine & 3) < 3) settings.engine = engine & 3;   /* else saved before the row */
+    debugf("SETTINGS read: weather %u, time trial %u, resolution %u, superspeed %u, engine %u\n", settings.weather, settings.time_trial,
+           settings.resolution, settings.superspeed, settings.engine);
 }
 
 static void settings_save(void) {
@@ -46,11 +51,17 @@ static void settings_save(void) {
     uint8_t b[4] = { MAGIC[0], MAGIC[1], MAGIC[2], (uint8_t)(settings.weather | settings.time_trial << 2 | (settings.resolution < 2 ? settings.resolution ^ 1 : settings.resolution) << 3 |
                                                              settings.superspeed << 5 | settings.menu_music_off << 7) };
     eeprom_write_bytes(b, SETTINGS_AT, 4);
+    const uint8_t engine = ENGINE_MAGIC | settings.engine;
+    eeprom_write_bytes(&engine, ENGINE_AT, 1);
 }
 
 static void menu_music(void) {
+    static uint32_t last = SETTINGS_PIECES;   /* none; kept over the soft reboot */
     sound_music_enable(!settings.menu_music_off);
-    sound_command(SOUND_MUSIC_SETTINGS + getentropy32() % 3);   /* one of the three, at random */
+    /* One of them at random, never the last one again: played once. */
+    last = last == SETTINGS_PIECES ? getentropy32() % SETTINGS_PIECES
+                                   : (last + 1 + getentropy32() % (SETTINGS_PIECES - 1)) % SETTINGS_PIECES;
+    sound_command(SOUND_MUSIC_SETTINGS + last);
 }
 
 void settings_run(void) {
@@ -90,14 +101,14 @@ void settings_run(void) {
         }
         attract_layer_text("SETTINGS", 10);
         for (unsigned r = 0; r < ROWS; ++r)   /* the chosen row blinks */
-            if (r != at || (frame & 16)) attract_layer_text(rows[r].line[*rows[r].value % rows[r].count], 17 + 4 * r);
+            if (r != at || (frame & 16)) attract_layer_text(rows[r].line[*rows[r].value % rows[r].count], 14 + 4 * r);
         attract_layer_text("PUSH START", 38);
         render_end();
         sound_update();
     }
     sound_music_enable(1);   /* MENU MUSIC OFF is this screen's only */
     if (memcmp(&before, &settings, sizeof settings)) settings_save();
-    debugf("GAME settings: weather %u, time trial %u, resolution %u, superspeed %u\n", settings.weather, settings.time_trial,
-           settings.resolution, settings.superspeed);
+    debugf("GAME settings: weather %u, time trial %u, resolution %u, superspeed %u, engine %u\n", settings.weather, settings.time_trial,
+           settings.resolution, settings.superspeed, settings.engine);
     if (have_art) screen2d_free(&art);
 }

@@ -80,8 +80,8 @@ static int cars_load(void) {
 
 static void cars_free(void) { free(cars.file); cars.file = NULL; }
 
-/* The parts at spin `spin`: each car's frame turned about its vertical axis, times the part's pose in it. */
-static unsigned cars_objects(uint16_t spin, render_object_t *out) {
+/* The parts at spin `spin`, the cursor's car lit and the other in the dark (the lights as recorded with the cursor on 0): each car's frame turned about its vertical axis, times the part's pose in it. */
+static unsigned cars_objects(uint16_t spin, unsigned cursor, render_object_t *out) {
     float d = (float)(int16_t)(uint16_t)(spin - (uint16_t)cars.spin0);
     const float a = cars.angle0 + cars.per_unit * d, c = cosf(a), sn = sinf(a);
     unsigned n = 0;
@@ -94,7 +94,7 @@ static unsigned cars_objects(uint16_t spin, render_object_t *out) {
         const float C[12] = { c, 0, -sn, 0, 1, 0, sn, 0, c, cars.pos[car][0], cars.pos[car][1], cars.pos[car][2] };
         render_object_t *o = &out[n++];
         o->mesh = (uint16_t)(p[0] << 8 | p[1]);
-        o->light = (uint8_t)(1 + car);
+        o->light = car == cursor ? 1 : 2;
         for (int col = 0; col < 4; ++col)
             for (int r = 0; r < 3; ++r) {
                 float v = col == 3 ? C[9 + r] : 0.0f;
@@ -186,7 +186,8 @@ static void draw(const screen2d_t *art, const nm_select_t *s, uint32_t counter) 
         f.centre_y = SELECT_CARS_CENTRE;
         f.fit = 2;   /* the arcade's screen filling the picture, as the art */
         f.objects = objects;
-        f.object_count = cars_objects(select_spin_override >= 0 ? (uint16_t)select_spin_override : s->spin, objects);
+        f.object_count = cars_objects(select_spin_override >= 0 ? (uint16_t)select_spin_override : s->spin,
+                                      st >= 8 ? s->slot : 0, objects);
         memcpy(f.lights, cars.lights, sizeof f.lights);
         f.background = trans_back; f.background_arg = &v;
         f.overlay = trans_front; f.overlay_arg = &v;

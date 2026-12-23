@@ -15,6 +15,7 @@
 #include <string.h>
 #include "hud_game.h"
 #include "hud_scene.h"
+#include "render.h"
 #include "render/ui/hud_draw.h"
 #include <t3d/t3d.h>
 
@@ -126,6 +127,7 @@ static const small_t *small_sprite(unsigned sprite) {
      * then melt into their ground (the lap times): there the pixel at its middle. */
     const float part = kx < 1 && p->width <= 24 * p->scale && p->height <= 16 * p->scale ? 0.0f : 1.0f;
     for (int y = 0; y < H; ++y) {
+        if (y % 8 == 0) render_idle();   /* a second or so for all the sprites, at the load: the music fed on the way */
         for (int x = 0; x < W; ++x) {
             unsigned rs = 0, gs = 0, bs = 0, n = 0;
             for (int sy = 0; sy < 4; ++sy)

@@ -84,6 +84,19 @@ static uint16_t *set_place;             /* per texture set: its first palette in
 
 
 static uint16_t be16(const uint8_t *p) { return (uint16_t)(p[0] << 8 | p[1]); }
+
+/* Called after each long, uneven piece of a frame's work (an instance made, a cell read from the ROM) or of a load,
+ * outside any block being recorded: the sound's top-up, so its buffers do not run dry (render_set_idle). */
+static void (*idle_fn)(void);
+void render_set_idle(void (*fn)(void)) { idle_fn = fn; }
+void render_idle(void) { if (idle_fn) idle_fn(); }
+static void read_fed(void *to, uint32_t size, FILE *f) {   /* fread, the sound fed on the way */
+    enum { PIECE = 64 * 1024 };
+    for (uint32_t at = 0; at < size; at += PIECE) {
+        fread((uint8_t *)to + at, 1, size - at < PIECE ? size - at : PIECE, f);
+        render_idle();
+    }
+}
 static uint32_t be32(const uint8_t *p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
 static float bef(const uint8_t *p) { uint32_t v = be32(p); float f; memcpy(&f, &v, 4); return f; }
 
@@ -123,7 +136,7 @@ static void load_scene(const char *name) {
     file = memalign(16, size);
     assertf(file, "%s: out of memory", name);
     fseek(scene_file, 0, SEEK_SET);
-    fread(file, 1, size, scene_file);
+    read_fed(file, size, scene_file);
     fclose(scene_file);
     scene_rom += table;
     inv_scale = bef(file + 16);
@@ -1181,12 +1194,12 @@ static void load_actors(const char *mesh_name) {
     const uint32_t blob_at = faces_end + (16 - faces_end % 16) % 16;
     act.file = memalign(16, tables);
     fseek(act.vertex_file, 0, SEEK_SET);
-    fread(act.file, 1, tables, act.vertex_file);
+    read_fed(act.file, tables, act.vertex_file);
     uint8_t *faces = malloc(act.nface * 16);
-    fread(faces, 1, act.nface * 16, act.vertex_file);
+    read_fed(faces, act.nface * 16, act.vertex_file);
     uint8_t *blob_data = memalign(16, act.vertex_base - blob_at);
     fseek(act.vertex_file, blob_at, SEEK_SET);
-    fread(blob_data, 1, act.vertex_base - blob_at, act.vertex_file);
+    read_fed(blob_data, act.vertex_base - blob_at, act.vertex_file);
     act.mats = act.file + 24;
     act.meshes = act.mats + act.nmat * 16;
     act.batches = act.meshes + act.nmesh * 16;
@@ -1200,6 +1213,7 @@ static void load_actors(const char *mesh_name) {
     for (uint32_t m = 0; m < act.nmesh; ++m) {
         const amesh_t mesh = amesh_at(m);
         if (mesh.nface > most_faces) most_faces = mesh.nface;
+        if (m % 64 == 0) render_idle();
         const float inv = 1.0f / (float)(1 << mesh.shift);
         for (uint32_t i = mesh.first_face; i < mesh.first_face + mesh.nface; ++i) {
             const uint8_t *f = faces + i * 16;
@@ -1263,10 +1277,6 @@ static uint32_t act_bytes;
 static void instances_evict_idle(uint32_t frame, uint32_t idle);
 static int instances_evict_oldest(uint32_t frame);
 static int heap_room(uint32_t frame, uint32_t total, uint32_t largest);
-/* Called after each long, uneven piece of a frame's work (an instance made, a cell read from the ROM), outside any
- * block being recorded: the sound's top-up, so a busy frame does not run its buffers dry (render_set_idle). */
-static void (*idle_fn)(void);
-void render_set_idle(void (*fn)(void)) { idle_fn = fn; }
 
 /* The objects' triangles as tiny3d's triangle strips (plan row 57): one RSP command a batch in place of one a
  * triangle, and 2 bytes an index in place of 8 a triangle in every instance's blocks. A strip's triangle k is
@@ -1736,7 +1746,7 @@ static void object_matrix(T3DMat4FP *out, const float M[12], const float m[12], 
 }
 
 static void prepare_objects(const render_object_t *objects, unsigned count, const float m[12], const float eye[3],
-                            uint32_t frame, const float lights[2][3], const uint16_t reflection[2]) {
+                            uint32_t frame, const float light[3], const float lights[2][3], const uint16_t reflection[2]) {
     obj_count = 0;
     if (!count) return;
 #ifdef RENDER_STATS
@@ -1760,7 +1770,7 @@ static void prepare_objects(const render_object_t *objects, unsigned count, cons
     if (frame % 16 == 0 && act_bytes > ACT_BUDGET / 2 && !heap_roomy()) instances_evict(frame, 0);
 
     float Lv[3];
-    for (int a = 0; a < 3; ++a) Lv[a] = m[a] * RACE_LIGHT[0] + m[3 + a] * RACE_LIGHT[1] + m[6 + a] * RACE_LIGHT[2];
+    for (int a = 0; a < 3; ++a) Lv[a] = m[a] * light[0] + m[3 + a] * light[1] + m[6 + a] * light[2];
 
     T3DMat4FP *mats = act.matrices + slot * act.max_objects;
     for (unsigned k = 0; k < count; ++k) {
@@ -2029,6 +2039,64 @@ static void submit_pools(const render_frame_t *f, const float m[12], const float
             t3d_matrix_pop(1);
         }
     }
+    rdpq_mode_pop();
+}
+
+/* The cars' lamps, on after all the objects: at the bumper's two round holes, of the cars facing the camera (by their
+ * headlight pools). Billboards in view space, all in one matrix and mode, blended, depth-tested. */
+enum { LAMP_CARS = 10, LAMP_LOAD = 5, LAMP_CORNERS = 14 };   /* two lamps a car, each a middle and six; five cars' a vertex load */
+static void submit_lamps(const render_frame_t *f, const float m[12], const float eye[3], uint32_t slot) {
+    static T3DVertPacked *verts;
+    static T3DMat4FP *mats;
+    if (!verts) {
+        verts = malloc_uncached_aligned(16, POOL_RING * LAMP_CARS * (LAMP_CORNERS / 2) * sizeof *verts);
+        mats = malloc_uncached(POOL_RING * sizeof *mats);
+        memset(verts, 0, POOL_RING * LAMP_CARS * (LAMP_CORNERS / 2) * sizeof *verts);
+    }
+    T3DVertPacked *v = verts + slot * LAMP_CARS * (LAMP_CORNERS / 2);
+    unsigned n = 0;
+    for (unsigned k = 0; k < f->pool_count && n < LAMP_CARS; ++k) {
+        const float *M = f->pools[k].matrix;
+        if (f->pools[k].kind != RENDER_POOL_HEADLIGHTS) continue;
+        float at[3];   /* between the lamps */
+        for (int a = 0; a < 3; ++a) at[a] = M[9 + a] + 0.42f * M[3 + a] + 2.5f * M[6 + a];
+        if (at[2] < 1.0f || at[0] * M[6] + at[1] * M[7] + at[2] * M[8] >= 0.0f) continue;
+        const float r = fmaxf(0.2f, at[2] * 0.006f);   /* two pixels at least, however far */
+        for (int side = 0; side < 2; ++side) {
+            float c[3];
+            for (int a = 0; a < 3; ++a) c[a] = (at[a] + (side ? 0.57f : -0.57f) * M[a]) * 0.94f;   /* before the bumper */
+            for (unsigned i = 0; i < 7; ++i) {
+                static const float x[7] = { 0, 1, 0.5f, -0.5f, -1, -0.5f, 0.5f }, y[7] = { 0, 0, 0.87f, 0.87f, 0, -0.87f, -0.87f };
+                const unsigned at_ = LAMP_CORNERS * n + 7 * side + i;
+                int16_t *p = at_ & 1 ? v[at_ / 2].posB : v[at_ / 2].posA;
+                p[0] = (int16_t)((c[0] + r * x[i]) * POOL_UNIT); p[1] = (int16_t)((c[1] + r * y[i]) * POOL_UNIT);
+                p[2] = (int16_t)(c[2] * POOL_UNIT);
+                *(at_ & 1 ? &v[at_ / 2].rgbaB : &v[at_ / 2].rgbaA) = i ? 0xfff6d860 : 0xffffffff;
+            }
+        }
+        ++n;
+    }
+    if (!n) return;
+    static const float view_frame[12] = { 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 };   /* local = view space */
+    object_matrix(&mats[slot], view_frame, m, eye, 1.0f / POOL_UNIT);
+    rdpq_mode_push();
+    rdpq_mode_begin();
+    rdpq_mode_combiner(RDPQ_COMBINER_SHADE);
+    rdpq_mode_blender(RDPQ_BLENDER_MULTIPLY);
+    rdpq_mode_zbuf(!opt.no_zbuf, false);
+    rdpq_mode_zmode(ZMODE_STANDARD);
+    rdpq_mode_alphacompare(0);
+    rdpq_mode_end();
+    t3d_state_set_drawflags((opt.no_zbuf ? 0 : T3D_FLAG_DEPTH) | T3D_FLAG_SHADED);
+    t3d_matrix_push(&mats[slot]);
+    for (unsigned from = 0; from < n; from += LAMP_LOAD) {
+        const unsigned cars = n - from < LAMP_LOAD ? n - from : LAMP_LOAD;
+        t3d_vert_load(v + LAMP_CORNERS / 2 * from, 0, LAMP_CORNERS * cars);
+        for (unsigned l = 0; l < 2 * cars; ++l)
+            for (unsigned i = 0; i < 6; ++i) t3d_tri_draw(7 * l, 7 * l + 1 + i, 7 * l + 1 + (i + 1) % 6);
+        t3d_tri_sync();
+    }
+    t3d_matrix_pop(1);
     rdpq_mode_pop();
 }
 
@@ -2523,6 +2591,7 @@ void render_course(const char *scene, const char *sky_name) {
     solid_vertices = malloc_uncached_aligned(16, nsolid + 1);
     for (uint32_t i = 0; i < nbatch; ++i) {
         const batch_rec_t b = batch_at(i);
+        if (i % 64 == 0) render_idle();
         if (KIND_IS_SET(b.kind)) continue;
         const mat_rec_t m = mat_at(b.material);
         if (m.flags & MAT_TEXTURED) palette(&m, b.luma, static_palettes + place[i] * 16);
@@ -2535,6 +2604,7 @@ void render_course(const char *scene, const char *sky_name) {
      * relative to it, convert_cells.py). */
     for (uint32_t s2 = 0; s2 < nset; ++s2) {
         const uint8_t *p = set_table + 32 * s2;
+        if (s2 % 32 == 0) render_idle();
         for (unsigned i = 0; i < p[0]; ++i) {
             const mat_rec_t m = mat_at(be16(p + 4 + 4 * i));
             palette(&m, p[4 + 4 * i + 2], static_palettes + (set_place[s2] + i) * 16);
@@ -2615,7 +2685,7 @@ void render_begin(const render_frame_t *f) {
     else prefetch_plan(NULL, NULL);
     view_focus = f->fit == 0 ? f->focus : 0.0f;   /* the parts' test: the race's projection */
     view_centre = f->centre_y;
-    if (!opt.no_objects) prepare_objects(f->objects, f->object_count, m, eye, frame_count, f->lights, reflection);
+    if (!opt.no_objects) prepare_objects(f->objects, f->object_count, m, eye, frame_count, f->light ? f->light : RACE_LIGHT, f->lights, reflection);
     const uint64_t s0 = get_ticks(), prepared = s0 - p0 - counts.wait_ticks;
     /* The scenery to draw, read from the ROM and recorded where it is not in memory. */
     const uint32_t slot = frame_count % RING;
@@ -2755,6 +2825,7 @@ void render_begin(const render_frame_t *f) {
     if (objects) {
         submit_objects(frame_count, 0);
         counts.objects = f->object_count;
+        if (f->pool_count) submit_lamps(f, m, eye, frame_count % POOL_RING);
     }
     if (weather == RENDER_RAIN) t3d_fog_set_enabled(false);
     if (weather == RENDER_RAIN && opt.rain_fog == 1 && f->cells && f->fit == 0 && !opt.no_scenery) submit_fog(m, eye, frame_count);

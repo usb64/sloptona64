@@ -480,7 +480,7 @@ Order: measure, then z-fighting and memory (correctness), then speed.
 Each step: ares against the frozen start-line frame (test switch `freeze`) and the
 race test (its hash only flags a gameplay change; see §6), then the console report.
 
-## 6. Hand-off for a new session (updated 22 December 2026)
+## 6. Hand-off for a new session (updated 23 December 2026)
 
 ### Where things stand
 
@@ -493,7 +493,9 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
   see; all are rules here too: no benchmarks or timing comparisons in ares (CLAUDE.md); small changes are batched, the
   user told when to run a benchmark and test it all at once, no ROM sent for each; the near AI tier is deferred (below,
   "What to do next"); the 60 fps mode was removed on 22 December, its results and ideas kept (§0, rows 63 and 77).
-- **Latest work (newest first):** 23 December: the simulation and night (row 91). 22 December: the scenery's light by the side seen (row 89); night's echo and headlights
+- **Latest work (newest first):** 23 December: the user's list of ten (rows 92 to 101: Beginner's intro camera and trees,
+  engine volume, music through the load, the settings' four pieces, Superspeed's contacts, the car select's light, night
+  lamps, the tunnel's light, the player's shadow); the simulation and night (row 91). 22 December: the scenery's light by the side seen (row 89); night's echo and headlights
   off the critical path (row 88); rain's fog by the RDP itself (row 87); the resolution on every screen but the settings (row 86); the cars' palettes
   kept (row 85); Expert's birds, horses and statue, the spin's smoke, the glass of Beginner's stands (row 84); the music
   of the settings and the pause, the weather in the attract (row 83); the victory lap, Pounding Pavement by a C button
@@ -541,7 +543,7 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
 **The race runs at 29 to 30 fps on the console** (§0, 23 December: 34.0 ms). First the console's numbers for row 91
 (`race` against `exact AI`, `night` against `night dry`): what the simulation's tick (`t`) is now, and whether the echo is
 worth taking off the CPU. After that, pixels:
-- **Waiting for the console:** row 91's numbers; rows 80 to 84, 86 and 89 by eye.
+- **Waiting for the console:** row 91's numbers and the night lamps' (row 100, in `night`); rows 80 to 84, 86, 89 and 92 to 101 by eye.
 - **If the echo costs much:** the cave made at build time instead, a second quiet 8 kHz piece beside each race piece, mixed
   by the RSP (about 6 MB of ROM for the four in mono, 12 in stereo; the ROM is 52 of 64 MB).
 - **The resolution's Low** is the speed option now: if `low 256` is well under 33 ms, say so to the user; `mid 288` in its
@@ -559,8 +561,8 @@ worth taking off the CPU. After that, pixels:
 3. **Speed:** what the 16 to 18 December lists here proposed is built and measured (§0, §7). What is left is pixels, above.
    Known not to pay: grouping the scenery's textures across chunks (row 30), draw distance, a vblank lock, the sky
    (its "sky" time in the report is a wait: below), smaller scenery textures (row 47), fewer car texture loads (row 67).
-4. **Recorded, not scheduled** (the user: performance over fine effects): the Beginner intro's camera (row 22). (Done
-   since: the spin smoke, the stands' glass, Expert's birds, horses and statue: row 84.)
+4. **Recorded, not scheduled** (the user: performance over fine effects): nothing left. (Done
+   since: the Beginner intro's camera (row 92), the spin smoke, the stands' glass, Expert's birds, horses and statue: row 84.)
    **Done (the user, 20 December): the cones the player knocks over** (row 66). Was: **paused (the user, 17 December): cones the cars knock over.** Cosmetic only, no effect on the race. Plan: a
    standing cone stays part of the course's scenery; when a car touches one, hide it in the scenery and draw it as
    an object (a few per course at most) tumbling with simple gravity and a bounce until it settles. The cost is
@@ -797,6 +799,16 @@ Each finding goes in this table before any change.
 | 89 | Beginner's attract: the guard rail in front of the camera nearly white, the arcade's grey (what row 22 had left as "the road lighter") | A static face's light was that of the side most camera and car positions lie on. For a one-sided face those behind it voted too, though it cannot be seen from there: 542 faces of Beginner's, 5,157 of Expert's and 3,617 of Advanced's had the wrong side's light (by 8 levels or more). And the rail is flat and two-sided: two lights, one from the road, one from this shot | **Done** (`convert_cells.py`: `seen_side`, `BOTH_SIDES_NEAR`). One-sided faces take their one side; a two-sided face the attract passes close on its other side becomes two one-sided ones (481, 85 and 53 faces). Triangles: Beginner 11,026 to 10,926, the others within 0.3%. Against the arcade's frames at four ticks: closer or the same |
 | 90 | Superspeed (the user, 22 December: "Add a new option to the settings menu - "Superspeed" with an off setting (default) a x1 and a x2 setting", X1 doubling every car's "max speed and acceleration", X2 twice that, "make crashes wilder and funnier to watch") | Running the simulation 2 or 4 times a tick would cost 8 ms a time. The physics keeps the arcade's speeds instead (grip, gears, engine sound, the opponents' decisions), and each tick moves and turns the cars 2 or 4 times as far (`nm_race_pace`, patch 0011) | **Done** (`race_set_superspeed`, settings row, EEPROM bits 5-6, `superspeed=N`). The player's way is taken in 2 or 4 stretches, each with the ground, walls, road and checkpoints, so it passes through none; that is the only added work. The pit stop and the rolling start keep the arcade's pace, the speed then built up over a second. In Chaos (23 December, the user: X1 and X2 to "substantially decrease the likelihood of flipping of just the player's car", Chaos "the current functionality of x2") the player's impacts count at the real speed, so more hits flip the car; at X1 and X2 they count at the arcade's pace (simulated, 36 races each: 105 flips to 13 at X1, 199 to 38 at X2); a flip is 2.5 (X1) or 4 (X2) times as high and turns 2 or 3 times as often, the opponents' with the attract's longer tumble; the crash camera follows the player's car up. Such times take no place in the records. The attract, the watched run and the benchmark stay at the arcade's pace. Off: the race test's hash and a frozen frame unchanged. A host simulation (90 races of random driving at 2, 3 and 4 times on the three courses, up to 12,000 ticks) never stopped; the opponents' laps are 2 and about 4 times as fast. Cost on the console: to be seen |
 | 91 | The simulation 10.38 ms a tick and night 45.2 ms a frame (§0, 23 December; the user: "Switch distant opponents back to the simpler AI and work on the rest of the slowdown") | Every car on the arcade's full AI since 22 December. And a tick went over all 40 cars about seven times after moving them (order, neighbours, passing, collision window): 28 KiB through an 8 KiB data cache each time | **Built; the console to measure.** (a) The far tier is the default again (`coast=0`: the full AI; the recorded race of watch mode keeps it, its inputs were made with it). (b) `patches/upstream/0012-field-passes.patch`: one pass over the field, writing only what changed, then the 14 cars of the collision window alone; the drawn cells as bits in the cars' detail step; the coasting cars stepped together after the full steps, so the two do not push each other's code out of the instruction cache. Results unchanged (race-test hash; a host replay to its end). A host model of the VR4300's caches (cachegrind, x86 code: a guide only) puts the simulation's step about a third under the last build's, the tier most of it, (b) an eighth. (c) Night: a face's colour from a table instead of three multiplies (`tint`). The echo is not touched: its loops are tight already; `night dry` measures it. (d) The benchmark: `sim` without the ticks' sound (now in `s`), `w` without the ticks and the echo made in the waits, `t` (sim ms a tick) on every line |
+| 92 | Beginner's intro camera not the arcade's (the user, 23 December, with a video) | The port had a circling camera of its own there; the arcade's keys for it name cars 3, 7, 4 and 2 as what the camera moves about, and in the arcade's picture it moves about the player's | **Done**: the arcade's keys, all about the player's car (`start_track_on_player`); the made-up camera (`intro_orbit`, the test option `orbit`) deleted. Nine moments compared with the video: the same picture |
+| 93 | Attract: some of Beginner's trees with 2 sides in place of 4 (the user) | The scenery converter (row 89's split) dropped the back one of two faces lying back to back: 462 of Beginner's | **Done** (`merge_faces`: the way a one-sided face looks is part of what makes it a double). Beginner 10,926 to 11,242 triangles |
+| 94 | The intro's shadow, crash parts and special cars drawn with other meshes | Its model numbers above 173 are places in upstream's list, not in this port's catalogue | **Done** (`intro_entries`: looked up by ROM address) |
+| 95 | Settings row ENGINE VOL: NORMAL, LOW, OFF (the user, 23 December) | | **Done** (`sound_engine_volume`, `engine_vol=N`; EEPROM byte `ENGINE_AT`). OFF saves the mixing of up to 8 sounds |
+| 96 | The transmission screen's music to play on while the course loads (the user) | The output ran dry: nothing refilled it during the load | **Done** (`render_idle` in every long piece of the load, patch 0013 for the collision data). Longest wait between refills 75 ms of the 160 the buffers hold (Advanced and Expert); on the console, the reads may differ |
+| 97 | The settings screen's music once, another of the four each time (the user) | | **Done** (docs/audio.md) |
+| 98 | Superspeed: any touch of an opponent flips and crashes it (the user) | | **Done** (`nm_race_pace.knocks`, patch 0013), at X1, X2 and CHAOS. Off: nothing changes (race-test hash) |
+| 99 | Car select: the car under the cursor lit, the stray "CAR" by the manual sign gone (the user) | The highlight's ring was cut from a capture with that text over it | **Done** (`cars_objects`: the select screen's bright and dim lights; `convert_select.py`: the ring's clean half mirrored) |
+| 100 | Night: the cars' own headlights bright (the user: "whatever method is least costly") | | **Built; the console to measure.** Two glowing hexagons on each of the nearest 10 cars that face the camera (`submit_lamps`): one matrix, one mode, no texture for all of them |
+| 101 | Lighting closer to the arcade's at no cost; a shadow under the player's car only (the user) | In the open the port was already within a few percent. Missing: Advanced's tunnel, where the arcade turns its light as the car passes each lamp | **Done**. The scenery's part is worked out by the converter (`tunnel_light`, 473 faces, 10 lamps): free at run time; the cars take the race's own light direction (`render_frame_t.light`), also free. Compared with the arcade's attract, light and dark places the same. The player's shadow half see-through, the others' not drawn |
 
 ### Execution order
 

@@ -352,7 +352,8 @@ $(COURSES:%=$(EXPORT)/race%.trace): $(EXPORT)/race%.trace:
 $(COURSES:%=$(GAME_FS)/course%.scn): $(GAME_FS)/course%.scn: tools/scene/convert_cells.py \
     $(EXPORT)/$$(CELLS_$$*)/manifest.json $(EXPORT)/$$(VIDEO_$$*)/palram.bin $(ATTRACT)/intro%.cam $(EXPORT)/world%/sources/objects.txt $(EXPORT)/race%.trace
 	python3 -I tools/scene/convert_cells.py $(EXPORT)/$(CELLS_$*) $(EXPORT)/$(VIDEO_$*) $(ATTRACT)/intro$*.cam $@ \
-	    --world $(EXPORT)/world$*/sources $(EXPORT)/world$*/objects --race $(EXPORT)/race$*.trace
+	    --world $(EXPORT)/world$*/sources $(EXPORT)/world$*/objects --race $(EXPORT)/race$*.trace \
+	    $(if $(filter 2,$*),--tunnel $(M2IMAGES)/program.bin 2)
 $(COURSES:%=$(GAME_FS)/sky%.sky): $(GAME_FS)/sky%.sky: tools/scene/convert_sky.py $(EXPORT)/sky%/panorama.tga
 	@mkdir -p $(GAME_FS)
 	python3 -I tools/scene/convert_sky.py $(EXPORT)/sky$* $@

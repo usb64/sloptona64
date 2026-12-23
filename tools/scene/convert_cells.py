@@ -76,6 +76,7 @@ MAX_BATCH_VERTICES = 64
 FAR_DISTANCE = 200.0
 MAX_SCALE = 2   # the vertices' units at most: half an arcade unit (see unit_origin in main)
 NEAR_GAP = 0.6   # scenery_decals: units between a face and the parallel one it lies on, at most
+TUNNEL_HALF, TUNNEL_REACH, TUNNEL_LIT = 14.0, 34.0, 13.0   # tunnel_light: its half width, a lamp's stretch, how far it lights
 BOTH_SIDES_NEAR = 60.0   # a camera this near a two-sided face on its other side: a light for each side
 FAR_SIZE = FAR_DISTANCE * 2.0 / (280.0 * 320.0 / 496.0)
 CHUNKS = 1   # chunks per cell along x and z (1: per-batch RDP cost outweighs finer culling)
@@ -404,6 +405,32 @@ def seen_side(fc, eyes):
     return 1 if votes > 0 else -1
 
 
+def tunnel_light(faces, program, course):
+    """The light inside the course's tunnel. The arcade lights the whole picture by where the player's car is: from the
+    lamp of its stretch, or not at all between lamps (upstream include/tunnel_light.h; tables 232352, 232356, 23235a).
+    Baked here: each face as the arcade shows it when the car is beside it."""
+    data = open(program, "rb").read()
+    u32 = lambda at: struct.unpack_from("<I", data, at - 0x200000)[0]
+    count = data[0x232352 - 0x200000 + course]
+    mask_at, lights_at = (u32(0x23235a + course * u32(0x232356) + 4 * i) for i in (3, 4))
+    lamps = [np.array(struct.unpack_from("<3f", data, lights_at - 0x200000 + 12 * i)) for i in range(count) if u32(mask_at) >> i & 1]
+    centres = np.array([np.mean([v[:3] for v in fc["v"]], axis=0) for fc in faces])
+    best = np.full(len(faces), np.inf)
+    for k, lamp in enumerate(lamps):
+        a, b = lamps[max(k - 1, 0)], lamps[min(k + 1, len(lamps) - 1)]
+        way = (b - a) * (1, 0, 1); way /= np.linalg.norm(way)
+        off = centres - lamp
+        along = off @ way
+        across = np.abs(off[:, 0] * way[2] - off[:, 2] * way[0])
+        inside = (across < TUNNEL_HALF) & (off[:, 1] < 2.0) & (off[:, 1] > -20.0) & (np.abs(along) < TUNNEL_REACH)
+        height = -off[inside & (np.abs(along) < 8.0), 1].min()
+        for i in np.nonzero(inside & (np.abs(along) < best))[0]:
+            best[i] = abs(along[i])
+            on = min(1.0, max(0.0, 0.5 + (TUNNEL_LIT - best[i]) / 10.0))   # on or off within about 10 units: its glide
+            faces[i]["light"] = (way * along[i] - np.array([0, height, 0])) / np.hypot(along[i], height) * on
+    print("tunnel: %d lamps, %d faces" % (len(lamps), np.isfinite(best).sum()))
+
+
 def _key(v):
     return (round(v[0], 3), round(v[1], 3), round(v[2], 3))
 
@@ -470,7 +497,9 @@ def merge_faces(flist, textured, limit=512 * 8):
     for fc in flist:
         if _area2(fc["v"]) < 1e-6:
             continue
-        sig = (frozenset(_key(v) for v in fc["v"]), fc["luma"])
+        # One-sided: back to back they are two faces, each culled from behind (the roadside trees' planes).
+        facing = () if fc["attr"] & 0x20000 else tuple(np.round(fc["n"], 3) + 0.0)
+        sig = (frozenset(_key(v) for v in fc["v"]), fc["luma"], facing)
         if sig in seen:
             continue
         seen.add(sig)
@@ -524,6 +553,8 @@ def main():
     ap.add_argument("--max-texels", type=int, default=4096)
     ap.add_argument("--race", help="m2segment --trace-race of a race on this course: its cars' positions as more "
                                     "views for the side a face is seen from (race_eyes)")
+    ap.add_argument("--tunnel", nargs=2, metavar=("PROGRAM", "COURSE"), help="the program ROM and the course slot whose "
+                    "tunnel lamps it holds (tunnel_light)")
     ap.add_argument("--world", nargs=2, metavar=("SOURCES", "OBJECTS"),
                     help="prepare_world_objects.py sources and m2segment --export-native-objects: add the world "
                          "objects outside the scenery table (world_objects)")
@@ -544,6 +575,8 @@ def main():
     if args.world:
         faces += world_objects(args.world[0], faces)
     faces = [piece for fc in faces for piece in split_long(fc)]
+    if args.tunnel:
+        tunnel_light(faces, args.tunnel[0], int(args.tunnel[1]))
     eyes, axes = camera_eyes(args.camera_path)
     side_eyes = np.vstack([eyes, race_eyes(args.race)]) if args.race else eyes   # for seen_side
 
@@ -584,7 +617,7 @@ def main():
     # the other (Beginner's rail, from behind it) and the light there is another, two one-sided faces take its place.
     both = 0
     for fc in list(faces):
-        lit = abs(float(fc["n"] @ RACE_LIGHT)) * fc["diffuse"]
+        lit = min(abs(float(fc["n"] @ RACE_LIGHT)) * fc["diffuse"], 255 - fc["ambient"])   # full bright: both sides alike
         if not fc["attr"] & 0x20000 or fc["h"][0] & 0x8000 or lit < 8:
             continue
         d = np.mean([p[:3] for p in fc["v"]], axis=0) - eyes
@@ -603,7 +636,7 @@ def main():
             continue
         glass = bool(h[0] & 0x8000)   # the arcade's screen-door half coverage: the stands' windows
         mi = material(h, fc.get("glaze", False))
-        dotl = float(fc["n"] @ RACE_LIGHT)
+        dotl = float(fc["n"] @ fc.get("light", RACE_LIGHT))
         side = seen_side(fc, side_eyes)
         base = (abs(dotl) if dotl * side >= 0 else 0.0) * fc["diffuse"] + fc["ambient"]
         if (fc["mode"] & 1) and fc["spec_control"] and fc["spec_scale"]:

@@ -56,6 +56,7 @@ typedef struct {
     uint16_t sky_scroll;        /* the sky's vertical scroll (0..1023) */
     const render_object_t *objects;
     unsigned object_count;
+    const float *light;         /* the race's light, a world direction (the arcade's in a tunnel); NULL: by day, outside */
     float lights[2][3];         /* view-space lights for objects that name one (the transmission screen's cars) */
     /* 2D drawn in place of the sky, under the 3D (the transmission screen's art), or NULL. */
     void (*background)(void *arg);
@@ -85,6 +86,8 @@ void render_room(unsigned width, unsigned height);
 /* Called between the long pieces of a frame's work (an object's instance made, a scenery cell read), outside any
  * block being recorded (NULL: nothing): the sound's top-up. */
 void render_set_idle(void (*fn)(void));
+/* The function above called, where a load outside the renderer has pieces of its own. */
+void render_idle(void);
 /* Called again and again while render_begin waits for the RDP to finish an older frame or for a free framebuffer
  * (NULL: it just waits), outside any recorded block: the game's ticks, so the CPU works while the RDP draws. Its
  * time counts in render_counts' wait_ticks: the caller takes it out. */

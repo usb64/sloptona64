@@ -46,11 +46,17 @@ Dreamcast port takes its music from vgmrips' logs, about 8 cents flat).
   race's start makes it Pounding Pavement** on any course
   (the user, 22 December; the arcade picks among its four by the view buttons held at 30c0, upstream's
   `include/audio/music_select.h`). The finish's and the podium's pieces follow the choice.
-- **The settings screen plays one of three "hidden" short versions, at random each time** (the user, 23 December): Pounding Pavement (`ae102d`, t42), Let's Go Away (`ae102e`, t41), Sky High (`ae102f`, t43),
-  which the arcade's program holds but never plays. Rendered from the ROM set like all the music, in the race pieces'
-  format (VADPCM, 32 kHz mono; 0.48 MB for the three). Each is cut or padded to the end of a bar (10.27, 8.91 and 10.31 s
-  for t41 to t43: `SETTINGS_SECONDS`) and loops whole. Matched by spectrum against the soundtrack's recordings. The row MENU MUSIC
-  turns it off. The fourth, The King of Speed (`ae102c`, t44), played here on 22 December and is unused again.
+- **The settings screen plays one of four "hidden" short versions, once, another one each time** (the user, 23 December):
+  The King of Speed (`ae102c`, t44), Pounding Pavement (`ae102d`, t42), Let's Go Away (`ae102e`, t41) and Sky High
+  (`ae102f`, t43), which the arcade's program holds but never plays. Chosen at random, never the one of the time before
+  (the soft reset, Z+START, remembers it; a power cycle does not). Rendered from the ROM set like all the music, in the
+  race pieces' format (VADPCM, 32 kHz mono), with a one-second fade at the end (`SETTINGS_TRACKS`); then silence. The
+  row MENU MUSIC turns it off.
+- **The transmission screen's music plays on while the course loads** (the user, 23 December): nothing stopped it, the
+  output ran dry. The loads now refill the sound's buffers every few pieces (`render_idle`; the longest wait seen is
+  75 ms, the buffers hold 160), until the race's own music starts.
+- **Engine volume** (the row ENGINE VOL, `sound_engine_volume`): NORMAL, LOW (0.4 of it) and OFF, for every engine sound,
+  yours and the other cars'; the tyres keep theirs. OFF does not mix them at all.
 - **The pause plays a drum loop** (`sound_pause`): the mixer stands still with the race's sound in it, and the output's
   buffers are filled from `pause.raw` (112 KB, one bar) instead; the race's sound goes on from the same sample. The loop
   is one of the MultiPCM's own samples (`pcm1.bin`, bank 2, sample 103: 8-bit, 24,750 Hz), resampled as a loop by

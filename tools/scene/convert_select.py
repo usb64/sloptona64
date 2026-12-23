@@ -118,7 +118,10 @@ def main():
     anchors = []
     for screen, role in (('course', 8), ('transmission', 9)):
         x, y, w, h, cx, cy, name = table(os.path.join(rte, screen, 'frame.txt'))[0]
-        out.place(role, int(x), int(y), rgba(os.path.join(rte, screen, name)))
+        ring = rgba(os.path.join(rte, screen, name)).copy()
+        half = ring.shape[1] // 2   # its right half from its left: the CAR SELECT in front of it cut its letters out there
+        ring[:, -half:] = ring[:, half - 1::-1]
+        out.place(role, int(x), int(y), ring)
         anchors += [int(cx), int(cy)]
     # The maps: lit from the run whose cursor was on the slot, dim from another run.
     lit = {0: os.path.join(rte, 'course'), 1: os.path.join(advanced, 'course_cursor1'),

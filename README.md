@@ -37,8 +37,9 @@ them on your machine. Built ROMs hold converted game data: never share them.
   resolution of every other screen: Low (256x192, faster), Normal (320x240),
   High (384x240) and Arcade (the arcade's 496x384, interlaced; an experiment,
   slow); and Superspeed: every car at twice (X1) or four times (X2) the speed
-  and acceleration, with crashes that throw the cars over the grandstands, or Chaos: X2 with
-  your car flipping far more easily; and the music of the screen itself.
+  and acceleration, where any car you touch flies, or Chaos: X2 with
+  your car flipping far more easily; the music of the screen itself; and the
+  engines' volume (normal, low, off).
 - **Music**: press or hold any C button between the transmission screen and
   the start of the race to hear Pounding Pavement, on any course.
 - **Extras**: Z+START restarts at the options screen from anywhere; Rumble Pak;

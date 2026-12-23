@@ -61,5 +61,6 @@ same (same lines and speeds, lap times within a small margin). The renderer, sou
   coordinates: every screen but the settings runs at the chosen resolution, which nothing else may switch.
 - Settings players see are rows of the boot settings screen
   (`game/game_settings.c`, saved in the EEPROM's last byte: weather bits 0-1,
-  time trial bit 2, resolution bits 3-4, superspeed bits 5-6, menu music off bit 7: the byte is full). Modes such as the time trial change
+  time trial bit 2, resolution bits 3-4, superspeed bits 5-6, menu music off bit 7: the byte is full;
+  engine volume in the byte before the block, `ENGINE_AT`). Modes such as the time trial change
   nothing in the normal game: their cuts apply in their race only.

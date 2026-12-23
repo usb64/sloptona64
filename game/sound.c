@@ -127,6 +127,8 @@ static void engine_load(void) {
 }
 
 static unsigned muted;   /* sound_mute */
+static float engine_volume = 1.0f;
+void sound_engine_volume(unsigned level) { engine_volume = level == 0 ? 1.0f : level == 1 ? 0.4f : 0.0f; }   /* low: 8 dB down */
 void sound_mute(unsigned parts) {
     muted = parts;
     if (parts & SOUND_MUTE_ENGINE) sound_engine_off();
@@ -149,17 +151,18 @@ static void engine_update(void) {
         else if (l == 8) row = level_row = slip;
         else if (l == 9) row = level_row = skid;
         const int ch = ENGINE_CH + (int)l;
+        const float volume = (l < 8 ? engine_volume : 1.0f) * (0.501f / 255.0f);   /* 8 and 9: the tyres */
         const engine_row_t *level = &engine.row[l][level_row < engine.rows[l] ? level_row : 0];
         /* Off, or at most 1/255 on both sides (most rpm layers outside their band, the opponents' with none near):
          * not mixed at all, as mixing a channel costs the same at any volume. */
-        if (!row || row >= engine.rows[l] || (level->left <= 1 && level->right <= 1)) {
+        if (!row || volume == 0.0f || row >= engine.rows[l] || (level->left <= 1 && level->right <= 1)) {
             if (engine.playing[l]) { mixer_ch_stop(ch); engine.playing[l] = 0; }
             continue;
         }
         if (!engine.playing[l] || !mixer_ch_playing(ch)) { mixer_ch_play(ch, &engine.wave[l]); engine.playing[l] = 1; }
         mixer_ch_set_freq(ch, engine.row[l][row].hz);
         /* 6 dB down: 3 for the recordings' 3 dB (tools/soundtest_assets.py, GAIN_DB), 3 more (the user, 18 December). */
-        mixer_ch_set_vol(ch, level->left * (0.501f / 255.0f), level->right * (0.501f / 255.0f));
+        mixer_ch_set_vol(ch, level->left * volume, level->right * volume);
     }
 }
 
@@ -324,7 +327,7 @@ void sound_command(uint32_t command) {
     for (unsigned i = 0; i < sizeof nm_music_map / sizeof nm_music_map[0]; ++i)
         if (nm_music_map[i].command == command) {
             debugf("SOUND %06lx: music t%02u\n", (unsigned long)command, nm_music_map[i].track);
-            play_music(nm_music_map[i].track, nm_music_map[i].loops || command - SOUND_MUSIC_SETTINGS < 3u);
+            play_music(nm_music_map[i].track, nm_music_map[i].loops);
             return;
         }
     /* Kit notes come as 9exx (velocity 127) or 9exxvv: the index's 9exx7f at vv/127 (the tyre skid's 9e135f). */

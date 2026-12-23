@@ -20,6 +20,8 @@ void sound_idle(void);
 extern unsigned sound_underruns, sound_gap_ms;
 /* The engine's layers silent until the next race sends its controllers (a race's end). */
 void sound_engine_off(void);
+/* The engines' volume, the player's and the opponents' (the settings' row): 0 normal, 1 low, 2 off (not mixed). */
+void sound_engine_volume(unsigned level);
 /* The benchmark's sound split: SOUND_MUTE_EFFECTS, SOUND_MUTE_ENGINE left silent (not mixed) until set to 0. */
 enum { SOUND_MUTE_EFFECTS = 1, SOUND_MUTE_ENGINE = 2 };
 void sound_mute(unsigned parts);
@@ -29,9 +31,10 @@ void sound_music_ulc(int on);
 void sound_music_echo(int on);
 /* The pause: every sound held where it is, a drum loop in their place (from sound_top_up), until sound_pause(0). */
 void sound_pause(int on);
-/* The settings screen's music: three "hidden" short versions the arcade's program holds but never plays: this command
- * Pounding Pavement (t42), then Let's Go Away (t41) and Sky High (t43). */
-#define SOUND_MUSIC_SETTINGS UINT32_C(0xae102d)
+/* The settings screen's music: four "hidden" short versions the arcade's program holds but never plays: this command The
+ * King of Speed (t44), then Pounding Pavement (t42), Let's Go Away (t41) and Sky High (t43). */
+#define SOUND_MUSIC_SETTINGS UINT32_C(0xae102c)
+enum { SETTINGS_PIECES = 4 };
 /* Rain: its loop on a channel of its own, under the music, until sound_rain(0). */
 void sound_rain(int on);
 #endif

@@ -7,7 +7,7 @@ They replace the ones before; what was not answered about those is still below.
 | ROM | Built at | What |
 |---|---|---|
 | `sloptona64-bench-usa.z64` | `e858670` | The benchmark: boots straight into it, about eight minutes, ends on one table (22 lines) |
-| `sloptona64-usa.z64` | `e858670` | The game: a settings screen at power-on (WEATHER, TIME TRIAL, RESOLUTION, SUPERSPEED, MENU MUSIC) |
+| `sloptona64-usa.z64` | `e858670` | The game: a settings screen at power-on (WEATHER, TIME TRIAL, RESOLUTION, SUPERSPEED, MENU MUSIC, ENGINE VOL) |
 
 ## 1. Benchmark: one photo
 - [ ] **One photo of the final table.** The race lines read `fr` (frame ms), `r` (the RDP busy, ms a frame), `w` (the CPU
@@ -16,6 +16,19 @@ They replace the ones before; what was not answered about those is still below.
       echo. `w`, `t` and `s` are counted anew (docs/hardware.md §4): only `fr` and `r` compare with the last photo.
 
 ## 2. In the game (`sloptona64-usa.z64`)
+New on 23 December (plan rows 92 to 101):
+- [ ] **Beginner's intro camera.** The rolling start as in your video of the arcade?
+- [ ] **Attract trees.** Beginner's trees full from every side?
+- [ ] **`ENGINE VOL`** in SETTINGS: is LOW the right loudness? Does OFF silence every engine, and is it kept over a power cycle?
+- [ ] **Music while loading.** The transmission screen's music should play without a break until the race starts, on all
+      three courses. Any stutter?
+- [ ] **Superspeed contact.** At X1, X2 and CHAOS any car you touch should fly and crash. Fun, or too much?
+- [ ] **Car select.** The car under the cursor bright, the other dim; no "CAR" text by the manual sign.
+- [ ] **Night headlights on the cars.** Bright lamps on cars that face you (the free camera, the attract). Too big, too bright? `night` in the benchmark table says what they cost.
+- [ ] **Tunnel on Advanced.** Walls, road and cars go bright and dark as you pass the lamps, as on the arcade?
+- [ ] **Shadow.** One under your own car, none under the others.
+
+Before:
 - [ ] **Superspeed (new, 22 December).** SETTINGS, `SUPERSPEED X1` and `X2`: can the car still be steered at each? Are the
       crashes (hit a wall hard, or another car) wild enough, or too much? Is the race as smooth as with it off?
       Since 23 December your car flips far less at X1 and X2 (the others as before); `CHAOS` is X2 as it was. Still too often?
@@ -39,9 +52,9 @@ They replace the ones before; what was not answered about those is still below.
       seconds, then the photo. START skips it.
 - [ ] **Pounding Pavement (new, 22 December).** Press or hold any C button between the transmission screen and the race's
       start (the loading included): the race plays Pounding Pavement on any course, and its own finish music.
-- [ ] **Settings music (new, 23 December), pause music (22 December).** The settings screen plays one of three hidden
-      short versions, at random at each start and each Z+START. Does each start again in time, without a click?
-      `MENU MUSIC OFF` silences it at once and stays off over a power cycle.
+- [ ] **Settings music (23 December), pause music (22 December).** The settings screen plays one of four hidden short
+      versions once, then silence; after Z+START it is always another. `MENU MUSIC OFF` silences it at once and stays off
+      over a power cycle.
       Pause a race: the drum loop, then the race's music goes on where it was. Any click or gap, in Arcade resolution too?
 - [ ] **Weather in the attract (new, 22 December).** Choose night, snow or rain: the attract's drive-bys and demo races show it
       (rain with its sound).
@@ -96,8 +109,6 @@ They replace the ones before; what was not answered about those is still below.
 - [ ] **Music in busy stretches (new, 18 December).** Where it used to break up (many cars, complex scenery), does it
       still? With the L report open, the sound line's `gap` is the longest wait between refills: under about 160 ms the
       music cannot run dry. A photo of the report at the worst spot says where it stands.
-- [ ] **Beginner's start (new).** During the rolling start the camera circles your car once, rising and drawing
-      back mid-turn, then settles behind it as the race starts. Does the car stay in view, and is the handover smooth?
 - [ ] **Native maths (new, plan row 53).** Race a lap or two: the cars should drive, crash and spin as before (the
   maths is now the console's own, not the arcade's tables). Say if anything handles differently.
 - [ ] **Moving scenery only near (new, plan row 51).** Advanced: the flags, banners and boards far down the track
@@ -110,7 +121,7 @@ They replace the ones before; what was not answered about those is still below.
       before. Say if any face is missing, a hole shows, or a part flickers.
 - [ ] **Two crashes fixed.** A sound effect could stop the game early in a race ("cannot play stereo waveform"), and a
       long race could run out of memory ("Out of memory" in rdpq). If you saw either, it should be gone.
-- [ ] **Settings screen.** At power-on: SETTINGS, the rows WEATHER, TIME TRIAL, RESOLUTION, SUPERSPEED and MENU MUSIC (the chosen one blinks), PUSH
+- [ ] **Settings screen.** At power-on: SETTINGS, the rows WEATHER, TIME TRIAL, RESOLUTION, SUPERSPEED, MENU MUSIC and ENGINE VOL (the chosen one blinks), PUSH
       START. Up and down pick a row, left and right (or A) change it; START goes on to the attract. The choices are
       saved over a power cycle.
 - [ ] **Snow.** The grass, trees and ground white, the road and walls frosted, a grey sky the windows reflect, flakes

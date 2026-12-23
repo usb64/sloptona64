@@ -90,6 +90,9 @@ TUNNEL = (0x47c9, 0, 0x0c0c, 0x4680)
 # a copy without the bars (the user, 21 December), told apart by a bit the arcade's header does not use here.
 BARS = (0x6411, 0, 0x1810, 0xb00)
 NO_BARS = (0x6411, 0x10000, 0x1810, 0xb00)
+# The opponents' shadow, solid black on the arcade; here under the player's car, whose own (a screen checker) the export
+# has not: drawn as a checker's half coverage.
+SHADOW = 0x8d9e42
 
 
 def tunnel_indices(video, h):
@@ -268,10 +271,12 @@ def main():
         texture_files.setdefault(tuple(map(int, p[4:8])), (p[0], int(p[2]), int(p[3])))
     if BARS in texture_files:
         texture_files[NO_BARS] = texture_files[BARS]
+    shadow = None
     if args.trace:
         per_frame, used, duplicates, count, first = traced_objects(args)
     else:
         catalog = [int(p[0]) for p in cc.rows(os.path.join(args.objects, "instances.txt"))]
+        shadow = next((int(p[0]) for p in cc.rows(os.path.join(args.objects, "instances.txt")) if int(p[1]) == SHADOW), None)
         used = {}
         for mesh in catalog:
             used.setdefault(mesh, len(used))
@@ -380,6 +385,8 @@ def main():
         anim_path = os.path.join(args.objects, "mesh_%d.anim" % source_mesh)
         anim = json.load(open(anim_path)) if not args.trace and os.path.exists(anim_path) else None
         for fi, fc in enumerate(load_mesh(os.path.join(args.objects, "mesh_%d.txt" % source_mesh))):
+            if source_mesh == shadow:
+                fc["h"] = (fc["h"][0] | 0x8000,) + fc["h"][1:]
             h = fc["h"]
             if h[0] & 0x4000 and h not in texture_files:
                 skipped += 1
