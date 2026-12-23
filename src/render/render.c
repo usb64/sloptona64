@@ -1201,8 +1201,12 @@ static void load_actors(const char *mesh_name) {
     act.file = memalign(16, tables);
     fseek(act.vertex_file, 0, SEEK_SET);
     read_fed(act.file, tables, act.vertex_file);
-    uint8_t *faces = malloc(act.nface * 16);
-    read_fed(faces, act.nface * 16, act.vertex_file);
+    /* The faces, the largest block (537 KB), where they stay, converted below: read apart, the two together found no
+     * room after an Expert race in spectator mode (ares, 23 December). */
+    _Static_assert(sizeof *act.faces == 16, "a face converts in place");
+    act.faces = malloc(act.nface * 16);
+    assertf(act.faces, "no memory for the cars' faces");
+    read_fed(act.faces, act.nface * 16, act.vertex_file);
     uint8_t *blob_data = memalign(16, act.vertex_base - blob_at);
     fseek(act.vertex_file, blob_at, SEEK_SET);
     read_fed(blob_data, act.vertex_base - blob_at, act.vertex_file);
@@ -1212,9 +1216,8 @@ static void load_actors(const char *mesh_name) {
     act.data = blob_data;
     data_cache_hit_writeback(blob_data, act.vertex_base - blob_at);
 
-    /* Faces with n . centre; their bytes as floats by table (face_luma). */
+    /* Faces with n . centre, each in place (a mesh's faces are its own); their bytes as floats by table (face_luma). */
     for (int i = 0; i < 256; ++i) { s8f[i] = (float)(int8_t)i; u8f[i] = (float)i; }
-    act.faces = malloc(act.nface * sizeof *act.faces);
     uint32_t most_faces = 0;
     for (uint32_t m = 0; m < act.nmesh; ++m) {
         const amesh_t mesh = amesh_at(m);
@@ -1222,8 +1225,9 @@ static void load_actors(const char *mesh_name) {
         if (m % 64 == 0) render_idle();
         const float inv = 1.0f / (float)(1 << mesh.shift);
         for (uint32_t i = mesh.first_face; i < mesh.first_face + mesh.nface; ++i) {
-            const uint8_t *f = faces + i * 16;
             aface_t *a = &act.faces[i];
+            uint8_t f[16];
+            memcpy(f, a, 16);
             for (int k = 0; k < 3; ++k) a->n[k] = (int8_t)f[k];
             a->nc = 0;
             for (int k = 0; k < 3; ++k) a->nc += (int8_t)f[k] / 127.0f * (int16_t)be16(f + 3 + 2 * k) * inv;
@@ -1231,7 +1235,6 @@ static void load_actors(const char *mesh_name) {
             a->first_vert = be16(f + 13); a->nverts = f[15];
         }
     }
-    free(faces);
     act.buffers = calloc(act.nmesh, sizeof *act.buffers);
     act.instances = calloc(act.nmesh, 2);
     act.drawn = calloc(act.nmesh, 2);
