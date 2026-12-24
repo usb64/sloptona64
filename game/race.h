@@ -126,6 +126,8 @@ void race_set_multiplayer(int on, unsigned gearbox);
 void race_seat(unsigned seat);
 /* A driver's own effects (the Rumble Pak's) of the ticks since the last call. */
 unsigned race_rumble_commands(unsigned seat, uint32_t out[8]);
+/* The revs of a driver's engine a minute, 0 while the car is thrown about by a crash; its gear. */
+int race_engine(unsigned seat, unsigned *gear);
 /* Superspeed, set before race_start (the attract and the victory lap turn it off): 0 off, 1 every car at twice the
  * arcade's top speed and acceleration, 2 at four times; crashes higher and wilder in both. The player's car flips on what
  * would flip it at the arcade's pace; 3 (Chaos): 2, but flipping as easily as that speed makes it. */

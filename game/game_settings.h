@@ -23,6 +23,8 @@ typedef struct {
     uint8_t effects_off; /* 1: only the music is heard (sound_effects_enable) */
     uint8_t japanese;   /* 1: the Japanese board's text, HUD, km/h and voices (game_country) */
     uint8_t saturn;     /* 1: the Saturn version's music, in the ROM that has it (sound_saturn) */
+    uint8_t rumble;     /* the Rumble Paks: 0 normal, 1 high, 2 off, 3 low (game/rumble.c) */
+    uint8_t mirror;     /* 1: the courses left and right changed over (render_set_mirror) */
     uint8_t stock;      /* 1: DISABLE CUSTOM CONTENT: what the arcade does not have, off and out of the menus */
 } game_settings_t;
 /* What the game goes by: those chosen in the options menu, with custom content disabled the hidden ones at their defaults. */

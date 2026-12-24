@@ -347,7 +347,7 @@ The transmission screen's two turning cars are the arcade's own: every object
 it draws there is traced (`m2segment --trace-objects`, frames 1700..1730 of
 `race_to_end.txt`), with the video tables of that moment for their colours, and
 `tools/scene/convert_select_cars.py` keeps each part's pose in its car's frame;
-the game turns the cars with the select's spin. `DEMOFLAGS="-DGAME_SELECT_ONLY -DGAME_FLOW_TEST -DGAME_RESULTS_TEST=1"`
+the game turns the cars with the select's spin. `DEMOFLAGS="-DGAME_FLOW_TEST -DGAME_RESULTS_TEST=1"`
 fakes a finish (rank from 0: 1 is 2nd, the podium; 39 is 40th) at tick 300,
 with a record (the name entry follows); `-DGAME_RESULTS_HOLD` stops the
 results with GAME OVER at rest.

@@ -7,7 +7,9 @@
 #include "attract_layer.h"
 #include "controls.h"
 #include "race.h"
+#include "rumble.h"
 #include "render.h"
+#include "resize.h"
 #include "save.h"
 #include "sound.h"
 #include "sound_test.h"
@@ -21,13 +23,14 @@ game_settings_t settings = { .resolution = 1 };        /* what the game goes by 
  * switch (game/testopt.h). A new setting is a row here, with the next free place, and its effect where the race is set
  * up (main.c run_race). All settings lines are of one length: the labels and the values line up. stock: there with custom
  * content disabled too. `run`: no setting, a row that does something of its own. */
-enum { RUN_SETTING, RUN_CONTROLS, RUN_SOUND_TEST, RUN_CUSTOM, RUN_CLEAR };
+enum { RUN_SETTING, RUN_CONTROLS, RUN_SOUND_TEST, RUN_RESIZE, RUN_CUSTOM, RUN_CLEAR };
 typedef struct { const char *line[5]; uint8_t count, saved, *value, stock, run; const char *option; } row_t;
 static const row_t rows[] = {
     { { "WEATHER            NORMAL", "WEATHER             NIGHT", "WEATHER              SNOW",
         "WEATHER              RAIN", "WEATHER            AUTUMN" }, 5, 0, &chosen.weather, 0, 0, "weather" },
     { { "SUPERSPEED            OFF", "SUPERSPEED            X.5", "SUPERSPEED             X1", "SUPERSPEED             X2",
         "SUPERSPEED          CHAOS" }, 5, 3, &chosen.superspeed, 0, 0, "superspeed" },
+    { { "MIRROR MODE           OFF", "MIRROR MODE            ON" }, 2, 16, &chosen.mirror, 0, 0, "mirror" },
     { { "RESOLUTION            LOW", "RESOLUTION         NORMAL", "RESOLUTION           HIGH",
         "RESOLUTION         ARCADE", "RESOLUTION         POTATO" }, 5, 2, &chosen.resolution, 1, 0, "resolution" },
     { { "FILTERING              ON", "FILTERING             OFF" }, 2, 10, &chosen.unfiltered, 0, 0, "unfiltered" },
@@ -35,11 +38,13 @@ static const row_t rows[] = {
     { { "SOUNDTRACK         ARCADE", "SOUNDTRACK         SATURN" }, 2, 14, &chosen.saturn, 0, 0, "saturn" },   /* not in every ROM */
     { { "SOUND EFFECTS          ON", "SOUND EFFECTS         OFF" }, 2, 11, &chosen.effects_off, 1, 0, "effects_off" },
     { { "ENGINE VOL         NORMAL", "ENGINE VOL            LOW", "ENGINE VOL            OFF" }, 3, 5, &chosen.engine, 1, 0, "engine_vol" },
+    { { "RUMBLE             NORMAL", "RUMBLE               HIGH", "RUMBLE                OFF", "RUMBLE                LOW" }, 4, 15, &chosen.rumble, 1, 0, "rumble" },
     { { "LANGUAGE    INTERNATIONAL", "LANGUAGE         JAPANESE" }, 2, 12, &chosen.japanese, 0, 0, "japanese" },
     { { "FPS COUNTER           OFF", "FPS COUNTER            ON" }, 2, 7, &chosen.fps, 1, 0, "fps" },   /* 1 and 6 were TIME TRIAL and SPECTATOR */
     { { "DEBUG MODE            OFF", "DEBUG MODE             ON" }, 2, 8, &chosen.debug, 0, 0, "debug" },
     { { "DIRECT BOOT           OFF", "DIRECT BOOT            ON" }, 2, 9, &chosen.direct_boot, 0, 0, "direct_boot" },
     { { "CHANGE CONTROLS" }, .run = RUN_CONTROLS },
+    { { "RESIZE SCREEN" }, .stock = 1, .run = RUN_RESIZE },
     { { "SOUND TEST" }, .run = RUN_SOUND_TEST },
     { { "DISABLE CUSTOM CONTENT", "ENABLE CUSTOM CONTENT" }, 2, 13, &chosen.stock, 1, RUN_CUSTOM, "stock" },
     { { "CLEAR SAVED DATA" }, .stock = 1, .run = RUN_CLEAR },
@@ -59,7 +64,7 @@ static void settings_apply(void) {
     settings.time_trial = was.time_trial; settings.spectator = was.spectator; settings.multiplayer = was.multiplayer;
     settings.benchmark = was.benchmark;
     if (chosen.stock)   /* the hidden rows at their defaults: chosen, and so the save, keeps them */
-        settings.weather = settings.superspeed = settings.unfiltered = settings.japanese = settings.debug = settings.direct_boot = settings.saturn = 0;
+        settings.weather = settings.superspeed = settings.unfiltered = settings.japanese = settings.debug = settings.direct_boot = settings.saturn = settings.mirror = 0;
 }
 
 /* The settings as saved before 23 December (save.c): a byte of all of them, the engine's volume before it. */
@@ -84,6 +89,7 @@ void settings_load(void) {
         for (unsigned r = 0; r < ROWS; ++r) if (rows[r].value && b[rows[r].saved] < rows[r].count) *rows[r].value = b[rows[r].saved];
     } else if (save_present()) old_settings();
     controls_load();
+    resize_load();
     for (unsigned r = 0; r < ROWS; ++r)
         if (rows[r].value) *rows[r].value = (uint8_t)((unsigned)testopt(rows[r].option, *rows[r].value) % rows[r].count);
     settings_apply();
@@ -102,6 +108,7 @@ static void clear_all(void) {
     save_write();
     settings_save();
     controls_reset();
+    resize_reset();
 }
 
 menu_input_t menu_input(unsigned how) {
@@ -180,6 +187,7 @@ static void options_run(const screen2d_t *art) {
         const int across = in.a || (pushes && pushes--) ? 1 : in.across, music = chosen.music == 0;
         if (across && row->run == RUN_SETTING) *row->value = (uint8_t)((*row->value + row->count + across) % row->count);
         else if (across > 0 && row->run == RUN_CONTROLS) controls_run(art);
+        else if (across > 0 && row->run == RUN_RESIZE) resize_run(art);
         else if (across > 0 && row->run == RUN_SOUND_TEST) { sound_test_run(art); menu_music(); }
         else if (across && row->run == RUN_CUSTOM) {   /* off is asked first, as the clearing is; on again is not */
             if (chosen.stock || (ask == ASK_SURE && across > 0)) {
@@ -194,6 +202,7 @@ static void options_run(const screen2d_t *art) {
         }
         if (music != (chosen.music == 0)) menu_music();
         settings_apply();
+        if (across && row->value == &chosen.rumble) game_rumble_jolt(0, 5, 400);   /* felt at once */
         render_sharp(settings.unfiltered);   /* seen at once */
 
         render_begin_2d();

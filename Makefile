@@ -661,7 +661,7 @@ GAME_OBJS := $(BUILD_DIR)/game/race.o $(RACE_SIM_OBJS) $(BUILD_DIR)/game/sound.o
     $(BUILD_DIR)/game/title_screen.o \
     $(BUILD_DIR)/game/screen2d.o $(BUILD_DIR)/game/select_screen.o $(BUILD_DIR)/game/results_screen.o \
     $(BUILD_DIR)/game/name_screen.o $(BUILD_DIR)/native/gameplay/name_scene.o $(BUILD_DIR)/game/save.o $(BUILD_DIR)/game/game_settings.o \
-    $(BUILD_DIR)/game/quad3d.o $(BUILD_DIR)/game/attract_layer.o $(BUILD_DIR)/game/rumble.o $(BUILD_DIR)/game/reset.o $(BUILD_DIR)/game/controls.o $(BUILD_DIR)/game/sound_test.o \
+    $(BUILD_DIR)/game/quad3d.o $(BUILD_DIR)/game/attract_layer.o $(BUILD_DIR)/game/rumble.o $(BUILD_DIR)/game/reset.o $(BUILD_DIR)/game/controls.o $(BUILD_DIR)/game/resize.o $(BUILD_DIR)/game/sound_test.o \
     $(BUILD_DIR)/game/sampler.o
 ifneq ($(PROFILE_DEFINE),)
 GAME_OBJS += $(BUILD_DIR)/src/platform/profile_dump.o

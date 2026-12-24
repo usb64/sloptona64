@@ -33,7 +33,11 @@ typedef struct { uint8_t kind, luma; uint16_t material, verts, tris; uint32_t ve
 enum { BATCH_ONE_SIDED = 1, BATCH_NO_DEPTH = 2 };
 enum { CHUNK_BYTES = 32 };
 #ifndef SCENERY_CULL
-#define SCENERY_CULL T3D_FLAG_CULL_BACK
+/* render_set_mirror: the picture's left and right changed over by the projection. The faces then turn the other way round on
+ * the screen, so what is culled does too. */
+static int mirror;
+#define SCENERY_CULL (mirror ? T3D_FLAG_CULL_FRONT : T3D_FLAG_CULL_BACK)
+#define CULL_INSIDES (mirror ? T3D_FLAG_CULL_BACK : T3D_FLAG_CULL_FRONT)
 #endif
 
 enum { MAT_TEXTURED = 1, MAT_CUTOUT = 2, MAT_WRAP_S = 4, MAT_WRAP_T = 8, MAT_MIRROR_S = 16, MAT_MIRROR_T = 32,
@@ -379,8 +383,9 @@ static void arcade_projection(T3DMat4 *p, float f, float near, float far, int fi
     p->m[2][2] = (far + near) / (far - near);
     p->m[3][2] = -2.0f * far * near / (far - near);
     p->m[2][3] = 1.0f;
+    if (SPLIT) p->m[0][0] = s * window.fx / 160.0f;
+    if (mirror) { p->m[0][0] = -p->m[0][0]; p->m[2][0] = -p->m[2][0]; }
     if (!SPLIT) return;
-    p->m[0][0] = s * window.fx / 160.0f;
     p->m[1][1] = s * window.fy / 60.0f;
     p->m[2][1] = (60.0f - s * window.up) / 60.0f;
 }
@@ -488,6 +493,18 @@ static void load_sky(const char *name) {
     if (npix) sky.fill_near = RGBA32(sum[0] / npix, sum[1] / npix, sum[2] / npix, 255);
     sky.ground = surface_make_linear(texels + (size_t)sky.npages * 512 * sky.sky_rows, FMT_CI8,
                                      sky.ground_w, sky.ground_rows);
+    if (mirror) {   /* the panorama and its ground turned about: draw_sky's copies cannot be */
+        for (unsigned y = 0; y < sky.sky_rows; ++y)
+            for (unsigned x = 0, z = sky.w - 1u; x < z; ++x, --z) {
+                uint8_t *const a = texels + x / 512 * 512 * sky.sky_rows + y * 512 + x % 512;
+                uint8_t *const b = texels + z / 512 * 512 * sky.sky_rows + y * 512 + z % 512;
+                const uint8_t c = *a; *a = *b; *b = c;
+            }
+        for (unsigned y = 0; y < SKY_GROUND_ROWS && y < sky.ground_rows; ++y) {
+            uint8_t *const row = (uint8_t *)sky.ground.buffer + y * sky.ground_w;
+            for (unsigned x = 0, z = sky.ground_w - 1u; x < z; ++x, --z) { const uint8_t c = row[x]; row[x] = row[z]; row[z] = c; }
+        }
+    }
     data_cache_hit_writeback(sky.file, size);
 }
 
@@ -573,7 +590,7 @@ static void draw_stars(int u0, float top, float k, int y0, int y1) {
             const uint32_t at = i * 2654435761u ^ i * i * 40503u;
             int dx = ((int)(at >> 21) - u0) & 2047;
             if (dx > 1024) dx -= 2048;
-            const int x = (int)(dx * (float)sky.w / sky.aw), y = (int)(top + (48 + (at >> 8 & 255) * 0.0032f * sky.a_sky_rows) * k);
+            const int right = (int)(dx * (float)sky.w / sky.aw), x = mirror ? 319 - right : right, y = (int)(top + (48 + (at >> 8 & 255) * 0.0032f * sky.a_sky_rows) * k);
             if (x >= 0 && x < 320 && y >= y0 && y < y1) fill_rect(x, y, x + 1, y + 1);
         }
     }
@@ -586,7 +603,7 @@ static void draw_stars(int u0, float top, float k, int y0, int y1) {
 static void draw_moon(int u0, uint16_t scroll, float k, float crop) {
     int dx = ((night ? MOON_U : SUN_U) - u0) & 2047;   /* arcade columns right of the screen's left edge */
     if (dx > 1024) dx -= 2048;
-    const float cx = dx * (float)sky.w / sky.aw, va = 48 + (night ? MOON_V : 0.8f) * sky.a_sky_rows;
+    const float right = dx * (float)sky.w / sky.aw, cx = mirror ? 320 - right : right, va = 48 + (night ? MOON_V : 0.8f) * sky.a_sky_rows;
     const float cy = (float)(((int)lrintf(va) - (int)(scroll & 1023) + 1024) & 1023) * k - crop;
     if (cx < -50 || cx > 370 || cy < -50 || cy > 290) return;
     rdpq_set_mode_standard();
@@ -610,6 +627,9 @@ static void sky_mode(int cut) {
     else { rdpq_set_mode_standard(); rdpq_mode_combiner(RDPQ_COMBINER_TEX); if (cut) rdpq_mode_alphacompare(1); }
     rdpq_mode_tlut(TLUT_RGBA16);
 }
+
+/* The column of a picture `period` wide at the screen's left edge: mirrored, it lies the other way round. */
+static int sky_column(int u, int period) { return mirror ? ((-320 - u) % period + period) % period : u; }
 
 /* shift: a half's: the panorama's rows moved up by it, so that its horizon meets the scenery's. */
 static void draw_sky(uint16_t heading5, uint16_t scroll, int shift, int whole_ground) {
@@ -664,10 +684,10 @@ static void draw_sky(uint16_t heading5, uint16_t scroll, int shift, int whole_gr
                     rows = kept;
                 }
                 if (kind == 1)
-                    sky_run(sky.pages, 512, sky.w, (int)(u0 * (float)sky.w / sky.aw + 0.5f), t0, rows, y0);
+                    sky_run(sky.pages, 512, sky.w, sky_column((int)(u0 * (float)sky.w / sky.aw + 0.5f), sky.w), t0, rows, y0);
                 else if (rows > 0)
                     sky_run(&sky.ground, sky.ground_w, sky.ground_w,
-                            (int)((u0 % sky.a_ground_w) * (float)sky.ground_w / sky.a_ground_w + 0.5f), t0, rows, y0);
+                            sky_column((int)((u0 % sky.a_ground_w) * (float)sky.ground_w / sky.a_ground_w + 0.5f), sky.ground_w), t0, rows, y0);
             } else if (kind == 3 || !weather) {
                 rdpq_set_mode_fill(kind == 0 ? sky.fill_sky : sky.fill_ground);
                 fill_rect(0, y0, 320, y1);
@@ -1688,12 +1708,12 @@ static rspq_block_t *record_instance(unsigned mi, const uint8_t *verts, const ui
      * the side facing away can be culled: tiny3d's "front" under this projection (in ares, CULL_BACK leaves
      * the cars' insides and CULL_FRONT the picture as it was). One-sided batches (bit 14) always, as the arcade
      * does; every batch with opt.cull. */
-    extra_drawflags = opt.cull ? T3D_FLAG_CULL_FRONT : 0;
+    extra_drawflags = opt.cull ? CULL_INSIDES : 0;
     const uint16_t *pal = pals;
     for (unsigned bi = 0; bi < mesh.nbatch; ++bi) {
         const abatch_t b = abatch_at(mesh.first_batch + bi);
         const mat_rec_t mt = mat_read(act.mats, act.data, mats ? mats[bi] : b.material & 0x3fff);
-        const int cull = opt.cull || (b.material & ACT_ONE_SIDED) ? T3D_FLAG_CULL_FRONT : 0;
+        const int cull = opt.cull || (b.material & ACT_ONE_SIDED) ? CULL_INSIDES : 0;
         if (cull != extra_drawflags) {   /* the draw flags again with the next material */
             extra_drawflags = cull;
             if (st.mode == 3) t3d_state_set_alpha_to_tile(false);
@@ -1745,7 +1765,7 @@ static void record_parts(unsigned mi, const uint8_t *verts, const uint16_t *pals
         const unsigned surface = (b.material & 0x8000 ? SURFACE_DECAL : 0) | (mt.flags & MAT_GLASS ? SURFACE_GLASS : 0);
         rspq_block_begin();
         block_modes();
-        extra_drawflags = opt.cull || (b.material & ACT_ONE_SIDED) ? T3D_FLAG_CULL_FRONT : 0;
+        extra_drawflags = opt.cull || (b.material & ACT_ONE_SIDED) ? CULL_INSIDES : 0;
         draw_state_t st = DRAW_STATE_INIT;
         use_material(&st, &mt, 1, pal, pals + npal * 16, surface);
         if (mt.flags & MAT_TEXTURED) pal += 16;
@@ -1830,7 +1850,7 @@ static rspq_block_t *record_lit(unsigned mi, const uint8_t *verts, rspq_block_t 
     const amesh_t mesh = amesh_at(mi);
     draw_state_t st = DRAW_STATE_INIT;
     rspq_block_t *whole = NULL;
-    extra_drawflags = T3D_FLAG_CULL_FRONT;
+    extra_drawflags = CULL_INSIDES;
     lit_mode = 1;
     for (unsigned bi = 0; bi < mesh.nbatch; ++bi) {
         if (!bi || parts) {
@@ -2828,7 +2848,7 @@ static void draw_precipitation(const float m[12], const float eye[3]) {
     }
     const float fall = (snow ? 1.8f : leaves ? 1.5f : 16.0f) * dt;   /* world units (about a metre) a second */
     const float s = ARCADE_K, row = SPLIT ? s * window.up : s * window.up - (384.0f * s - 240.0f) * 0.5f;
-    const float fx = window.fx * s, fo = window.fy * s;
+    const float fx = (mirror ? -1 : 1) * window.fx * s, fo = window.fy * s;
     const int W = to_x(320), H = to_y(window.h), Y = to_y(window.y);
     float sway[8] = { 0 };   /* the leaves', by their number */
     if (leaves) {
@@ -2873,7 +2893,7 @@ static void draw_precipitation(const float m[12], const float eye[3]) {
             v[r] = m[r] * (q[0] - eye[0]) + m[3 + r] * (q[1] - eye[1]) + m[6 + r] * (q[2] - eye[2]);
         if (v[2] < 0.6f) continue;
         const float iz = 1.0f / v[2];
-        const int x = (int)(kx * (s * 248.0f + fx * v[0] * iz)), y = (int)(ky * (row - fo * v[1] * iz));
+        const int x = (int)(kx * (160.0f + fx * v[0] * iz)), y = (int)(ky * (row - fo * v[1] * iz));
         if (x < 0 || x >= W - 4 || y < 0 || y >= H - 4) continue;
         if (under(ROOFS, p) || (leaves && !under(TREES, p))) continue;
         if (snow) {
@@ -2955,19 +2975,26 @@ void render_actors(const char *actors) {
 
 static unsigned room_width, room_height, room_buffers;   /* the frame buffers' and the z-buffer's allocated size */
 /* render_sharp: the picture stretched without the video hardware's smoothing. Under 320 wide libdragon does not offer it: a
- * 16-bit picture then shows garbage when a line starts before clock 128, as NTSC's does (108). There sharp_vi sets it, each
+ * 16-bit picture then shows garbage when a line starts before clock 128, as NTSC's does (108). There output_vi sets it, each
  * time libdragon has set a size's mode, the line starting at 128 (in the overscan). */
 static int sharp;
 static filter_options_t vi_filter(unsigned w) { return sharp && w >= 320 ? FILTERS_DISABLED : FILTERS_RESAMPLE; }
-static void sharp_vi(void) {
-    if (!sharp || display_get_width() >= 320 || vi_get_aa_mode() == VI_AA_MODE_NONE) return;
-    int x0, y0, x1, y1;
-    vi_get_output(&x0, &y0, &x1, &y1);
+/* render_fit: where on the screen the video hardware puts the picture, and how large; libdragon puts it back with each
+ * size's mode. */
+static render_fit_t fit;
+static void output_vi(void) {
+    const int block = sharp && display_get_width() < 320;
+    const vi_borders_t was = vi_get_borders();
+    vi_borders_t b = { .left = (int16_t)(fit.x - fit.w), .right = (int16_t)(-fit.x - fit.w),
+                       .up = (int16_t)(fit.y - fit.h), .down = (int16_t)(-fit.y - fit.h) };
+    if (block && b.left < 20) b.left = 20;
+    if (!memcmp(&was, &b, sizeof b) && (!block || vi_get_aa_mode() == VI_AA_MODE_NONE)) return;
     vi_write_begin();
-    vi_set_aa_mode(VI_AA_MODE_NONE);
-    vi_set_output(x0 < 128 ? 128 : x0, y0, x1, y1);
+    if (block) vi_set_aa_mode(VI_AA_MODE_NONE);
+    vi_set_borders(b);
     vi_write_end();
 }
+void render_fit(const render_fit_t *f) { fit = *f; }
 
 /* The picture's size from the next frame on, stretched over the whole screen by the video hardware (plan row 81).
  * Away from 320x240 only render_begin's frame and what scales itself to display_get_width() draw right. */
@@ -2991,7 +3018,7 @@ void render_resolution(unsigned w, unsigned h) {
 
 void render_begin_2d(void) {
     counts = (render_counts_t){ 0 };
-    sharp_vi();
+    output_vi();
     const uint64_t w0 = get_ticks();
     surface_t *fb = display_get();
     counts.wait_ticks += get_ticks() - w0;
@@ -3240,6 +3267,13 @@ void render_set_weather(int w) {
     if (act.file) { instances_evict(0, 1); lit_palettes(); }   /* the objects coloured again, at the new light */
 }
 
+void render_set_mirror(int on) {
+    if (on == mirror) return;
+    rspq_wait();
+    mirror = on;
+    if (act.file) instances_evict(0, 1);   /* their blocks hold what is culled */
+}
+
 void render_course(const char *scene, const char *sky_name) {
     unload_course();
     if (!scene) return;   /* only unloaded: its memory for the screens without 3D */
@@ -3453,7 +3487,7 @@ void render_begin(const render_frame_t *f) {
     if (f->half != 2) glaze_move(f->glazing & 63);
     if (f->pool_count) pools_init();
     prefetch_step();   /* one in every frame, waits or none: spread out, not two or three in the frame that needs them */
-    sharp_vi();
+    output_vi();
     const uint64_t w0 = get_ticks(), picked = w0 - s0, w0_wait = counts.wait_ticks;
     static surface_t *fb;   /* the second half goes on in the first's */
     if (f->half == 2) wait_rdp_frame(frame_count - RING);

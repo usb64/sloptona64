@@ -163,9 +163,13 @@ static int halves;              /* hud_resolution */
 #define SPLIT_MAP 0.75f
 #define SPLIT_TACH 0.6f
 enum { SPLIT_ROWS = 4 };        /* lap times shown */
+static int course_map(unsigned sprite) {
+    for (unsigned c = 0; c < 3; ++c) if (nm_hud_course_maps[c].player && sprite == nm_hud_course_maps[c].sprite) return 1;
+    return 0;
+}
 static float split_size(unsigned sprite) {
     if (!halves) return 1.0f;
-    for (unsigned c = 0; c < 3; ++c) if (nm_hud_course_maps[c].player && sprite == nm_hud_course_maps[c].sprite) return SPLIT_MAP;
+    if (course_map(sprite)) return SPLIT_MAP;
     return sprite == NM_HUD_TACH ? SPLIT_TACH : 1.0f;
 }
 /* Where the arcade's point (x, y) of an element goes; 0: not shown. rows: the lap times' in all. */
@@ -256,6 +260,7 @@ static const small_t *small_sprite(unsigned sprite) {
     /* Averaged over the pixel; but at the low resolution (half the arcade's) the small characters' two-pixel strokes
      * then melt into their ground (the lap times): there the pixel at its middle. */
     const float part = kx < 0.6f ? 0.7f : kx < 1 && p->width <= 24 * p->scale && p->height <= 16 * p->scale ? 0.0f : 1.0f;
+    const int turned = settings.mirror && course_map(sprite);
     for (int y = 0; y < H; ++y) {
         if (y % 8 == 0) render_idle();   /* a second or so for all the sprites, at the load: the music fed on the way */
         for (int x = 0; x < W; ++x) {
@@ -264,6 +269,7 @@ static const small_t *small_sprite(unsigned sprite) {
                 for (int sx = 0; sx < 4; ++sx) {
                     int tx = (int)((x + 0.5f + (sx - 1.5f) / 4 * part) / rx), ty = (int)((y + 0.5f + (sy - 1.5f) / 4 * part) / ry);
                     if (tx >= p->width) tx = p->width - 1;
+                    if (turned) tx = p->width - 1 - tx;
                     if (ty >= p->height) ty = p->height - 1;
                     const unsigned ux = p->u + tx, uy = p->v + ty;
                     const uint8_t byte = texels[(uy * sheet->width + ux) / 2];
@@ -339,8 +345,20 @@ static int guide_sprite(unsigned sprite) {
     case NM_HUD_CONDITION_FRAME: case NM_HUD_CONDITION_LABEL: case NM_HUD_RADAR_OPPONENT: case NM_HUD_RADAR_PLAYER:
     case NM_HUD_MARKER_LEADER: case NM_HUD_MARKER_PLAYER: case NM_HUD_MARKER_SECOND: case NM_HUD_MARKER_TOP: return 1;
     }
-    for (unsigned c = 0; c < 3; ++c) if (nm_hud_course_maps[c].player && sprite == nm_hud_course_maps[c].sprite) return 1;
-    return 0;
+    return course_map(sprite);
+}
+/* MIRROR MODE: the panel a sprite moves in (0 the map, 1 the traffic's), whose middle it is turned about; -1: none. */
+static int mirrored_in(unsigned sprite) {
+    switch (sprite) {
+    case NM_HUD_MARKER_LEADER: case NM_HUD_MARKER_PLAYER: case NM_HUD_MARKER_SECOND: case NM_HUD_MARKER_TOP: return 0;
+    case NM_HUD_RADAR_OPPONENT: case NM_HUD_RADAR_PLAYER: return 1;
+    }
+    return -1;
+}
+/* The middle of a sprite at x, in arcade pixels. */
+static float middle(unsigned sprite, float x) {
+    const nm_hud_sprite_t *p = nm_hud_sprites + sprite;
+    return x + split_size(sprite) * (p->origin_x + p->width * 0.5f) / (float)p->scale;
 }
 
 void hud_draw(unsigned half) {
@@ -356,6 +374,13 @@ void hud_draw(unsigned half) {
     rdpq_mode_end();
     /* The bottom half's top is no edge of the screen: no margin above. */
     const float top = half == 2 ? 125 : SAFE_Y0;
+    float axis[2] = { 0, 0 };
+    for (unsigned i = 0; settings.mirror && i < count; ++i) {
+        const unsigned s = quads[i].sprite;
+        float at[2] = { quads[i].at[0], quads[i].at[1] };
+        if ((course_map(s) || s == NM_HUD_CONDITION_FRAME) && (!half || split_place(s, hud.rows, &at[0], &at[1])))
+            axis[s == NM_HUD_CONDITION_FRAME] = middle(s, at[0]);
+    }
     int tlut_mode = 0;   /* 1: the sheets' palettes are in */
     for (unsigned i = 0; i < count; ++i) {
         const nm_hud_quad_t *q = &quads[i];
@@ -363,7 +388,9 @@ void hud_draw(unsigned half) {
         if (settings.spectator && !settings.benchmark && guide_sprite(q->sprite)) continue;   /* the benchmark: as a race has it */
         float at[2] = { q->at[0], q->at[1] };
         if (half && !split_place(q->sprite, hud.rows, &at[0], &at[1])) continue;
+        const int panel = settings.mirror ? mirrored_in(q->sprite) : -1;
         if (q->turn[0] == 1.0f && q->turn[1] == 0.0f) {
+            if (panel >= 0) at[0] += 2 * (axis[panel] - middle(q->sprite, at[0]));
             if (tlut_mode) { rdpq_mode_tlut(TLUT_NONE); tlut_mode = 0; }
             const small_t *sm = small_sprite(q->sprite);
             sprite_rects(sm, (int)floorf((SAFE_X0 + (at[0] + sm->ox - HUD_X0) * HUD_K) * kx + 0.5f),
@@ -386,8 +413,10 @@ void hud_draw(unsigned half) {
             float xy[2] = { q->xy[c][0], q->xy[c][1] };
             if (half && q->sprite == NM_HUD_NEEDLE) split_place(NM_HUD_NEEDLE, 0, &xy[0], &xy[1]);
             else { xy[0] += at[0] - q->at[0]; xy[1] += at[1] - q->at[1]; }   /* a marker keeps its size */
+            if (panel >= 0) xy[0] = 2 * axis[panel] - xy[0];
             v[c][0] = (SAFE_X0 + (xy[0] - HUD_X0) * HUD_K) * kx; v[c][1] = (top + (xy[1] - HUD_Y0) * HUD_K) * ky;
-            v[c][2] = q->uv[c][0] * sw; v[c][3] = q->uv[c][1] * sh; v[c][4] = 1.0f;
+            v[c][2] = q->uv[panel >= 0 ? c ^ 1 : c][0] * sw; v[c][3] = q->uv[c][1] * sh;   /* the marker itself is not mirrored */
+             v[c][4] = 1.0f;
         }
         rdpq_triangle(&TRIFMT_TEX, v[0], v[1], v[3]);
         rdpq_triangle(&TRIFMT_TEX, v[0], v[3], v[2]);

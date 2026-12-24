@@ -162,8 +162,15 @@ void render_set_options(const render_options_t *options);
 /* The picture's size (at most render_room's; 320x240 at the start), stretched over the whole screen; interlaced over
  * 240 lines. */
 void render_resolution(unsigned width, unsigned height);
+/* 1: everything render_begin draws in 3D, and its sky, left and right changed over. Before the course and the cars load; it
+ * costs a frame nothing. */
+void render_set_mirror(int on);
 /* 1: the video hardware stretches it without smoothing, each pixel a block (the options' point_filter is the textures'). */
 void render_sharp(int on);
+/* Where the picture lies on the screen, in its 640ths and 480ths: moved right by x and down by y, wider by w and taller by
+ * h on each side. The video hardware stretches the finished picture, as other games' screen adjust: the pixels drawn stay as many, it costs a frame nothing. */
+typedef struct { int8_t x, y, w, h; } render_fit_t;
+void render_fit(const render_fit_t *f);
 
 /* What the last render_begin drew, and the CPU time it spent waiting (for a
  * free frame buffer, for the RSP to finish a frame in flight). */

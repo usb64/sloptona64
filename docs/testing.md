@@ -50,7 +50,7 @@ shoots it as it goes. (The recorded attract's `GAME_ATTRACT_SWEEP` and
 ### Every screen in one run
 
 No pad is needed: a game built with
-`GAMEFLAGS="-DGAME_SELECT_ONLY -DGAME_FLOW_TEST -DGAME_RESULTS_TEST=0"` goes from the course select to the race by itself,
+`GAMEFLAGS="-DGAME_FLOW_TEST -DGAME_RESULTS_TEST=0"` goes from the course select to the race by itself,
 fakes a finish at tick 300 (first place; 4 is 5th, without the victory lap and podium), and plays on through the victory lap, the podium, the
 results and the name entry, then the select again. `--shots "GAME " DIR/x` photographs each (four to six minutes in all; a
 finish without a podium takes half). `japanese=1`, `weather=N` and the other switches work with it. Build the plain game again

@@ -165,7 +165,7 @@ static int two;          /* this race is multiplayer's: two drivers, a half of t
 /* What a pad drives: the wheel, the pedals, the gears, the view buttons. */
 static race_input_t read_driving(const controls_read_t *c) {
     race_input_t r = { 0 };
-    r.stick = c->steer;
+    r.stick = settings.mirror ? -c->steer : c->steer;   /* the wheel is not mirrored, the course is */
     r.accel = c->held & ACT(ACT_ACCEL) || throttle ? 255 : 0;
     r.brake = c->held & ACT(ACT_BRAKE) ? 255 : 0;
     r.shift = (int8_t)(c->pressed & ACT(ACT_GEAR_UP) ? 1 : c->pressed & ACT(ACT_GEAR_DOWN) ? -1 : 0);
@@ -203,7 +203,7 @@ static race_input_t read_pad(int *start_latch, int racing, int *pause) {
     freecam.last = now;
     if (c.pressed & ACT(ACT_FREECAM) && !two) freecam = (typeof(freecam)){ .on = !freecam.on, .last = now, .note = now };   /* note: shown 1.5 s */
     if (freecam.on) {
-        const float turn = 1.8f * dt, tilt = 1.0f * dt, zoom = 30.0f * dt;   /* radians and units a second */
+        const float turn = (settings.mirror ? -1.8f : 1.8f) * dt, tilt = 1.0f * dt, zoom = 30.0f * dt;   /* radians and units a second */
         if (c.held & ACT(ACT_VIEW1)) freecam.yaw -= turn;
         if (c.held & ACT(ACT_VIEW3)) freecam.yaw += turn;
         const int by = (c.held & ACT(ACT_VIEW2) ? 1 : 0) - (c.held & ACT(ACT_VIEW4) ? 1 : 0);
@@ -761,6 +761,7 @@ static void run_race(int course, int watch, const unsigned transmission[2], unsi
     two = !watch && settings.multiplayer;
     hud_resolution(display_get_width(), display_get_height(), two);
     render_set_weather(weather);   /* before the cars and the course load: their colours are made then */
+    render_set_mirror(settings.mirror);
     potato_set(settings.resolution == POTATO);
     race_set_lights(weather == RENDER_NIGHT && !potato);
     sound_music_echo(weather == RENDER_NIGHT && !potato);
@@ -984,7 +985,10 @@ static void run_race(int course, int watch, const unsigned transmission[2], unsi
             }
             for (int seat = 0; two && seat < 2; ++seat)
                 for (unsigned i = 0, n = race_rumble_commands((unsigned)seat, commands); i < n; ++i) game_rumble_command((unsigned)seat, commands[i]);
-            game_rumble_update();
+            for (unsigned seat = 0, gear; !watch && !spectating && !results && seat <= (unsigned)two; ++seat) {
+                const int rpm = race_engine(seat, &gear);
+                game_rumble_engine(seat, rpm, gear);
+            }
             sound_update();
             sum_sound += get_ticks() - a0;
         }
@@ -1211,6 +1215,7 @@ static int run_attract(void) {
     sound_trim();
     const unsigned weather = settings.weather;   /* the settings', as a race's */
     render_set_weather(weather);
+    render_set_mirror(settings.mirror);
     race_set_lights(weather == RENDER_NIGHT);
     sound_music_echo(0);
     sound_rain(weather == RENDER_RAIN);
@@ -1737,7 +1742,6 @@ int main(void) {
         resolution_set();
         for (;;) run_race(test_course, testopt("script", 0), (const unsigned[2]){ 0, !testopt("autopilot", 0) }, (unsigned)testopt("music", test_course));
     }
-#ifndef GAME_SELECT_ONLY
     /* DIRECT BOOT: a cold start goes past the boot menu, to a solo game; Z+START comes back to it. settings=0: runs with
      * no pad (an emulator) go past it too. */
     const int again = game_was_reset(&menu_piece);
@@ -1747,19 +1751,13 @@ int main(void) {
 #ifdef GAME_ROOM_TEST
     settings.resolution = GAME_ROOM_TEST;   /* a check without a pad: the setting changed on the screen */
 #endif
-#endif
     resolution_set();
     if (settings.benchmark) {
         run_benchmark();
         game_reset(menu_piece);   /* back to the boot menu */
     }
     for (;;) {
-#ifdef GAME_SELECT_ONLY
-        /* Screenshots of the select screens: straight to them, every time. */
-        if (1) {
-#else
-        if (run_attract() || run_title() || run_warning()) {
-#endif
+        if (testopt("select", 0) || run_attract() || run_title() || run_warning()) {
             unsigned course = 0, transmission[2] = { 0 };
 #ifdef GAME_FLOW_TEST
             select_autopilot = 1;

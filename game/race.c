@@ -469,6 +469,7 @@ static struct {
 static struct {
     uint8_t pit, racing, done, goal;   /* done: over the line (goal) or out of time, and coasting until the other is too */
     int32_t rpm;
+    uint8_t gear, tossed;
     int16_t slip;
     uint32_t cells[16];
     race_result_t result;
@@ -574,6 +575,8 @@ static void duo_tick(void) {
     const nm_player_t *car = &race.cars[0].car;
     drivers[me].pit = race.rolling[0] == 4 || race.rolling[0] == 5;
     drivers[me].rpm = car->filtered_rpm;
+    drivers[me].gear = (uint8_t)car->gear;
+    drivers[me].tossed = superspeed_tossed(car);
     drivers[me].slip = car->force.tire_angle[1];
     memcpy(drivers[me].cells, race.shared.visible_cells, sizeof drivers[me].cells);
     race_result_t *r = &drivers[me].result;
@@ -1651,6 +1654,14 @@ unsigned race_sound_commands(uint32_t *out, unsigned room) {
     memcpy(out, commands, n * sizeof *out);
     command_count = 0;
     return n;
+}
+
+int race_engine(unsigned seat, unsigned *gear) {
+    const nm_player_t *car = &race.cars[0].car;
+    *gear = nm_race_duo.car ? drivers[seat].gear : car->gear;
+    if (nm_race_duo.car ? drivers[seat].tossed : superspeed_tossed(car)) return 0;
+    const int rpm = nm_race_duo.car ? drivers[seat].rpm : car->filtered_rpm;
+    return rpm > 1 ? rpm : 1;
 }
 
 unsigned race_rumble_commands(unsigned seat, uint32_t out[8]) {

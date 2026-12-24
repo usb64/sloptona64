@@ -20,6 +20,7 @@
 #include <string.h>
 #include "select_screen.h"
 #include "game_settings.h"
+#include "rumble.h"
 #include "screen2d.h"
 #include "render.h"
 #include "sound.h"
@@ -77,6 +78,7 @@ static int cars_load(void) {
     cars.parts = p;
     if ((unsigned)size < (unsigned)(p - cars.file) + cars.count * 52u) { free(cars.file); cars.file = NULL; return 0; }
     render_set_weather(RENDER_CLEAR);   /* the cars on show, whatever the races' weather */
+    render_set_mirror(0);
     render_actors("rom:/selcars.act");
     return 1;
 }
@@ -212,11 +214,26 @@ static void draw(const screen2d_t *art, const nm_select_t *s, uint32_t counter) 
     render_end();
 }
 
+/* MIRROR MODE: the course select's three maps, each in its place. */
+static void maps_mirror(screen2d_t *art) {
+    for (unsigned i = 0; i < art->count; ++i) {
+        const screen2d_part_t *p = &art->parts[i];
+        if (p->role < ROLE_MAP || p->role >= ROLE_MAP + 6) continue;
+        const surface_t *m = &p->image;
+        for (unsigned y = 0; y < m->height; ++y) {
+            uint16_t *row = (uint16_t *)((uint8_t *)m->buffer + y * m->stride);
+            for (unsigned x = 0, z = m->width - 1u; x < z; ++x, --z) { const uint16_t c = row[x]; row[x] = row[z]; row[z] = c; }
+        }
+        data_cache_hit_writeback(m->buffer, m->height * m->stride);
+    }
+}
+
 int select_run(unsigned *course, unsigned transmission[2], int *pounding) {
     static screen2d_t art;
     if (!screen2d_load(&art, game_country() == 1 ? "rom:/jp/select.t2d" : "rom:/select.t2d")) return 0;
     if (art.data_count < 4) { screen2d_free(&art); return 0; }
     if (!cars_load()) debugf("GAME select: no cars for the transmission screen\n");
+    if (settings.mirror) maps_mirror(&art);
     driver = 0;
     if (settings.multiplayer) attract_layer_load();
     nm_select_t s;
@@ -241,9 +258,12 @@ int select_run(unsigned *course, unsigned transmission[2], int *pounding) {
         if (stick_armed && pad.stick_x >= 40) { step = 1; stick_armed = 0; }
         if (pad.stick_x > -20 && pad.stick_x < 20) stick_armed = 1;
         const unsigned choices = s.state <= 1 ? 3u : 2u;
+        const unsigned was = wanted;
         if (step < 0 && wanted) --wanted;
         if (step > 0 && wanted + 1 < choices) ++wanted;
-        if (pressed.a || pressed.start) confirm = 1;
+        const int choosing = s.state == 1 || s.state == 9;
+        if (choosing && wanted != was) game_rumble_jolt(driver, 6, 60);
+        if (pressed.a || pressed.start) { confirm = 1; if (choosing) game_rumble_jolt(driver, 8, 180); }
         if (select_autopilot) {   /* the flow test (no pad): Advanced, then manual */
             wanted = 1;
             if (counter > (s.state < 8 ? 60u : 660u)) confirm = 1;
@@ -264,7 +284,10 @@ int select_run(unsigned *course, unsigned transmission[2], int *pounding) {
                 screen2d_free(&art); cars_free();
                 return 0;
             }
-            for (unsigned i = 0; i < out.sounds; ++i) sound_command(out.sound[i]);
+            for (unsigned i = 0; i < out.sounds; ++i) {
+                sound_command(out.sound[i]);
+                if (out.sound[i] == 0x9e037f) for (unsigned pad = 0; pad <= driver; ++pad) game_rumble_rev(pad);   /* the engines */
+            }
             if (s.state == 12 && settings.multiplayer && !driver) {   /* the choice again, for the second driver */
                 transmission[0] = s.transmission;
                 driver = 1;
