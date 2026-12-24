@@ -1,6 +1,6 @@
 /* The cartridge's save, a 16 kbit EEPROM (2048 bytes): game/save.h.
  *
- * Blocks for the settings, the controls, the picture's place and the three courses' records, each kept twice. A save goes over the older copy only, with
+ * Blocks for the settings, the controls, the picture's place and the three courses' records and time trials, each kept twice. A save goes over the older copy only, with
  * a number one higher and a checksum of the whole: power lost while it is written leaves the other copy as it was, and
  * the newest copy whose checksum holds is read. None that holds (a new cartridge, another game's save): the defaults.
  * Nothing else of the cartridge is written, ever: the EEPROM is a chip of its own, and the game starts whatever is in it.
@@ -9,6 +9,7 @@
  *   1040  settings, two copies of 32 bytes
  *   1104  controls, two copies of 32 bytes
  *   1168  the picture's place on the screen, two copies of 32 bytes
+ *   1232  time trials, two copies of 352 bytes: header, 3 x 16 records of 7 bytes, checksum (to 1936)
  *
  * (Before 23 December: "DAY1", a checksum and the records as the CPU holds them at 0, "SET" and a byte of settings at
  * 2044, the engine's volume at 2043. Read once, then saved as above.) */
@@ -20,14 +21,16 @@
 
 typedef struct { uint32_t magic; uint16_t number, size; } head_t;   /* size: the data's bytes */
 typedef struct { uint32_t magic; uint16_t at, room; uint16_t number; int8_t newest; } block_t;   /* newest: -1 none */
-enum { RECORDS = 3 * 24, RECORD_BYTES = 7 };
+enum { RECORDS = 3 * 24, TRIALS = 3 * RACE_TRIALS, RECORD_BYTES = 7 };
 static block_t blocks[SAVE_BLOCKS] = {
     [SAVE_RECORDS] = { 0x534c5231u /* "SLR1" */, 0, 520, 0, -1 },
     [SAVE_SETTINGS] = { 0x534c5331u /* "SLS1" */, 1040, 32, 0, -1 },
     [SAVE_CONTROLS] = { 0x534c4331u /* "SLC1" */, 1104, 32, 0, -1 },
     [SAVE_SCREEN] = { 0x534c5a31u /* "SLZ1" */, 1168, 32, 0, -1 },
+    [SAVE_TRIALS] = { 0x534c5431u /* "SLT1" */, 1232, 352, 0, -1 },
 };
 _Static_assert(sizeof(head_t) + RECORDS * RECORD_BYTES + 4 <= 520, "the records fit their copy");
+_Static_assert(sizeof(head_t) + TRIALS * RECORD_BYTES + 4 <= 352, "the trials fit theirs");
 
 static uint32_t checksum(const uint8_t *p, size_t n) {   /* CRC-32: every torn or flipped run of up to 32 bits shows */
     uint32_t h = ~0u;
@@ -116,12 +119,16 @@ void save_load(void) {
         for (unsigned i = 0; i < RECORDS; ++i) unpack(race_records(i / 24) + i % 24, packed + i * RECORD_BYTES);
     } else if (old_records()) {
         debugf("SAVE records of the old layout\n");
-        save_write();
+        save_write(0);
     }
+    if (save_read(SAVE_TRIALS, packed, TRIALS * RECORD_BYTES))
+        for (unsigned i = 0; i < TRIALS; ++i) unpack(race_trials(i / RACE_TRIALS) + i % RACE_TRIALS, packed + i * RECORD_BYTES);
 }
 
-void save_write(void) {
+void save_write(int trials) {
     uint8_t packed[RECORDS * RECORD_BYTES];
-    for (unsigned i = 0; i < RECORDS; ++i) pack(packed + i * RECORD_BYTES, race_records(i / 24) + i % 24);
-    save_put(SAVE_RECORDS, packed, sizeof packed);
+    const unsigned places = trials ? RACE_TRIALS : 24;
+    for (unsigned i = 0; i < 3 * places; ++i)
+        pack(packed + i * RECORD_BYTES, (trials ? race_trials(i / places) : race_records(i / places)) + i % places);
+    save_put(trials ? SAVE_TRIALS : SAVE_RECORDS, packed, 3 * places * RECORD_BYTES);
 }

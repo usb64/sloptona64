@@ -40,6 +40,9 @@ typedef struct {
     float car[12];              /* headlights: the car's body to view (its lamps are on it) */
 } render_pool_t;
 
+/* The rain's tornado: its foot in the world, 0..1 how much of it there is, its age in seconds (its turning and swaying). */
+typedef struct { float at[3], strength, age; } render_tornado_t;
+
 typedef struct {
     float view[12];             /* world to view, column-major 3x4 */
     float focus;                /* the projection's focus, in the arcade's 496x384 pixels */
@@ -81,6 +84,7 @@ typedef struct {
      * lamp). Drawn over the scenery, under the objects. */
     const render_pool_t *pools;
     unsigned pool_count;
+    const render_tornado_t *tornado;   /* NULL: none */
 } render_frame_t;
 
 /* Set the display up (320x240, 16-bit, three buffers) and load the actor

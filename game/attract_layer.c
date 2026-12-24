@@ -17,6 +17,7 @@
 enum { CELL = 4, LAYER_X = (320 - 62 * CELL) / 2, LAYER_Y = (240 - 48 * CELL) / 2 };
 
 static nm_a2d_t layer;
+static void put_text(nm_a2d_t *l, const char *text, uint32_t at);
 static screen2d_t atlas;
 
 int attract_layer_load(void) {
@@ -35,7 +36,9 @@ static void free_play(int line, uint32_t counter) {
  * character the lowest byte as on the little-endian Dreamcast; the N64's order is the other way round. */
 static nm_race_record_t shown[24];
 
-void attract_layer_begin(unsigned course, const nm_race_record_t *records) {
+static int trials;
+void attract_layer_begin(unsigned course, const nm_race_record_t *records, int time_trials) {
+    trials = time_trials;
     if (records) {
         memcpy(shown, records, sizeof shown);
         for (unsigned i = 0; i < 24; ++i) shown[i].name = __builtin_bswap32(shown[i].name);
@@ -46,7 +49,13 @@ void attract_layer_begin(unsigned course, const nm_race_record_t *records) {
 }
 
 void attract_layer_tick(unsigned phase, uint32_t counter, int last) {
-    if (phase >= 3 && phase <= 5) nm_a2d_cinematic(&layer, phase, counter, last);
+    if (phase >= 3 && phase <= 5) {
+        nm_a2d_cinematic(&layer, phase, counter, last);
+        if (trials && phase == 5 && !last) {   /* left of the ranking's sign */
+            put_text(&layer, "TIME", 0x1000000u + 2u * 6 + 128u * 1);
+            put_text(&layer, "TRIAL", 0x1000000u + 2u * 5 + 128u * 5);
+        }
+    }
     else if (phase == 6 || phase == 7) nm_a2d_demo(&layer, phase, counter);
     else return;
     free_play(phase == 3 || phase == 5 || phase == 7, counter);

@@ -1,14 +1,13 @@
 # Console checklist
 
-## This batch (built from `dev`, 24 December, the seventh): the game's own benchmark, one button
+## This batch (built from `dev`, 24 December, the eighth): your list of 20, all of it
 
 | ROM | What |
 |---|---|
-| `sloptona64-usa.z64` | The game, 26 MB: the boot menu and its options menu at power-on |
-| `sloptona64-saturn-usa.z64` | The same game with the Saturn's soundtrack beside the arcade's, 46.5 MB |
+| `sloptona64-usa.z64` | The game, 26.2 MB: the boot menu and its options menu at power-on |
+| `sloptona64-saturn-usa.z64` | The same game with the Saturn's soundtrack beside the arcade's, 46.6 MB |
 
-They replace those of `8fdd8a0`. The separate benchmark ROM of `8fdd8a0` stays as it is: its table is still worth a photo, but the
-one below comes first.
+They replace those of `9c5a3e7`. If you have a photo of its benchmark, send it too: the two together show what the list costs.
 
 ## 1. The benchmark: push L, one photo
 - [ ] **Push L at the boot menu and leave the pad alone** for about five minutes: the computer races Beginner (three laps), Advanced
@@ -19,13 +18,35 @@ one below comes first.
       37.1, `rain` 34.0, `2 players` 81.5 (24 December): all should be lower now.
 
 ## 2. In the game (`sloptona64-usa.z64`)
-New in this batch (plan rows 140 to 143): Beginner's trees cost less, and memory is cleared better between races.
+New in this batch (plan rows 144 to 152). None of it has been on a console yet; the first three matter most.
+- [ ] **Z+START** in the menus, as a race loads, in a race, over the results, several times in a row: does the game always come back
+      to the boot menu, and does it run as before then?
+- [ ] **Rumble**, with a Rumble Pak: does it follow the engine at idle, low and high revs? A big jolt in a crash and smaller ones as
+      the car lands? The course and transmission choices, the revving and idling engine before the race? With two players, each their
+      own car? OPTIONS MENU, RUMBLE: LOW, NORMAL, HIGH, OFF: is NORMAL right?
+- [ ] **RESIZE SCREEN** on your TV: can you fit the picture to the glass? Is it kept after a power cycle, and right in a race and
+      in the Arcade resolution? (It moves and stretches the finished picture: the pixels drawn, and the speed, stay the same.)
+- [ ] **HEAD TO HEAD** (two pads): only the two of you, places shown, no victory lane, no initials.
+- [ ] **TIME TRIAL:** no place at the top right, no calls about other cars. At the finish a place among that course's own times, then
+      your initials; kept after a power cycle? Slower than the whole table: only GAME OVER.
+- [ ] **Rain, several races:** a tornado comes in about one of five. Does it look and sound right as you near it? Drive into it: you fly.
+      Is the frame rate all right close to it? Too rare, too often?
+- [ ] **Superspeed in the intro:** set it, wait for the attract: fast cars that crash into each other. X.5 in a race.
+- [ ] **MIRROR MODE:** the intro, the course pictures and a race the other way round; the steering, the HUD's text right? The map and the
+      traffic panel mirrored too?
+- [ ] **Night:** the sky's clouds and stars; headlights that start at the cars' lamps; cars that light up under a floodlight and in your
+      beams. As fast as before?
+- [ ] **Autumn:** any green grass left? The windows' clouds like that sky's? The windows in snow, rain and at night?
+- [ ] **Small things:** the version at the bottom right, the menus' slow scroll and quicker blink, TIME EXTENSION's edges, no map or
+      traffic panel in Spectator mode.
+
+New on 24 December, the batch before (plan rows 140 to 143): Beginner's trees cost less, and memory is cleared better between races.
 - [ ] **Beginner, the last bend and the start straight:** smoother? FPS COUNTER on. That is where the game was slowest.
 - [ ] **Trees and fences, on every course:** does a car show through a tree, does a tree jump in front of another, is an edge
       of a tree cut off straight? Where?
 - [ ] **Several races in a row on different courses, Expert last:** does every one start?
 
-New on 24 December, the batch before (plan row 137): with two players the opponents some 50 to 120 metres ahead of you think every
+New on 24 December, before that (plan row 137): with two players the opponents some 50 to 120 metres ahead of you think every
 second tick; those close enough to react to you work as at the arcade.
 - [ ] **A two-player race, FPS COUNTER on.** Smoother? Do the opponents still race you as before: blocking, letting you by, bumps?
       Do the cars further ahead drive smoothly, or do they twitch? On which course?

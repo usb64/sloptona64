@@ -549,7 +549,9 @@ $(GAME_FS)/engine.eng: tools/render_audio/engine_layers
 	tools/render_audio/engine_layers $(M2IMAGES) $@
 # The rain weather's loop, synthesized from noise (no ROM data).
 $(GAME_FS)/rain.wav64: tools/rain_sound.py
-	python3 -I tools/rain_sound.py $(N64_AUDIOCONV) $(GAME_FS)
+	python3 -I tools/rain_sound.py $(N64_AUDIOCONV) $(GAME_FS) rain
+$(GAME_FS)/tornado.wav64: tools/rain_sound.py
+	python3 -I tools/rain_sound.py $(N64_AUDIOCONV) $(GAME_FS) tornado
 # The pause's drum loop (game/sound.c sound_pause), one of the MultiPCM's samples.
 $(GAME_FS)/pause.raw: tools/pause_loop.py
 	@mkdir -p $(GAME_FS)
@@ -623,7 +625,7 @@ $(GAME_FS)/test.opt:
 	@mkdir -p $(GAME_FS)
 	printf '%-255s\n' TESTOPT1 > $@
 $(BUILD_DIR)/game.dfs: $(GAME_FS)/test.opt
-$(BUILD_DIR)/game.dfs: $(GAME_FS)/cars.act $(GAME_FS)/drive.dnd $(GAME_FS)/course0.scn $(GAME_FS)/index.txt $(GAME_FS)/engine.eng $(GAME_FS)/rain.wav64 $(GAME_FS)/hud/hud.dp
+$(BUILD_DIR)/game.dfs: $(GAME_FS)/cars.act $(GAME_FS)/drive.dnd $(GAME_FS)/course0.scn $(GAME_FS)/index.txt $(GAME_FS)/engine.eng $(GAME_FS)/rain.wav64 $(GAME_FS)/tornado.wav64 $(GAME_FS)/hud/hud.dp
 GAME_GEN := $(BUILD_DIR)/game/gen
 $(GAME_GEN)/player_wheels.h: tools/native/player_wheels.py
 	@mkdir -p $(dir $@)

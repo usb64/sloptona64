@@ -34,27 +34,30 @@ them on your machine. Built ROMs hold converted game data: never share them.
   tables ([docs/audio.md](docs/audio.md)).
 - **Boot menu**: a solo game, multiplayer (an experiment: two players, the top
   and the bottom half of the screen, side by side at the start in a race with
-  the computer's cars), a time trial (your car alone on the course),
+  the computer's cars), head to head (the same, only the two of you), a time
+  trial (your car alone on the course, with its own saved best times),
   Spectator mode (the computer drives, you move the camera and, with the
   D-pad's left and right, go from car to car) or the benchmark (L starts it:
   the computer races all three courses with your settings, then shows how fast they ran).
 - **Options** (from the boot menu): weather (normal, night with floodlights and
-  headlights, snow, rain with its sound and fog, autumn at
+  headlights, snow, rain with its sound and fog and
+  now and then a tornado, autumn at
   sunset with falling leaves); the resolution of every other screen: Low (256x192, faster), Normal (320x240),
   High (384x240), Arcade (the arcade's 496x384, interlaced; an experiment,
   slow) and Potato (Low's 256x192, races with everything cut that can be, for speed);
-  Superspeed: every car at twice (X1) or four times (X2) the speed
+  Superspeed: every car at one and a half (X.5), two (X1) or four times (X2) the speed
   and acceleration, where any car you touch flies, or Chaos: X2 with
-  your car flipping far more easily; the music (on, not in the menus, off);
+  your car flipping far more easily; Mirror Mode: every course the
+  other way round; the music (on, not in the menus, off);
   the soundtrack, arcade or Saturn, in the version of the ROM that has both;
-  every car noise's volume (normal, low, off); sound effects on or off; texture filtering and anti-aliasing
+  every car noise's volume (normal, low, off); sound effects on or off; how strong the Rumble Pak is; texture filtering and anti-aliasing
   on or off; the language (international or Japanese: signs, HUD, voices); an FPS counter; a debug screen (L in
   a race); Direct Boot, past the boot menu; the controls of both players, on a picture of the controller;
-  a sound test; clearing the saved settings and records; and Disable Custom Content, which leaves the
+  the picture's size and place on your TV; a sound test; clearing the saved settings and records; and Disable Custom Content, which leaves the
   arcade's game and the plain settings.
 - **Music**: press or hold any C button between the transmission screen and
   the start of the race to hear Pounding Pavement, on any course.
-- **Extras**: Z+START restarts at the boot menu from anywhere; Rumble Pak;
+- **Extras**: Z+START resets the game from anywhere; a Rumble Pak that follows the engine;
   a free camera (R); a speed report on screen (L, with DEBUG MODE on) with toggles for measuring
   what each part of the frame costs.
 

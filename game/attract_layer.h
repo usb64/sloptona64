@@ -7,7 +7,7 @@
 
 int attract_layer_load(void);
 /* Phase 2: a course's loop starts (the footer, the AM2 block); records: the course's table (its ranking). */
-void attract_layer_begin(unsigned course, const nm_race_record_t *records);
+void attract_layer_begin(unsigned course, const nm_race_record_t *records, int time_trials);
 /* One tick of the loop in `phase` (3..7); counter: the frame counter (the blinking line); last: the ranking's
  * last tick. */
 void attract_layer_tick(unsigned phase, uint32_t counter, int last);

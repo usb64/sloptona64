@@ -25,8 +25,9 @@
 #define ENGINE_CH (FX_CH + FX_VOICES)
 #define ENGINE_LAYERS 10
 #define RAIN_CH (ENGINE_CH + ENGINE_LAYERS)   /* the rain weather's loop (sound_rain) */
+#define TORNADO_CH (RAIN_CH + 1)              /* and its tornado's (sound_tornado) */
 /* Night's room (sound_music_echo, game/room_reverb.c): the music decoded again on the CPU through a reverb. */
-#define ECHO_CH (RAIN_CH + 1)
+#define ECHO_CH (TORNADO_CH + 1)
 
 /* The engine (engine.eng): per layer its sample in the cartridge and its rows of rate and gains. */
 typedef struct { float hz, level; } engine_row_t;
@@ -196,6 +197,7 @@ void sound_init(void) {
     /* The recordings are at this rate (tools/soundtest_assets.py resamples them): played as they are. */
     for (int ch = 0; ch < ENGINE_CH; ++ch) mixer_ch_set_limits(ch, 16, SOUND_ASSET_RATE, 0);
     mixer_ch_set_limits(RAIN_CH, 16, SOUND_ASSET_RATE, 0);
+    mixer_ch_set_limits(TORNADO_CH, 16, 11025, 0);
     room_reverb_init(ECHO_CH);
     mixer_set_vol(0.8f);
     engine_load();
@@ -323,6 +325,23 @@ void sound_music_piece(unsigned track, int loops) {
 void sound_music_hold(void) { if (music) mixer_ch_stop(MUSIC_CH); }
 void sound_music_release(void) { if (music) wav64_play(music, MUSIC_CH); }
 
+/* The tornado's roar by how near it is (race_tornado_near): its loop read when it first is, 25 KB, and kept till it goes. */
+void sound_tornado(float near) {
+#ifdef SOUND_OFF
+    (void)near;
+#else
+    static wav64_t *roar;
+    if (near <= 0 || effects_off) {
+        if (roar) { mixer_ch_stop(TORNADO_CH); wav64_close(roar); roar = NULL; }
+        return;
+    }
+    if (!roar && !(roar = wav64_load("rom:/tornado.wav64", &(wav64_loadparms_t){ .streaming_mode = WAV64_STREAMING_NONE }))) return;
+    if (!mixer_ch_playing(TORNADO_CH)) { wav64_set_loop(roar, true); wav64_play(roar, TORNADO_CH); }
+    const float vol = 0.9f * fminf(1, near * 1.5f);
+    mixer_ch_set_vol(TORNADO_CH, vol, vol);
+#endif
+}
+
 /* The rain weather's loop (tools/rain_sound.py: synthesized, about 72 KB), resident: VADPCM decoded in place by the
  * RSP, nothing streamed. Loaded on first use, kept. */
 void sound_rain(int on) {
@@ -441,7 +460,7 @@ void sound_command(uint32_t command) {
     const struct effect *const e = bsearch(&key, effects, effect_count, sizeof *effects, cmp_u32);
     if (e) {
         static unsigned logged;
-        if (logged++ < 16) debugf("SOUND %06lx: effect\n", (unsigned long)key);
+        if (logged++ < 16 || key >> 16 == 0xae) debugf("SOUND %06lx: effect\n", (unsigned long)key);
         play_effect(e->file, volume);
         if (e->also) play_effect(e->also, volume);
     }

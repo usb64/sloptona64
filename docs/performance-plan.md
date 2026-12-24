@@ -647,13 +647,16 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
   own (`claude/...`, the last one `claude/youthful-wright-ke633h`, the same commits as `dev`); the user deletes those
   on GitHub. `main` is the default branch: fast-forward it to `dev` only when the user asks (last done 24 December, with
   row 129 and this update of the documentation).
-- **The user's notes for Claude.** Cloud sessions keep six notes in their own memory, which a local session may not
+- **The user's notes for Claude.** Cloud sessions keep seven notes in their own memory, which a local session may not
   see; all are rules here too: no benchmarks or timing comparisons in ares (CLAUDE.md); small changes are batched, the
   user told when to run a benchmark and test it all at once, no ROM sent for each; the near AI tier is on for two players and
   deferred for one (below, "What to do next"); the 60 fps mode was removed on 22 December, its results and ideas kept (§0, rows 63 and 77);
   the Saturn-adverts version was halted and undone on 23 December (docs/saturn-revision-notes.md); the game comes in two
-  versions, with and without the Saturn's soundtrack, and every change goes into both (CLAUDE.md).
-- **Latest work (newest first):** 24 December, last: the game's own benchmark on the boot menu's L (row 140), the trees cheaper
+  versions, with and without the Saturn's soundtrack, and every change goes into both (CLAUDE.md); ask for the
+  release's name before a GitHub release.
+- **Latest work (newest first):** 24 December, night: the user's list of 20 (rows 144 to 152: a full reset, engine rumble, RESIZE
+  SCREEN, MIRROR MODE, head to head, the time trial's tables, Superspeed in the attract, the tornado, night's and autumn's pictures).
+  Before: the game's own benchmark on the boot menu's L (row 140), the trees cheaper
   (row 141), and memory in one piece between races (row 143). Before: Potato at Low's size (row 139), a leak of row 133's fixed (row 138), the near AI
   tier for two players, and cars being lapped on the arcade's steps beside you in every mode (row 137). Before: the study of the caches and the microcode (§0, "The study"): the cars lit
   by the RSP, code compiled and placed by a profile, the cars' records in cache-line order, less sky, a quiet wait (rows 130 to
@@ -709,47 +712,10 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
   report's "dry" count, the moving scenery's cost, the tunnel windows, the near and far
   opponents, three races in a row.
 
-### The user's list of 24 December, third (20 items, their words)
+### The user's list of 24 December, third (20 items)
 
-To be started when the work before it (rows 140 to 143) is sent. Strike an item when it is built, with its row in §7.
-
-1. "Add the game version number at the bottom right of the screen in small letters. For now just have it say Prerelease. When I am
-   ready to create a release on github, ask me what I would like the name to be"
-2. "Add .5X multiplier to superspeed mode (half of 1X)"
-3. "Time trial modes should have their own high score tables saved, and the placement in the top right corner should be hidden. Make
-   sure the radio doesn't say anything about surrounding cars as well. When finishing the race, compare the players time to the times
-   saved on that course, and determine what place they got (if below the leaderboard, just have the game over screen play. Save their
-   placement, time, and initials to the cartridge."
-4. "Add a rare tornado event to the rain weather setting, if it is triggered have it roam around the course, and when a car interacts
-   with it, have them crash like the superspeed mode. Make sure the tornado has a sound that plays when you approach it as well."
-5. "Make cars go their corresponding superspeed mode if active in the intro, and make them able to crash into each other in the intro
-   as well."
-6. "Make the boot menu, options menu, and soundtest backgrounds have a slow, seamless scroll to the right"
-7. "Overhaul the rumble feature. Make it feel like you are actually controlling the car (feel the RPM of the motor at different
-   speeds). When crashing, there be sudden big jolt and smaller jolts when landing. Make the motor rumble when choosing a course,
-   transmission, and when the engine rumble plays on the Gentlemen screen, have the rumble mimic an engine rev and subsequent idle
-   until the race starts. Also make sure that rumble corresponds to the second player's car for the second controller. Add a setting to
-   the options menu that lets the user change their rumble intensity."
-8. "Add a 2 player head to head option in the boot menu. Have it work similar to time trial mode, but with two players and the place
-   counter showing. Disable victory lane in this mode. Do not save records in this mode."
-9. "Add a resize screen button in the options menu. It will take you to a screen outlining the borders/overscan areas and allow the
-   user to adjust vertical and horizontal stretching and centering."
-10. "Make Z+START fully reset the game. I am running into bugs and crashing with the current implementation of this feature"
-11. "Add a mirror mode option to the settings menu. Mirror the intro racing but not the hud. Only mirror the course graphics in the
-    course selection menu, and do not mirror anything else in the transmission and "Gentlemen" screens. In the race, mirror everything
-    except the hud (besides traffic and minimap) and the player's controls. Do this in the cheapest and cleanest way possible."
-    (Looked at before: the projection's x and the face culling turned round, the sky's strips from the other side, the steering negated
-    as it is read; next to nothing a frame.)
-12. "Make the selected option flicker quicker in the boot/option menus."
-13. "Resize the time extension graphic to scale cleanly"
-14. "Make sure all grass in autumn mode is brown (some is still green)"
-15. "Redo the night sky graphic in the style of the autumn sky graphic."
-16. "Make lighting more advanced in night mode (overhead and car headlights actually light up the cars)"
-17. "Attach the headlight graphics and beams to the cars, do not make them floating in front."
-18. "Don't cover the car window textures in different weather modes, just change the called texture."
-19. "In autumn mode, have the car windows be the same scrolling cloud graphic as normal mode but modify it to look like the autumn sky
-    in the game. Do not cover the windows, just change the called texture."
-20. "Disable minimap and traffic screens in spectator mode."
+All built: rows 144 to 152 (their words are in git, `git show 1402ca5:docs/performance-plan.md`). Kept from it: "When I am ready to
+create a release on github, ask me what I would like the name to be" (the label says Prerelease until then).
 
 ### What to do next, in order
 
@@ -774,7 +740,7 @@ laps on every course, their slowest places by lap and second. It decides what is
 - **Open, small:** Potato on Advanced showed a line one row high across the road at 160x120, a sliver where two chunks meet;
   not seen since it is larger (rows 126, 139). The same for one picture in a two-player race (ares, 24 December): Beginner, the lower
   half, just past the start line on lap 2, the ground's colour through a crack one row high.
-- **Waiting for the console:** rows 100, 104 to 109, 111 to 141 and 143; rows 80 to 84, 86, 89 and 92 to 101 by eye.
+- **Waiting for the console:** rows 100, 104 to 109, 111 to 141 and 143 to 152; rows 80 to 84, 86, 89 and 92 to 101 by eye.
 - Night's echo costs 1.8 ms. If the user wants it back: the cave made at build time, a second quiet 8 kHz piece beside each
   race piece, mixed by the RSP (about 6 MB of ROM for the four; the ROMs are 26 and 46.5 of 64 MB).
 - **The resolution's Low** is the speed option now: 27.2 ms, 37 fps, against 30.8; Potato (row 103) at 18.0, 55 fps.
@@ -1099,6 +1065,15 @@ Each finding goes in this table before any change.
 | 141 | Trees: Beginner's last bend and start straight draw 150,000 pixels of cutouts a frame, nearly all with depth (§0, evening) | Row 117's tool took a cutout for a solid quad, so everything seen through its holes looked hidden, and it kept its depth. The clear edges of a tree's texture cost as much as the tree | **Built; the console to measure** (the game's benchmark; `race` against `all depth`). *`draw_order.c`* reads the cutouts' texels: a hole hides nothing. Its pictures also hold the race's own fixed objects (once missed: white shapes showed through Beginner's trees) and boards for cars across and along each lane. Scenery's pixels without depth: Beginner 39% to 68%, Expert 66% to 76%, Advanced 67% to 66%. Wrong in a picture, of 76,800: 61, 69 and 35 on average (18, 78 and 47 before), 1,120 at most, on Beginner mostly a tree over a tree, which counts half (`LEAVES`); where a car would show through, 50, 56 and 46. *`convert_cells.py` `crop_cutout`*: a cutout's empty edges cut off, as one quad or two with a shared edge: Beginner 5,607 to 5,906 faces, 8% fewer cutout pixels; the other courses have next to none. An object or a car seen through a face weighs more on Beginner (`strict`), where the trees stand between them |
 | 142 | The player's car: 31,000 pixels and 360 triangles a frame | Parts behind other parts (§0, evening, guessed 1 to 2 ms) | **Measured, not built**: 90 of its body's 327 faces are never seen from the race cameras, but they are 0.2% of its pixels (they face away or lie edge on) and 4 KB of its textures. What it costs is what is seen: the body, its liveries painted over it in layers, the shadow (8,700 pixels), glass and wheels. Smaller copies of its textures: about 0.2 ms, not worth it |
 | 143 | After a race on Advanced the race on Expert did not start ("race start failed"; found by row 140's benchmark in ares) | Not memory in all but in one piece: Expert's contact pack takes 598 KB at once. After a race the heap was in some 17 pieces, held apart by 800 KB of small blocks made while it ran: the HUD's sprites at the race's size, the silent effects' open files and mixer buffers, the frames' command queues. The same could happen in the normal game | **Done**: the HUD's sprites are made before the course is loaded (`hud_resolution`), the others let go between races (`sound_trim`, `unload_course`), the cars out before the next course. 17 to 39 KB are left scattered (ares), and the largest free block before a course is 1.9 MB or more. Expert starts after the other two |
+| 144 | The version on the screen; quicker, scrolling menus; the TIME EXTENSION banner; Superspeed X.5 (the third list's 1, 2, 6, 12, 13) | | **Done**: "Prerelease" at the bottom right of the boot menu (when the user is ready for a GitHub release, ask them for its name); the menus' backs scroll to the right without a join; the banner drawn for each resolution's own size; X.5 between OFF and X1 |
+| 145 | Night, autumn and the windows in each weather (14 to 19) | Pictures laid over others; headlights drawn ahead of the car | **Done**: all of autumn's grass brown; night's sky with clouds and stars in autumn's style; the windows' own scrolling clouds by another palette in each weather; a car's headlights begin at its lamps, and headlights and floodlights light the cars they reach. Its cost by the console's `night` line |
+| 146 | Z+START crashed at times (10) | It jumped back to `main` in whatever state the game was | **Done**: a full reset through the cartridge's own boot code (`game/reset.c`); in ares over and over with `reset=N`, also as a race loads. Real hardware is the test |
+| 147 | Rumble like an engine (7) | It rumbled for hits only | **Done** (`game/rumble.c`): each pad follows its own driver's revs, driven at every vertical blank; a big jolt in a crash and smaller ones as the car lands; the menus' choices, the engines' start and idle; RUMBLE: normal, high, off, low. ares has no motor to feel it with |
+| 148 | RESIZE SCREEN; MIRROR MODE; Spectator without map and traffic panel (9, 11, 20) | | **Done**: the size and place are the video output's alone (`game/resize.c`): the pixels drawn stay the same, and so does the frame's time. Mirror turns the projection's x round and the steering with it: about nothing a frame. Signs read backwards; the voices and the course's arrows are not changed |
+| 149 | Head to head (8) | | **Done** (upstream patch 0020): the time trial for two, places shown, no records, no name entry, no victory lane; the two cars still collide |
+| 150 | The time trial's own tables (3) | Its times went into the arcade's ranking | **Done**: 16 places a course in a block of their own in the EEPROM (two copies, as the others; `tools/save_test.c`); no place on the HUD, no calls about other cars; the finish compares the time: a place gets the results and the initials, none gets GAME OVER alone. Superspeed's times take no place. With Time Trial as the last mode the attract's ranking shows its table |
+| 151 | Superspeed in the attract, its cars crashing into each other (5) | | **Done** (patch 0021): the cinematic and the demo at the setting's pace from the first tick, any two cars that touch crash; the victory lap stays at the arcade's |
+| 152 | Rain's tornado (4) | | **Done** (`game/tornado.h`, `submit_tornado`, patch 0021): one race in 5 in the rain, 10 to 45 s after GO, for 75 to 120 s; it wanders along the course from side to side, lifts and hurries through tunnels, throws every car it touches and is heard within 170 units. `tornado=2` for one at once. Its cost only while it is seen: some 140 triangles, close up a lot of see-through pixels; no benchmark line |
 
 ### Execution order
 

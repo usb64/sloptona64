@@ -42,12 +42,13 @@ void race_free_contact(void);
  * from the course's packs and the race's catalogue. race_frame draws it (race_status and race_tick do not apply);
  * race_stop ends it. race_attract_tick: one tick, 1 on, 2 over (the demo's end), 0 rejected. Its phase (3 to 7) and
  * 5010b0 for the attract's 2D layer. */
-int race_attract_start(const char *root, unsigned course);
+int race_attract_start(const char *root, unsigned course, unsigned pace);   /* pace: as race_set_superspeed's */
 /* The drive table, kept from boot (loaded first: a block loaded later and never freed broke up the heap). */
 int race_load_drive(const char *root);
 int race_attract_tick(void);
 unsigned race_attract_phase(int *last);
 uint32_t race_attract_counter(void);
+uint32_t race_attract_crashes(void);
 /* One gameplay tick: 1, 2 at the finish handoff, 0 if the simulation refused. */
 int race_tick(const race_input_t *in);
 /* Night's lights for f->view, once the frame's camera has been moved (the free camera): race_frame makes them itself. */
@@ -77,6 +78,9 @@ typedef struct {
 } race_record_result_t;
 int race_record(race_record_result_t *out);
 nm_race_record_t *race_records(unsigned course);
+/* The time trial's own tables: the first RACE_TRIALS places count and are saved. race_record puts a trial's time here. */
+enum { RACE_TRIALS = 16 };
+nm_race_record_t *race_trials(unsigned course);
 /* Every table back to the arcade's defaults. */
 void race_records_reset(void);
 /* The finish's GOAL letters (upstream's finish actor, phases 23/24): their four poses in view space and the
@@ -132,6 +136,9 @@ int race_engine(unsigned seat, unsigned *gear);
  * arcade's top speed and acceleration, 2 at four times; crashes higher and wilder in both. The player's car flips on what
  * would flip it at the arcade's pace; 3 (Chaos): 2, but flipping as easily as that speed makes it. */
 void race_set_superspeed(unsigned level);
+/* The rain's tornado in the race started next: 0 never, 1 rarely, 2 and on always; and how near it is now (its sound): 0..1. */
+void race_set_tornado(int mode);
+float race_tornado_near(void);
 /* The per-tick simulation's build (race_sim.c, plan row 54): 0 -O3, 1 -Os. Takes effect at once. */
 /* The sound board commands of the ticks since the last call (the arcade's 24-bit commands). */
 unsigned race_sound_commands(uint32_t *out, unsigned room);

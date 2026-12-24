@@ -1,0 +1,75 @@
+Superspeed in the attract's cinematic (its cars at the whole pace; at knocks 2 one of any two cars that touch crashes), and
+cars thrown by the game's tornado (nm_race_pace.tossed, a bit for each car: a crash that flies higher and turns more).
+
+--- a/platform/dreamcast-native/include/collision.h
++++ b/platform/dreamcast-native/include/collision.h
+@@ -620,9 +620,10 @@
+     int32_t strength;
+     if (!nm_drive_round_i32(p->speed_index_scale*magnitude,&strength)) return 0;
+     a.damage.flags &= ~(1u<<26);
+-    /* Superspeed (yaw.h): the opponent the player's car touches, from any side and at any speed, crashes (flag 6). */
+-    nm_collision_damage_body_t *const knocked = !nm_race_pace.knocks || !a.entity_id == !other->entity_id ? 0 :
+-        a.entity_id ? &a : other;
++    /* Superspeed (yaw.h): the opponent the player's car touches, from any side and at any speed, crashes (flag 6);
++     * in its attract (knocks 2) one of any two. */
++    nm_collision_damage_body_t *const knocked = !nm_race_pace.knocks || !a.entity_id == !other->entity_id ?
++        (nm_race_pace.knocks == 2 && a.entity_id != other->entity_id ? other : 0) : a.entity_id ? &a : other;
+     if (other->entity_id || (other->contact_side == 3 && !a.damage.inhibit_ticks && !in->control)) {
+         int directional = 0;
+         if (strength <= p->collision_threshold[1][selector]) {
+--- a/platform/dreamcast-native/include/damage.h
++++ b/platform/dreamcast-native/include/damage.h
+@@ -53,14 +53,15 @@
+         if (s.inhibit_ticks == limit) s.override_count = (uint8_t)limit;
+         const nm_crash_row_t *row = rows+s.row++;
+         s.overlay_model = row->model_key;
+-        if (nm_race_pace.crash_turns != 1 && row->model_key) {
++        const int tossed = entity_id < 64 && nm_race_pace.tossed>>entity_id&1;
++        if ((nm_race_pace.crash_turns != 1 || tossed) && row->model_key) {
+             /* Superspeed (yaw.h): higher above the last rows' rest height, and whole times the turns: upright at the end. */
+             float height; nm_memcpy(&height,&row->model_key,4);
+-            height = (height-0.54f)*nm_race_pace.crash_height+0.54f;
++            height = (height-0.54f)*(tossed ? NM_TOSSED_HEIGHT : nm_race_pace.crash_height)+0.54f;
+             nm_memcpy(&s.overlay_model,&height,4);
+         }
+         for (unsigned a = 0; a < 3; ++a) {
+-            int angle = row->angle[a]*nm_race_pace.crash_turns;
++            int angle = row->angle[a]*(tossed ? NM_TOSSED_TURNS : nm_race_pace.crash_turns);
+             if ((s.orientation&2) && a != 0) angle = -angle;
+             if ((s.orientation&1) && a != 2) angle = -angle;
+             s.angle[a] = nm_yaw_angle((uint32_t)angle);
+--- a/platform/dreamcast-native/include/intro_math.h
++++ b/platform/dreamcast-native/include/intro_math.h
+@@ -186,7 +186,10 @@
+     else if(phase>0xaaa) phase=0xaaa;
+     next->wheel_phase[0]=nm_yaw_angle((uint32_t)(int32_t)next->wheel_phase[0]-(uint32_t)phase);
+     if(player_wheels) next->wheel_phase[1]=next->wheel_phase[0];
++    const float speed=next->boundary.speed;
++    next->boundary.speed=speed*nm_race_pace.field; /* N64 port: Superspeed's attract (yaw.h), for the step only */
+     if(!nm_player_rolling_path_step(p,path,profile,next)) return 0;
++    next->boundary.speed=speed;
+     return 1;
+ }
+ static inline int nm_intro_motion_prefix(const nm_drive_params_t *p,
+--- a/platform/dreamcast-native/include/yaw.h
++++ b/platform/dreamcast-native/include/yaw.h
+@@ -5,13 +5,16 @@
+ /* N64 port, not the arcade: the game's Superspeed. The physics runs at the arcade's speeds (grip, gears, thresholds);
+  * the cars then move `player` or `field` times as far a tick, turning as much more, and a crash's height and turns grow
+  * by crash_height and crash_turns; ease: how much more easily than at the arcade's the player's car flips, off a wall or a
+- * car (Chaos: by the whole pace); knocks: every car the player's touches flips and crashes. NM_RACE_PACE_EXTERN: the game sets it
++ * car (Chaos: by the whole pace); knocks: every car the player's touches flips and crashes, 2: of any two that touch one;
++ * tossed: a bit a car (entity) whose crash is a tornado's: NM_TOSSED_HEIGHT times as high, NM_TOSSED_TURNS the turns. NM_RACE_PACE_EXTERN: the game sets it
+  * per tick; otherwise all 1, the arcade's. */
+-typedef struct { float player, field, crash_height, ease; int crash_turns, knocks; } nm_race_pace_t;
++#define NM_TOSSED_HEIGHT 4.0f
++#define NM_TOSSED_TURNS 3
++typedef struct { float player, field, crash_height, ease; int crash_turns, knocks; unsigned long long tossed; } nm_race_pace_t;
+ #ifdef NM_RACE_PACE_EXTERN
+ extern nm_race_pace_t nm_race_pace;
+ #else
+-static const nm_race_pace_t nm_race_pace={1.0f,1.0f,1.0f,1.0f,1,0};
++static const nm_race_pace_t nm_race_pace={1.0f,1.0f,1.0f,1.0f,1,0,0};
+ #endif
+ 
+ typedef struct {

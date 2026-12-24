@@ -777,13 +777,15 @@ static void run_race(int course, int watch, const unsigned transmission[2], unsi
     }
     race_set_multiplayer(two, transmission[1]);
     race_set_near_cars(two ? 3 : (unsigned)testopt("near_cars", 6));   /* a half's cars are smaller, and drawn twice */
+    const int trial = !watch && settings.time_trial && !two;
     race_set_solo(!watch && settings.time_trial);   /* the arcade's own run (watch) keeps its field */
     /* 0 the arcade's steps, 1 the far cars coasting, 2 the near tier too (two players: the user, 24 December); the
      * recorded race's inputs need the first */
     race_set_coasting(watch ? -1 : potato ? 1 : testopt("coast", two ? 2 : 1) - 1);
     race_set_superspeed(watch ? 0 : settings.superspeed);
+    race_set_tornado(weather == RENDER_RAIN && !watch && !recorder.on ? testopt("tornado", 1) : 0);
     spectating = !watch && settings.spectator;
-    race_set_spectator(spectating || (two && testopt("autopilot", 0)));
+    race_set_spectator(spectating || ((two || trial) && testopt("autopilot", 0)));
     const int loaded = race_start("rom:", course, transmission[0]);
     vi_uninstall_vblank_handler(loading_pad, NULL);
     if (!loaded) {
@@ -945,7 +947,8 @@ static void run_race(int course, int watch, const unsigned transmission[2], unsi
                     race_free_contact();
                     if (load_results_art() && result.phase == 25) {
                         results = 1;
-                        results_start(&race_results[0], result.rank, result.clock, result.best, 0);
+                        if (trial && !record.record) results_game_over(&race_results[0]);   /* no place in the table */
+                        else results_start(&race_results[0], result.rank, result.clock, result.best, 0);
                         if (two) {   /* no announcer over two results, and one GAME OVER tune */
                             race_seat(1);
                             race_result(&result);
@@ -1004,7 +1007,7 @@ static void run_race(int course, int watch, const unsigned transmission[2], unsi
         const uint64_t c2 = get_ticks();
         const uint64_t listed = draw_race(results ? results_overlay : no_hud ? NULL : hud_overlay);   /* the HUD is off from the results on */
         sum_list += listed;
-        if (weather == RENDER_RAIN) sound_rain(!render_sheltered());
+        if (weather == RENDER_RAIN) { sound_rain(!render_sheltered()); sound_tornado(race_tornado_near()); }
         {
             render_counts_t rc;
             render_counts(&rc);
@@ -1148,11 +1151,12 @@ static void run_race(int course, int watch, const unsigned transmission[2], unsi
     if (podium) run_victory();
     race_stop();
     sound_rain(0);   /* with the course */
+    sound_tornado(0);
     if (podium && (podium = load_results_art())) run_podium(&result);
     results_art_free();
     if ((podium || results) && !spectating && !two) {   /* spectator mode, multiplayer: no record, no initials */
         name_run(&record);   /* phases 29/30: the name entry, or straight to the attract */
-        if (record.record) save_write();   /* the time took a place in its course's table */
+        if (record.record) save_write(trial);   /* the time took a place in its course's table */
     }
 }
 
@@ -1229,7 +1233,7 @@ static int run_attract(void) {
     attract_course = attract_next[course];
     /* Live, as the arcade runs it (upstream practice.c): the course's cinematic and ranking, then its V.R. demo,
      * from the race's packs and cars (it was a recording of the arcade's: about 9 MB of the ROM). */
-    if (!race_attract_start("rom:", course)) {
+    if (!race_attract_start("rom:", course, settings.superspeed)) {
         debugf("GAME attract: course %u would not start\n", course);
         sound_rain(0);
         render_actors(NULL);
@@ -1237,7 +1241,8 @@ static int run_attract(void) {
         return 0;
     }
     const int layer = attract_layer_load();
-    if (layer) attract_layer_begin(course, race_records(course));
+    const int trial = settings.time_trial && !settings.multiplayer;
+    if (layer) attract_layer_begin(course, trial ? race_trials(course) : race_records(course), trial);
     debugf("GAME attract: course %u, live\n", course);
     {   /* the first picture, which reads its scenery and cars, before the clock and the music start */
         render_frame_t f = { 0 };
@@ -1284,6 +1289,7 @@ static int run_attract(void) {
             heap_at = (uint32_t)(ticked / 115);
             heap_stats_t heap;
             sys_get_heap_stats(&heap);
+            debugf("GAME attract crashes %lu\n", (unsigned long)race_attract_crashes());
             debugf("GAME attract tick %lu: phase %u, %lu frames, heap %d KiB used of %d\n", (unsigned long)ticked,
                    race_attract_phase(NULL), (unsigned long)drawn, heap.used / 1024, heap.total / 1024);
             drawn = 0;

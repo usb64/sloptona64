@@ -12,6 +12,8 @@
  *              the report's toggles, at boot
  *   one_texture=N  no texels loaded after the first: 1 everywhere, 2 the scenery only, 3 the objects only
  *   rdpq_loads=1   the batches' modes, textures and palettes set by rdpq's commands in the blocks (before plan row 71)
+ *   tornado=N  rain's tornado: 1 rarely, as built, 0 never, 2 and on in every race, two seconds after GO, 200 units ahead,
+ *              each number another way
  *   rain_fog=N rain's fog: 0 the RDP's own, 1 the two sheets it was (before plan row 87), 2 none
  *   coast=N    the opponents' steps (race_set_coasting): 0 the arcade's, every car every tick; 1 far cars coast 3 ticks
  *              in 4 (the default); 2 also the near tier (from 6 profiles ahead, 3 behind: 1 tick in 2; two players' default)
@@ -33,7 +35,7 @@
  *   orbit=N    the free camera N degrees round the car; tilt=N: its height, in hundredths (5)
  *   time_trial=1 the boot menu's Time Trial
  *   benchmark=1 the boot menu's Benchmark; benchmark=N: N seconds of each course in place of its laps
- *   multiplayer=1 the boot menu's Multiplayer; autopilot=1 with it: the computer drives both cars (as Spectator's);
+ *   multiplayer=1 the boot menu's Multiplayer; autopilot=1 with it: the computer drives both cars (as Spectator's), or a time trial's one;
  *              with time_trial=1 the boot menu's Head to Head
  *   fps=1      the FPS counter; debug=1: L opens the report
  *   engine_vol=N the engines' volume: 0 normal, 1 low, 2 off

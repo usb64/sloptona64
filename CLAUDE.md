@@ -76,4 +76,5 @@ same (same lines and speeds, lap times within a small margin). The renderer, sou
   number and a CRC, written in turn; after a change there run `tools/save_test.c`, its build line in it). Modes such as the time trial change
   nothing in the normal game: their cuts apply in their race only.
 - One ROM holds both languages: ask `game_country()` (0 USA, 1 Japan, 2 export), not `GAME_COUNTRY`, for what differs.
-- In a race read the pads through `controls_read` (`game/controls.h`): players remap their buttons. Z+START stays fixed.
+- In a race read the pads through `controls_read` (`game/controls.h`): players remap their buttons. Z+START stays fixed: a full
+  reset (`game/reset.c`).

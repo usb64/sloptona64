@@ -52,4 +52,5 @@ void sound_music_release(void);
 enum { SETTINGS_PIECES = 4 };
 /* Rain: its loop on a channel of its own, under the music, until sound_rain(0). */
 void sound_rain(int on);
+void sound_tornado(float near);   /* its tornado's: 0 none, 1 at its foot */
 #endif

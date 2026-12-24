@@ -118,6 +118,7 @@ void hud_race_tick(const nm_race_scene_t *race, uint32_t views_held, unsigned wa
     nm_hud_observe(race, &hud_race, &hud_cars);
     hud_race.held = views_held;
     nm_hud_tick(&hud, &hud_race, &hud_cars);
+    if (nm_race_solo && !settings.multiplayer) hud.rank_drawn = 0;   /* time trial: no place */
     /* b1e4, USA (53e59a == 0): mph, the car's speed (+34) x 230.4 (28b5740) / 1.6, rounded; its unit is the
      * SPEED_UNIT art (tools/native/prepare_hud_region.py). Upstream's hud.h has the others' km/h. */
     const float unit = game_country() == 0 ? 230.4f / 1.6f : 230.4f;
@@ -387,7 +388,7 @@ void hud_draw(unsigned half) {
     int tlut_mode = 0;   /* 1: the sheets' palettes are in */
     for (unsigned i = 0; i < count; ++i) {
         const nm_hud_quad_t *q = &quads[i];
-        if (nm_race_solo && !half && q->sprite == NM_HUD_BIG_SLASH) continue;
+        if (nm_race_solo && !half && (q->sprite == NM_HUD_BIG_SLASH || q->sprite == NM_HUD_POSITION_LABEL)) continue;
         if (settings.spectator && !settings.benchmark && guide_sprite(q->sprite)) continue;   /* the benchmark: as a race has it */
         float at[2] = { q->at[0], q->at[1] };
         if (half && !split_place(q->sprite, hud.rows, &at[0], &at[1])) continue;

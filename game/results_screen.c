@@ -125,6 +125,16 @@ void results_start(results_t *r, unsigned rank, uint32_t clock, int16_t best, in
     debugf("GAME results: rank %u, time %lu ticks, best lap %d\n", r->rank + 1, (unsigned long)clock, best);
 }
 
+void results_game_over(results_t *r) {
+    memset(r, 0, sizeof *r);
+    nm_result_playback_init(&r->playback, nm_result_initial, 0, 0, 0);
+    r->mode = 2;      /* no labels: the letters from the next tick */
+    r->quiet = 1;     /* no place announced */
+    r->timer = 577;
+    r->phase = 26;
+    debugf("GAME over: no place\n");
+}
+
 int results_hold;
 
 int results_tick(results_t *r, int start_held) {

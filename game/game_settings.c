@@ -105,7 +105,8 @@ static void settings_save(void) {
 static void clear_all(void) {
     chosen = DEFAULTS;
     race_records_reset();
-    save_write();
+    save_write(0);
+    save_write(1);
     settings_save();
     controls_reset();
     resize_reset();

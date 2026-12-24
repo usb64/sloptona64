@@ -31,10 +31,10 @@ trace of every car) and how many FPU operations were completed in software.
 ## 3. sloptona64.z64, the game
 
 The game starts at the BOOT MENU: up and down pick START SOLO GAME, START
-MULTIPLAYER GAME (with a pad in controller port 2), START TIME TRIAL GAME, START SPECTATOR
-MODE, START BENCHMARK (L starts that one from any row: §4) or OPTIONS MENU, A or START take it. In the OPTIONS MENU (two pages: WEATHER, SUPERSPEED,
-RESOLUTION, FILTERING, MUSIC, SOUNDTRACK (in the version with the Saturn's music), SOUND EFFECTS, ENGINE VOL, LANGUAGE; FPS COUNTER, DEBUG MODE, DIRECT BOOT, CHANGE CONTROLS,
-SOUND TEST, DISABLE CUSTOM CONTENT, CLEAR SAVED DATA) left, right or A change or open a row, START or B save and go back;
+MULTIPLAYER GAME or START HEAD TO HEAD GAME (with a pad in controller port 2), START TIME TRIAL GAME, START SPECTATOR
+MODE, START BENCHMARK (L starts that one from any row: §4) or OPTIONS MENU, A or START take it. In the OPTIONS MENU (its pages: WEATHER, SUPERSPEED,
+MIRROR MODE, RESOLUTION, FILTERING, MUSIC, SOUNDTRACK (in the version with the Saturn's music), SOUND EFFECTS, ENGINE VOL, RUMBLE, LANGUAGE; FPS COUNTER, DEBUG MODE, DIRECT BOOT, CHANGE CONTROLS,
+RESIZE SCREEN, SOUND TEST, DISABLE CUSTOM CONTENT, CLEAR SAVED DATA) left, right or A change or open a row, START or B save and go back;
 the last two ask first. The resolution holds for every screen after it; the report does not change it.
 Then the attract; START (or A) on it or on the title goes to the
 course select (left/right, A or START to confirm), the transmission select
@@ -48,13 +48,14 @@ CONDITION panel's zoom) is on D-pad left or right (in Spectator mode they go to
 the car behind or ahead). In multiplayer both pads drive and pause, controller 2 picks its
 transmission after controller 1, and there is no free camera, record or name entry. R turns the free camera on
 or off (FREE CAMERA ON or OFF shows briefly): C-left/C-right turn it about the car, C-up/C-down tilt it, L with
-C-up/C-down zooms. A Rumble Pak in controller 1 (in multiplayer in 2 also) rumbles with the crashes, wall
-hits and rubs and the skids. After it: the victory lap and the podium (top three),
+C-up/C-down zooms. A Rumble Pak in controller 1 (in multiplayer in 2 also) follows its driver's engine, with jolts for
+crashes, landings, hits and gear changes (RUMBLE sets how strong). After it: the victory lap and the podium (top three),
 the results, and with a top-six time the name entry (the stick picks a letter,
-A takes it). The best times are saved on the cartridge (16 kbit EEPROM: the
+A takes it). A time trial's time is compared with that course's own 16 (no place: GAME OVER alone; none with Superspeed).
+The best times are saved on the cartridge (16 kbit EEPROM: the
 flash cart must provide it; the log says "SAVE records written (read back
 equal)"). With DEBUG MODE on, **L** shows the report and again hides it (FPS COUNTER shows the frame rate alone); with the free
-camera on, L is its zoom instead. **Z+START** (hold Z, press START) restarts the game at the boot menu, from
+camera on, L is its zoom instead. **Z+START** (hold Z, press START) resets the whole game, as the console's switch would, from
 anywhere. The report is updated every two seconds:
 
 | line | meaning |

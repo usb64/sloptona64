@@ -200,6 +200,7 @@ static uint8_t glazing(void) {
  * another car (race_watch). */
 #include "autopilot.h"
 #include "superspeed.h"
+#include "tornado.h"
 static int spectator;
 static autopilot_t autopilots[2];
 #define autopilot autopilots[nm_race_duo.second]
@@ -393,13 +394,14 @@ void race_free_contact(void) { nm_contact_unload(&contact); }
 /* The time trial (race_set_solo): read by upstream's step (patch 0010). */
 uint8_t nm_race_solo;
 void race_set_solo(int on) { nm_race_solo = on != 0; }
+static unsigned trial_place(void);
 
 void race_set_spectator(int on) { spectator = on != 0; }
 unsigned race_watched(void) { return watched; }
 
 /* Superspeed (race_set_superspeed; patch 0011): how far the cars move a tick against the arcade's: 1, 1.5, 2 or 4. */
-static const nm_race_pace_t PACE_ARCADE = { 1, 1, 1, 1, 1, 0 };
-nm_race_pace_t nm_race_pace = { 1, 1, 1, 1, 1, 0 };
+static const nm_race_pace_t PACE_ARCADE = { 1, 1, 1, 1, 1, 0, 0 };
+nm_race_pace_t nm_race_pace = { 1, 1, 1, 1, 1, 0, 0 };
 static float superspeed = 1;
 static int chaos;
 static int coasting;   /* race_set_coasting's mode */
@@ -411,6 +413,11 @@ void race_set_superspeed(unsigned level) {
     nm_race_pace.knocks = level > 0;   /* any touch crashes an opponent (the user, 23 December) */
     race_set_coasting(coasting);
 }
+static void crash_pace(void) {
+    nm_race_pace.ease = chaos ? nm_race_pace.player : 1 + 0.3f * (nm_race_pace.player - 1) / (superspeed - 1);
+    nm_race_pace.crash_height = superspeed == 4 ? 4.0f : superspeed == 2 ? 2.5f : 1.75f;
+    nm_race_pace.crash_turns = superspeed == 4 ? 3 : 2;
+}
 /* Before a tick: the pace taken up over about a second once the rolling start is over. The pit runs at the arcade's (its
  * stop is a set path), the field on. A crash flies higher and turns two or three times as often, and starts more easily:
  * at 1/1.3 of the arcade's speeds (the user, 24 December: a little easier than the arcade's), in Chaos by the whole pace. */
@@ -420,10 +427,50 @@ static void pace_tick(void) {
     const unsigned rolling = race.rolling[0];
     nm_race_pace.player = rolling == 1 || rolling == 4 || rolling == 5 ? 1 : fminf(superspeed, nm_race_pace.player + step);
     if (rolling != 1 && !nm_race_duo.second) nm_race_pace.field = fminf(superspeed, nm_race_pace.field + step);
-    nm_race_pace.ease = chaos ? nm_race_pace.player : 1 + 0.3f * (nm_race_pace.player - 1) / (superspeed - 1);
-    nm_race_pace.crash_height = superspeed == 4 ? 4.0f : superspeed == 2 ? 2.5f : 1.75f;
-    nm_race_pace.crash_turns = superspeed == 4 ? 3 : 2;
+    crash_pace();
 }
+
+/* The rain's tornado (tornado.h). race_set_tornado: 0 never, 1 rarely, 2 and on in every race, a way for each number (the test switch). */
+static tornado_t tornado = { .due = -1 };
+static int tornado_mode;
+void race_set_tornado(int mode) { tornado_mode = mode; }
+static float ground_height(float x, float z, float expect, float reach);
+/* After a driver's step; the field with the first's. Whoever it touches crashes as in Superspeed's X2: the opponents by the
+ * flag a collision sets, the player's car as one starts (15cc8, 15d18). */
+static void tornado_tick(void) {
+    if (tornado.due < 0) return;
+    if (!nm_race_duo.second) {
+        for (unsigned i = 0; i < race.count; ++i) {
+            const nm_damage_state_t *d = &race.cars[i].car.boundary.damage;
+            if (nm_race_pace.tossed >> i & 1 && d->remaining <= 0 && !(d->flags & 1u << 6)) nm_race_pace.tossed &= ~(1ull << i);
+        }
+        if (((race.phase != 22 || race.rolling[0]) && tornado.due) || !tornado_step(&tornado, &paths[0], &road, (uint16_t)race.cars[0].car.phase[0])) return;
+        tornado.at[1] = ground_height(tornado.at[0], tornado.at[2], tornado.at[1], 6.0f);
+        for (unsigned i = 1; i < race.count; ++i) {
+            nm_damage_state_t *d = &race.cars[i].car.boundary.damage;
+            if (i == nm_race_duo.car || d->remaining > 0 || d->inhibit_ticks || !tornado_touches(&tornado, race.cars[i].car.boundary.ground.position)) continue;
+            d->flags |= 1u << 6;
+            d->override_count = 32;
+            nm_race_pace.tossed |= 1ull << i;
+        }
+    }
+    nm_player_t *car = &race.cars[0].car;
+    nm_damage_state_t *d = &car->boundary.damage;
+    if (race.phase != 22 || race.rolling[0] || d->remaining > 0 || d->inhibit_ticks || !tornado_touches(&tornado, car->boundary.ground.position) ||
+        !nm_crash_begin(math, transmission, 0, race.shared.flags, d)) return;
+    nm_race_pace.tossed |= 1;
+    car->camera_mode = 1; car->camera_transition = 0; race.camera_restart = 1;
+    debugf("RACE tornado: a driver thrown at tick %lu\n", (unsigned long)race.ticks);
+}
+/* How near it is to a driver: 0 out of hearing, 1 at its foot. */
+float race_tornado_near(void) {
+    if (tornado.due || !started) return 0;
+    float d = tornado_distance2(&tornado, race.cars[0].car.boundary.ground.position);
+    if (nm_race_duo.car) d = fminf(d, tornado_distance2(&tornado, race.cars[nm_race_duo.car].car.boundary.ground.position));
+    const float near = fmaxf(0, 1 - sqrtf(d) / TORNADO_HEARD);
+    return tornado.strength * near * near;
+}
+static int wild(void) { return superspeed != 1 || nm_race_pace.tossed & 1; }   /* the player's crash is no arcade one */
 
 /* The course's packs (drive table once, contact, road, visibility, the eight routes), its camera tables and the
  * road marks: what a race and the attract share. */
@@ -515,6 +562,7 @@ void race_seat(unsigned seat) {
     EXCHANGE(cooldowns, away.cooldowns);
     EXCHANGE(spin_smoke, away.spin_smoke);
     EXCHANGE(nm_race_pace.player, away.pace);
+    if ((nm_race_pace.tossed ^ nm_race_pace.tossed >> duo) & 1) nm_race_pace.tossed ^= 1ull | 1ull << duo;
     hud_seat(seat);
 }
 
@@ -676,6 +724,9 @@ int race_start(const char *root, unsigned course, unsigned gearbox) {
     if (nm_race_solo && road.grid_count > (multiplayer ? 14 : 3)) road.grid_count = multiplayer ? 14 : 3;   /* park_field */
     render_idle();
     nm_steer_table_build(steer_table, NM_STEER_CURVE, NM_STEER_DEADZONE);
+    tornado.due = -1;
+    if (tornado_mode) tornado_plan(&tornado, tornado_mode > 1 ? (uint32_t)tornado_mode : (uint32_t)get_ticks(), tornado_mode > 1);
+    if (tornado.due >= 0) debugf("RACE tornado: in %ld ticks\n", (long)tornado.due);
     if (!nm_race_scene_start_carried(&race, math, &contact, &road, paths, NM_DIFFICULTY_NORMAL, transmission, &marks,
                                      road.profile_count, tables->pit, NULL)) { debugf("RACE start rejected\n"); race_stop(); return 0; }
 #ifdef NM_RACE_VIEW_DATA
@@ -714,9 +765,15 @@ static int pool_ready;
 static nm_demo_t demo;
 static uint32_t demo_counter;   /* 5010b0 of the demo's phase-6 iteration */
 
-int race_attract_start(const char *root, unsigned course) {
+int race_attract_start(const char *root, unsigned course, unsigned pace) {
     race_stop();
-    race_set_superspeed(0);
+    tornado.due = -1;
+    race_set_superspeed(pace);
+    if (superspeed != 1) {   /* at the whole pace from the first tick, and any two cars crash */
+        nm_race_pace.player = nm_race_pace.field = superspeed;
+        crash_pace();
+        nm_race_pace.knocks = 2;
+    }
     if (course > 2 || !(NM_ATTRACT_COURSES >> course & 1u) || !nm_attract_courses[course].stages) return 0;
     if (!course_packs(root, course)) { race_stop(); return 0; }
     if (!pool_ready) { nm_frontend_pool_reset(&pool); pool_ready = 1; }
@@ -745,6 +802,7 @@ int race_victory_start(void) {
         !nm_intro_scene_start_stages(&presentation, graph->stages, graph->count, UINT32_C(1) << 28, graph->overrun, math,
                                      &road, paths)) return 0;
     race_set_superspeed(0);
+    tornado.due = -1;
     nm_frontend_podium_start(&presentation, &race);
     presentation.object_clock = race.ticks + NM_PODIUM_CLOCK_OFFSET;
     presentation.phase_clock = race.counter_base + presentation.object_clock + 1u;
@@ -823,6 +881,7 @@ unsigned race_attract_phase(int *last) {
     return attract == 2 ? (race.ticks ? NM_DEMO_PHASE : 6u) : 0u;
 }
 
+uint32_t race_attract_crashes(void) { return presentation.crash_starts; }
 uint32_t race_attract_counter(void) {
     return attract == 1 ? presentation.object_clock + presentation.ticks : demo_counter + race.ticks;
 }
@@ -838,7 +897,7 @@ uint64_t race_prof[4];
  * high, draws back and tilts after it, by how high the car is (none on the ground: it joins the arcade's smoothly). */
 static void crash_camera(void) {
     const nm_player_t *car = &race.cars[0].car;
-    if (superspeed == 1 || car->camera_mode != 1 || car->camera_transition || !car->boundary.damage.overlay_model) return;
+    if (!wild() || car->camera_mode != 1 || car->camera_transition || !car->boundary.damage.overlay_model) return;
     const float up = nm_force_float(car->boundary.damage.overlay_model) - 0.54f;
     if (!(up > 0)) return;
     float *V = presentation.view, at[3];
@@ -977,6 +1036,8 @@ static int driver_tick(const race_input_t *in) {
         nm_race_sound_countdown(race.phase, UINT32_C(1) << race.phase, race.start_stage,
             (int)road.profile_count - 1 - race.cars[0].car.phase[0], road.profile_count - 1) : 0;
     pace_tick();
+    /* A time trial's goal: its place among the course's times, for the finish's voice, the victory lane and the results. */
+    if (nm_race_solo && !multiplayer && race.phase == 23) race.cars[0].rank = (uint8_t)trial_place();
     const uint32_t marks_timer = marks.timer;
     const unsigned tumble = superspeed > 1 ? 2 : 0;   /* the opponents' crash: Superspeed's the attract's long one */
     const int result = race_sim_o3(&race, math, &nm_intro_speeds, &contact, &road, paths, &input,
@@ -986,8 +1047,9 @@ static int driver_tick(const race_input_t *in) {
     if (nm_race_duo.second && marks.timer < marks_timer) marks.timer = marks_timer;   /* the road's marks age once a tick */
     if (result == 2) return 2;          /* the finish: the podium and results come next (not yet here) */
     if (spectator) autopilot_settle(&autopilot, &race);
-    else if (superspeed != 1) superspeed_face_forward(&race.cars[0].car, &contact);
+    else if (wild()) superspeed_face_forward(&race.cars[0].car, &contact);
     if (result != 1) { debugf("RACE step rejected at tick %lu\n", (unsigned long)race.ticks); return 0; }
+    tornado_tick();
     /* The tick's sound commands, in code/practice.c's order. */
     sound(countdown);
     if (race.course && race.active_phase == 20) {
@@ -1025,10 +1087,14 @@ static int driver_tick(const race_input_t *in) {
             sound(NM_RACE_SOUND_RPM_OFF); sound(NM_RACE_SOUND_SLIP_OFF);
         }
     }
+    /* Alone, no calls about other cars (place, a pack ahead, one to pass); of two, none about a pack. */
+    uint32_t quiet = input.award.penalty;
+    if (nm_race_solo && race.announcement_cursor < nm_race_announcement_counts[race.course])
+        quiet = !multiplayer || nm_race_announcement_rows[nm_race_announcement_offsets[race.course] + race.announcement_cursor].predicate == 4;
     nm_race_intent_output_t events;
     if (!nm_race_scene_events(&race, nm_race_intent_rows, 57, nm_race_intent_alternate[race.course],
             nm_race_intent_special[game_country() & 1u], nm_race_announcement_rows + nm_race_announcement_offsets[race.course],
-            nm_race_announcement_counts[race.course], nm_race_announcement_ranks, input.award.penalty, &events)) return 0;
+            nm_race_announcement_counts[race.course], nm_race_announcement_ranks, quiet, &events)) return 0;
     for (unsigned i = 0; i < events.count; ++i) if (race.shared.flags & NM_RACE_SOUND_GATE) sound(events.command[i]);
     if (!nm_race_duo.second) { uint32_t out[2]; for (unsigned i = 0, n = nm_race_sound_ambient(ambient, race.shared.flags, race.ticks - 1u, &race.cars[0].car, out); i < n; ++i) sound(out[i]); }
     nm_player_effect_timers(&race.cars[0].car);
@@ -1047,7 +1113,7 @@ static int driver_tick(const race_input_t *in) {
     if (update.action == NM_REFLECTION_TUNNEL) tunnel_windows[0] = tunnel_windows[1] = 1;
     if (update.action == NM_REFLECTION_RESTORE) { tunnel_windows[0] = 0; if (!update.others_only) tunnel_windows[1] = 0; }
     if (update.action == NM_REFLECTION_UV) { presentation.reflection_u = update.u_offset; presentation.reflection_v = update.v_offset; }
-    if (superspeed != 1 && superspeed_tossed(&race.cars[0].car)) {   /* no wrong-way message or voice for a crash's turns */
+    if (wild() && superspeed_tossed(&race.cars[0].car)) {   /* no wrong-way message or voice for a crash's turns */
         race.wrong_way = 0;
         race.cars[0].car.boundary.damage.flags &= ~NM_WRONG_WAY_FLAG;
     } else if (!nm_race_scene_wrong_way(&race, &contact)) return 0;
@@ -1549,6 +1615,12 @@ static void frame_list(render_frame_t *f, const uint16_t *catalog, unsigned cata
     f->object_count = crew_parts(catalog, catalog_count, objects, f->object_count, room);
     f->object_count = clock_parts(catalog, catalog_count, objects, f->object_count, room);
     race_frame_lights(f);
+    if (!tornado.due && tornado.strength > 0) {
+        static render_tornado_t funnel;
+        memcpy(funnel.at, tornado.at, sizeof funnel.at);
+        funnel.strength = tornado.strength; funnel.age = tornado.age;
+        f->tornado = &funnel;
+    }
 }
 
 /* Watching another car, the whole frame is made about its camera, which stands in for the race's while it is: the race
@@ -1607,23 +1679,34 @@ void race_result(race_result_t *r) {
     r->best = (int16_t)race.cars[0].car.lap.best_ticks;
 }
 
-/* The best-time tables, one per course (the arcade's 24 records), seeded from its defaults at power-on; the EEPROM's
- * over them (save.c). */
-static nm_race_record_t records[3][24];
-static uint8_t records_seeded[3];
+/* The best-time tables, one per course (the arcade's 24 records), and the time trial's own, seeded from the arcade's
+ * defaults at power-on; the EEPROM's over them (save.c). */
+static nm_race_record_t records[2][3][24];   /* the races', the time trials' */
+static uint8_t records_seeded[2][3];
 
-nm_race_record_t *race_records(unsigned course) {
+static nm_race_record_t *records_of(unsigned kind, unsigned course) {
     if (course > 2) return NULL;
-    if (!records_seeded[course]) {
-        nm_race_records_reset(records[course], nm_race_record_seeds[course]);
-        records_seeded[course] = 1;
+    if (!records_seeded[kind][course]) {
+        nm_race_records_reset(records[kind][course], nm_race_record_seeds[course]);
+        records_seeded[kind][course] = 1;
     }
-    return records[course];
+    return records[kind][course];
 }
+nm_race_record_t *race_records(unsigned course) { return records_of(0, course); }
+nm_race_record_t *race_trials(unsigned course) { return records_of(1, course); }
 
 void race_records_reset(void) {
     memset(records, 0, sizeof records);
     memset(records_seeded, 0, sizeof records_seeded);
+}
+
+/* A time trial's place among its course's times (from 0), as nm_race_record_update gives it: RACE_TRIALS and on, none. */
+static unsigned trial_place(void) {
+    const nm_race_record_t *table = race_trials(race.course);
+    if (superspeed != 1 || !table || !(race.cars[0].car.checkpoints.finish_flags & 2)) return RACE_TRIALS;
+    unsigned place = 0;
+    while (place < RACE_TRIALS && table[place].time < race.shared.clock) ++place;
+    return place;
 }
 
 int race_record(race_record_result_t *out) {
@@ -1631,13 +1714,16 @@ int race_record(race_record_result_t *out) {
     out->best_lap = race.cars[0].car.lap.best_ticks;
     out->completed = race.cars[0].car.lap.completed;
     if (superspeed != 1) return 0;   /* Superspeed's times take no place among the course's */
-    nm_race_record_t *table = race_records(race.course);
+    const int trial = nm_race_solo && !multiplayer;
+    if (trial && trial_place() >= RACE_TRIALS) return 0;
+    nm_race_record_t *table = trial ? race_trials(race.course) : race_records(race.course);
     if (!table) return 0;
     unsigned selected = 24;
     /* upstream nm_race_scene_record (the phase-25 hand-off, after the podium too): penalty 0. */
     const int result = nm_race_record_update(table, race.cars[0].car.checkpoints.finish_flags, race.shared.clock,
-        race.view_ticks, 0, race.cars[0].car.checkpoints.reverse, &selected, &out->notification);
+        race.view_ticks, trial /* the ranking's TA */, race.cars[0].car.checkpoints.reverse, &selected, &out->notification);
     out->record = result == 2 && selected < 24 ? table + selected : NULL;
+    if (trial && out->record) out->notification = 1;   /* every place of a trial's table asks for initials */
     debugf("RACE record: result %d slot %u notification %lu\n", result, selected, (unsigned long)out->notification);
     return result != 0;
 }

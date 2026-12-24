@@ -2760,6 +2760,153 @@ static void submit_fog(const float m[12], const float eye[3], uint32_t frame) {
     rdpq_mode_pop();
 }
 
+/* ---- The rain's tornado ----------------------------------------------------- */
+/* A funnel of noise that turns: a strip across the view, FUNNEL_COLS corners in FUNNEL_ROWS rings, its texture wound round
+ * it (as much as half a turn shows) and moved on with its age, see-through towards its edges. Under a dark patch of cloud,
+ * over a skirt of dust; bits of wreckage circle its foot. In the world's axes about its foot, depth-tested, not written; the
+ * distance's fog mixed into its colours here, less than the scenery's: it shows from afar. */
+enum { FUNNEL_ROWS = 11, FUNNEL_COLS = 6, FUNNEL = FUNNEL_ROWS * FUNNEL_COLS, FUNNEL_BITS = 9, FUNNEL_FAN = 10,
+       FUNNEL_REST = 2 * FUNNEL_FAN + 4 * FUNNEL_BITS, FUNNEL_TEX = 64 };
+static surface_t funnel_tex;   /* 64 x 64 I4, 2 KB: the same however it repeats; its first texel white */
+static T3DVertPacked *funnel_verts;
+static T3DMat4FP *funnel_mats;
+
+static void funnel_init(void) {
+    if (funnel_mats) return;
+    funnel_mats = malloc_uncached(POOL_RING * sizeof *funnel_mats);
+    funnel_verts = malloc_uncached_aligned(16, POOL_RING * (FUNNEL + FUNNEL_REST) / 2 * sizeof *funnel_verts);
+    memset(funnel_verts, 0, POOL_RING * (FUNNEL + FUNNEL_REST) / 2 * sizeof *funnel_verts);
+    funnel_tex = surface_alloc(FMT_I4, FUNNEL_TEX, FUNNEL_TEX);
+    uint8_t *t = funnel_tex.buffer;
+    /* Noise drawn out along s: lattices of 8 x 16 and 16 x 32 cells, smoothed. */
+    static uint8_t cell[2][32][16];
+    uint32_t seed = 77;
+    for (int o = 0; o < 2; ++o) for (int y = 0; y < 32; ++y) for (int x = 0; x < 16; ++x) {
+        seed = seed * 1664525u + 1013904223u;
+        cell[o][y][x] = (uint8_t)(seed >> 24);
+    }
+    for (int y = 0; y < FUNNEL_TEX; ++y) for (int x = 0; x < FUNNEL_TEX; ++x) {
+        float v = 0;
+        for (int o = 0; o < 2; ++o) {
+            const int w = 8 << o, h = 16 << o, sx = FUNNEL_TEX / w, sy = FUNNEL_TEX / h;
+            const int cx = x / sx, cy = y / sy;
+            float fx = (float)(x % sx) / (float)sx, fy = (float)(y % sy) / (float)sy;
+            fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
+            const float a = cell[o][cy][cx] * (1 - fx) + cell[o][cy][(cx + 1) % w] * fx;
+            const float b = cell[o][(cy + 1) % h][cx] * (1 - fx) + cell[o][(cy + 1) % h][(cx + 1) % w] * fx;
+            v += (a * (1 - fy) + b * fy) * (o ? 0.35f : 0.65f);
+        }
+        const int k = x + y == 0 ? 15 : (int)fminf(15, 5.5f + v * (10.5f / 255.0f));
+        uint8_t *p = &t[y * funnel_tex.stride + x / 2];
+        *p = x & 1 ? (uint8_t)((*p & 0xf0) | k) : (uint8_t)((*p & 0x0f) | k << 4);
+    }
+    data_cache_hit_writeback(t, FUNNEL_TEX * funnel_tex.stride);
+}
+
+static void funnel_corner(T3DVertPacked *v, unsigned i, const float p[3], float s, float t, uint32_t rgba) {
+    int16_t *to = i & 1 ? v[i / 2].posB : v[i / 2].posA, *st = i & 1 ? v[i / 2].stB : v[i / 2].stA;
+    for (int a = 0; a < 3; ++a) to[a] = (int16_t)(p[a] * POOL_UNIT);
+    st[0] = (int16_t)(s * 32); st[1] = (int16_t)(t * 32);
+    *(i & 1 ? &v[i / 2].rgbaB : &v[i / 2].rgbaA) = rgba;
+}
+/* k mixed with the rain's horizon by `fog`, with alpha a. */
+static uint32_t funnel_colour(const uint8_t k[3], float fog, float a) {
+    uint32_t c = 0;
+    for (int i = 0; i < 3; ++i) c = c << 8 | (uint32_t)(k[i] + (SKY_HORIZON[RENDER_RAIN][i] - k[i]) * fog);
+    return c << 8 | (uint32_t)(a < 0 ? 0 : a > 255 ? 255 : a);
+}
+/* The funnel's axis at height h, off the foot. */
+static void funnel_axis(const render_tornado_t *f, float h, float to[3]) {
+    to[0] = 0.075f * h * sinf(0.9f * f->age + 0.055f * h); to[1] = h; to[2] = 0.075f * h * cosf(0.7f * f->age + 0.045f * h);
+}
+
+static void submit_tornado(const render_tornado_t *f, const float m[12], const float eye[3], uint32_t slot) {
+    static const uint8_t TOP[3] = { 62, 64, 74 }, FOOT[3] = { 104, 98, 90 }, DUST[3] = { 150, 140, 124 }, CLOUD[3] = { 58, 60, 70 },
+                         BIT[3] = { 52, 44, 36 };
+    float d[3], x[3];   /* from the eye, level; the view's right there */
+    for (int a = 0; a < 3; ++a) d[a] = f->at[a] - eye[a];
+    const float far = sqrtf(d[0] * d[0] + d[2] * d[2]);
+    if (far > 700.0f || d[0] * m[2] + d[1] * m[5] + d[2] * m[8] < -30.0f) return;
+    if (far > 0.5f) { x[0] = d[2] / far; x[1] = 0; x[2] = -d[0] / far; } else { x[0] = m[0]; x[1] = 0; x[2] = m[6]; }
+    const float fog = fminf(0.62f, far * (1.0f / 520.0f)), all = 255.0f * f->strength;
+    funnel_init();
+    T3DVertPacked *v = funnel_verts + slot * (FUNNEL + FUNNEL_REST) / 2;
+    /* Forming and dying it draws up into the cloud. */
+    const float up = (1 - f->strength) * 40.0f;
+    static const float ACROSS[FUNNEL_COLS] = { -1, -0.72f, -0.26f, 0.26f, 0.72f, 1 }, SOLID[FUNNEL_COLS] = { 0, 0.72f, 0.95f, 0.95f, 0.72f, 0 };
+    const float turn = fmodf(f->age * 1.3f, 1.0f) * 2 * FUNNEL_TEX;   /* two repeats a turn */
+    for (unsigned r = 0; r < FUNNEL_ROWS; ++r) {
+        const float k = (float)r / (FUNNEL_ROWS - 1), h = up + (72.0f - up) * k * (0.35f + 0.65f * k);
+        const float wide = 1.5f + 0.0036f * h * h + 0.35f * sinf(3.0f * f->age + 0.4f * h);
+        float axis[3];
+        funnel_axis(f, h, axis);
+        uint8_t c[3];
+        for (int i = 0; i < 3; ++i) c[i] = (uint8_t)(FOOT[i] + (TOP[i] - FOOT[i]) * fminf(1, 1.6f * k));
+        const float solid = all * (r == FUNNEL_ROWS - 1 ? 0.0f : r == FUNNEL_ROWS - 2 ? 0.6f : r == 0 && up > 1 ? 0.0f : 1.0f);
+        for (unsigned i = 0; i < FUNNEL_COLS; ++i) {
+            float p[3];
+            for (int a = 0; a < 3; ++a) p[a] = axis[a] + ACROSS[i] * wide * x[a];
+            const float round = asinf(ACROSS[i]) * (FUNNEL_TEX / (float)M_PI);   /* half a turn, one repeat, across it */
+            funnel_corner(v, r * FUNNEL_COLS + i, p, round + turn - 1.1f * h - 64, 0.9f * h, funnel_colour(c, fog, solid * SOLID[i]));
+        }
+    }
+    T3DVertPacked *w = v + FUNNEL / 2;
+    float top[3];
+    funnel_axis(f, 70.0f, top);
+    for (unsigned i = 0; i < FUNNEL_FAN; ++i) {   /* the cloud it hangs from, flat; the dust about its foot, upright */
+        const float a = (float)i * (float)(M_PI / 4) + POOL_TURN, c = i ? cosf(a) : 0, s = i ? sinf(a) : 0;
+        const float over[3] = { top[0] + 46.0f * c, 70.0f + 3.0f * c, top[2] + 46.0f * s };
+        funnel_corner(w, i, over, 40.0f * c + 8.0f * f->age, 40.0f * s, funnel_colour(CLOUD, fog, i ? 0 : 0.9f * all));
+        const float dust[3] = { 7.5f * c * x[0], fmaxf(-0.3f, 0.9f + (3.2f + 0.5f * sinf(4 * f->age)) * s), 7.5f * c * x[2] };
+        funnel_corner(w, FUNNEL_FAN + i, dust, 24.0f * c + 0.5f * turn, 20.0f * s, funnel_colour(DUST, fog, i ? 0 : 0.95f * all * f->strength));
+    }
+    for (unsigned b = 0; b < FUNNEL_BITS; ++b) {   /* the first texel, white: their own colour */
+        const float a = f->age * (3.4f + 0.37f * (float)(b % 5)) + 2.4f * (float)b, h = 1.0f + fmodf(1.9f * (float)b + 1.6f * f->age, 15.0f);
+        const float out = 2.6f + 0.14f * h + 0.5f * (float)(b % 3), size = 0.16f + 0.07f * (float)(b % 4), lean = 5 * a;
+        const float at[3] = { out * cosf(a), h, out * sinf(a) }, c = size * cosf(lean), s = size * sinf(lean);
+        static const float QX[4] = { 1, 0, -1, 0 }, QY[4] = { 0, 1, 0, -1 };
+        for (unsigned i = 0; i < 4; ++i) {
+            const float qx = QX[i] * c - 0.6f * QY[i] * s, qy = QX[i] * s + 0.6f * QY[i] * c;
+            const float p[3] = { at[0] + qx * x[0], at[1] + qy, at[2] + qx * x[2] };
+            funnel_corner(w, 2 * FUNNEL_FAN + 4 * b + i, p, 0, 0, funnel_colour(BIT, fog, f->strength > 0.5f ? 255 : 0));
+        }
+    }
+    const float frame[12] = { m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8],
+                              m[0] * d[0] + m[3] * d[1] + m[6] * d[2], m[1] * d[0] + m[4] * d[1] + m[7] * d[2], m[2] * d[0] + m[5] * d[1] + m[8] * d[2] };
+    object_matrix(&funnel_mats[slot], frame, m, eye, 1.0f / POOL_UNIT);
+    rdpq_mode_push();
+    rdpq_mode_begin();
+    rdpq_mode_combiner(RDPQ_COMBINER1((TEX0, 0, SHADE, 0), (TEX0, 0, SHADE, 0)));
+    rdpq_mode_blender(RDPQ_BLENDER_MULTIPLY);
+    rdpq_mode_zbuf(!opt.no_zbuf, false);
+    rdpq_mode_zmode(ZMODE_STANDARD);
+    rdpq_mode_alphacompare(0);
+    rdpq_mode_tlut(TLUT_NONE);
+    rdpq_mode_end();
+    rdpq_tex_upload(TILE0, &funnel_tex, &(rdpq_texparms_t){ .s.repeats = REPEAT_INFINITE, .t.repeats = REPEAT_INFINITE });
+    t3d_state_set_drawflags((opt.no_zbuf ? 0 : T3D_FLAG_DEPTH) | T3D_FLAG_SHADED | T3D_FLAG_TEXTURED);
+    t3d_matrix_push(&funnel_mats[slot]);
+    t3d_vert_load(w, 0, FUNNEL_REST);
+    for (unsigned i = 1; i <= 8; ++i) t3d_tri_draw(0, i, i % 8 + 1);
+    t3d_tri_sync();
+    t3d_vert_load(v, 0, FUNNEL);
+    for (unsigned r = 0; r + 1 < FUNNEL_ROWS; ++r)
+        for (unsigned i = 0; i + 1 < FUNNEL_COLS; ++i) {
+            const unsigned a = r * FUNNEL_COLS + i;
+            t3d_tri_draw(a, a + 1, a + FUNNEL_COLS); t3d_tri_draw(a + 1, a + FUNNEL_COLS + 1, a + FUNNEL_COLS);
+        }
+    t3d_tri_sync();
+    t3d_vert_load(w, 0, FUNNEL_REST);
+    for (unsigned i = 1; i <= 8; ++i) t3d_tri_draw(FUNNEL_FAN, FUNNEL_FAN + i, FUNNEL_FAN + i % 8 + 1);
+    for (unsigned b = 0; b < FUNNEL_BITS; ++b) {
+        const unsigned a = 2 * FUNNEL_FAN + 4 * b;
+        t3d_tri_draw(a, a + 1, a + 2); t3d_tri_draw(a, a + 2, a + 3);
+    }
+    t3d_tri_sync();
+    t3d_matrix_pop(1);
+    rdpq_mode_pop();
+}
+
 /* ---- Snow, rain and leaves falling ------------------------------------------ */
 /* What stands over the course (tools/scene/convert_overhead.py): tiles of OVER_TILE units, sorted by x then z, with the
  * height of the roof there (a tunnel, a bridge) and of the trees; those round the camera laid out in a grid a frame. */
@@ -3601,6 +3748,7 @@ void render_begin(const render_frame_t *f) {
     }
     if (foggy()) t3d_fog_set_enabled(false);
     if (weather == RENDER_RAIN && opt.rain_fog == 1 && f->cells && f->fit == 0 && !opt.no_scenery) submit_fog(m, eye, frame_count);
+    if (f->tornado && f->fit == 0) submit_tornado(f->tornado, m, eye, frame_count % POOL_RING);
     if (over.file && f->cells && f->fit == 0 && !opt.no_fall) draw_precipitation(m, eye);
     PASS_MARK(3);
     SEGMENT(2);

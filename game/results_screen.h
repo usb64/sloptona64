@@ -32,6 +32,7 @@ typedef struct {
 } results_t;
 /* The results' entry (phase 25). after_podium: drawn on the podium's background, else over the race. */
 void results_start(results_t *r, unsigned rank, uint32_t clock, int16_t best, int after_podium);
+void results_game_over(results_t *r);   /* a time trial without a place: GAME OVER at once, alone */
 /* One tick (phase 26): 1 while they run, 0 once over (phase 29: the name entry, the attract for now).
  * start_held: START held skips the GAME OVER letters' flight, as on the arcade. */
 int results_tick(results_t *r, int start_held);
