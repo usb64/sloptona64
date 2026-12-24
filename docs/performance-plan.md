@@ -29,7 +29,7 @@ to be compared with the older photos' `race` line (one scripted run of 40 s, 31.
 
 Slowest places (fps, RDP, CPU): Beginner lap 3 at 10 s 23.6, 37.9, 26.5 and lap 2 at 10 s 23.8, 38.3, 28.0; Advanced at 39 s 26.1, 23.9,
 22.8 and at 29 s 35.3, 23.7, 16.6; Expert at 23 s 29.0, 21.2, 19.4 and at 66 s 30.2, 22.6, 22.0. Least memory free 255 KB, no scenery
-skipped, the sound never dry, 2 ticks dropped in the five races' laps.
+skipped, the sound never dry, 2 ticks dropped in the five laps.
 
 - **Beginner is the RDP's, and one place is far the worst: the avenue of trees**, 10 s into every lap. Its frame counted in ares (tick
   2310, exact counts): 254,000 pixels, 3.3 screens' worth, 155,000 with the depth buffer, 893 KB of textures (510 on average), 2,350
