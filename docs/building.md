@@ -268,7 +268,7 @@ initials: the name entry (upstream's `name_scene.c` and `include/name_entry.h`;
 its 3D letter ring as flat-shaded models, lit as upstream lights them; the
 art and models from `--export-native-name-models`, converted by
 `tools/scene/convert_name.py`, the layout header by upstream's
-`prepare_models.py`). The records and settings are saved on the cartridge's 16 kbit EEPROM
+`prepare_models.py`). The records, the settings and both players' controls are saved on the cartridge's 16 kbit EEPROM
 (`game/save.c`, each block in two copies written in turn, so that a save cut by
 the power leaves the last one whole; tested on the PC by `tools/save_test.c`; the
 ROM header asks for the EEPROM, flash carts provide it). Then the

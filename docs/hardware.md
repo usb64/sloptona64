@@ -39,7 +39,8 @@ the last two ask first. The resolution holds for every screen after it; the repo
 Then the attract; START (or A) on it or on the title goes to the
 course select (left/right, A or START to confirm), the transmission select
 and the race (any C button pressed or held from the transmission screen to the
-start: Pounding Pavement). In the race: A accelerates, B or Z brakes, the D-pad's up and
+start: Pounding Pavement). In the race, with the controls as they come (CHANGE CONTROLS gives each player their own;
+Z+START and the menus never change): A accelerates, B or Z brakes, the D-pad's up and
 down shift (manual), C-left, C-up, C-right, C-down are the views VR1..VR4 (held
 as the arcade's buttons). Once the race is under way START pauses (START
 resumes) and the arcade's START (the recovery, the slot machine; held, the

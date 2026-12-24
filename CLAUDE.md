@@ -60,6 +60,8 @@ same (same lines and speeds, lap times within a small margin). The renderer, sou
 - 2D drawing goes through `screen2d_mode`, `screen2d_blit` and `screen2d_darken` (`game/screen2d.h`), in 320x240
   coordinates: every screen but the boot menu and its options runs at the chosen resolution, which nothing else may switch.
 - The boot menu starts a mode (not saved); settings players see are rows of its options menu
-  (`game/game_settings.c`, saved by `game/save.c`: two copies of each block with a
+  (`game/game_settings.c`; `stock` in a row's entry says whether it stays with DISABLE CUSTOM CONTENT on), saved by `game/save.c` (two copies of each block with a
   number and a CRC, written in turn; after a change there run `tools/save_test.c`, its build line in it). Modes such as the time trial change
   nothing in the normal game: their cuts apply in their race only.
+- One ROM holds both languages: ask `game_country()` (0 USA, 1 Japan, 2 export), not `GAME_COUNTRY`, for what differs.
+- In a race read the pads through `controls_read` (`game/controls.h`): players remap their buttons. Z+START stays fixed.

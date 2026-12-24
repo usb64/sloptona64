@@ -56,7 +56,14 @@ Dreamcast port takes its music from vgmrips' logs, about 8 cents flat).
   output ran dry. The loads now refill the sound's buffers every few pieces (`render_idle`; the longest wait seen is
   75 ms, the buffers hold 160), until the race's own music starts.
 - **Engine volume** (the row ENGINE VOL, `sound_engine_volume`): NORMAL, LOW (0.4 of it) and OFF, for every engine sound,
-  yours and the other cars'; the tyres keep theirs. OFF does not mix them at all.
+  yours and the other cars'. Since 24 December for every other car noise too: the tyres, squeals and crashes
+  (`car_notes`). OFF does not mix the engines at all.
+- **Sound effects off** (the row SOUND EFFECTS, `sound_effects_enable`): effects, voices, engines and rain silent, the music
+  goes on.
+- **The sound test** (OPTIONS MENU, `game/sound_test.c`) plays every piece in the ROM's `index.txt`, then the live engine, the
+  rain and the pause's drums, at full volume whatever the settings say. `tools/sound_names.py` gives the index the names
+  of the arcade's own sound test, read from its program at build time.
+- **Two of the race's voices follow the LANGUAGE row** (`nm_race_intent_special`); both countries' are in the ROM.
 - **The pause plays a drum loop** (`sound_pause`): the mixer stands still with the race's sound in it, and the output's
   buffers are filled from `pause.raw` (112 KB, one bar) instead; the race's sound goes on from the same sample. The loop
   is one of the MultiPCM's own samples (`pcm1.bin`, bank 2, sample 103: 8-bit, 24,750 Hz), resampled as a loop by
