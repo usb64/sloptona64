@@ -96,11 +96,11 @@ and ends on one table, three blocks of option by place:
 | RDP busy ms | the RDP's busy counter (0 in ares, which does not model it) |
 | CPU ms | building and submitting the frame, its waits left out |
 
-The options: base (the game as it is), no objs (every object left out: what
-simpler cars could save at most), no depth (no depth buffer, the picture wrong:
-what it costs, plan row 110), one pixel (every
+The options: base (the game as it is), all depth (the scenery all with the depth
+buffer, as before plan row 117), no depth (no depth buffer, the picture wrong:
+what is left to gain, row 110), one pixel (every
 triangle worked out, one pixel shown: what no resolution changes). Rows answered on the console and dropped:
-`tris all` (row 102, kept), `objs last` (row 76, kept), `rdpq cmds` (row 71, kept), `tri list` (the strips, plan row 57, kept), `no submit` (sending the objects is
+`no objs` (4 to 8 ms, 24 December), `tris all` (row 102, kept), `objs last` (row 76, kept), `rdpq cmds` (row 71, kept), `tri list` (the strips, plan row 57, kept), `no submit` (sending the objects is
 most of their cost: plan §0, 18 December), `old sky` and `all anim` (rows 50 and
 51, kept), and before them `cull all`, `half scr` and `no anim`. Where frame ms is well
 above both RDP and CPU, the RSP is what takes the time, or the processors wait
@@ -116,12 +116,13 @@ plan row 91 without the ticks run in them), `t` the simulation's time per tick
 (its sound left out), `o` the objects' CPU time a frame (lighting, colouring,
 submission), `s` the sound's a frame (the ticks' and the night echo's in it),
 `d` the ticks dropped. `race` is the game as it is; the others change one thing:
-`no depth` as in the table; `night` (its light, its music in the cave:
+`all depth` as in the table; `night` (its light, its music in the cave:
 docs/audio.md); `rain`; `freecam`, the free camera turned 60 degrees (row 78); `low 256`
 and `high 384`, 256x192 (the settings' Low) and 384x240 (High) (row 81);
 `potato`, that setting's race (row 103); `2 players`, multiplayer with both cars
-driven by the computer (row 116).
-The stages answered on the console before are no longer run: 24 lines.
+driven by the computer (row 116), and `2p near AI`, the same with the near
+opponents on the simpler AI too (rows 46, 118).
+The stages answered on the console before are no longer run: 25 lines.
 The benchmark takes about 7 minutes. **One
 photo of the table** is all it needs.
 

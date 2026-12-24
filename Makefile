@@ -349,11 +349,21 @@ $(COURSES:%=$(EXPORT)/race%.trace): $(EXPORT)/race%.trace:
 	@mkdir -p $(EXPORT); rm -f $@
 	$(M2SEGMENT) $(M2IMAGES) $(word 2,$(RACE_$*)) --inputs $(CURDIR)/$(COURSE_INPUTS)/$(word 1,$(RACE_$*)) \
 	    --trace-race $(CURDIR)/$@ > /dev/null
-$(COURSES:%=$(GAME_FS)/course%.scn): $(GAME_FS)/course%.scn: tools/scene/convert_cells.py \
+# The cameras of whole races, simulated on this PC, and which scenery needs the depth buffer in their pictures (plan row 117).
+$(BUILD_DIR)/autopilot_race: tools/native/autopilot_race.c game/autopilot.h
+	@mkdir -p $(BUILD_DIR)
+	gcc -O2 -w -Igame -I$(DN)/include -I$(DN)/code $(NATIVE_HEADERS) $< $(addprefix $(DN)/code/,drive.c contact.c road.c path.c \
+	    visibility.c render/scene/damage_bodies.c) -o $@ -lm
+$(BUILD_DIR)/draw_order: tools/scene/draw_order.c
+	@mkdir -p $(BUILD_DIR)
+	gcc -O3 -march=native -fopenmp -Wall -Wextra $< -o $@ -lm
+$(COURSES:%=$(EXPORT)/course%.view): $(EXPORT)/course%.view: $(BUILD_DIR)/autopilot_race $(wildcard $(NATIVE)/packs/*)
+	$< $(NATIVE)/packs $* $@
+$(COURSES:%=$(GAME_FS)/course%.scn): $(GAME_FS)/course%.scn: tools/scene/convert_cells.py $(BUILD_DIR)/draw_order $(EXPORT)/course%.view \
     $(EXPORT)/$$(CELLS_$$*)/manifest.json $(EXPORT)/$$(VIDEO_$$*)/palram.bin $(ATTRACT)/intro%.cam $(EXPORT)/world%/sources/objects.txt $(EXPORT)/race%.trace
 	python3 -I tools/scene/convert_cells.py $(EXPORT)/$(CELLS_$*) $(EXPORT)/$(VIDEO_$*) $(ATTRACT)/intro$*.cam $@ \
 	    --world $(EXPORT)/world$*/sources $(EXPORT)/world$*/objects --race $(EXPORT)/race$*.trace \
-	    $(if $(filter 2,$*),--tunnel $(M2IMAGES)/program.bin 2)
+	    --order $(BUILD_DIR)/draw_order $(EXPORT)/course$*.view $(if $(filter 2,$*),--tunnel $(M2IMAGES)/program.bin 2)
 $(COURSES:%=$(GAME_FS)/sky%.sky): $(GAME_FS)/sky%.sky: tools/scene/convert_sky.py $(EXPORT)/sky%/panorama.tga
 	@mkdir -p $(GAME_FS)
 	python3 -I tools/scene/convert_sky.py $(EXPORT)/sky$* $@
@@ -556,7 +566,7 @@ $(BUILD_DIR)/game/race.o: $(GAME_GEN)/player_wheels.h
 # Opponents far from the player (15 road profiles ahead, 5 behind) step fully one tick in 4 and coast between
 # (patches/upstream/0006): a close approximation of the arcade, not bit-exact, so the race test (NATIVE_CFLAGS alone)
 # keeps the exact path. FAR_OPPONENTS= restores the arcade's steps in the game.
-FAR_OPPONENTS ?= -DNM_FAR_OPPONENT_PERIOD=4 -DNM_FAR_OPPONENT_BEHIND=5 -DNM_OPPONENT_TIERS_EXTERN -DNM_RACE_SOLO_EXTERN -DNM_RACE_PACE_EXTERN -DNM_RACE_DUO_EXTERN
+FAR_OPPONENTS ?= -DNM_FAR_OPPONENT_PERIOD=4 -DNM_FAR_OPPONENT_BEHIND=5 -DNM_OPPONENT_TIERS_EXTERN -DNM_RACE_SOLO_EXTERN -DNM_RACE_PACE_EXTERN -DNM_RACE_DUO_EXTERN -DNM_RACE_UNSEEN_EXTERN
 # The FPU's divide, square root and an interpolated sine instead of the arcade's 64 KiB tables (patch 0008): the game
 # only, switched at run time (race_set_native_math); the race test keeps the tables.
 NATIVE_MATH ?= -DNM_NATIVE_MATH

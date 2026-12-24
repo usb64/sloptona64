@@ -1,0 +1,164 @@
+--- a/platform/dreamcast-native/include/hud_scene.h
++++ b/platform/dreamcast-native/include/hud_scene.h
+@@ -32,7 +32,8 @@
+     /* 12ec8 and 131d8: ldis +58 + ldis +d6 (inhibit_angle) of the player and of every opponent. */
+     cars->angle=(uint16_t)(p->boundary.ground.yaw+p->inhibit_angle);
+     cars->others=0;
+-    for(unsigned id=1;id<s->count && cars->others<NM_HUD_RADAR_CARS;++id) {
++    if(NM_RACE_UNSEEN) return;
++    for(unsigned id=1;id<s->count && cars->others<NM_HUD_RADAR_CARS && !NM_DUO_CAR;++id) { /* two drivers' HUDs have no radar */
+         const nm_player_t *o=&s->cars[id].car;
+         nm_hud_radar_car_t *r=cars->other+cars->others++;
+         r->x=o->boundary.ground.position[0];r->z=o->boundary.ground.position[2];
+--- a/platform/dreamcast-native/include/race_camera.h
++++ b/platform/dreamcast-native/include/race_camera.h
+@@ -60,8 +60,9 @@
+         }
+     } else {
+         if(!nm_race_view_camera(math,player,race->course,race->view,pr->view,&pr->heading)) return "view";
+-        if(!nm_race_view_scenery_origin(math,player,pr->heading,origin,&cell)) return "scenery origin";
+-        if(!nm_scenery_select(scenery,math,cell,(uint16_t)player->phase[0],
++        if(NM_RACE_UNSEEN) next=pr->cells;
++        else if(!nm_race_view_scenery_origin(math,player,pr->heading,origin,&cell)) return "scenery origin";
++        else if(!nm_scenery_select(scenery,math,cell,(uint16_t)player->phase[0],
+             origin[0],origin[1],pr->heading,&next)) return "scenery select";
+         if(!nm_race_view_sky_scroll(math,player,&pr->sky_scroll)) return "sky scroll";
+     }
+@@ -69,7 +70,7 @@
+      * the scenery object 5890 rewrites it: this pass's view with the PREVIOUS
+      * cells. A cold start has no previous cells, so its first count is0.
+      * The list 503208 (8480..84dc) holds the opponents only: car 0 is unlisted. */
+-    if(!nm_race_detail_step(pr->view,&pr->cells,players,race->count,
++    if(!NM_RACE_UNSEEN && !nm_race_detail_step(pr->view,&pr->cells,players,race->count,
+         pr->detail_depth,pr->detail_order,pr->detail_level)) return "detail step";
+     /* Original 6b68: the drawn-car count feeds the next tick's opponents. */
+     if(!nm_car_detail_guided_mode(pr->detail_level,race->count,race->shared.flags,
+--- a/platform/dreamcast-native/include/race_field.h
++++ b/platform/dreamcast-native/include/race_field.h
+@@ -12,15 +12,32 @@
+ /* N64 port, not the arcade: two human cars in one race (the game's multiplayer). car: the second one's id (0: none, the
+  * arcade's race). The caller steps the scene twice a tick: as it is, the first driver's car0 and the opponents, then with
+  * the two cars' places (and the rest of the scene, one a driver) exchanged, second 1: that driver's car alone, and what
+- * the first pass left of the interactions. The opponents take the nearer of the two for the player. */
+-typedef struct { uint8_t car,second,apart; uint64_t window; } nm_race_duo_t;
++ * the first pass left of the interactions. The opponents take the nearer of the two for the player. The pass over the
++ * whole field (order, neighbors) goes by turns, a driver's one tick in two. */
++typedef struct {
++    uint8_t car,second,apart; /* apart: the two do not touch (one is in the pit) */
++    uint8_t near[2][44];      /* by driver: a car's bits10,13,14 and marker (nm_duo_near) */
++    uint64_t inside[2];       /* the14 cars of each one's last collision window */
++} nm_race_duo_t;
+ #ifdef NM_RACE_DUO_EXTERN
+-extern nm_race_duo_t nm_race_duo; /* apart: the two do not touch (one is in the pit). window: the first pass's14 cars. */
++extern nm_race_duo_t nm_race_duo;
+ #define NM_DUO_CAR nm_race_duo.car
+ #define NM_DUO_SECOND nm_race_duo.second
++#define NM_DUO_INSIDE(id) (nm_race_duo.car && nm_race_duo.inside[!nm_race_duo.second]>>(id)&1) /* the other driver's window */
+ #else
+ #define NM_DUO_CAR 0u
+ #define NM_DUO_SECOND 0
++#define NM_DUO_INSIDE(id) 0
++#endif
++
++/* N64 port, not the arcade: set by the game for a tick that no frame shows (it steps several a frame): the camera moves,
++ * but what only the picture needs (the scenery's cells, the opponents' detail levels, the HUD's other cars) stays the last
++ * shown tick's. */
++#ifdef NM_RACE_UNSEEN_EXTERN
++extern uint8_t nm_race_unseen;
++#define NM_RACE_UNSEEN nm_race_unseen
++#else
++#define NM_RACE_UNSEEN 0
+ #endif
+ 
+ /* Persistent native car storage. No guest pointers; links are spawn indices.
+@@ -169,7 +186,7 @@
+         static nm_race_car_t other;
+         const unsigned duo=nm_race_duo.car,both=duo && pair[0]==duo && !pair[1];
+         if(duo && (both ? nm_race_duo.apart : pair[0]==duo || pair[1]==duo ||
+-                (pair[1] && nm_race_duo.second && (nm_race_duo.window>>pair[0]&nm_race_duo.window>>pair[1]&1)))) {
++                (pair[1] && nm_race_duo.second && (nm_race_duo.inside[0]>>pair[0]&nm_race_duo.inside[0]>>pair[1]&1)))) {
+             cost=150;continue;
+         }
+         if(both) other=cars[duo];
+@@ -328,10 +345,10 @@
+         was[i].flags=flags;was[i].next=c->next;was[i].previous=c->previous;
+         was[i].marker=c->near_marker;was[i].rank=c->rank;
+         nm_traffic_near_body_t *n=near+(i ? i-1 : count-1);
+-        const int opponent=i && !NM_DUO_SECOND && i!=NM_DUO_CAR;
++        const int opponent=i && i!=NM_DUO_CAR && !(NM_DUO_SECOND && NM_DUO_INSIDE(i)); /* those: nm_race_field_window */
+         n->flags=opponent ? flags&~((1u<<26)|32u) : flags;
+         n->marker146=(uint16_t)c->near_marker|NM_GEAR_KEPT;
+-        if(opponent && (c->relative&255u)!=127u) { c->relative=(c->relative&0xffffff00u)|127u;c->collision_side=255; }
++        if(opponent && (c->relative&255u)!=127u && !NM_DUO_INSIDE(i)) { c->relative=(c->relative&0xffffff00u)|127u;c->collision_side=255; }
+     }
+     if(!nm_traffic_order(bodies,count,sorted.rank,sorted.track,count,count,shared->flags,&sorted.lap)) return 0;
+     for(unsigned i=0;i<count;++i) {
+@@ -354,13 +371,17 @@
+         const nm_traffic_near_body_t *n=near+(i ? i-1 : count-1);
+         int16_t marker=nm_yaw_angle(n->marker146);
+         uint32_t flags=n->flags;
+-        if(NM_DUO_CAR && i) {
+-            if(i==NM_DUO_CAR) { flags=was[i].flags;marker=was[i].marker; }
+-            else if(NM_DUO_SECOND) { /* near either driver */
+-                flags|=was[i].flags&((1u<<10)|(1u<<14)|(1u<<13));
+-                if(!marker) marker=was[i].marker;
++#ifdef NM_RACE_DUO_EXTERN
++        if(nm_race_duo.car && i) {
++            if(i==nm_race_duo.car) { flags=was[i].flags;marker=was[i].marker; }
++            else { /* near either driver: with the other's last pass */
++                const unsigned other=nm_race_duo.near[!nm_race_duo.second][i];
++                nm_race_duo.near[nm_race_duo.second][i]=(uint8_t)((flags>>10&1)|(flags>>13&3)<<1|(unsigned)marker<<3);
++                flags|=(other&1)<<10|(other>>1&3)<<13;
++                if(!marker) marker=(int16_t)(other>>3);
+             }
+         }
++#endif
+         if(was[i].next!=bodies[i].next || was[i].previous!=bodies[i].previous || was[i].rank!=bodies[i].rank ||
+            was[i].marker!=marker) {
+             c->next=bodies[i].next;c->previous=bodies[i].previous;c->rank=bodies[i].rank;c->near_marker=marker;
+@@ -375,7 +396,8 @@
+  *the cars outside the window is nm_race_field_traffic's, which has their lines at hand.
+  *The player is always in the window. A failure stops the scene, without rollback. */
+ static inline int nm_race_field_window(nm_race_car_t *cars, unsigned count,
+-        uint32_t profile_wrap, uint16_t order[NM_COLLISION_WINDOW]) {
++        uint32_t profile_wrap, uint16_t order[NM_COLLISION_WINDOW], int reset) {
++    (void)reset;
+     if(!cars || !order || count<3 || count>44 || !profile_wrap || profile_wrap>4096) return 0;
+     unsigned at=0;
+     for(unsigned i=0;i<5;++i) { at=cars[at].previous; if(at>=count) return 0; }
+@@ -386,8 +408,10 @@
+         const float position[2]={c->car.boundary.ground.position[0],c->car.boundary.ground.position[2]};
+ #ifdef NM_RACE_DUO_EXTERN
+         /* A car's way since its last tick is measured once a tick, after it moved: the second driver's in its own pass. */
+-        const int fresh=!NM_DUO_CAR || (NM_DUO_SECOND ? !at || (at!=NM_DUO_CAR && !(nm_race_duo.window>>at&1)) : at!=NM_DUO_CAR);
+-        if(!NM_DUO_SECOND) nm_race_duo.window=(i ? nm_race_duo.window : 0)|UINT64_C(1)<<at;
++        const int fresh=!NM_DUO_CAR || (NM_DUO_SECOND ? !at || (at!=NM_DUO_CAR && !NM_DUO_INSIDE(at)) : at!=NM_DUO_CAR);
++        nm_race_duo.inside[NM_DUO_SECOND]=(i ? nm_race_duo.inside[NM_DUO_SECOND] : 0)|UINT64_C(1)<<at;
++        /* The first pass of the second driver's turn: what nm_race_field_traffic clears, before these cars meet. */
++        if(reset && at && at!=NM_DUO_CAR) c->car.boundary.damage.flags&=~((1u<<26)|32u);
+         if(fresh)
+ #endif
+         if(!nm_collision_track(position,&c->collision_motion)) return 0;
+@@ -427,10 +451,11 @@
+        road->profile_count>4097) return 0;
+     const int attract=(shared->flags&UINT32_C(0x10000000))!=0;
+     if(!attract && inhibit) return 1;
++    const int turn=!NM_DUO_CAR || (shared->tick&1)==NM_DUO_SECOND;
+     uint16_t window[NM_COLLISION_WINDOW];
+-    if(!nm_race_field_traffic(cars,count,order,shared,math) ||
++    if((turn && !nm_race_field_traffic(cars,count,order,shared,math)) ||
+        (!attract && !nm_race_signals_step(cars,count,shared,event_cooldowns,passing,math)) ||
+-       !nm_race_field_window(cars,count,road->profile_count-1,window)) return 0;
++       !nm_race_field_window(cars,count,road->profile_count-1,window,!turn && !NM_DUO_SECOND)) return 0;
+     const nm_collision_damage_input_t input={shared->flags,cars[0].car.control,
+         cars[0].car.lap.completed,curve};
+     return nm_race_collide(cars,count,shared,math,road,window,phase,record_flags,&input,collisions);
+@@ -666,7 +691,7 @@
+          * same updaters with flags bit20 then bit21 before the phase22 handler;
+          * phase20 lasts 321 ticks off course 0 (the 5010a8 countdown). */
+         (shared->flags&UINT32_C(0x10000000)) || !(shared->flags&UINT32_C(0x00700000))) return 0;
+-    for(unsigned i=0;i<count;++i)
++    for(unsigned i=0;i<(NM_DUO_SECOND ? 1u : count);++i)
+         if(rolling[i]>(i ? 1 : 5) || cars[i].route>=8 || paths[cars[i].route].route!=cars[i].route ||
+            paths[cars[i].route].slot!=road->slot) return 0;
+     shared->updating=0;

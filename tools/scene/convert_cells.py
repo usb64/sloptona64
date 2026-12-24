@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Course scenery for the N64 renderer, from upstream's cell export.
 
-    convert_cells.py CELLS_DIR VIDEO_DIR CAMERA_PATH OUT.scn [--max-texels 4096] [--world SOURCES OBJECTS] [--race TRACE]
+    convert_cells.py CELLS_DIR VIDEO_DIR CAMERA_PATH OUT.scn [--max-texels 4096] [--world SOURCES OBJECTS] [--race TRACE] [--order TOOL VIEWS]
 
 CELLS_DIR: `m2segment ROM N --export-native-cells DIR --race-scenery-lights`;
 VIDEO_DIR: `m2segment ROM N --dump-video DIR` (palram, lumaram, colorxlat).
@@ -54,7 +54,8 @@ materials, batches, a 256-entry cell table (first chunk, chunks), the chunks
 count, then 7 x (material, top luma)), each chunk's origin (3 int32, in the file's
 units: its vertices are stored relative to it). A batch's kind: 0 static (1, once
 the specular faces lit per frame, is no longer made), 2 static decal, 3 static texture set, 4 decal texture set (material field:
-the set), 5 glass (the arcade's half-coverage faces: drawn last in their chunk, half blended, depth not written). A batch record's triangle field counts its quads: its vertices are
+the set), 5 glass (the arcade's half-coverage faces: drawn last in their chunk, half blended, depth not written). A chunk's
+batches drawn without the depth buffer come first, their flags' bit 1 set (--order: tools/scene/draw_order.c). A batch record's triangle field counts its quads: its vertices are
 four per quad (tiny3d's unindexed quads, one command per vertex load); its last halfword is 1 for one-sided faces
 (the arcade's attribute bit 17 clear: culled from behind, wound so that their normal faces the viewer).
 Every output is ROM-derived: build/ only.
@@ -63,8 +64,11 @@ import argparse
 import re
 import sys
 import glob
+import json
+import itertools
 import os
 import struct
+import subprocess
 
 import numpy as np
 
@@ -156,6 +160,25 @@ def world_objects(sources, scenery):
                 fc["v"] = [tuple(rot @ np.array(q[:3]) + t) + q[3:] for q in fc["v"]]
         out += faces
     return out
+
+
+def race_objects(sources):
+    """Where the objects the race places itself stand (world_objects leaves them out): cell (-1: wherever one is) and polygon."""
+    meshes = [int(p[0]) for p in rows(os.path.join(sources, "instances.txt"))]
+    for line in open(os.path.join(sources, "objects.txt")):
+        if line.startswith("#"):
+            continue
+        fields = line.split(";")
+        instance, cell, _, kind, _, flags = map(int, fields[0].split())
+        if kind in BAKED_KINDS and not flags & OBJECT_SPIN:
+            continue
+        m = np.array(list(map(float, fields[3].split()))) if flags & OBJECT_PLACED else np.array([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.0])
+        for fc in mesh_faces(os.path.join(sources, "mesh_%d.txt" % meshes[instance]), cell, meshes[instance]):
+            yield cell, [tuple(m[:9].reshape(3, 3).T @ np.array(q[:3]) + m[9:12]) for q in fc["v"]]
+    clock = os.path.join(sources, "clock.json")   # the moving scenery (world_clock.py): its first frame, a placed one unturned
+    for g in json.load(open(clock))["groups"] if os.path.exists(clock) else []:
+        for fc in mesh_faces(os.path.join(sources, "mesh_%d.txt" % g["mesh"]), 0, g["mesh"]):
+            yield -1, [tuple(np.array(q[:3]) + (g["position"] if g.get("placed") else 0)) for q in fc["v"]]
 
 
 def clip_axis(poly, axis, lo, hi):
@@ -558,6 +581,8 @@ def main():
     ap.add_argument("--world", nargs=2, metavar=("SOURCES", "OBJECTS"),
                     help="prepare_world_objects.py sources and m2segment --export-native-objects: add the world "
                          "objects outside the scenery table (world_objects)")
+    ap.add_argument("--order", nargs=2, metavar=("TOOL", "VIEWS"), help="tools/scene/draw_order.c built, and the cameras of "
+                    "races on this course: find the faces drawn without the depth buffer")
     args = ap.parse_args()
     cells = args.cells
     tables = Tables(args.video)
@@ -683,11 +708,52 @@ def main():
     unit_origin = {u: tuple(int(round(float(c) * scale)) for c in (lo + hi) / 2)
                    for u, (lo, hi) in unit_extent.items()}
 
+    if not args.order:
+        write(args, materials, batches, faces, texture_files, unit_origin, scale, matrix, focus, center, skipped)
+        return
+    # Which faces need the depth buffer, and the others' order (draw_order.c, on the file made without: --order).
+    tool, views = args.order
+    others = args.output + ".others"
+    with open(others, "wb") as out:
+        for cell, p in race_objects(args.world[0]) if args.world else []:
+            for k in range(0, len(p) - 2, 2):   # as emit's quads: v0 v1 v3 v2
+                q = [p[0], p[k + 1], p[min(k + 3, len(p) - 1)], p[k + 2]]
+                out.write(struct.pack("=13f", cell, *(x for v in q for x in v[:3])))
+    quads = write(args, materials, batches, faces, texture_files, unit_origin, scale, matrix, focus, center, skipped)
+    subprocess.run([tool, args.output, views, others, args.output + ".order"], check=True)
+    chunks = len(unit_extent)
+    with open(args.output + ".order", "rb") as f:
+        ahead = np.fromfile(f, np.float32, chunks)
+        for (fc, quad), place in zip(quads, np.fromfile(f, np.uint16), strict=True):
+            fc.setdefault("place", {})[quad] = int(place)
+    write(args, materials, batches, faces, texture_files, unit_origin, scale, matrix, focus, center, skipped, ahead)
+    subprocess.run([tool, args.output, views, others], check=True)
+    for name in (others, args.output + ".order"):
+        os.remove(name)
+
+
+WITH_DEPTH = 65535   # a quad's "place" (draw_order.c): drawn with the depth buffer; under it, without, in that order in its chunk
+
+
+def quads_of(fc):
+    """A face as quads of four consecutive vertices, drawn by tiny3d in one command per vertex load
+    (t3d_quad_draw_unindexed: triangles 0,1,2 and 3,2,1): a quad face as v0 v1 v3 v2, a triangle as v0 v1 v2 v2, a larger
+    polygon (clipped) as its fan from v0 two triangles a quad: vk vk+1 v0 vk+2 is (vk, vk+1, v0) and (vk+2, v0, vk+1),
+    both turning as the polygon does; a last odd one alone."""
+    n = len(fc["v"])
+    if n == 4:
+        return [(0, 1, 3, 2)]
+    return [(k, k + 1, 0, k + 2) for k in range(1, n - 2, 2)] + ([(0, n - 2, n - 1, n - 1)] if n % 2 else [])
+
+
+def write(args, materials, batches, faces, texture_files, unit_origin, scale, matrix, focus, center, skipped, ahead=None):
+    """The scene file; returns each of its quads: its face, its vertices. ahead: per chunk (draw_order.c)."""
+    quad_faces = []
     out_batches = []
     texture_sets = []     # per set: [(material, top luma)], its tile = the member's index
 
     def emit(cell, kind, mi, light, faces_of, one):
-        """faces_of: (face, material, top, tile) in drawing order; batches of
+        """faces_of: (face, material, top, tile, quad) in drawing order; batches of
         up to MAX_BATCH_VERTICES vertices (quads of 4). The faces at least
         FAR_SIZE long come first, so a batch's first `far` quads are what is
         drawn far away."""
@@ -700,21 +766,9 @@ def main():
             chunk_v.clear()
             far[0] = 0
         faces_of = [e for e in faces_of if e[0]["size"] >= FAR_SIZE] + [e for e in faces_of if e[0]["size"] < FAR_SIZE]
-        for fc, fmi, top, tile in faces_of:
+        for fc, fmi, top, tile, quad in faces_of:
             m = materials[fmi]
-            n = len(fc["v"])
-            # Quads of four consecutive vertices, drawn by tiny3d in one command
-            # per vertex load (t3d_quad_draw_unindexed: triangles 0,1,2 and
-            # 3,2,1): a quad face as v0 v1 v3 v2, a triangle as v0 v1 v2 v2, a
-            # larger polygon (clipped) as its fan from v0 two triangles a quad: vk vk+1 v0 vk+2 is
-            # (vk, vk+1, v0) and (vk+2, v0, vk+1), both turning as the polygon does; a last odd one alone.
-            if n == 4:
-                order = [[0, 1, 3, 2]]
-            else:
-                order = [[k, k + 1, 0, k + 2] for k in range(1, n - 2, 2)]
-                if (n - 2) % 2:
-                    order.append([0, n - 2, n - 1, n - 1])
-            if len(chunk_v) + 4 * len(order) > MAX_BATCH_VERTICES:
+            if len(chunk_v) + 4 > MAX_BATCH_VERTICES:
                 flush()
             us = [v[3] / 8.0 for v in fc["v"]]; vs = [v[4] / 8.0 for v in fc["v"]]
             if m["textured"]:
@@ -736,10 +790,10 @@ def main():
             points = [(int(round(x * scale)) - ox, int(round(y * scale)) - oy, int(round(z * scale)) - oz,
                        int(round(u * 32)), int(round(v * 32)), rgba)
                       for (x, y, z, _, _), u, v in zip(fc["v"], us, vs)]
-            for quad in order:
-                chunk_v.extend(points[i] for i in quad)
-                if fc["size"] >= FAR_SIZE:
-                    far[0] += 1
+            quad_faces.append((fc, quad))
+            chunk_v.extend(points[i] for i in quad)
+            if fc["size"] >= FAR_SIZE:
+                far[0] += 1
         flush()
 
     def tmem_bytes(m):
@@ -755,14 +809,15 @@ def main():
     groups = {}
     for key, flist in batches.items():
         groups.setdefault((key[0], key[1], key[3]), []).append((key[2], flist))
+    units = []   # of all chunks: emit's arguments
     for (cell, kind, one) in sorted(groups):
         members = groups[(cell, kind, one)]
         solid = sorted((mi, fl) for mi, fl in members if not materials[mi]["textured"])
         textured = sorted(((mi, fl) for mi, fl in members if materials[mi]["textured"]),
                           key=lambda e: (texture_files[materials[e[0]]["h"]][0], e[0]))
         for mi, flist in solid:
-            emit(cell, kind, mi, (1, 0.0, 0.0, 0.0, 0, 0, 0, 0, 0.0, 0.0, 0.0),
-                 [(fc, mi, 1, 0) for fc in flist], one)
+            units.append((cell, kind, mi, (1, 0.0, 0.0, 0.0, 0, 0, 0, 0, 0.0, 0.0, 0.0),
+                 [(fc, mi, 1, 0, q) for fc in flist for q in quads_of(fc)], one))
         sets, cur, used, texels_in = [], [], 0, {}
         for mi, flist in textured:
             m = materials[mi]
@@ -782,9 +837,19 @@ def main():
             for tile, (mi, flist) in enumerate(st):
                 top = max(1, max(fc["luma"] for fc in flist))
                 entries.append((mi, top))
-                faces_of += [(fc, mi, top, tile) for fc in flist]
+                faces_of += [(fc, mi, top, tile, q) for fc in flist for q in quads_of(fc)]
             texture_sets.append(entries)
-            emit(cell, 3 if kind == 0 else 4, si, (0, 0.0, 0.0, 0.0, 0, 0, 0, 0, 0.0, 0.0, 0.0), faces_of, one)
+            units.append((cell, 3 if kind == 0 else 4, si, (0, 0.0, 0.0, 0.0, 0, 0, 0, 0, 0.0, 0.0, 0.0), faces_of, one))
+    # Each chunk's faces without the depth buffer in their order, then the others.
+    place = lambda e: e[0].get("place", {}).get(e[4], WITH_DEPTH)
+    for cell in sorted({u[0] for u in units}):
+        mine = [u for u in units if u[0] == cell]
+        free = sorted((place(e), k, i) for k, u in enumerate(mine) for i, e in enumerate(u[4]) if place(e) != WITH_DEPTH)
+        for k, run in itertools.groupby(free, key=lambda f: f[1]):
+            u = mine[k]
+            emit(*u[:4], [u[4][i] for _, _, i in run], u[5] | 2)
+        for u in mine:
+            emit(*u[:4], [e for e in u[4] if place(e) == WITH_DEPTH], u[5])
 
     blob = bytearray()
 
@@ -835,12 +900,12 @@ def main():
     for cell in range(256):
         mine = [u for u in units if u // (CHUNKS * CHUNKS) == cell]
         cell_table += struct.pack(">HH", units.index(mine[0]) if mine else 0, len(mine))
-    for u in units:
+    for n, u in enumerate(units):
         idx = [i for i, b in enumerate(out_batches) if b[0] == u]
         assert idx == list(range(idx[0], idx[0] + len(idx)))
         lo, hi = unit_box[u]
-        chunk_table += struct.pack(">HH6f", idx[0], len(idx), *lo, *hi)
-    header = struct.pack(">4sIIIf", b"SCNA", len(materials), len(out_batches), len(units), 1.0 / scale)
+        chunk_table += struct.pack(">HH7f", idx[0], len(idx), *lo, *hi, 0 if ahead is None else ahead[n])
+    header = struct.pack(">4sIIIf", b"SCNB", len(materials), len(out_batches), len(units), 1.0 / scale)
     origin_table = b"".join(struct.pack(">3i", *unit_origin[u]) for u in units)
     camera = struct.pack(">12f2f2f", *matrix, *focus, *center)
     set_table = bytearray()
@@ -858,6 +923,7 @@ def main():
           % (len(faces), skipped, len(materials), len(out_batches), len(texture_sets),
              sum(len(b[4]) for b in out_batches),
              2 * sum(b[5] for b in out_batches), scale, (len(table) + pad + len(blob)) // 1024))
+    return quad_faces
 
 
 if __name__ == "__main__":

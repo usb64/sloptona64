@@ -1,7 +1,8 @@
 # Performance, stability, z-fighting and memory: diagnosis and plan
 
-**Status (23 December 2026):** the race runs at 32 fps on the console (30.8 ms a frame, §0), night at 29, Potato at 55, from
-17 on 19 December. The RDP sets the pace, by its pixels. Waiting for a photo: what the depth buffer costs (row 110).
+**Status (24 December 2026):** the race runs at 32 fps on the console (31.6 ms a frame, §0), night at 27, Potato at 55, two
+players at 12. The depth buffer is 11.5 ms of the RDP's 28.6. Built since and waiting for a photo: the scenery that hides
+nothing drawn without it (row 117), cheaper ticks for two players (row 118).
 
 How to read this file: §0 the console's numbers, newest first; §6 the hand-off (where things stand, what is next, how to
 set up a machine); §7 every problem and change, a row each. §§1-5 are the original diagnosis of early December, written
@@ -12,6 +13,36 @@ References used: libdragon preview `39d0d60` (the pinned build) and tiny3d
 `f2eccc3` (the submodule).
 
 ## 0. Console measurements
+
+### 24 December 2026 (build `05584ec`): the depth buffer is the largest single cost, and two players wait for the CPU
+
+| Row | frame | RDP busy | CPU |
+|---|---|---|---|
+| base | 33.4 25.5 21.8 22.4 24.4 | 30.7 23.5 19.0 20.1 22.4 | 3.9 5.6 4.8 4.2 4.7 |
+| no depth | 18.0 19.4 19.7 18.1 17.3 | 17.1 13.3 10.0 10.3 12.0 | 3.7 5.3 4.5 3.9 4.5 |
+| one pixel | 17.2 20.0 19.9 18.3 17.5 | 6.7 7.2 5.3 4.8 6.6 | 3.7 5.4 4.6 4.0 4.5 |
+| no objs | 29.3 17.2 17.2 17.2 17.2 | 27.0 15.2 13.7 15.0 12.3 | 2.8 3.9 3.5 3.4 3.2 |
+
+| Race stage | frame | RDP busy | wait | sim a tick | objects | sound | dropped |
+|---|---|---|---|---|---|---|---|
+| **race** | **31.6** | 28.6 | 2.9 | 6.87 | 7.4 | 3.1 | 0 |
+| **no depth** | **24.6** | 17.1 | 0.7 | 6.72 | 6.6 | 2.2 | 1 |
+| night | 37.1 | 30.1 | 1.0 | 6.91 | 8.3 | 6.2 | 2 |
+| rain | 34.0 | 29.3 | 1.8 | 6.91 | 9.4 | 3.4 | 2 |
+| freecam | 33.2 | 29.2 | 2.3 | 6.88 | 7.7 | 3.3 | 0 |
+| low 256 | 28.6 | 24.1 | 1.5 | 7.00 | 7.1 | 2.8 | 0 |
+| high 384 | 33.8 | 31.2 | 3.7 | 6.85 | 7.5 | 3.5 | 0 |
+| potato | 18.2 | 13.2 | 2.1 | 5.98 | 3.5 | 2.0 | 0 |
+| **2 players** | **81.5** | 45.2 | 0.0 | 11.17 | 8.8 | 6.9 | 3 |
+
+- **The depth buffer costs 9 to 14 ms of the RDP at the stops and 11.5 on the race, 7 ms of the race's frame** (row 110):
+  about 7.7 of the RDP's clocks a pixel. Without it the race would run at 41 fps, and then waits for the CPU. The arcade
+  has none and sorts its polygons: row 117 does the same for what needs no test.
+- **Two players: 12 fps, all of it the CPU** (no wait at all). A tick is 11.17 ms, 4.3 more than with one, and at 81 ms a frame
+  4.7 of them are due: the simulation is about two thirds of the frame, and a longer frame owes more ticks. Every
+  millisecond off the tick takes about 9 off the frame. Row 118.
+- The simulation is 0.45 ms a tick more than on 23 December (6.42), in every line: the code multiplayer added, or where it
+  put the rest in the instruction cache. Not looked into.
 
 ### 23 December 2026, third photo (build `a555f3a`): rows 102 and 103 confirmed; the cost is pixels, not triangles
 
@@ -541,7 +572,7 @@ Order: measure, then z-fighting and memory (correctness), then speed.
 Each step: ares against the frozen start-line frame (test switch `freeze`) and the
 race test (its hash only flags a gameplay change; see §6), then the console report.
 
-## 6. Hand-off for a new session (updated 23 December 2026)
+## 6. Hand-off for a new session (updated 24 December 2026)
 
 ### Where things stand
 
@@ -554,7 +585,8 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
   see; all are rules here too: no benchmarks or timing comparisons in ares (CLAUDE.md); small changes are batched, the
   user told when to run a benchmark and test it all at once, no ROM sent for each; the near AI tier is deferred (below,
   "What to do next"); the 60 fps mode was removed on 22 December, its results and ideas kept (§0, rows 63 and 77).
-- **Latest work (newest first):** 24 December: multiplayer (row 116). 23 December, late: autumn, nothing falling under cover (rows 114, 115). Evening: the user's second list (rows 102 to 109: small triangles, Potato, safe
+- **Latest work (newest first):** 24 December: scenery without depth (row 117), cheaper ticks for two players and in
+  slow frames (row 118), multiplayer (row 116). 23 December, late: autumn, nothing falling under cover (rows 114, 115). Evening: the user's second list (rows 102 to 109: small triangles, Potato, safe
   saves, all music off, night's lines, the attract's and the race's first sounds, Spectator). Before: the list of ten (rows 92 to 101: Beginner's intro camera and trees,
   engine volume, music through the load, the settings' four pieces, Superspeed's contacts, the car select's light, night
   lamps, the tunnel's light, the player's shadow); the simulation and night (row 91). 22 December: the scenery's light by the side seen (row 89); night's echo and headlights
@@ -602,10 +634,15 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
 
 ### What to do next, in order
 
-**The race runs at 32 fps on the console** (§0, 23 December, third photo: 30.8 ms). The cost is pixels. First the photo with
-row 110's `no depth`. If the depth buffer is most of it: draw without it what cannot need it (surfaces the sorted order
-already gets right), as the arcade does, which has no depth buffer and sorts its polygons. If not, the pixels' count is what is left.
-- **Waiting for the console:** rows 100, 104 to 109, 111 to 113; rows 80 to 84, 86, 89 and 92 to 101 by eye.
+**The race runs at 32 fps on the console** (§0, 24 December: 31.6 ms), two players at 12. First the photo with rows 117 and 118:
+- `race` against `all depth`: `no depth` gained 7 ms of frame, so about half of that on Beginner is a fair guess (39% of its
+  scenery; the courses with 66% have more to gain). If it is much less, look at the batches (some 5 to 20% more of them).
+- `2 players` against 81.5, and `2p near AI`. If two players stay under 20 fps, next is what `race_seat` copies twice a
+  tick (about 2 KB each way): let the driver who went second go first in the next tick. **Four players** (the user asked,
+  24 December) only once two are fast enough: two more drivers' ticks and views.
+- **Open, small:** Potato on Advanced shows a line one row high across the road now and then, in the fog's colour (tick
+  1100 with `course=2 resolution=4 spectator=1`): a sliver of road where two chunks meet; it is older than row 117.
+- **Waiting for the console:** rows 100, 104 to 109, 111 to 118; rows 80 to 84, 86, 89 and 92 to 101 by eye.
 - Night's echo costs 1.8 ms. If the user wants it back: the cave made at build time, a second quiet 8 kHz piece beside each
   race piece, mixed by the RSP (about 6 MB of ROM for the four in mono, 12 in stereo; the ROM is 52 of 64 MB).
 - **The resolution's Low** is the speed option now: 27.2 ms, 37 fps, against 30.8; Potato (row 103) at 18.0, 55 fps.
@@ -878,13 +915,15 @@ Each finding goes in this table before any change.
 | 107 | The attract's music from its first picture; the settings' music stuttering at power-on (the user) | The music started before the load; the settings screen drew faster than the sound was refilled | **Done** (`sound_music_hold`, `sound_music_release`; the sound's refill loop). `sound_underruns` now counts real gaps (it read 0 whatever happened: the tables' old `dry` meant nothing) |
 | 108 | "Rolling start" and the other courses' first sounds only once the race shows (the user) | The race's clock ran while its first picture was still loading | **Done** (the first picture is drawn and shown before the first tick) |
 | 109 | Spectator mode (the user, 23 December) | | **Done** (`game/autopilot.h`, `race_watch`, the row SPECTATOR). The computer drives your car on the opponents' eight lines at 1.04 to 1.09 times their speed, another each race, and changes line to pass; views and the free camera as usual. D-pad left and right: the car behind or ahead, with the free camera only, its place and speed on the HUD, no lap times. No record, no initials. The arcade's engine, contacts and crashes stay; the car's place across the road is set, as steering its physics by the wheel lost whole races on Expert. The clock gets ten seconds where it would run out. `tools/native/autopilot_race.c`: 17 of 18 whole races finished inside the arcade's clock, places 1 to 12 |
-| 110 | What the RDP's time per pixel is made of (§0, 23 December, third photo) | | **Built; the console to measure**: the benchmark's `no depth`, in place of the answered `tris all`. The picture is wrong with it: a measurement only |
+| 110 | What the RDP's time per pixel is made of (§0, 23 December, third photo) | | **Answered (24 December, §0): 11.5 ms of the race's 28.6 go to the depth buffer**, by the benchmark's `no depth` (the picture is wrong with it: a measurement only). Row 117 |
 | 111 | A BOOT MENU (solo, multiplayer: row 116, time trial, spectator, options) and an OPTIONS MENU for the rest; A or START choose, and save and go back (the user, 23 December) | The modes were rows among the settings | **Done** (`game_settings.c`). The mode is not saved. Time trial and spectator exclude each other now. CLEAR SAVED DATA is right twice, as A leaves the menu |
 | 112 | An FPS counter in the bottom left corner, off by default (the user) | | **Done** (`fps_draw`, row FPS COUNTER, `fps=1`): the last second's frames, in races, the attract and the victory lap |
 | 113 | The debug screen behind a switch, off by default (the user) | | **Done** (row DEBUG MODE, `debug=1`): L does nothing in a race without it |
 | 114 | Autumn, a fifth weather (the user, 23 December: orange and brown trees and grass, falling leaves, a vivid sunset, harsher shadows on the cars) | Colours are made as the course loads, so only the sky (the gradient and the clouds over it, where snow and rain draw the gradient alone) and the leaves (320 at most, few in view) cost a frame anything | **Done** (`RENDER_AUTUMN`, `weather=4`; the clouds stay, `sky_cut`; the cars' light low and with more contrast, `harsh`; the player's shadow darker). Not measured on the console |
 | 115 | No rain, snow or leaves in tunnels and under bridges (the user, 23 December) | They fell round the camera wherever it was | **Done**: a table of roofs per course (`tools/scene/convert_overhead.py`, 3 to 17 KB in memory, 22 to 52 KB with autumn's trees), looked up once a flake; rain's sound stops there too |
-| 116 | Multiplayer, an experiment (the user, 23 December): two players in one race, the top and the bottom half of the screen | The race, the HUD and the renderer know one player | **Done** (START MULTIPLAYER GAME, `multiplayer=1`; `autopilot=1`: both cars the computer's). *The race:* `race_seat` puts either driver in the player's place (their car as car 0, with the scene about it), so all of the arcade's one-player code serves both; a tick steps the first driver with the opponents, then the second alone (`patches/upstream/0014-two-drivers.patch`: pairs of cars collide once, an opponent races the nearer driver, one in the pit does not touch the other). The second starts beside the first in the place of the opponent nearest on the grid. Who is done coasts until the other is. *The picture:* a half is a frame to the renderer's rings (`render_frame_t.half`), its view 0.85 by 0.75 of the whole one's and cut above the horizon. *The HUD:* the same art moved, no traffic panel, map and tachometer smaller, the last four lap times. *Sound:* one engine (the faster), one voice at a time. Left out: records, name entry, victory lap, free camera. Two views fragment Expert's memory: a car or a building's second buffer now frees scenery out of view before it is given up. **The console to measure** (`2 players`): two views and a second driver's tick cost a good part of the frame rate |
+| 116 | Multiplayer, an experiment (the user, 23 December): two players in one race, the top and the bottom half of the screen | The race, the HUD and the renderer know one player | **Done** (START MULTIPLAYER GAME, `multiplayer=1`; `autopilot=1`: both cars the computer's). *The race:* `race_seat` puts either driver in the player's place (their car as car 0, with the scene about it), so all of the arcade's one-player code serves both; a tick steps the first driver with the opponents, then the second alone (`patches/upstream/0014-two-drivers.patch`: pairs of cars collide once, an opponent races the nearer driver, one in the pit does not touch the other). The second starts beside the first in the place of the opponent nearest on the grid. Who is done coasts until the other is. *The picture:* a half is a frame to the renderer's rings (`render_frame_t.half`), its view 0.85 by 0.75 of the whole one's and cut above the horizon. *The HUD:* the same art moved, no traffic panel, map and tachometer smaller, the last four lap times. *Sound:* one engine (the faster), one voice at a time. Left out: records, name entry, victory lap, free camera. Two views fragment Expert's memory: a car or a building's second buffer now frees scenery out of view before it is given up. Console (24 December): 81.5 ms, 12 fps (`2 players`), most of it the simulation: row 118 |
+| 117 | The depth buffer: 11.5 ms of the race's RDP time (§0, 24 December) | Every pixel of the scenery is tested and written, though most faces hide nothing drawn after them | **Built; the console to measure** (`race` against `all depth`, at the stops too). *When the game is built*, `tools/native/autopilot_race.c` drives four whole races a course, one a view, and keeps some 5,000 to 7,500 cameras; `tools/scene/draw_order.c` draws the scenery from each and finds which face hides which, puts every chunk's faces in the order that leaves least hidden wrongly, and picks the faces that keep depth (a minimum cut: a pixel with depth against a wrong one). Without depth: 39% of the scenery's pixels on Beginner, 66% on Expert, 67% on Advanced; wrong in a picture, 18, 78 and 47 of 76,800 pixels on average, about 800 at most. *In the game* (`SCNB` files): the chunks' faces without depth from far to near, then the opaque cars, the faces with depth from near to far, the rest as before. Everything with depth as before in the attract, the pit stop and the free camera, whose cameras the tool has not seen (`all_depth`; the scenery is read again when that changes: a short hitch). Better than before: skid marks, Expert's start line and the shadow under the car, which the road's depth partly hid, are whole |
+| 118 | Two players at 12 fps (§0, 24 December) | The second driver's pass went over the whole field again: order and neighbours, the sounds, the HUD's radar, how detailed each opponent is to be drawn; the last two in every one of the 4 or 5 ticks a frame, though one is shown | **Built; the console to measure** (`2 players`). `patches/upstream/0015`: the pass over all cars (order, neighbours) by turns, a driver's one tick in two, contacts still every tick; the scenery's cells, the opponents' detail and the HUD's other cars only in the tick a frame shows (`race_input_t.unseen`), in every mode. Checked with the computer driving both cars at one pace: places and speeds as before on all three courses. Tried and dropped: the far cars stepping one tick in eight, not four (the field got slow, the players 10 places better after a lap); the contacts by turns too (a touch slowed the car half as much). **Offered:** the near AI tier (row 46) for two players only; the benchmark's `2p near AI` says what it gives |
 
 ### Execution order
 

@@ -487,7 +487,7 @@ static void rigid_apply(render_frame_t *f, const float R[3][3], const float t[3]
     f->far_cells = f->cells;    /* the race's own view, as far as ever; the rest near (it lagged: the user, 21 December) */
     f->cells = all_cells;
     f->ahead_cells = NULL;
-    f->frustum_cells = 1;
+    f->frustum_cells = f->all_depth = 1;
 }
 
 static void orbit_apply(render_frame_t *f, float yaw, float pitch, float zoom_to) {
@@ -796,6 +796,7 @@ static void run_race(int course, int watch, const unsigned transmission[2], unsi
             if (overlap.pending) { r = overlap.pending < 0 ? 0 : overlap.pending; overlap.pending = 0; }   /* a wait's tick */
             else {
             input[0].start = input[1].start = (uint8_t)start_latch; start_latch = 0;
+            input[0].unseen = input[1].unseen = overlap.frame_ticks < 3 && ticks_done + 1 < due;
 #if defined(GAME_SAMPLE) && !defined(GAME_SAMPLE_ALL)
             sampler_active = 1;   /* the simulation alone (GAME_SAMPLE_ALL: the whole race from the green light) */
 #endif
@@ -867,7 +868,7 @@ static void run_race(int course, int watch, const unsigned transmission[2], unsi
         if (ticks_done < due) { dropped += due - ticks_done; ticks_done = due; }   /* behind by more than 4: drop the rest */
         if (finished) overlap.on = 0;
         for (int i = 0; i < 2; ++i) {   /* the waits' ticks: the pads held */
-            overlap.input[i] = input[i]; overlap.input[i].start = 0; overlap.input[i].shift = 0;
+            overlap.input[i] = input[i]; overlap.input[i].start = 0; overlap.input[i].shift = 0; overlap.input[i].unseen = 0;
         }
         sum_sim += get_ticks() - c0 + overlap.work;   /* and the ticks the last frame's waits ran */
         overlap.work = 0;
@@ -1226,15 +1227,15 @@ static const struct { int course, script, accel; uint32_t tick; } bench_stops[] 
 };
 static const char *const bench_stop_names[] = { "Bgrd", "Blap", "Egrd", "E700", "Agrd" };
 #define BENCH_STOPS (sizeof bench_stops / sizeof bench_stops[0])
-static const char *const bench_names[] = { "base", "no depth", "one pixel", "no objs" };
+static const char *const bench_names[] = { "base", "all depth", "no depth", "one pixel" };
 #define BENCH_OPTS (sizeof bench_names / sizeof bench_names[0])
 static render_options_t bench_option(unsigned i) {
     render_options_t o = { 0 };
     /* Answered on the console (§0, 18 December) and dropped, so the table fits the screen: "no submit" (row 45),
-     * "old sky" (row 50), "all anim" (row 51), "tri list" (row 57: the strips 0.1 to 1.1 ms faster). */
-    if (i == 1) o.no_zbuf = 1;                       /* no depth test, write or clear: what the z-buffer costs at full size (row 110) */
-    if (i == 2) o.half_screen = 2;                   /* every triangle, one pixel shown: the cost no resolution changes */
-    if (i == 3) o.no_objects = 1;                    /* every object: #28 at most */
+     * "old sky" (row 50), "all anim" (row 51), "tri list" (row 57: the strips 0.1 to 1.1 ms faster), "no objs" (24 December: 4 to 8 ms). */
+    if (i == 1) o.all_depth = 1;                     /* the scenery all with depth, as before plan row 117 */
+    if (i == 2) o.no_zbuf = 1;                       /* no depth test, write or clear: what the z-buffer costs at full size (row 110) */
+    if (i == 3) o.half_screen = 2;                   /* every triangle, one pixel shown: the cost no resolution changes */
     return o;
 }
 static float bench_ms[BENCH_STOPS][BENCH_OPTS][4];   /* frame, RDP, CPU, wait */
@@ -1282,7 +1283,7 @@ enum { BENCH_RACE_TICKS = 2300 };
  * the flakes, the streaks and rain's fog sheets; their colours are made at load). [5] night (plan row 42:
  * its light pools and the music's echo stream; the colours are darkened at load, free a frame). obj: the objects' CPU ms a
  * frame (lighting, colouring, submission; render_counts). */
-static struct { float frame_ms, sim_ms, sound_ms, obj_ms, rdp_ms, wait_ms; unsigned dry, dropped; } bench_race_result[29];
+static struct { float frame_ms, sim_ms, sound_ms, obj_ms, rdp_ms, wait_ms; unsigned dry, dropped; } bench_race_result[31];
 /* The ticks' own sound (sound_top_up) and the waits' (the night echo) are in sound_ms, not in sim_ms or wait_ms; the
  * ticks run in the waits are in sim_ms only. Before plan row 91 sim_ms held the first and wait_ms all of the waits.
  * [8] every opponent stepped every tick (the arcade's); [9] the near tier too (plan row 46). Their sim ms a tick against [0]'s. */
@@ -1298,13 +1299,15 @@ static struct { float frame_ms, sim_ms, sound_ms, obj_ms, rdp_ms, wait_ms; unsig
  * [23] night without the music's echo: [5] less it is what the echo costs. [24] the loop as the 19 December ROM had it:
  * the frame's commands straight to the RSP's queue and no ticks in the waits; [25] the first of those alone (plan row
  * 70). [24] less [0] is what rows 68 and 70 give together, [25] less [0] row 70's share. [28] multiplayer, both cars the
- * computer's (plan row 116). */
-static const char *const bench_race_names[29] = { "race", "no music", "no effects", "no engine", "ULC music", "night",
+ * computer's (plan row 116). [29] the scenery all with the depth buffer, as before plan row 117.
+ * [30] two drivers with the near tier too ([9]): its sim ms a tick against [28]'s (plan row 118). */
+static const char *const bench_race_names[31] = { "race", "no music", "no effects", "no engine", "ULC music", "night",
                                                    "snow", "rain", "exact AI", "near AI", "half tex", "tgp math",
                                                    "sim Os", "rain sheets", "rain nofog", "cars old", "far 120",
                                                    "no HUD", "low 256", "speed X1", "potato", "speed X2",
                                                    "high 384", "night dry",
-                                                   "old loop", "no queue", "no depth", "freecam", "2 players" };
+                                                   "old loop", "no queue", "no depth", "freecam", "2 players", "all depth",
+                                                   "2p near AI" };
 static void bench_race(unsigned slot) {
     const uint32_t race_ticks = BENCH_RACE_TICKS;
     sound_music_enable(slot != 1);   /* every stage with its music: the last one's end switched it off */
@@ -1318,10 +1321,11 @@ static void bench_race(unsigned slot) {
     o.far_from = slot == 16 ? 120 : 0;
     o.direct = slot == 24 || slot == 25;
     o.no_zbuf = slot == 26;
+    o.all_depth = slot == 29;
     render_set_options(&o);
     const unsigned w = slot == 18 ? 256 : slot == 22 ? 384 : 320, h = w > 320 ? 240 : w * 3 / 4;
     render_resolution(w, h);
-    two = slot == 28;   /* both cars driven by the computer */
+    two = slot == 28 || slot == 30;   /* both cars driven by the computer */
     race_set_multiplayer(two, 0);
     race_set_spectator(two);
     hud_resolution(w, h, two);
@@ -1329,7 +1333,7 @@ static void bench_race(unsigned slot) {
     race_set_lights(slot == 5 || slot == 23);
     sound_music_echo(slot == 5);
     sound_rain(rain);
-    race_set_coasting(slot == 9 ? 1 : slot == 8 ? -1 : 0);
+    race_set_coasting(slot == 9 || slot == 30 ? 1 : slot == 8 ? -1 : 0);
     race_set_superspeed(slot == 19 ? 1 : slot == 21 ? 2 : 0);
     render_set_small_textures(slot == 10);   /* before the course loads */
     race_set_native_math(slot != 11);
@@ -1365,6 +1369,7 @@ static void bench_race(unsigned slot) {
             if (overlap.pending) { r = overlap.pending < 0 ? 0 : overlap.pending; overlap.pending = 0; }
             else {
                 const uint64_t t0 = get_ticks();
+                in[0].unseen = in[1].unseen = overlap.frame_ticks < 3 && ticks_done + 1 < due && simulated + 1 < race_ticks;
                 r = race_loop_tick(in, !two, &simulated);
                 sim += get_ticks() - t0;
                 ++ticks_done; ++overlap.frame_ticks;
@@ -1373,7 +1378,7 @@ static void bench_race(unsigned slot) {
         }
         if (ticks_done < due) { dropped += due - ticks_done; ticks_done = due; }
         if (simulated >= race_ticks) overlap.on = 0;
-        overlap.input[0] = in[0]; overlap.input[0].start = 0;
+        overlap.input[0] = in[0]; overlap.input[0].start = 0; overlap.input[0].unseen = 0;
         uint64_t a0 = get_ticks();
         uint32_t commands[48];
         for (unsigned i = 0, n = race_sound_commands(commands, 48); i < n; ++i) sound_command(commands[i]);
@@ -1461,7 +1466,7 @@ static void run_bench(void) {
     }
     race_stop();
     /* The race stages still open: the rest were answered on the console (§0) and are not run. */
-    static const uint8_t bench_race_open[] = { 0, 26, 5, 7, 27, 18, 22, 20, 28 };
+    static const uint8_t bench_race_open[] = { 0, 29, 5, 7, 27, 18, 22, 20, 28, 30 };
     for (unsigned k = 0; k < sizeof bench_race_open; ++k) bench_race(bench_race_open[k]);
     race_set_superspeed(0);
     race_set_coasting(0);
@@ -1502,7 +1507,7 @@ static void run_bench(void) {
                           b->frame_ms, b->rdp_ms, b->wait_ms, b->sim_ms, b->obj_ms, b->sound_ms, b->dropped);
             rdpq_text_print(NULL, 1, 24, y, line); y += 8;
         }
-        /* 23 lines (27 fit: the last baseline at 227) */
+        /* 25 lines (27 fit: the last baseline at 227) */
         render_end();
     }
 }

@@ -53,6 +53,8 @@ typedef struct {
     const uint32_t *cells;      /* the draw bitmap of the 256 scenery cells (8 words, cell = word*32+bit) */
     const uint32_t *ahead_cells; /* the cells of the view about a second on (8 words; NULL: none): read in the frame's
                                  * waits, after its own not yet loaded, into spare room */
+    uint8_t all_depth;          /* a camera the scenery's draw order was not made for (tools/scene/draw_order.c): all of it with
+                                 * the depth buffer; the cells are read again where this changes */
     uint8_t frustum_cells;      /* load only the cells with a chunk in view (the free camera names every cell) */
     const uint32_t *far_cells;  /* with frustum_cells: the cells drawn out to the full distance, the arcade's own for this
                                  * place; the others only to RENDER_FREE_FAR (NULL: every cell to the full distance) */
@@ -145,6 +147,7 @@ typedef struct {
     uint8_t rdpq_loads;         /* the batches' modes, palettes and textures set by rdpq's commands in the recorded blocks,
                                  * as before plan row 71 (the benchmark's comparison) */
     uint8_t objects_last;       /* every object after the scenery, as before plan row 76 (the benchmark's comparison) */
+    uint8_t all_depth;          /* the scenery all with the depth buffer, as before plan row 117 (the benchmark's comparison) */
     uint8_t cull;               /* objects: the faces turned away are not drawn */
     uint8_t cull_scenery;       /* every scenery face culled from behind, two-sided ones too (the benchmark: what
                                  * #24 could save at most; two-sided faces seen from behind go missing) */

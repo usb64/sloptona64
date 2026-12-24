@@ -25,12 +25,13 @@
 #include <rspq_constants.h>
 
 typedef struct { uint16_t w, h, flags; const uint8_t *ramps, *texels; uint8_t sx_shift, sy_shift; } mat_rec_t;
-/* A batch (convert_cells.py, SCNA): `tris` counts its quads, `far` those drawn when its chunk is far away (its
+/* A batch (convert_cells.py, SCNB): `tris` counts its quads, `far` those drawn when its chunk is far away (its
  * larger faces come first). */
 typedef struct { uint8_t kind, luma; uint16_t material, verts, tris; uint32_t vert_off; uint16_t far, flags; } batch_rec_t;
 /* Batch flags (convert_cells.py): one-sided faces, wound so that their normal faces the viewer, culled from behind as
  * the arcade's geometry board culls a face without attribute bit 17 (upstream src/runtime/geo.cpp check_culling). */
-enum { BATCH_ONE_SIDED = 1 };
+enum { BATCH_ONE_SIDED = 1, BATCH_NO_DEPTH = 2 };
+enum { CHUNK_BYTES = 32 };
 #ifndef SCENERY_CULL
 #define SCENERY_CULL T3D_FLAG_CULL_BACK
 #endif
@@ -123,12 +124,12 @@ static void load_scene(const char *name) {
     assertf(scene_rom, "%s: no ROM address", name);
     uint8_t h[20];
     fread(h, 1, 20, scene_file);
-    assertf(!memcmp(h, "SCNA", 4), "%s: not a scene file (SCNA: rebuild it)", name);
+    assertf(!memcmp(h, "SCNB", 4), "%s: not a scene file (SCNB: rebuild it)", name);
     nmat = be32(h + 4); nbatch = be32(h + 8); nchunk = be32(h + 12);
     uint8_t c[4];
     fseek(scene_file, 84, SEEK_SET); fread(c, 1, 4, scene_file);
     nset = be32(c);
-    uint32_t table = 88 + nmat * 16 + nbatch * 16 + 256 * 4 + nchunk * 28 + nset * 32 + nchunk * 12;
+    uint32_t table = 88 + nmat * 16 + nbatch * 16 + 256 * 4 + nchunk * CHUNK_BYTES + nset * 32 + nchunk * 12;
     table += (16 - table % 16) % 16;
     /* Everything before the first batch's vertices stays in memory. */
     uint8_t v[4] = { 0 };
@@ -147,7 +148,7 @@ static void load_scene(const char *name) {
     batch_table = mat_table + nmat * 16;
     cell_table = batch_table + nbatch * 16;
     chunk_table = cell_table + 256 * 4;
-    set_table = chunk_table + nchunk * 28;
+    set_table = chunk_table + nchunk * CHUNK_BYTES;
     origin_table = set_table + nset * 32;
     blob = file + table;
     assertf(((uintptr_t)blob & 7) == 0, "scene data misaligned");
@@ -736,9 +737,10 @@ static void setup_load(setup_t *s, uint32_t hi, uint32_t lo) {   /* through the 
 }
 #define TILE_NO_MASK (1u << 19 | 1u << 9)   /* clamped: a tile without a mask */
 
-/* The render mode of a batch: `mode` as draw_state_t's; decal: on other faces, at their depth; glass: half blended.
+/* The render mode of a batch: `mode` as draw_state_t's; decal: on other faces, at their depth; glass: half blended; no
+ * depth: neither tested nor written (plan row 117).
  * What rdpq's mode functions make of render_begin's mode (no antialiasing, alpha compare) and use_material's. */
-enum { SURFACE_DECAL = 1, SURFACE_GLASS = 2 };
+enum { SURFACE_DECAL = 1, SURFACE_GLASS = 2, SURFACE_NO_DEPTH = 4 };
 #ifndef RENDER_FOG_NEAR   /* rain's fog, view depths: none, the horizon's colour alone */
 #define RENDER_FOG_NEAR 30.0f
 #define RENDER_FOG_FAR 280.0f
@@ -757,7 +759,7 @@ static void setup_mode(setup_t *s, int mode, unsigned surface) {
     const uint64_t som = SOM_CYCLE_1 | SOM_TEXTURE_PERSP | SOM_TF0_RGB | SOM_TF1_RGB | SOM_RGBDITHER_SQUARE |
         SOM_ALPHADITHER_NONE | SOM_COVERAGE_DEST_ZAP | SOM_ALPHACOMPARE_THRESHOLD |
         (mode ? SOM_TLUT_RGBA16 : SOM_TLUT_NONE) | (opt.point_filter ? SOM_SAMPLE_POINT : SOM_SAMPLE_BILINEAR) |
-        (opt.no_zbuf ? 0 : surface ? SOM_Z_COMPARE : SOM_Z_COMPARE | SOM_Z_WRITE) |
+        (opt.no_zbuf || surface & SURFACE_NO_DEPTH ? 0 : surface ? SOM_Z_COMPARE : SOM_Z_COMPARE | SOM_Z_WRITE) |
         (surface & SURFACE_GLASS ? SOM_BLENDING | (RDPQ_BLENDER_MULTIPLY & SOM_BLEND0_MASK) : 0) |
         (fog ? SOM_BLENDING | (RDPQ_FOG_STANDARD & SOM_BLEND0_MASK) : 0) |
         (surface & SURFACE_DECAL ? SOM_ZMODE_DECAL : surface & SURFACE_GLASS ? SOM_ZMODE_TRANSPARENT : SOM_ZMODE_OPAQUE);
@@ -807,7 +809,7 @@ static int one_loaded;
 /* opt.rdpq_loads: the modes through rdpq as well. The mode a recorded block starts with, and a surface's. */
 static void rdpq_surface(unsigned surface) {
     rdpq_mode_begin();
-    rdpq_mode_zbuf(!opt.no_zbuf, !opt.no_zbuf && !surface);
+    rdpq_mode_zbuf(!opt.no_zbuf && !(surface & SURFACE_NO_DEPTH), !opt.no_zbuf && !surface);
     rdpq_mode_zmode(surface & SURFACE_DECAL ? ZMODE_DECAL : ZMODE_STANDARD);
     rdpq_mode_blender(surface & SURFACE_GLASS ? RDPQ_BLENDER_MULTIPLY : 0);
     rdpq_mode_end();
@@ -847,7 +849,7 @@ static void use_mode(draw_state_t *st, setup_t *setup, int mode, unsigned surfac
     st->surface = surface;
     if (st->mode == mode) return;
     if (st->mode == 3) t3d_state_set_alpha_to_tile(false);
-    t3d_state_set_drawflags(extra_drawflags | (opt.no_zbuf ? 0 : T3D_FLAG_DEPTH) |
+    t3d_state_set_drawflags(extra_drawflags | (opt.no_zbuf || surface & SURFACE_NO_DEPTH ? 0 : T3D_FLAG_DEPTH) |
                             (mode ? T3D_FLAG_TEXTURED : 0) | (mode != 1 || fogged(surface) ? T3D_FLAG_SHADED : 0));
     if (mode == 3) t3d_state_set_alpha_to_tile(true);
     st->mode = mode;
@@ -1072,17 +1074,25 @@ static void draw_batch(draw_state_t *st, uint32_t i, const uint16_t *pal, const 
     block_cap();
 }
 
-/* A chunk's static batches; `verts`: its cell's vertices, from blob offset `lo`. far: only each batch's first
- * `far` quads (the chunk seen from beyond FAR_DISTANCE). */
-static rspq_block_t *record_cell(uint32_t first, uint32_t count, const uint8_t *verts, uint32_t lo, int far) {
+/* A chunk's static batches, those without depth or the others (FREE; all_depth: every one is drawn with it), NULL if
+ * it has none; `verts`: its cell's vertices, from blob offset `lo`. FAR: only each batch's first `far` quads (the chunk
+ * seen from beyond FAR_DISTANCE). */
+enum { PART_FAR = 1, PART_FREE = 2, PARTS = 4 };
+static int all_depth;   /* as the chunks in memory were recorded */
+static rspq_block_t *record_cell(uint32_t first, uint32_t count, const uint8_t *verts, uint32_t lo, unsigned part) {
+    const int far = part & PART_FAR;
+    const unsigned free_surface = part & PART_FREE ? SURFACE_NO_DEPTH : 0;
+#define IN_PART(b) (!((b).flags & BATCH_NO_DEPTH && !all_depth) == !free_surface && (far ? (b).far : (b).tris))
+    while (count) { const batch_rec_t b = batch_at(first); if (IN_PART(b)) break; ++first; --count; }
+    if (!count) return NULL;
     rspq_block_begin();
     block_modes();
     draw_state_t st = DRAW_STATE_INIT;
     const int outer_flags = extra_drawflags;
     for (uint32_t i = first; i < first + count; ++i) {
         const batch_rec_t b = batch_at(i);
+        if (!IN_PART(b)) continue;
         const unsigned quads = far ? b.far : b.tris;
-        if (!quads) continue;
 #ifdef RENDER_DEBUG_HIDE   /* a material's batches left out (finding a course's surfaces in screenshots) */
         if ((b.material & 0x3fff) == RENDER_DEBUG_HIDE) continue;
 #endif
@@ -1094,7 +1104,7 @@ static rspq_block_t *record_cell(uint32_t first, uint32_t count, const uint8_t *
         }
         /* shortcut: glass is drawn with its chunk, so scenery in a later chunk behind it covers it; a glass pass
          * after all the cells if that shows on the console. */
-        const unsigned surface = (KIND_IS_DECAL(b.kind) ? SURFACE_DECAL : 0) | (b.kind == KIND_GLASS ? SURFACE_GLASS : 0);
+        const unsigned surface = (KIND_IS_DECAL(b.kind) ? SURFACE_DECAL : 0) | (b.kind == KIND_GLASS ? SURFACE_GLASS : 0) | free_surface;
         if (KIND_IS_SET(b.kind)) {
             use_set(&st, b.material, static_palettes + set_place[b.material] * 16, surface);
             t3d_vert_load((const T3DVertPacked *)(verts + (b.vert_off - lo)), 0, quads * 4);
@@ -1113,7 +1123,7 @@ static rspq_block_t *record_cell(uint32_t first, uint32_t count, const uint8_t *
     if (opt.rdpq_loads && st.surface) rdpq_surface(0);
     block_end_fog(&st);
     if (st.mode == 3) t3d_state_set_alpha_to_tile(false);   /* the cars' vertices' alpha is not a tile */
-    if (extra_drawflags != outer_flags) {   /* no culling left on for what is drawn after the block */
+    if (extra_drawflags != outer_flags || free_surface) {   /* culling off, depth on for what is drawn after the block */
         extra_drawflags = outer_flags;
         t3d_state_set_drawflags(outer_flags | (opt.no_zbuf ? 0 : T3D_FLAG_DEPTH) | T3D_FLAG_SHADED);
     }
@@ -2480,8 +2490,8 @@ static T3DViewport viewport;
  * a chunk's vertices relative to its origin; the view holds only the rotation): the RSP's 16.16 matrices
  * then see small numbers near the camera, where their rounding would show as polygons wobbling. */
 static T3DMat4FP *chunk_mats;
-static rspq_block_t **chunks, **chunks_far;   /* per chunk: all its faces; without its small faces */
-static struct chunk_order { float nearest; uint32_t chunk; } *chunk_order;   /* the frame's chunks, nearest first */
+static rspq_block_t *(*chunks)[PARTS];   /* per chunk: record_cell's parts */
+static struct chunk_order { float nearest, key; uint32_t chunk; } *chunk_order;   /* the frame's chunks, nearest first */
 enum { FAR_DISTANCE = 200 };                    /* convert_cells.py's FAR_DISTANCE */
 static rspq_block_t *frame_blocks[RING];
 
@@ -2643,13 +2653,20 @@ static void cell_free(unsigned c) {
     if (glaze.n && glaze.cell == c) glaze.n = 0;
     const unsigned first = be16(cell_table + 4 * c), count = be16(cell_table + 4 * c + 2);
     for (unsigned k = first; k < first + count; ++k) {
-        if (chunks[k]) rspq_block_free(chunks[k]);
-        if (chunks_far[k]) rspq_block_free(chunks_far[k]);
-        chunks[k] = chunks_far[k] = NULL;
+        for (unsigned part = 0; part < PARTS; ++part) {
+            if (chunks[k][part]) rspq_block_free(chunks[k][part]);
+            chunks[k][part] = NULL;
+        }
     }
     free(cc->verts);
     cc->verts = NULL;
     cell_bytes -= cc->bytes;
+}
+
+/* Every cell, to be read and recorded again as it is next drawn. */
+static void cells_free(void) {
+    rspq_wait();
+    for (unsigned c = 0; c < 256; ++c) if (cell_cache[c].verts) cell_free(c);
 }
 
 /* The cell wanted longest ago that the RDP has finished with (rdp_frames_done) out of memory: 0 if none can go.
@@ -2690,8 +2707,8 @@ static int cell_load_mode(unsigned c, uint32_t frame, int ahead) {
     const unsigned first = be16(cell_table + 4 * c), count = be16(cell_table + 4 * c + 2);
     if (!count) return 0;
     if (cc->verts) { cc->last_frame = cc->wanted = frame; return 1; }
-    const uint8_t *last_chunk = chunk_table + 28 * (first + count - 1);
-    const batch_rec_t b0 = batch_at(be16(chunk_table + 28 * first));
+    const uint8_t *last_chunk = chunk_table + CHUNK_BYTES * (first + count - 1);
+    const batch_rec_t b0 = batch_at(be16(chunk_table + CHUNK_BYTES * first));
     const batch_rec_t b1 = batch_at(be16(last_chunk) + be16(last_chunk + 2) - 1);
     const uint32_t lo = b0.vert_off, bytes = b1.vert_off + b1.verts * 16u - lo;
     cells_evict(frame, bytes + bytes / 2, ahead);
@@ -2710,9 +2727,8 @@ static int cell_load_mode(unsigned c, uint32_t frame, int ahead) {
     data_cache_hit_writeback_invalidate(verts, bytes);
     dma_read_async(verts, scene_rom + lo, bytes);
     for (unsigned k = first; k < first + count; ++k) {
-        const uint8_t *ch = chunk_table + 28 * k;
-        chunks[k] = record_cell(be16(ch), be16(ch + 2), verts, lo, 0);
-        chunks_far[k] = record_cell(be16(ch), be16(ch + 2), verts, lo, 1);
+        const uint8_t *ch = chunk_table + CHUNK_BYTES * k;
+        for (unsigned part = 0; part < PARTS; ++part) chunks[k][part] = record_cell(be16(ch), be16(ch + 2), verts, lo, part);
         unsigned tris = 0;
         for (unsigned i = be16(ch); i < be16(ch) + be16(ch + 2); ++i)
             tris += batch_at(i).tris * 2u;   /* quads (convert_cells.py) */
@@ -2723,7 +2739,7 @@ static int cell_load_mode(unsigned c, uint32_t frame, int ahead) {
         for (uint32_t i = 0; i + 32 <= bytes; i += 32) { scenery_rgb(verts + i + 16); scenery_rgb(verts + i + 20); }
         data_cache_hit_writeback(verts, bytes);
     }
-    glaze_find(c, be16(chunk_table + 28 * first), be16(last_chunk) + be16(last_chunk + 2), verts, lo);
+    glaze_find(c, be16(chunk_table + CHUNK_BYTES * first), be16(last_chunk) + be16(last_chunk + 2), verts, lo);
     sys_get_heap_stats(&h1);
     cc->verts = verts; cc->lo = lo;
     cc->bytes = h1.used > h0.used ? (uint32_t)(h1.used - h0.used) : bytes;
@@ -2768,7 +2784,6 @@ static void unload_course(void) {
     for (unsigned s = 0; s < RING; ++s) if (frame_blocks[s]) { rspq_block_free(frame_blocks[s]); frame_blocks[s] = NULL; }
     for (unsigned c = 0; c < 256; ++c) if (cell_cache[c].verts) cell_free(c);
     free(chunks); chunks = NULL;
-    free(chunks_far); chunks_far = NULL;
     free(chunk_tris); chunk_tris = NULL;
     free(chunk_order); chunk_order = NULL;
     free_uncached(chunk_mats); chunk_mats = NULL;
@@ -2852,7 +2867,6 @@ void render_course(const char *scene, const char *sky_name) {
         }
     if (small_tex) halve_textures(nmat);
     chunks = calloc(nchunk, sizeof *chunks);
-    chunks_far = calloc(nchunk, sizeof *chunks_far);
     chunk_tris = calloc(nchunk, sizeof *chunk_tris);
     chunk_order = malloc((nchunk ? nchunk : 1) * sizeof *chunk_order);
     chunk_mats = malloc_uncached(RING * (nchunk ? nchunk : 1) * sizeof(T3DMat4FP));
@@ -2907,6 +2921,23 @@ static void frame_drawn(void *arg) {
     half_drawn(arg);
 }
 
+/* The frame's chunks, one part of each: blocks run directly, one command each. */
+static void draw_chunks(uint32_t slot, unsigned ordered, unsigned part, unsigned small_scenery, unsigned small_objects) {
+    t3d_state_set_small_triangles(small_scenery);
+    for (unsigned i = 0; i < ordered; ++i) {
+        const struct chunk_order *c = &chunk_order[part & PART_FREE ? ordered - 1 - i : i];
+        const int far = c->nearest > (opt.far_from ? opt.far_from : FAR_DISTANCE);
+#ifndef RENDER_NO_FAR_CUT   /* checks: every chunk with all its faces, at any distance */
+        if (far) part |= PART_FAR; else part &= ~PART_FAR;
+#endif
+        if (!chunks[c->chunk][part]) continue;
+        t3d_matrix_push(&chunk_mats[slot * nchunk + c->chunk]);
+        rspq_block_run(chunks[c->chunk][part]);
+        t3d_matrix_pop(1);
+    }
+    t3d_state_set_small_triangles(small_objects);
+}
+
 void render_begin(const render_frame_t *f) {
 #ifdef RENDER_RDPLOG
     if (log_state == 1) { rspq_wait(); rdpq_debug_start(); debugf("RDPLOG BEGIN\n"); rdpq_debug_log(true); log_state = 2; }
@@ -2925,6 +2956,7 @@ void render_begin(const render_frame_t *f) {
     float eye[3];
     for (int c = 0; c < 3; ++c) eye[c] = -(m[c * 3 + 0] * m[9] + m[c * 3 + 1] * m[10] + m[c * 3 + 2] * m[11]);
 
+    if (f->cells && all_depth != (f->all_depth || opt.all_depth)) { all_depth = !all_depth; cells_free(); }
     if (f->half != 2) counts = (render_counts_t){ 0 };
     const uint64_t p0 = get_ticks();
     const uint16_t reflection[2] = { f->reflection_s, f->reflection_t };
@@ -2948,19 +2980,22 @@ void render_begin(const render_frame_t *f) {
                 unsigned k = first_chunk;
                 float near;
                 while (k < first_chunk + chunk_count &&
-                       (!chunk_visible(chunk_table + 28 * k, m, &near) || near > cell_far)) ++k;
+                       (!chunk_visible(chunk_table + CHUNK_BYTES * k, m, &near) || near > cell_far)) ++k;
                 if (k == first_chunk + chunk_count) continue;
             }
             if (!cell_load((unsigned)c, frame_count)) continue;
             ++cells_drawn;
             for (unsigned k = first_chunk; k < first_chunk + chunk_count; ++k) {
-                const uint8_t *ch = chunk_table + 28 * k;
+                const uint8_t *ch = chunk_table + CHUNK_BYTES * k;
                 float nearest;
                 if (!chunk_visible(ch, m, &nearest) || nearest > cell_far) continue;
                 chunk_matrix(&chunk_mats[slot * nchunk + k], k, eye);
+                float d[3];   /* the eye to its middle, less what draw_order.c found: by its nearest corner the order is wrong more often */
+                for (int a = 0; a < 3; ++a) d[a] = (bef(ch + 4 + 4 * a) + bef(ch + 16 + 4 * a)) * 0.5f - eye[a];
+                const float key = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) - bef(ch + 28);
                 unsigned at = ordered++;
-                for (; at && chunk_order[at - 1].nearest > nearest; --at) chunk_order[at] = chunk_order[at - 1];
-                chunk_order[at] = (struct chunk_order){ nearest, k };
+                for (; at && chunk_order[at - 1].key > key; --at) chunk_order[at] = chunk_order[at - 1];
+                chunk_order[at] = (struct chunk_order){ nearest, key, k };
                 ++counts.chunks; counts.static_tris += chunk_tris[k];
 #ifdef RENDER_STATS
                 for (unsigned i = be16(ch); i < be16(ch) + be16(ch + 2); ++i) {
@@ -3064,24 +3099,15 @@ void render_begin(const render_frame_t *f) {
      * RSP's whole setup and the RDP's. tiny3d (our patch) drops those under a pixel by the area it works out first. A
      * car far away is all such triangles: the objects lose only those of less than a quarter of a pixel. */
     const unsigned small_scenery = opt.small_tri ? opt.small_tri - 1u : 5, small_objects = small_scenery < 3 ? small_scenery : 3;
-    t3d_state_set_small_triangles(small_objects);
+    /* Plan row 117: first the scenery that hides nothing drawn after it (draw_order.c), farthest first and without the
+     * depth buffer, which took 11.5 ms of the race's 28.6 on the RDP. */
+    draw_chunks(slot, ordered, PART_FREE, small_scenery, small_objects);
     const int objects = !opt.no_objects && !opt.no_submit;
     if (objects && !f->pool_count && !opt.objects_last) submit_objects(frame_count, 1);   /* not at night: its light pools are
                                                                 * laid over the ground without a depth test */
-    /* The scenery's chunk blocks run directly (one command each), nearest first: the z-buffer then rejects
-     * the hidden pixels of what is behind before they are textured and written. */
-    t3d_state_set_small_triangles(small_scenery);
-    for (unsigned i = 0; i < ordered; ++i) {
-        const unsigned k = chunk_order[i].chunk;
-        t3d_matrix_push(&chunk_mats[slot * nchunk + k]);
-#ifdef RENDER_NO_FAR_CUT
-        rspq_block_run(chunks[k]);   /* checks: every chunk with all its faces, at any distance */
-#else
-        rspq_block_run(chunk_order[i].nearest > (opt.far_from ? opt.far_from : FAR_DISTANCE) ? chunks_far[k] : chunks[k]);
-#endif
-        t3d_matrix_pop(1);
-    }
-    t3d_state_set_small_triangles(small_objects);
+    /* The rest of the scenery, nearest first: the z-buffer then rejects the hidden pixels of what is behind before they
+     * are textured and written. */
+    draw_chunks(slot, ordered, 0, small_scenery, small_objects);
     PASS_MARK(2);
     queue_submit(slot, 1);   /* the RSP starts on it while the rest is written */
     SEGMENT(1);
@@ -3173,8 +3199,7 @@ void render_set_options(const render_options_t *o) {
     opt_near = o->near > 0 ? o->near : RENDER_NEAR;
     opt_far = o->far > 0 ? o->far : 800.0f;
     if (!rerecord) return;
-    rspq_wait();
-    for (unsigned c = 0; c < 256; ++c) if (cell_cache[c].verts) cell_free(c);
+    cells_free();
     instances_evict(0, 1);
 }
 unsigned render_cells_resident(uint32_t *bytes) {
