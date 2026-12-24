@@ -698,7 +698,8 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
   voice would fit now (about 13 MB), but **stay out: the user's decision**, asked again on 24 December with the room there.
   Do not offer them again.
 - **Open, small:** Potato on Advanced showed a line one row high across the road at 160x120, a sliver where two chunks meet;
-  not seen since it is 208x156 (row 126).
+  not seen since it is 208x156 (row 126). The same for one picture in a two-player race (ares, 24 December): Beginner, the lower
+  half, just past the start line on lap 2, the ground's colour through a crack one row high.
 - **Waiting for the console:** rows 100, 104 to 109, 111 to 137; rows 80 to 84, 86, 89 and 92 to 101 by eye.
 - Night's echo costs 1.8 ms. If the user wants it back: the cave made at build time, a second quiet 8 kHz piece beside each
   race piece, mixed by the RSP (about 6 MB of ROM for the four; the ROMs are 26 and 46.5 of 64 MB).
