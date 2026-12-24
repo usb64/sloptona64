@@ -6,15 +6,23 @@ They replace the ones before; what was not answered about those is still below.
 
 | ROM | Built at | What |
 |---|---|---|
-| `sloptona64-bench-usa.z64` | `05584ec` | The benchmark: boots straight into it, about seven minutes, ends on one table (24 lines) |
-| `sloptona64-usa.z64` | `05584ec` | The game: the boot menu and its options menu at power-on |
+| `sloptona64-bench-usa.z64` | `3b051dd` | The benchmark: boots straight into it, about eight minutes, ends on one table (25 lines) |
+| `sloptona64-usa.z64` | `3b051dd` | The game: the boot menu and its options menu at power-on |
 
 ## 1. Benchmark: one photo
-- [ ] **One photo of the final table.** New rows: `no depth`, at the stops and as a race line (the picture looks wrong while it
-      runs, that is meant; it says what the depth buffer costs, which decides the next step), and `2 players`: what the split
-      screen costs. Last time `race` was 30.8 ms.
+- [ ] **One photo of the final table.** New rows: `all depth`, at the stops and as a race line, is the scenery drawn as before,
+      so `race` against it is what the new drawing saves; `2p near AI` is two players with simpler opponents near them too.
+      Last time `race` was 31.6 ms and `2 players` 81.5. (`no depth` at the stops looks wrong while it runs: meant.)
 
 ## 2. In the game (`sloptona64-usa.z64`)
+New on 24 December, night (plan rows 117 and 118): most scenery is drawn in order, without the depth buffer.
+- [ ] **Smoother?** FPS COUNTER on, a race on each course, and one in multiplayer.
+- [ ] **Anything drawn over what should hide it?** Barriers, fences, bridges, tunnel walls, stands, far cars behind walls; most
+      of all when you spin, drive the wrong way or change the view. Which course, and where?
+- [ ] **Skid marks and Expert's start line** show whole now, and the shadow under your car no longer breaks up on slopes.
+- [ ] **A short hitch** as the pit stop's camera or the free camera starts and ends: noticeable?
+- [ ] **Multiplayer:** do the opponents race both of you as before, and do bumps feel the same?
+
 New on 24 December (plan row 116): START MULTIPLAYER GAME, with a second controller in port 2 (without one the menu says so).
 - [ ] **Both pads.** Player 2 picks a transmission after player 1; then each drives their own half: steering, pedals, gears, the
       C buttons' views, their own Rumble Pak. START on either pauses.
