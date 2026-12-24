@@ -34,9 +34,10 @@ them on your machine. Built ROMs hold converted game data: never share them.
   tables ([docs/audio.md](docs/audio.md)).
 - **Boot menu**: a solo game, multiplayer (an experiment: two players, the top
   and the bottom half of the screen, side by side at the start in a race with
-  the computer's cars), a time trial (your car alone on the course) or
-  Spectator mode: the computer drives, you move the camera and, with the
-  D-pad's left and right, from car to car.
+  the computer's cars), a time trial (your car alone on the course),
+  Spectator mode (the computer drives, you move the camera and, with the
+  D-pad's left and right, go from car to car) or the benchmark (L starts it:
+  the computer races all three courses with your settings, then shows how fast they ran).
 - **Options** (from the boot menu): weather (normal, night with floodlights and
   headlights, snow, rain with its sound and fog, autumn at
   sunset with falling leaves); the resolution of every other screen: Low (256x192, faster), Normal (320x240),

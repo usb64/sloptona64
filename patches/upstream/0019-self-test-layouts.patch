@@ -1,0 +1,98 @@
+--- a/platform/dreamcast-native/tests/contact_check.h
++++ b/platform/dreamcast-native/tests/contact_check.h
+@@ -22,7 +22,7 @@
+ _Static_assert(sizeof(nm_race_timers_t) >= 14 && sizeof(nm_traffic_pass_t) == 6 &&
+                offsetof(nm_traffic_near_body_t,hold) == 24 && sizeof(nm_traffic_order_body_t) == 10 &&
+                offsetof(nm_collision_rank_t,contact_side) == 42 && offsetof(nm_collision_shape_t,side) == 70 &&
+-               sizeof(nm_collision_contact_t) == 44 && offsetof(nm_wheels_state_t,road_heading) == 140 &&
++               sizeof(nm_collision_contact_t) == 44 &&
+                sizeof(nm_contact_result_t) == 16, "layouts the test hashes assume");
+ static inline int nm_race_intents_test(void) {
+     nm_race_intent_row_t rows[31]={0};
+@@ -363,8 +363,13 @@
+         nm_collision_rank_t body[64]; unsigned count, reset, primary; uint32_t wrap; uint16_t order[14];
+         nm_collision_prepare_test_input(i,body,&count,&reset,&primary,&wrap);
+         if (!nm_collision_prepare(body,count,reset,primary,wrap,order)) return 0;
+-        for (unsigned j = 0; j < count; ++j) for (unsigned k = 0; k < offsetof(nm_collision_rank_t,contact_side)+1; ++k)
+-            hash = (hash^((const unsigned char *)&body[j])[nm_le_index(k,8,5)])*16777619u;
++        for (unsigned j = 0; j < count; ++j) {
++            /* sloptona64: the motion's members in the order the digests were taken in (patch 0017 moved them). */
++            const float motion[4] = {body[j].motion.previous[0],body[j].motion.previous[1],body[j].motion.travel[0],body[j].motion.travel[1]};
++            memcpy(&body[j].motion,motion,sizeof(motion));
++            for (unsigned k = 0; k < offsetof(nm_collision_rank_t,contact_side)+1; ++k)
++                hash = (hash^((const unsigned char *)&body[j])[nm_le_index(k,8,5)])*16777619u;
++        }
+         for (unsigned j = 0; j < 14; ++j) hash = (hash^order[j])*16777619u;
+     }
+     return hash;
+@@ -507,8 +512,21 @@
+     }
+ }
+ static inline uint32_t nm_wheels_hash_state(uint32_t hash, const nm_wheels_state_t *s) {
+-    const unsigned char *bytes = (const unsigned char *)s;
+-    for (unsigned i = 0; i < offsetof(nm_wheels_state_t,road_heading)+sizeof(s->road_heading); ++i)
++    /* sloptona64: the members in the order the digests were taken in (patch 0017 moved them). */
++    struct {
++        float position[3], world[4][3], height[4], road_frame[6];
++        uint32_t road, surface[4], selected_surface;
++        uint16_t mask[4], combined_mask;
++        int16_t yaw, roll, pitch, road_heading;
++    } image;
++    _Static_assert(offsetof(__typeof__(image),road_heading) == 140,"ground digest has no interior padding");
++    memcpy(image.position,s->position,sizeof(image.position)); memcpy(image.world,s->world,sizeof(image.world));
++    memcpy(image.height,s->height,sizeof(image.height)); memcpy(image.road_frame,s->road_frame,sizeof(image.road_frame));
++    memcpy(image.surface,s->surface,sizeof(image.surface)); memcpy(image.mask,s->mask,sizeof(image.mask));
++    image.road = s->road; image.selected_surface = s->selected_surface; image.combined_mask = s->combined_mask;
++    image.yaw = s->yaw; image.roll = s->roll; image.pitch = s->pitch; image.road_heading = s->road_heading;
++    const unsigned char *bytes = (const unsigned char *)&image;
++    for (unsigned i = 0; i < 142; ++i)
+         hash = (hash^bytes[nm_le_index(i,31,9)])*16777619u;
+     return hash;
+ }
+--- a/platform/dreamcast-native/tests/road_check.h
++++ b/platform/dreamcast-native/tests/road_check.h
+@@ -133,7 +133,8 @@
+         nm_road_test_case(i, &p, &s);
+         if (!nm_road_pose_step(&p, &s, &pose)) return 0;
+         uint8_t bytes[sizeof(s)+sizeof(pose)];
+-        memcpy(bytes, &s, sizeof(s)); memcpy(bytes+sizeof(s), &pose, sizeof(pose));
++        const int16_t lateral[4] = {s.current,s.target,s.control,s.step}; /* the digest's order (patch 0017 moved them) */
++        memcpy(bytes, lateral, sizeof(lateral)); memcpy(bytes+sizeof(s), &pose, sizeof(pose));
+         /* sloptona64: hashed as the host's little-endian image (four 16-bit
+          * words, then six 32-bit ones), whatever this CPU's byte order. */
+         const uint32_t one = 1;
+--- a/platform/dreamcast-native/tests/test_contact.c
++++ b/platform/dreamcast-native/tests/test_contact.c
+@@ -11,17 +11,16 @@
+ #include <stdio.h>
+ #include <stdlib.h>
+ 
+-_Static_assert(sizeof(nm_wheels_state_t) == 144 && offsetof(nm_wheels_state_t,road_heading) == 140,
+-               "ground digest has no interior padding");
+-_Static_assert(sizeof(nm_boundary_state_t) == 240 && sizeof(nm_boundary_input_t) == 12,
++/* sloptona64: three of these are larger than upstream's, by the padding of patch 0017's order. */
++_Static_assert(sizeof(nm_boundary_state_t) == 256 && sizeof(nm_boundary_input_t) == 12,
+                "bounded boundary state/input budget");
+-_Static_assert(sizeof(nm_player_t) == 608 && sizeof(nm_player_dynamics_input_t) == 24 && sizeof(nm_player_active_input_t) == 68,
++_Static_assert(sizeof(nm_player_t) == 652 && sizeof(nm_player_dynamics_input_t) == 24 && sizeof(nm_player_active_input_t) == 68,
+                "single-copy player state/input budget");
+ _Static_assert(sizeof(nm_player_tick_input_t) == 88,"bounded player entry input");
+ _Static_assert(sizeof(nm_collision_body_t) == 12,"bounded pair body view");
+ _Static_assert(sizeof(nm_collision_shape_t) == 72 && sizeof(nm_collision_contact_t) == 44,"bounded contact state");
+ _Static_assert(sizeof(nm_collision_reaction_t) == 16,"bounded collision reaction view");
+-_Static_assert(sizeof(nm_collision_damage_body_t) == 64 && sizeof(nm_collision_damage_input_t) == 12,
++_Static_assert(sizeof(nm_collision_damage_body_t) == 72 && sizeof(nm_collision_damage_input_t) == 12,
+                "bounded collision damage view/input");
+ 
+ static void check_collision_detection(nm_drive_params_t *p) {
+--- a/platform/dreamcast-native/tests/test_road.c
++++ b/platform/dreamcast-native/tests/test_road.c
+@@ -45,7 +45,7 @@
+ }
+ 
+ static void test_checkpoints(void) {
+-    assert(sizeof(nm_lap_t) == 12 && sizeof(nm_checkpoints_t) == 28 && sizeof(nm_lap_write_t) == 8);
++    assert(sizeof(nm_lap_t) == 12 && sizeof(nm_checkpoints_t) == 36 && sizeof(nm_lap_write_t) == 8);
+     assert(nm_checkpoint_test_hash() == NM_CHECKPOINT_HASH);
+     nm_checkpoint_case_t v; nm_checkpoint_test_case(3,&v);
+     const nm_checkpoint_case_t before = v;

@@ -3,7 +3,8 @@
 **Status (24 December 2026):** the race runs at 32 fps on the console (31.6 ms a frame, §0), night at 27, Potato at 55, two
 players at 12. The depth buffer is 11.5 ms of the RDP's 28.6. Built since and waiting for a photo: the scenery that hides
 nothing drawn without it (row 117), cheaper ticks for two players (row 118), all sound in mono and the ROM at 26 MB (row 129),
-and the study of the caches and the RSP's program (rows 130 to 136; what it found: §0, "The study").
+and the study of the caches and the RSP's program (rows 130 to 136; what it found: §0, "The study"), the trees cheaper (row 141).
+The game now has its own benchmark: L on the boot menu (row 140).
 
 How to read this file: §0 the console's numbers, newest first; §6 the hand-off (where things stand, what is next, how to
 set up a machine); §7 every problem and change, a row each. §§1-5 are the original diagnosis of early December, written
@@ -72,12 +73,12 @@ the study's fit (above), not the console's. A reading of the counters can hold t
 - **Draw distance.** Faces beyond 200 units: 2 to 5% of the scenery's pixels, a quarter of its triangles; beyond 100: 9 to 13%, two
   thirds. About 1 ms of RDP for a cut at 200, 3 to 4 at 100, which is a second ahead at full speed. The console's `far 120` gave 0.1.
 - **The player's car**: 31,000 pixels, 366 triangles and 134 KB of textures a frame for some 11,000 pixels seen, its shadow included;
-  about 5 ms. Its back faces are culled already (`cull=1` changes nothing): the rest is parts behind other parts. Those no race camera can
-  see could be left out of the race's own mesh: 1 to 2 ms on every course, the picture the same.
+  about 5 ms. Its back faces are culled already (`cull=1` changes nothing). Leaving out the parts no race camera can
+  see was guessed at 1 to 2 ms here; measured since, it is next to nothing (row 142).
 - **Far textures**: two thirds of the texture sets loaded hold no face of 24 pixels or more. Far chunks' small faces in their mean colour:
   about 0.5 ms (row 30's console number for all loads is 2.8 to 3.6). Two layers on the same four corners (Beginner 10,800 pixels a
   picture, Advanced 5,600, Expert 1,900) could be one texture: 0.6 ms on Beginner, little elsewhere.
-- **None of it built.** Whether RDP savings show in a frame depends on what rows 117 to 139 left as the limit: the next photo says.
+- **Built since:** the trees (row 141) and a benchmark that is the game's own race (row 140). Whether RDP savings show in a frame depends on what rows 117 to 139 left as the limit: the next photo says.
 
 ### 24 December 2026 (build `05584ec`): the depth buffer is the largest single cost, and two players wait for the CPU
 
@@ -652,7 +653,8 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
   deferred for one (below, "What to do next"); the 60 fps mode was removed on 22 December, its results and ideas kept (§0, rows 63 and 77);
   the Saturn-adverts version was halted and undone on 23 December (docs/saturn-revision-notes.md); the game comes in two
   versions, with and without the Saturn's soundtrack, and every change goes into both (CLAUDE.md).
-- **Latest work (newest first):** 24 December, last: Potato at Low's size (row 139), a leak of row 133's fixed (row 138), the near AI
+- **Latest work (newest first):** 24 December, last: the game's own benchmark on the boot menu's L (row 140), the trees cheaper
+  (row 141), and memory in one piece between races (row 143). Before: Potato at Low's size (row 139), a leak of row 133's fixed (row 138), the near AI
   tier for two players, and cars being lapped on the arcade's steps beside you in every mode (row 137). Before: the study of the caches and the microcode (§0, "The study"): the cars lit
   by the RSP, code compiled and placed by a profile, the cars' records in cache-line order, less sky, a quiet wait (rows 130 to
   136), and autumn's low light on the cars in a race, which row 114 had left out by mistake. Before: the ROM from 43 to 26 MB, all sound in mono (row 129). Before: Sky High and Pounding Pavement loop at half their length, the same music (6.8 MB less ROM, docs/audio.md), and a
@@ -707,10 +709,53 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
   report's "dry" count, the moving scenery's cost, the tunnel windows, the near and far
   opponents, three races in a row.
 
+### The user's list of 24 December, third (20 items, their words)
+
+To be started when the work before it (rows 140 to 143) is sent. Strike an item when it is built, with its row in §7.
+
+1. "Add the game version number at the bottom right of the screen in small letters. For now just have it say Prerelease. When I am
+   ready to create a release on github, ask me what I would like the name to be"
+2. "Add .5X multiplier to superspeed mode (half of 1X)"
+3. "Time trial modes should have their own high score tables saved, and the placement in the top right corner should be hidden. Make
+   sure the radio doesn't say anything about surrounding cars as well. When finishing the race, compare the players time to the times
+   saved on that course, and determine what place they got (if below the leaderboard, just have the game over screen play. Save their
+   placement, time, and initials to the cartridge."
+4. "Add a rare tornado event to the rain weather setting, if it is triggered have it roam around the course, and when a car interacts
+   with it, have them crash like the superspeed mode. Make sure the tornado has a sound that plays when you approach it as well."
+5. "Make cars go their corresponding superspeed mode if active in the intro, and make them able to crash into each other in the intro
+   as well."
+6. "Make the boot menu, options menu, and soundtest backgrounds have a slow, seamless scroll to the right"
+7. "Overhaul the rumble feature. Make it feel like you are actually controlling the car (feel the RPM of the motor at different
+   speeds). When crashing, there be sudden big jolt and smaller jolts when landing. Make the motor rumble when choosing a course,
+   transmission, and when the engine rumble plays on the Gentlemen screen, have the rumble mimic an engine rev and subsequent idle
+   until the race starts. Also make sure that rumble corresponds to the second player's car for the second controller. Add a setting to
+   the options menu that lets the user change their rumble intensity."
+8. "Add a 2 player head to head option in the boot menu. Have it work similar to time trial mode, but with two players and the place
+   counter showing. Disable victory lane in this mode. Do not save records in this mode."
+9. "Add a resize screen button in the options menu. It will take you to a screen outlining the borders/overscan areas and allow the
+   user to adjust vertical and horizontal stretching and centering."
+10. "Make Z+START fully reset the game. I am running into bugs and crashing with the current implementation of this feature"
+11. "Add a mirror mode option to the settings menu. Mirror the intro racing but not the hud. Only mirror the course graphics in the
+    course selection menu, and do not mirror anything else in the transmission and "Gentlemen" screens. In the race, mirror everything
+    except the hud (besides traffic and minimap) and the player's controls. Do this in the cheapest and cleanest way possible."
+    (Looked at before: the projection's x and the face culling turned round, the sky's strips from the other side, the steering negated
+    as it is read; next to nothing a frame.)
+12. "Make the selected option flicker quicker in the boot/option menus."
+13. "Resize the time extension graphic to scale cleanly"
+14. "Make sure all grass in autumn mode is brown (some is still green)"
+15. "Redo the night sky graphic in the style of the autumn sky graphic."
+16. "Make lighting more advanced in night mode (overhead and car headlights actually light up the cars)"
+17. "Attach the headlight graphics and beams to the cars, do not make them floating in front."
+18. "Don't cover the car window textures in different weather modes, just change the called texture."
+19. "In autumn mode, have the car windows be the same scrolling cloud graphic as normal mode but modify it to look like the autumn sky
+    in the game. Do not cover the windows, just change the called texture."
+20. "Disable minimap and traffic screens in spectator mode."
+
 ### What to do next, in order
 
 **The race runs at 32 fps on the console** (§0, 24 December: 31.6 ms), two players at 12. First the photo with rows 117, 118 and
-129 to 136 (one benchmark for all of them):
+129 to 136 (one benchmark for all of them), and **the photo of the game's own benchmark** (L on the boot menu, row 140): whole
+laps on every course, their slowest places by lap and second. It decides what is next: blue bars are the RDP's, orange the CPU's.
 - `race` against `cpu light` is row 133, `all sky` at the stops against `base` row 134. Rows 130, 131, 135 and 136 have no line
   of their own (they are the build itself): they show in every line's `t`, `o` and `s` against the photo of 24 December.
 - `near AI` is back as a race line: what the deferred tier (row 46) would give now.
@@ -729,7 +774,7 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
 - **Open, small:** Potato on Advanced showed a line one row high across the road at 160x120, a sliver where two chunks meet;
   not seen since it is larger (rows 126, 139). The same for one picture in a two-player race (ares, 24 December): Beginner, the lower
   half, just past the start line on lap 2, the ground's colour through a crack one row high.
-- **Waiting for the console:** rows 100, 104 to 109, 111 to 139; rows 80 to 84, 86, 89 and 92 to 101 by eye.
+- **Waiting for the console:** rows 100, 104 to 109, 111 to 141 and 143; rows 80 to 84, 86, 89 and 92 to 101 by eye.
 - Night's echo costs 1.8 ms. If the user wants it back: the cave made at build time, a second quiet 8 kHz piece beside each
   race piece, mixed by the RSP (about 6 MB of ROM for the four; the ROMs are 26 and 46.5 of 64 MB).
 - **The resolution's Low** is the speed option now: 27.2 ms, 37 fps, against 30.8; Potato (row 103) at 18.0, 55 fps.
@@ -1045,11 +1090,15 @@ Each finding goes in this table before any change.
 | 132 | Small look-ups that miss the cache or call the library | `catalog_entry` searched 1,145 models; `lrintf` and `sqrtf` were calls | **Done**: a hash table; one instruction each (`src/platform/rint.h`, `-fno-math-errno`) |
 | 133 | Colouring the cars' faces was the largest single part of the CPU's drawing (16 to 27% of its code, a third of its data misses in Beginner's pack) | Some 700 faces a frame lit and written anew into each car's own copy of its mesh | **Done, console to measure** (`cpu light` in the benchmark, `cpu_light=1`): tiny3d's program lights them (`patches/tiny3d/0003-face-light.patch`: the arcade's formula, highlight and brightness included), one copy of a mesh for every car, its palettes loaded once a pass. Day, night, snow, rain and autumn compared with the CPU's: 0.1 to 0.4% of the picture differs noticeably, but for falling rain and snow. Window glass that slides and one odd material stay on the CPU |
 | 134 | The panorama's ground was drawn under the road | Most of the 129 to 160 rows below the horizon are covered | **Done, console to measure** (`all sky`, `whole_ground=1`): in a race its first 32 rows, then their colour as a fill: 21,000 pixels and 25 KB of texture a frame less, about 0.6 ms of RDP. Three courses looked at with the fill in magenta: at most 0.2% of the screen shows it, at Expert's start |
-| 135 | 30% of the data misses were on the 40 cars' records | A tick used 28 cache lines a car, its fields spread over 704 bytes | **Done, console to measure** (patch 0017): the members reordered by a search over every access of three races: about 45% fewer misses there, 13 to 19% of all. The race test's hash is unchanged |
+| 135 | 30% of the data misses were on the 40 cars' records | A tick used 28 cache lines a car, its fields spread over 704 bytes | **Done, console to measure** (patch 0017): the members reordered by a search over every access of three races: about 45% fewer misses there, 13 to 19% of all. The race test's hash is unchanged. Patch 0019: the self-test's layout checks and digests follow the new order (it had not built since) |
 | 136 | Waiting for a frame buffer, the CPU took the memory from the RDP | The polling loop's data and the interrupts' evicted each other: 3,000 lines fetched a frame, by the luck of row 131's order | **Done** (`wait_step`): 10 us between two looks, touching nothing |
 | 137 | Two players wait for the CPU (row 118; the user, 24 December: "turn on simpler AI for nearby cars on 2 player mode. Make sure it still feels like the arcade though") | In two-player races the opponents 6 to 15 profiles ahead of a driver (50 to 120 m) and 3 to 5 behind stepped fully every tick. Found on the way, in every mode: a car's distance was counted with its laps (`rank_key`), so one being lapped was a lap away from the player it was beside, and coasted 3 ticks in 4 there; with two players it could also drive against the wrong one | **Done, console to measure** (`2 players` against `2p old AI`; `coast=1` is the old way). The near tier (row 46) on when two play, one full step in 2; off with Superspeed (too far between steps). Patch 0018: distances by the road, whatever the laps; and every car within 32 units of a driver, the distance at which the arcade's opponents start to block, dodge and pass, takes all its steps, in both tiers. `tools/native/two_drivers.c`, 24 races a course (full steps a tick; place, ticks a lap and passes as with the arcade's steps, well inside their spread): Beginner 17.2 to 15.7 of 37, Expert 12.1 to 10.8 of 28, Advanced 8.5 to 7.3 of 18; the cars ahead turn up to 0.3 to 0.7 degrees more unevenly between two pictures. No coasting car within 23 units of a driver (before the patch they could touch: 8,413 ticks under 12 units in 36 races). The race test unchanged |
 | 138 | Two players on Expert: scenery missing from about lap 2, in the end the road too (found in ares, 24 December, in a whole race) | A leak of row 133's: `instance_get` left `in->shared` as `realloc` found it, and an instance taken for a shared one had only the first of its two copies freed. 13 KB every 460 ticks with one player, 22 to 29 with two, in every mode and from one race to the next | **Done**: one line. What is left after `render_trim(1)` no longer grows (three races, to the byte on Expert). ROMs of `1034088` to `7b9c505` have it: not to be judged by, least of all the benchmark's last race lines |
 | 139 | Potato at Low's resolution (the user, 24 December) | 208x156 | **Done, console to measure** (`potato`): 256x192, 1.5 times the pixels; the cuts as they were. About 5 ms of RDP more than at 160x120 (18.2 ms a frame then) by the cost of Normal's pixels, less since row 117. **Why the resolutions run alike** (the user asked): of the RDP's 29 ms at Normal only about 12 go with the pixels; the triangles, the texture and palette loads and the depth buffer's upkeep are the same at every size, and at Low the CPU is the next limit (1.5 ms of wait left). Potato is faster for its cuts, not its size |
+| 140 | "the benchmark races look like they run noticably better than how they do in the actual game … Would implementing a temporary benchmark mode into the main game rom be better?"; "I want to just push 1 button and for the game to do the rest" (the user, 24 December) | The benchmark ROM's race stage is one scripted run of 40 s that misses Beginner's slowest stretch (§0, evening) | **Done**: L on the boot menu, or its row START BENCHMARK (`run_benchmark`, `recorder_*` in `game/main.c`; docs/hardware.md §4). The game's own `run_race` with Spectator's driver and the settings as they are: three laps of Beginner, one of Advanced, one of Expert, then one screen. In ares: whole runs to the screen |
+| 141 | Trees: Beginner's last bend and start straight draw 150,000 pixels of cutouts a frame, nearly all with depth (§0, evening) | Row 117's tool took a cutout for a solid quad, so everything seen through its holes looked hidden, and it kept its depth. The clear edges of a tree's texture cost as much as the tree | **Built; the console to measure** (the game's benchmark; `race` against `all depth`). *`draw_order.c`* reads the cutouts' texels: a hole hides nothing. Its pictures also hold the race's own fixed objects (once missed: white shapes showed through Beginner's trees) and boards for cars across and along each lane. Scenery's pixels without depth: Beginner 39% to 68%, Expert 66% to 76%, Advanced 67% to 66%. Wrong in a picture, of 76,800: 61, 69 and 35 on average (18, 78 and 47 before), 1,120 at most, on Beginner mostly a tree over a tree, which counts half (`LEAVES`); where a car would show through, 50, 56 and 46. *`convert_cells.py` `crop_cutout`*: a cutout's empty edges cut off, as one quad or two with a shared edge: Beginner 5,607 to 5,906 faces, 8% fewer cutout pixels; the other courses have next to none. An object or a car seen through a face weighs more on Beginner (`strict`), where the trees stand between them |
+| 142 | The player's car: 31,000 pixels and 360 triangles a frame | Parts behind other parts (§0, evening, guessed 1 to 2 ms) | **Measured, not built**: 90 of its body's 327 faces are never seen from the race cameras, but they are 0.2% of its pixels (they face away or lie edge on) and 4 KB of its textures. What it costs is what is seen: the body, its liveries painted over it in layers, the shadow (8,700 pixels), glass and wheels. Smaller copies of its textures: about 0.2 ms, not worth it |
+| 143 | After a race on Advanced the race on Expert did not start ("race start failed"; found by row 140's benchmark in ares) | Not memory in all but in one piece: Expert's contact pack takes 598 KB at once. After a race the heap was in some 17 pieces, held apart by 800 KB of small blocks made while it ran: the HUD's sprites at the race's size, the silent effects' open files and mixer buffers, the frames' command queues. The same could happen in the normal game | **Done**: the HUD's sprites are made before the course is loaded (`hud_resolution`), the others let go between races (`sound_trim`, `unload_course`), the cars out before the next course. 17 to 39 KB are left scattered (ares), and the largest free block before a course is 1.9 MB or more. Expert starts after the other two |
 
 ### Execution order
 

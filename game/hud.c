@@ -227,11 +227,14 @@ static const small_t *small_sprite(unsigned sprite) {
 }
 static void small_sprites(void) { for (unsigned i = 0; i < NM_HUD_SPRITE_COUNT; ++i) small_sprite(i); }
 
-/* The HUD for a w x h picture (render_resolution), before hud_race_start: its sprites are made for one size. */
+/* The HUD for a w x h picture (render_resolution), before hud_race_start: its sprites, made here for that size and kept,
+ * so before the race is loaded: after it they lay in the middle of the heap. */
 void hud_resolution(unsigned w, unsigned h, int two) {
-    if (kx == w / 320.0f && ky == h / 240.0f && halves == two) return;
-    kx = w / 320.0f; ky = h / 240.0f; halves = two;
-    small_free();
+    if (kx != w / 320.0f || ky != h / 240.0f || halves != two) {
+        kx = w / 320.0f; ky = h / 240.0f; halves = two;
+        small_free();
+    }
+    if (loaded) small_sprites();
 }
 static void small_free(void) {
     rspq_wait();    /* the last frame may still draw them */

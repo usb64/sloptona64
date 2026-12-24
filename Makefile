@@ -392,7 +392,7 @@ $(COURSES:%=$(GAME_FS)/course%.scn): $(GAME_FS)/course%.scn: tools/scene/convert
     $(EXPORT)/$$(CELLS_$$*)/manifest.json $(EXPORT)/$$(VIDEO_$$*)/palram.bin $(ATTRACT)/intro%.cam $(EXPORT)/world%/sources/objects.txt $(EXPORT)/race%.trace
 	python3 -I tools/scene/convert_cells.py $(EXPORT)/$(CELLS_$*) $(EXPORT)/$(VIDEO_$*) $(ATTRACT)/intro$*.cam $@ \
 	    --world $(EXPORT)/world$*/sources $(EXPORT)/world$*/objects --race $(EXPORT)/race$*.trace \
-	    --order $(BUILD_DIR)/draw_order $(EXPORT)/course$*.view $(if $(filter 2,$*),--tunnel $(M2IMAGES)/program.bin 2)
+	    --order $(BUILD_DIR)/draw_order $(EXPORT)/course$*.view $(if $(filter 0,$*),--strict-order) $(if $(filter 2,$*),--tunnel $(M2IMAGES)/program.bin 2)
 $(COURSES:%=$(GAME_FS)/sky%.sky): $(GAME_FS)/sky%.sky: tools/scene/convert_sky.py $(EXPORT)/sky%/panorama.tga
 	@mkdir -p $(GAME_FS)
 	python3 -I tools/scene/convert_sky.py $(EXPORT)/sky$* $@
@@ -640,6 +640,12 @@ GAME_CFLAGS := -Isrc/render -Isrc/platform -I$(GAME_GEN) -I$(HUD_ART) -I$(NATIVE
     -I$(NATIVE)/headers/result-data -I$(NATIVE)/headers/name -I$(NATIVE)/headers/name-layout \
     -I$(NATIVE)/headers/attract-2d $(NATIVE_CFLAGS) -DGAME_COUNTRY=$(COUNTRY) $(FAR_OPPONENTS) $(NATIVE_MATH)
 $(patsubst %,$(BUILD_DIR)/game/%.o,attract_layer race hud main select_screen): $(REGION_STAMP)
+# The commit built, on the benchmark's screen (game/main.c recorder_draw): a photo says which ROM it is of.
+BUILD_STAMP := $(BUILD_DIR)/commit.txt
+COMMIT := $(shell git rev-parse --short=7 HEAD 2>/dev/null || echo unknown)
+$(shell [ "$$(cat $(BUILD_STAMP) 2>/dev/null)" = "$(COMMIT)" ] || echo $(COMMIT) > $(BUILD_STAMP))
+$(BUILD_DIR)/game/main.o: $(BUILD_STAMP)
+$(BUILD_DIR)/game/main.o: CFLAGS += -DGAME_BUILD='"$(COMMIT)"'
 $(BUILD_DIR)/game/%.o: CFLAGS += $(GAME_CFLAGS) $(GAMEFLAGS)
 # The HUD small (plan row 73): nearly all of it runs once a frame or a tick, and at -O3 its drawing alone was 16 KiB of
 # code, the whole instruction cache.

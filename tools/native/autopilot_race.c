@@ -125,24 +125,24 @@ static int run(const char *root, unsigned course, float pace, int every, unsigne
     return 0;
 }
 
-/* Upright boards 2 across and 0.35 to 1.2 high wherever a car may be: every row of the opponents' eight lines, the pit
- * lane, and the pit crew. */
+/* Upright boards 0.35 to 1.2 high wherever a car may be: 2 across at every row of the opponents' eight lines, the pit lane and
+ * the pit crew, and one along each line from row to row (a car seen from its side, round a bend). */
 static unsigned boards;
-static void board(const float at[3], float dx, float dz) {
-    const float n = hypotf(dx, dz) + 1e-6f;
-    float v[4][3];
-    for (unsigned k = 0; k < 4; ++k) {
-        const float side = k & 1 ? 1.0f : -1.0f;
-        v[k][0] = at[0] - dz / n * side; v[k][1] = at[1] + (k & 2 ? 1.2f : 0.35f); v[k][2] = at[2] + dx / n * side;
-    }
+static void upright(float x0, float y0, float z0, float x1, float y1, float z1) {
+    const float v[4][3] = { { x0, y0 + 0.35f, z0 }, { x1, y1 + 0.35f, z1 }, { x0, y0 + 1.2f, z0 }, { x1, y1 + 1.2f, z1 } };
     fwrite(v, sizeof v, 1, views);
     ++boards;
+}
+static void board(const float at[3], float dx, float dz) {
+    const float n = hypotf(dx, dz) + 1e-6f;
+    upright(at[0] + dz / n, at[1], at[2] - dx / n, at[0] - dz / n, at[1], at[2] + dx / n);
 }
 static void write_boards(unsigned course) {
     for (unsigned r = 0; r + 1 < paths[0].count; ++r) {
         for (unsigned l = 0; l < 8; ++l) {
             const float *a = paths[l].rows[r].xyz, *b = paths[l].rows[r + 1].xyz;
             board(a, b[0] - a[0], b[2] - a[2]);
+            upright(a[0], a[1], a[2], b[0], b[1], b[2]);
         }
     }
     const nm_pit_data_t *pit = nm_race_course_starts[course].pit;

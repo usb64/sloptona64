@@ -381,6 +381,17 @@ static void effects_stop(void) {
     for (unsigned i = 0; i < FX_VOICES; ++i) if (mixer_ch_playing(FX_CH + i)) mixer_ch_stop(FX_CH + i);
 }
 
+void sound_trim(void) {
+#ifndef SOUND_OFF
+    for (int i = 0; i < FX_VOICES; ++i) {
+        if (mixer_ch_playing(FX_CH + i)) continue;
+        if (fx[i]) { wav64_close(fx[i]); fx[i] = NULL; }
+        mixer_ch_set_limits(FX_CH + i, 16, 0, 8);   /* another limit, then its own: its ring goes (sound_music_piece) */
+        mixer_ch_set_limits(FX_CH + i, 16, 0, 0);
+    }
+#endif
+}
+
 void sound_effects_enable(int on) {
     effects_off = !on;
 #ifndef SOUND_OFF

@@ -567,6 +567,94 @@ def merge_faces(flist, textured, limit=512 * 8):
     return faces
 
 
+CROP_LEAST = 0.08   # crop_cutout, of a face's area: less is not worth the change, or the second quad
+CROP_STEPS = 32
+
+
+def crop_cutout(fc, m, done={}):
+    """A cutout face without the clear edges of its texture (the RDP takes as long over a clear pixel as over any other: a
+    tree is 58% of its face): one quad, or two on top of each other with a shared edge. Of a parallelogram p + a e + b f,
+    a and b from 0 to 1, new corners are put only where they are whole units of the file (MAX_SCALE), so that its plane
+    and its texture stay as they were. Returns the faces."""
+    v = [np.array(c, float) for c in fc["v"]]
+    skew = np.abs(v[0] + v[2] - v[1] - v[3]) if len(v) == 4 else None
+    if skew is None or skew[:3].max() > 1e-3 or skew[3:].max() > 1:
+        return [fc]
+    best = None
+    for p, e, f in ((v[0], v[1] - v[0], v[3] - v[0]), (v[0], v[3] - v[0], v[1] - v[0])):   # the cut along e
+        steps = []
+        for d in (e, f):
+            whole = np.round(d[:3] * MAX_SCALE).astype(int)
+            n = int(np.gcd.reduce(np.abs(whole))) if np.abs(whole - d[:3] * MAX_SCALE).max() < 1e-3 else 1
+            steps.append(next((k for k in range(min(n, CROP_STEPS), 0, -1) if n % k == 0), 1))
+        key = (id(m), *(round(float(x), 1) for x in (*p[3:], *e[3:], *f[3:])), *steps)
+        if key not in done:
+            done[key] = crop_plan(m, p[3:], e[3:], f[3:], *steps)
+        plan = done[key]
+        if plan is None:
+            return []
+        if plan[0] > CROP_LEAST and (best is None or plan[0] > best[0]):
+            best = plan + (p, e, f, *steps)
+    if best is None:
+        return [fc]
+    _, cuts, ends, p, e, f, na, nb = best
+    at = lambda k, b: tuple(p + k / na * e + b / nb * f)
+    o = np.array([c[:3] for c in v])
+    out = []
+    for (b0, b1), (l0, r0), (l1, r1) in zip(zip(cuts, cuts[1:]), ends, ends[1:]):
+        poly = _drop_collinear([at(l0, b0), at(na - r0, b0), at(na - r1, b1), at(l1, b1)])
+        q = np.array([c[:3] for c in poly])
+        same = np.cross(q[1] - q[0], q[2] - q[0]) @ np.cross(o[1] - o[0], o[2] - o[0]) > 0
+        out.append(dict(fc, v=poly if same else poly[::-1]))
+    return out
+
+
+def crop_plan(m, uv, e, f, na, nb):
+    """crop_cutout's cuts of a face with texture coordinates uv + a e + b f, corners at steps of 1 / na and 1 / nb:
+    (the share of its area gone, the cuts' b, at each cut the steps taken off either end); None: nothing in it."""
+    hh, w = m["small"].shape
+    # The texels at 256 x 256 places, a clear one beside an opaque one taken for opaque (the filter reaches it).
+    t = (np.arange(256) + 0.5) / 256
+    uv = uv + t[:, None, None] * f + t[None, :, None] * e   # [b][a]
+    opaque = np.zeros((256, 256), bool)
+    for ds in (-1, 0, 1):
+        for dt in (-1, 0, 1):
+            at = []
+            for k, (size, reduced, mirror, d) in enumerate(((w, m["sx"], 0x100, ds), (hh, m["sy"], 0x200, dt))):
+                x = np.floor(uv[..., k] / 8 / reduced + d).astype(int) % (2 * size)
+                at.append(np.where(x < size, x, 2 * size - 1 - x if m["h"][0] & mirror else x - size))
+            opaque |= m["small"][at[1], at[0]] != 15
+    used = np.flatnonzero(opaque.any(axis=1))
+    if not len(used):
+        return None
+    b0, b1 = int(used[0]) * nb // 256, -(-(int(used[-1]) + 1) * nb // 256)
+    clear = [np.where(opaque.any(axis=1), np.argmax(o, axis=1) / 256, 2.0) for o in (opaque, opaque[:, ::-1])]   # from either end
+    a = np.arange(na + 1) / na
+
+    def side(edge, lo, hi):
+        """[steps off at lo][at hi]: the area that takes off, -inf where it cuts into the picture."""
+        y = np.arange(lo * 256 // nb, -(-hi * 256 // nb))
+        k = (np.clip([y * nb / 256, (y + 1) * nb / 256], lo, hi) - lo) / (hi - lo)   # a row's two edges
+        line = a[:, None, None, None] * (1 - k) + a[None, :, None, None] * k
+        fits = (line.max(axis=2) <= edge[y] + 1e-9).all(axis=2)
+        return np.where(fits, (a[:, None] + a[None, :]) / 2 * (hi - lo) / nb, -np.inf)
+    rest = 1 - (b1 - b0) / nb
+    one = [np.unravel_index(np.argmax(c), c.shape) for c in (side(edge, b0, b1) for edge in clear)]
+    best = (rest + sum(side(edge, b0, b1)[i] for edge, i in zip(clear, one)), (b0, b1),
+            [tuple(int(i[k]) for i in one) for k in (0, 1)])
+    for cut in range(b0 + 1, b1):
+        got, nodes = rest - CROP_LEAST, []   # a second quad has to be worth it
+        for edge in clear:
+            upper, lower = side(edge, b0, cut), side(edge, cut, b1)
+            mid = upper.max(axis=0) + lower.max(axis=1)
+            k = int(np.argmax(mid))
+            got += mid[k]
+            nodes.append((int(np.argmax(upper[:, k])), k, int(np.argmax(lower[k]))))
+        if got > best[0]:
+            best = (got, (b0, cut, b1), list(zip(*nodes)))
+    return best
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("cells")
@@ -583,6 +671,7 @@ def main():
                          "objects outside the scenery table (world_objects)")
     ap.add_argument("--order", nargs=2, metavar=("TOOL", "VIEWS"), help="tools/scene/draw_order.c built, and the cameras of "
                     "races on this course: find the faces drawn without the depth buffer")
+    ap.add_argument("--strict-order", action="store_true", help="draw_order.c's strict weights (Beginner)")
     args = ap.parse_args()
     cells = args.cells
     tables = Tables(args.video)
@@ -683,6 +772,12 @@ def main():
         batches[key] = merge_faces(batches[key], materials[key[2]]["textured"])
     print("merged: faces %d -> %d, triangles %d -> %d" % (before, sum(len(fl) for fl in batches.values()), tris_before,
           sum(len(fc["v"]) - 2 for fl in batches.values() for fc in fl)))
+    # Not the decals: their depth is their base's, to the pixel.
+    whole = sum(len(fl) for fl in batches.values())
+    for key, flist in batches.items():
+        if key[1] == 0 and materials[key[2]]["textured"] and materials[key[2]]["cutout"]:
+            batches[key] = [piece for fc in flist for piece in crop_cutout(fc, materials[key[2]])]
+    print("cutouts cropped: faces %d -> %d" % (whole, sum(len(fl) for fl in batches.values())))
     faces = [fc for fl in batches.values() for fc in fl]
     for fc in faces:
         p = np.array([v[:3] for v in fc["v"]])
@@ -721,7 +816,7 @@ def main():
                 q = [p[0], p[k + 1], p[min(k + 3, len(p) - 1)], p[k + 2]]
                 out.write(struct.pack("=13f", cell, *(x for v in q for x in v[:3])))
     quads = write(args, materials, batches, faces, texture_files, unit_origin, scale, matrix, focus, center, skipped)
-    subprocess.run([tool, args.output, views, others, args.output + ".order"], check=True)
+    subprocess.run([tool, args.output, views, others, args.output + ".order"] + ["strict"] * args.strict_order, check=True)
     chunks = len(unit_extent)
     with open(args.output + ".order", "rb") as f:
         ahead = np.fromfile(f, np.float32, chunks)
@@ -792,7 +887,8 @@ def write(args, materials, batches, faces, texture_files, unit_origin, scale, ma
             if m["textured"]:
                 w, hh = m["small"].shape[1], m["small"].shape[0]
                 us = [u / m["sx"] for u in us]; vs = [v / m["sy"] for v in vs]
-                du = np.floor(min(us) / w) * w; dv = np.floor(min(vs) / hh) * hh
+                pu, pv = (n * (2 if m["h"][0] & bit else 1) for n, bit in ((w, 0x100), (hh, 0x200)))   # mirrored: two
+                du = np.floor(min(us) / pu) * pu; dv = np.floor(min(vs) / pv) * pv
                 us = [u - du for u in us]; vs = [v - dv for v in vs]
             # A static face's colour in its vertices: a solid face's own, exactly;
             # a textured face's light over its material's brightest (the

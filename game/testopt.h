@@ -28,6 +28,7 @@
  *   music_set=N the options menu's music row: 0 on, 1 off in the menus, 2 off everywhere
  *   spectator=1 the boot menu's Spectator; watch=N with it: the picture on the car N places ahead of the player's
  *   time_trial=1 the boot menu's Time Trial
+ *   benchmark=1 the boot menu's Benchmark; benchmark=N: N seconds of each course in place of its laps
  *   multiplayer=1 the boot menu's Multiplayer; autopilot=1 with it: the computer drives both cars (as Spectator's)
  *   fps=1      the FPS counter; debug=1: L opens the report
  *   engine_vol=N the engines' volume: 0 normal, 1 low, 2 off

@@ -32,7 +32,7 @@ trace of every car) and how many FPU operations were completed in software.
 
 The game starts at the BOOT MENU: up and down pick START SOLO GAME, START
 MULTIPLAYER GAME (with a pad in controller port 2), START TIME TRIAL GAME, START SPECTATOR
-MODE or OPTIONS MENU, A or START take it. In the OPTIONS MENU (two pages: WEATHER, SUPERSPEED,
+MODE, START BENCHMARK (L starts that one from any row: §4) or OPTIONS MENU, A or START take it. In the OPTIONS MENU (two pages: WEATHER, SUPERSPEED,
 RESOLUTION, FILTERING, MUSIC, SOUNDTRACK (in the version with the Saturn's music), SOUND EFFECTS, ENGINE VOL, LANGUAGE; FPS COUNTER, DEBUG MODE, DIRECT BOOT, CHANGE CONTROLS,
 SOUND TEST, DISABLE CUSTOM CONTENT, CLEAR SAVED DATA) left, right or A change or open a row, START or B save and go back;
 the last two ask first. The resolution holds for every screen after it; the report does not change it.
@@ -82,7 +82,26 @@ own), car culling (ON: the cars' faces turned away from the
 camera are not drawn). A photo of the report with a setting
 changed shows what that cost is.
 
-## 4. The benchmark: every speed option in one photo
+## 4. The benchmarks
+
+### In the game itself: how fast the races are
+
+Push **L** at the boot menu (or take START BENCHMARK there) and leave the pad alone: the computer drives whole laps with
+all the opponents, three on Beginner, one on Advanced, one on Expert, with the resolution, weather and sound of the options
+menu. After about five minutes one screen holds the numbers until START: photograph it. (With DISABLE CUSTOM CONTENT on
+there is no such row and L does nothing.)
+
+| on the screen | what |
+|---|---|
+| first line | the build (its commit), the resolution, the weather, Superspeed |
+| a line a course | frames a second on average, `low` in its slowest two seconds; then ms a frame: the RDP busy, the CPU, of which `sim` the race's ticks and `snd` the sound; `obj` the cars and props drawn |
+| Slowest two seconds | the two slowest places of each course, at least ten seconds apart: the lap, the seconds into it, fps, `R` RDP, `C` CPU, `o` objects |
+| mem ... | the least memory free, KB; scenery reads skipped for want of it; times the sound ran dry; ticks dropped |
+| the bars | a bar every two seconds, from the green light: blue where the RDP takes longer than the CPU, orange where the CPU does; the two lines are 20 and 30 fps |
+
+It is the same program as the race (a benchmark ROM's race stage is one scripted run of 40 seconds: plan §0, 24 December, evening).
+
+### `sloptona64-bench.z64`: every speed option in one photo
 
 `make game REGION=USA GAMEFLAGS=-DGAME_BENCH` builds a ROM that boots
 straight into the benchmark (no pad needed, about ten minutes on a console).

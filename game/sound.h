@@ -25,6 +25,9 @@ void sound_engine_off(void);
 void sound_engine_volume(unsigned level);
 /* Everything but the music silent (0) or heard again (1): effects, voices, engines, rain (the settings' SOUND EFFECTS). */
 void sound_effects_enable(int on);
+/* The silent effects' open files and buffers out of the heap, until the next one: before a scene is loaded, whose files need
+ * large blocks. */
+void sound_trim(void);
 /* Everything stopped, the music too (the sound test). */
 void sound_stop(void);
 /* The benchmark's sound split: SOUND_MUTE_EFFECTS, SOUND_MUTE_ENGINE left silent (not mixed) until set to 0. */

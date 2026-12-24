@@ -1,23 +1,31 @@
 # Console checklist
 
-## This batch (built from `dev`, 24 December, the sixth): speed, and simpler opponents for two players
-
-Built at `8fdd8a0`. They replace the ones before (`da9a4cd`), which ran out of memory in long races and over many of them: please do
-not use those any more, their benchmark included. What was not answered about them is still below.
+## This batch (built from `dev`, 24 December, the seventh): the game's own benchmark, one button
 
 | ROM | What |
 |---|---|
-| `sloptona64-bench-usa.z64` | The benchmark: boots straight into it, about ten minutes, ends on one table (27 lines) |
 | `sloptona64-usa.z64` | The game, 26 MB: the boot menu and its options menu at power-on |
 | `sloptona64-saturn-usa.z64` | The same game with the Saturn's soundtrack beside the arcade's, 46.5 MB |
 
-## 1. Benchmark: one photo
-- [ ] **One photo of the final table.** `race` was 31.6 ms, `night` 37.1, `rain` 34.0, `2 players` 81.5 (24 December): all should
-      be lower now. New rows: `cpu light` is the cars lit the old way, `all sky` the sky drawn the old way, `near AI` the
-      simpler AI near you (off with one player). `2 players` has it on, as in the game now; `2p old AI` is without.
+They replace those of `8fdd8a0`. The separate benchmark ROM of `8fdd8a0` stays as it is: its table is still worth a photo, but the
+one below comes first.
+
+## 1. The benchmark: push L, one photo
+- [ ] **Push L at the boot menu and leave the pad alone** for about five minutes: the computer races Beginner (three laps), Advanced
+      and Expert (one each) with your settings, then one screen stays until START. **One photo of it**, at Normal resolution in
+      clear weather. (Another at night or with another resolution is welcome, not needed.)
+- [ ] Did it look and run as when you drive? Anywhere it was slower or faster than you know the game?
+- [ ] If you still have it: one photo of the final table of `sloptona64-bench-usa.z64` (`8fdd8a0`). `race` was 31.6 ms, `night`
+      37.1, `rain` 34.0, `2 players` 81.5 (24 December): all should be lower now.
 
 ## 2. In the game (`sloptona64-usa.z64`)
-New on 24 December, the last of all (plan row 137): with two players the opponents some 50 to 120 metres ahead of you think every
+New in this batch (plan rows 140 to 143): Beginner's trees cost less, and memory is cleared better between races.
+- [ ] **Beginner, the last bend and the start straight:** smoother? FPS COUNTER on. That is where the game was slowest.
+- [ ] **Trees and fences, on every course:** does a car show through a tree, does a tree jump in front of another, is an edge
+      of a tree cut off straight? Where?
+- [ ] **Several races in a row on different courses, Expert last:** does every one start?
+
+New on 24 December, the batch before (plan row 137): with two players the opponents some 50 to 120 metres ahead of you think every
 second tick; those close enough to react to you work as at the arcade.
 - [ ] **A two-player race, FPS COUNTER on.** Smoother? Do the opponents still race you as before: blocking, letting you by, bumps?
       Do the cars further ahead drive smoothly, or do they twitch? On which course?

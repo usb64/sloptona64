@@ -7,7 +7,8 @@
  * The console spends 11.5 ms of a race's frame on the depth buffer (24 December). Without it, the scenery drawn chunk by
  * chunk from far to near, as the arcade draws, is right but for a few percent of the picture: faces that hide something
  * drawn after them. Those keep it (src/render/render.c draws them last, near to far, over the others). Found here by
- * drawing the courses at 320x240 from the cameras of whole races (COURSE.view: tools/native/autopilot_race.c). For every
+ * drawing the courses at 320x240 from the cameras of whole races (COURSE.view: tools/native/autopilot_race.c), a cutout
+ * by the texels of its texture: through its holes the faces behind it are seen, and it hides nothing there. For every
  * face in front and every one behind it, how many pixels are wrong if the one behind is drawn over it: a face without
  * depth is wrong where it hides one with depth, a car or a face drawn after it. Each chunk's faces are first put in the
  * order that leaves least of the last, a texture set's together (or in parts, where that is worth another load); then the split that
@@ -26,19 +27,25 @@
 
 enum { WIDTH = 320, HEIGHT = 240, PIXELS = WIDTH * HEIGHT, DEEP = 24, WITH_DEPTH = 65535, CHUNK_BYTES = 32,
        THREADS = 8 };      /* on any machine, their sums added in turn: the same order for the same course every time */
-#define WRONG_COST 30.0f
+#define WRONG_COST 45.0f
+#define LEAVES 0.5f        /* a cutout wrong over a cutout, a tree over a tree, counts for less: it hardly shows */
 #define LOAD_COST 120.0f
 #define BLOB 16.0f         /* n wrong pixels of a face in one picture count as n (1 + n / BLOB): a patch shows, a line hardly */
-#define CAR_COST 0.1f      /* the boards stand for cars everywhere at once */
+/* Pixels of what would be seen through a face without depth, counted apart from the scenery's own: a board (they stand
+ * for cars everywhere at once) and another object. "strict": Beginner, whose fixed objects showed as white shapes
+ * through the trees, in every picture from there. */
+static float CAR = 0.1f, OBJECT = 0.3f;
 #define NEAREST 1.0f       /* render.c RENDER_NEAR, FAR_DISTANCE and its far plane */
 #define FAR_DISTANCE 200.0f
 #define FARTHEST 800.0f
 #define K (320.0f / 496.0f)
 
 typedef struct { float view[12], focus, centre_y; uint32_t cells[8]; float slack; } sample_t;
-typedef struct { float v[4][3]; uint16_t chunk; int unit; uint8_t decal, set, glass, cutout, small, one_sided; } face_t;
+typedef struct { float v[4][3]; uint16_t chunk; int unit; uint8_t decal, set, glass, cutout, small, one_sided;
+                 float uv[4][2]; const uint8_t *texels; uint16_t w, h, flags; } face_t;   /* texels: a cutout's, 4 bits each, 15 clear */
 typedef struct { float lo[3], hi[3], ahead; int first, count; float drawn; } chunk_t;   /* drawn: in how many of the pictures */
-typedef struct { float z; int face, order; } hit_t;     /* face: a quad, or -1 where a car may be, -2 another object of the race */
+typedef struct { float z; int face; short order, clear; } hit_t;   /* face: a quad, or -1 where a car may be, -2 another object of the
+                                                                    * race; clear: a hole of its texture: drawn, nothing seen */
 typedef struct { hit_t at[PIXELS][DEEP]; uint8_t n[PIXELS]; } picture_t;
 
 static uint16_t be16(const uint8_t *p) { return (uint16_t)(p[0] << 8 | p[1]); }
@@ -54,7 +61,14 @@ static uint8_t *read_all(const char *name, long *size) {
     return d;
 }
 
-static void triangle(picture_t *p, const float *a, const float *b, const float *c, int face, int order) {
+/* Whether the texture of f is clear at (s, t), as the RDP repeats it. */
+static int hole(const face_t *f, float s, float t) {
+    const int x = (int)floorf(s) & (2 * f->w - 1), y = (int)floorf(t) & (2 * f->h - 1);
+    const int u = x < f->w ? x : f->flags & 16 ? 2 * f->w - 1 - x : x - f->w, v = y < f->h ? y : f->flags & 32 ? 2 * f->h - 1 - y : y - f->h;
+    return (f->texels[v * f->w / 2 + u / 2] >> (u & 1 ? 0 : 4) & 15) == 15;
+}
+/* a, b, c: x, y, 1 / z, and with a texture (f) s / z, t / z. */
+static void triangle(picture_t *p, const float *a, const float *b, const float *c, int face, int order, const face_t *f) {
     const float area = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]);
     if (fabsf(area) < 1e-6f) return;
     int y0 = (int)ceilf(fminf(a[1], fminf(b[1], c[1])) - 0.5f), y1 = (int)floorf(fmaxf(a[1], fmaxf(b[1], c[1])) - 0.5f);
@@ -76,16 +90,18 @@ static void triangle(picture_t *p, const float *a, const float *b, const float *
                 continue;
             }
             if (p->n[i] >= DEEP || (p->n[i] && p->at[i][p->n[i] - 1].face == face)) continue;   /* a quad's shared edge */
-            p->at[i][p->n[i]++] = (hit_t){ z, face, order };
+            const int clear = f && hole(f, (u * a[3] + v * b[3] + w * c[3]) * z, (u * a[4] + v * b[4] + w * c[4]) * z);
+            p->at[i][p->n[i]++] = (hit_t){ z, face, (short)order, (short)clear };
         }
 }
 /* A quad stored as tiny3d's (v0 v1 v3 v2), clipped at the near plane. */
-static void quad(picture_t *p, const float v[4][3], const float m[12], float focus, float row, int face, int order, int one_sided) {
+static void quad(picture_t *p, const float v[4][3], const float m[12], float focus, float row, int face, int order, const face_t *f) {
     static const uint8_t round[4] = { 0, 1, 3, 2 };
-    float e[4][3], o[8][3];
+    float e[4][5], o[8][5];
     int n = 0, ahead = 0;
     for (int i = 0; i < 4; ++i) {
         for (int a = 0; a < 3; ++a) e[i][a] = m[a] * v[i][0] + m[3 + a] * v[i][1] + m[6 + a] * v[i][2] + m[9 + a];
+        for (int a = 0; a < 2; ++a) e[i][3 + a] = f ? f->uv[i][a] : 0;
         ahead += e[i][2] >= NEAREST;
     }
     if (!ahead) return;
@@ -94,15 +110,15 @@ static void quad(picture_t *p, const float v[4][3], const float m[12], float foc
         if (a[2] >= NEAREST) memcpy(o[n++], a, sizeof o[0]);
         if ((a[2] >= NEAREST) != (b[2] >= NEAREST)) {
             const float t = (NEAREST - a[2]) / (b[2] - a[2]);
-            for (int c = 0; c < 3; ++c) o[n][c] = a[c] + (b[c] - a[c]) * t;
+            for (int c = 0; c < 5; ++c) o[n][c] = a[c] + (b[c] - a[c]) * t;
             ++n;
         }
     }
     float area = 0;
-    for (int i = 0; i < n; ++i) { o[i][2] = 1 / o[i][2]; o[i][0] = WIDTH / 2 + focus * o[i][0] * o[i][2]; o[i][1] = row - focus * o[i][1] * o[i][2]; }
+    for (int i = 0; i < n; ++i) { o[i][2] = 1 / o[i][2]; o[i][0] = WIDTH / 2 + focus * o[i][0] * o[i][2]; o[i][1] = row - focus * o[i][1] * o[i][2]; o[i][3] *= o[i][2]; o[i][4] *= o[i][2]; }
     for (int i = 0; i < n; ++i) { const float *a = o[i], *b = o[(i + 1) % n]; area += a[0] * b[1] - b[0] * a[1]; }
-    if (one_sided && area >= 0) return;
-    for (int i = 1; i + 1 < n; ++i) triangle(p, o[0], o[i], o[i + 1], face, order);
+    if (f && f->one_sided && area >= 0) return;
+    for (int i = 1; i + 1 < n; ++i) triangle(p, o[0], o[i], o[i + 1], face, order, f && f->texels ? f : NULL);
 }
 
 /* render.c chunk_visible. */
@@ -281,7 +297,8 @@ static float push(int a, int to, float most) {
 }
 
 int main(int argc, char **argv) {
-    if (argc < 4) { fprintf(stderr, "usage: %s SCN VIEW OTHERS [ORDER]\n", argv[0]); return 2; }
+    if (argc < 4) { fprintf(stderr, "usage: %s SCN VIEW OTHERS [ORDER [strict]]\n", argv[0]); return 2; }
+    if (argc > 5) { CAR = 0.3f; OBJECT = 4.0f; }
     long size;
     const uint8_t *file = read_all(argv[1], &size);
     const uint32_t nmat = be32(file + 4), nbatch = be32(file + 8), nchunk = be32(file + 12), nset = be32(file + 84);
@@ -310,13 +327,15 @@ int main(int argc, char **argv) {
                 face_t *f = &faces[at];
                 f->chunk = (uint16_t)k; f->unit = nunit - 1; f->decal = kind == 2 || kind == 4; f->glass = kind == 5; f->set = kind == 3 || kind == 4;
                 f->small = q >= be16(r + 12); f->one_sided = flags & 1;
-                f->cutout = (kind == 0 || kind == 2) && CUTOUT(material);
                 with_depth[at] = kind == 5 || !(flags & 2);
                 for (int v = 0; v < 4; ++v) {
                     const int i = q * 4 + v;
                     const uint8_t *pair = verts + (i / 2) * 32, *p = pair + 8 * (i & 1);
                     for (int a = 0; a < 3; ++a) f->v[v][a] = ((int16_t)be16(p + 2 * a) + (int32_t)be32(origins + 12 * k + 4 * a)) * unit;
-                    if ((kind == 3 || kind == 4) && CUTOUT(be16(sets + 32 * material + 4 + 4 * (pair[16 + 4 * (i & 1) + 3] >> 5)))) f->cutout = 1;
+                    for (int a = 0; a < 2; ++a) f->uv[v][a] = (int16_t)be16(pair + 24 + 4 * (i & 1) + 2 * a) / 32.0f;
+                    const int mine = f->set ? be16(sets + 32 * material + 4 + 4 * (pair[16 + 4 * (i & 1) + 3] >> 5)) : material;
+                    const uint8_t *t = mats + 16 * mine;
+                    if (!f->glass && CUTOUT(mine)) { f->cutout = 1; f->w = be16(t); f->h = be16(t + 2); f->flags = be16(t + 4); f->texels = blob + be32(t + 12); }
                 }
             }
         }
@@ -378,15 +397,15 @@ int main(int argc, char **argv) {
                 for (int i = 0; i < ndrawn; ++i) {
                     const chunk_t *k = &chunk[drawn[i].k];
                     for (int f = k->first; f < k->first + k->count; ++f)
-                        if (!faces[f].small || drawn[i].nearest <= FAR_DISTANCE) quad(p, faces[f].v, m, focus, row, f, i, faces[f].one_sided);
+                        if (!faces[f].small || drawn[i].nearest <= FAR_DISTANCE) quad(p, faces[f].v, m, focus, row, f, i, &faces[f]);
                 }
                 for (int b = 0; b < (int)count[1]; ++b) {
                     const float z = m[2] * boards[b][0][0] + m[5] * boards[b][0][1] + m[8] * boards[b][0][2] + m[11];
-                    if (z > 3 && z < 300) quad(p, boards[b], m, focus, row, -1, 0, 0);
+                    if (z > 3 && z < 300) quad(p, boards[b], m, focus, row, -1, 0, NULL);
                 }
                 for (int o = 0; o < nother; ++o) {
                     const int cell = (int)others[13 * o];
-                    if (cell < 0 || c->cells[cell >> 5] >> (cell & 31) & 1) quad(p, (const void *)(others + 13 * o + 1), m, focus, row, -2, 0, 0);
+                    if (cell < 0 || c->cells[cell >> 5] >> (cell & 31) & 1) quad(p, (const void *)(others + 13 * o + 1), m, focus, row, -2, 0, NULL);
                 }
                 double wrong_here = 0;
                 for (int i = 0; i < PIXELS; ++i) {
@@ -399,6 +418,7 @@ int main(int argc, char **argv) {
                         const int f = h[j].face;
                         if (f >= 0) *(with_depth[f] ? &depth_pixels : &free_pixels) += 1;
                         if (f >= 0 && c->slack == 1) ++seen_area[f];
+                        if (h[j].clear) continue;
                         if (f == -2) { object = h[j].z; continue; }
                         if (f < 0 || faces[f].glass) { if (h[j].z > behind) behind = h[j].z; continue; }
                         const float z = h[j].z * (faces[f].decal ? 0.997f : 1.0f);
@@ -406,37 +426,35 @@ int main(int argc, char **argv) {
                         for (; k && nearer(faces, z, f, near[k - 1].z, near[k - 1].face); --k) near[k] = near[k - 1];
                         near[k].z = z; near[k].face = f; near[k].order = h[j].order;
                     }
-                    /* What should be seen: the nearest; where that is a cutout also the next, through it. */
-                    for (int k = 0; k < nnear; ++k) {
-                        const int front = near[k].face;
-                        const float fz = near[k].z;
-                        const int car = behind > fz * 1.004f + 0.05f, hides = object > fz * 1.004f + 0.05f;
-                        if (check) {   /* the nearest with depth, or the last drawn without */
-                            int seen = -1;
-                            for (int j = k; j < nnear; ++j) {
-                                if (with_depth[near[j].face]) { seen = j; break; }
-                                if (seen < 0 || near[j].order > near[seen].order || (near[j].order == near[seen].order && near[j].face > near[seen].face)) seen = j;
-                            }
-                            int base = k;   /* a decal is drawn only at a depth that is in the buffer */
-                            while (base < nnear && faces[near[base].face].decal) ++base;
-                            if (seen == k && faces[front].decal && with_depth[front] && base < nnear && !with_depth[near[base].face]) { ++wrong_here; break; }
-                            if (seen != k && (near[seen].z > fz * 1.004f + 0.02f || faces[front].decal > faces[near[seen].face].decal)) { ++wrong_here; break; }
-                            if (hides && !with_depth[front]) { ++wrong_here; break; }
-                            if (car && !with_depth[front]) ++wrong_cars;
-                        } else if (!pass) {
-                            for (int j = k + 1; j < nnear; ++j) if (near[j].order != near[k].order) ++over_chunk[near[k].order][near[j].order];
-                        } else {
-                            if (car) ++cars[front];
-                            int later = hides;   /* or a chunk sorted nearer, though behind it here: wrong whatever that has */
-                            for (int j = k + 1; j < nnear; ++j) {
-                                const int g = near[j].face;
-                                later |= near[j].order > near[k].order;
-                                if (near[j].z > fz * 1.004f + 0.02f || faces[g].chunk == faces[front].chunk || faces[front].decal > faces[g].decal)
-                                    ++*pair_of(&here, ((uint64_t)front << 32 | (uint32_t)g) + 1);
-                            }
-                            if (later) ++*pair_of(&here, ((uint64_t)front << 32 | (uint32_t)front) + 1);
+                    if (!nnear) continue;
+                    /* What should be seen: the nearest. */
+                    const int front = near[0].face;
+                    const float fz = near[0].z;
+                    const int car = behind > fz * 1.004f + 0.05f, hides = object > fz * 1.004f + 0.05f;
+                    if (check) {   /* the nearest with depth, or the last drawn without */
+                        int seen = -1;
+                        for (int j = 0; j < nnear; ++j) {
+                            if (with_depth[near[j].face]) { seen = j; break; }
+                            if (seen < 0 || near[j].order > near[seen].order || (near[j].order == near[seen].order && near[j].face > near[seen].face)) seen = j;
                         }
-                        if (!faces[front].cutout) break;
+                        int base = 0;   /* a decal is drawn only at a depth that is in the buffer */
+                        while (base < nnear && faces[near[base].face].decal) ++base;
+                        if ((!seen && faces[front].decal && with_depth[front] && base < nnear && !with_depth[near[base].face]) ||
+                            (seen && (near[seen].z > fz * 1.004f + 0.02f || faces[front].decal > faces[near[seen].face].decal)) ||
+                            (hides && !with_depth[front])) ++wrong_here;
+                        else if (car && !with_depth[front]) ++wrong_cars;
+                    } else if (!pass) {
+                        for (int j = 1; j < nnear; ++j) if (near[j].order != near[0].order) ++over_chunk[near[0].order][near[j].order];
+                    } else {
+                        cars[front] += hides ? OBJECT : car ? CAR : 0;
+                        int later = hides;   /* or a chunk sorted nearer, though behind it here: wrong whatever that has */
+                        for (int j = 1; j < nnear; ++j) {
+                            const int g = near[j].face;
+                            later |= near[j].order > near[0].order;
+                            if (near[j].z > fz * 1.004f + 0.02f || faces[g].chunk == faces[front].chunk || faces[front].decal > faces[g].decal)
+                                *pair_of(&here, ((uint64_t)front << 32 | (uint32_t)g) + 1) += faces[front].cutout && faces[g].cutout ? LEAVES : 1;
+                        }
+                        if (later) ++*pair_of(&here, ((uint64_t)front << 32 | (uint32_t)front) + 1);
                     }
                 }
                 wrong += wrong_here;
@@ -455,7 +473,7 @@ int main(int argc, char **argv) {
                     if (here.at[i].key) { *pair_of(&mine, here.at[i].key) += patch(here.at[i].n) / c->slack; here.at[i] = (pair_t){ 0 }; }
                 here.used = 0;
                 for (int f = 0; f < nface; ++f) if (cars[f] > 0) {
-                    alone_here[f] += patch(cars[f]) * CAR_COST / c->slack;
+                    alone_here[f] += patch(cars[f]) / c->slack;
                     cars[f] = 0;
                 }
             }

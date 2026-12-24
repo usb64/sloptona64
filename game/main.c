@@ -356,6 +356,98 @@ static void overlay(const report_t *r) {
     /* Without the report nothing: the fps is in its first line (L). */
 }
 
+/* The benchmark's recorder (run_benchmark): each course's report windows, two seconds each, from the green light on. */
+enum { RECORDER_WINDOWS = 90 };
+static const uint8_t RECORDER_LAPS[3] = { 3, 1, 1 };   /* Beginner's are short */
+static struct {
+    int on;
+    unsigned course, count[3], skipped;
+    uint32_t lap_at, heap_low;
+    race_status_t now;
+    struct { float frame, rdp, cpu, sim, sound, dropped; uint16_t objects; uint8_t lap, second; } w[3][RECORDER_WINDOWS];
+} recorder;
+static int recorder_done(void) {
+    const race_status_t *s = &recorder.now;
+    const int seconds = testopt("benchmark", 0);
+    if (seconds > 1) return s->ticks > seconds * TICK_HZ;
+    return s->phase == 22 && s->lap < 100 && s->lap >= RECORDER_LAPS[recorder.course];   /* 255: not over the line yet */
+}
+static void recorder_note(const report_t *r) {
+    const unsigned c = recorder.course, n = recorder.count[c];
+    recorder.skipped += r->skipped;
+    if (!recorder.heap_low || r->heap_low < recorder.heap_low) recorder.heap_low = r->heap_low;
+    if (recorder.now.phase != 22 || n >= RECORDER_WINDOWS) return;
+    recorder.w[c][n] = (typeof(recorder.w[c][n])){ r->frame_ms, r->rdp_busy_ms, r->sim_ms + r->draw_ms + r->sound_ms, r->sim_ms,
+        r->sound_ms, r->dropped_per_s, (uint16_t)r->objects, (uint8_t)(recorder.now.lap < 100 ? recorder.now.lap + 1 : 1),
+        (uint8_t)((recorder.now.ticks - recorder.lap_at) / TICK_HZ) };
+    recorder.count[c] = n + 1;
+}
+#ifndef GAME_BUILD
+#define GAME_BUILD "?"
+#endif
+static void recorder_draw(unsigned dry) {
+    static const char *const names[3] = { "Beginner", "Expert", "Advanced" }, *const weathers[] = { "clear", "night", "snow", "rain", "autumn" };
+    static const uint8_t order[3] = { 0, 2, 1 };
+    char line[64];
+    int y = 20;
+#define LINE(...) do { snprintf(line, sizeof line, __VA_ARGS__); rdpq_text_print(NULL, 1, 18, y, line); y += 10; } while (0)
+    rdpq_set_mode_fill(RGBA32(0, 0, 32, 255));
+    rdpq_fill_rectangle(0, 0, 320, 240);
+    LINE("BENCHMARK %s  %ux%u %s%s%s", GAME_BUILD, RESOLUTIONS[settings.resolution][0], RESOLUTIONS[settings.resolution][1],
+         weathers[settings.weather], settings.resolution == POTATO ? " potato" : "", settings.superspeed ? " superspeed" : "");
+    LINE("ms a frame  fps  low  RDP  CPU  sim  snd obj");
+    for (unsigned i = 0; i < 3; ++i) {
+        const unsigned c = order[i], n = recorder.count[c];
+        float s[6] = { 0 }, worst = 0, frames = 0;
+        for (unsigned k = 0; k < n; ++k) {
+            const typeof(recorder.w[0][0]) *w = &recorder.w[c][k];
+            const float f = 1.0f / w->frame;   /* a window's frames, up to its length: the same for all */
+            frames += f;
+            s[0] += w->rdp * f; s[1] += w->cpu * f; s[2] += w->sim * f; s[3] += w->sound * f; s[4] += w->objects * f;
+            if (w->frame > worst) worst = w->frame;
+        }
+        if (!n) { LINE("%-10s -", names[c]); continue; }
+        LINE("%-10s %4.1f %4.1f %4.1f %4.1f %4.1f %4.1f %3.0f", names[c], 1000 * frames / n, 1000 / worst, s[0] / frames, s[1] / frames,
+             s[2] / frames, s[3] / frames, s[4] / frames);
+    }
+    LINE("Slowest two seconds:");
+    for (unsigned i = 0; i < 3; ++i) {
+        const unsigned c = order[i], n = recorder.count[c];
+        int first = -1;
+        for (int pick = 0; pick < 2; ++pick) {   /* the second at least ten seconds from the first */
+            int at = -1;
+            for (int k = 0; k < (int)n; ++k)
+                if ((first < 0 || k < first - 4 || k > first + 4) && (at < 0 || recorder.w[c][k].frame > recorder.w[c][at].frame)) at = k;
+            if (at < 0) break;
+            const typeof(recorder.w[0][0]) *w = &recorder.w[c][at];
+            LINE("%-8s lap %u, %3u s: %4.1f R%4.1f C%4.1f o%u", names[c], w->lap, w->second, 1000 / w->frame, w->rdp, w->cpu, w->objects);
+            first = at;
+        }
+    }
+    float dropped = 0;
+    for (unsigned c = 0; c < 3; ++c) for (unsigned k = 0; k < recorder.count[c]; ++k) dropped += recorder.w[c][k].dropped * 2;
+    LINE("mem low %lu KB, skipped %u, dry %u, dropped %.0f", (unsigned long)(recorder.heap_low / 1024), recorder.skipped, dry, dropped);
+    /* fps, a bar a window: blue where the RDP takes longer than the CPU, orange where the CPU does; lines at 20 and 30. */
+    for (unsigned i = 0; i < 3; ++i) {
+        const unsigned c = order[i];
+        const int base = 168 + 26 * (int)i;
+        rdpq_text_printn(NULL, 1, 18, base - 6, names[c], 1);
+        rdpq_set_mode_fill(RGBA32(255, 255, 255, 255));
+        for (unsigned k = 0; k < recorder.count[c]; ++k) {
+            const typeof(recorder.w[0][0]) *w = &recorder.w[c][k];
+            const float fps = fminf(1000 / w->frame, 48);
+            rdpq_set_fill_color(w->rdp > w->cpu ? RGBA32(80, 150, 255, 255) : RGBA32(255, 150, 40, 255));
+            rdpq_fill_rectangle(30 + 3 * k, base - (int)(fps / 2), 32 + 3 * k, base);
+        }
+        rdpq_set_fill_color(RGBA32(160, 160, 160, 255));
+        rdpq_fill_rectangle(30, base - 10, 300, base - 9);
+        rdpq_fill_rectangle(30, base - 15, 300, base - 14);
+    }
+    y = 230;
+    LINE("fps: blue RDP, orange CPU is the limit.  START");
+#undef LINE
+}
+
 /* The setting FPS COUNTER: over the frame just begun, the frames of the last second (none after a load, until known). */
 static void fps_draw(void) {
     static uint64_t since, last;
@@ -661,6 +753,12 @@ static void run_race(int course, int watch, const unsigned transmission[2], unsi
      * cells, still loaded while the old cars were freed, left too fragmented (ares: the third race in a row
      * crashed in load_actors on a failed malloc in four runs of five; five in a row since). */
     render_course(NULL, NULL);
+    render_actors(NULL);
+    /* And what a race leaves in the middle of the heap, 800 KiB in small pieces (ares: Expert, whose largest file takes 598 KiB
+     * in one, had no room after a race on Advanced). */
+    sound_trim();
+    two = !watch && settings.multiplayer;
+    hud_resolution(display_get_width(), display_get_height(), two);
     render_set_weather(weather);   /* before the cars and the course load: their colours are made then */
     potato_set(settings.resolution == POTATO);
     race_set_lights(weather == RENDER_NIGHT && !potato);
@@ -675,10 +773,8 @@ static void run_race(int course, int watch, const unsigned transmission[2], unsi
         options.pass_timing = (uint8_t)(report_on && !no_pass_timing);
         apply_options();
     }
-    two = !watch && settings.multiplayer;
     race_set_multiplayer(two, transmission[1]);
     race_set_near_cars(two ? 3 : (unsigned)testopt("near_cars", 6));   /* a half's cars are smaller, and drawn twice */
-    hud_resolution(display_get_width(), display_get_height(), two);
     race_set_solo(!watch && settings.time_trial);   /* the arcade's own run (watch) keeps its field */
     /* 0 the arcade's steps, 1 the far cars coasting, 2 the near tier too (two players: the user, 24 December); the
      * recorded race's inputs need the first */
@@ -734,12 +830,15 @@ static void run_race(int course, int watch, const unsigned transmission[2], unsi
                                  .simulated = &simulated };
     for (;; ++frames) {
         profile_watch(simulated);
+        if (recorder.on && (finished || recorder_done())) break;
         if (finished && (podium || (testopt("course", -1) < 0 && !results && TIMER_MICROS(get_ticks() - finished_at) > RACE_TAIL_US))) break;
 #ifdef GAME_FLOW_TEST
         if (simulated >= 1500) break;   /* the flow test: a short race, then the attract again */
 #endif
         const int racing = !watch && !finished && phase_now >= 22 && (two || phase_now == 22);   /* one may have finished */
-        race_input_t input[2] = { read_pad(&start_latch, racing, &pause) };
+        race_input_t input[2] = { { 0 } };
+        if (recorder.on) game_poll();
+        else input[0] = read_pad(&start_latch, racing, &pause);
         if (two) input[1] = read_second_pad(&start_latch, racing, &pause);
 #ifdef GAME_FREECAM_TEST
 #ifndef GAME_FREECAM_PITCH
@@ -932,7 +1031,8 @@ static void run_race(int course, int watch, const unsigned transmission[2], unsi
         {   /* each lap's end, for the AI's fidelity checks (the arcade's replay: lap 1 at clock 1135) */
             static unsigned lap_seen;
             if (s.ticks < 2) lap_seen = s.lap;
-            if (s.lap != lap_seen) { debugf("GAME lap %u at tick %lu\n", s.lap, (unsigned long)s.ticks); lap_seen = s.lap; }
+            if (s.lap != lap_seen) { debugf("GAME lap %u at tick %lu\n", s.lap, (unsigned long)s.ticks); lap_seen = s.lap; recorder.lap_at = s.ticks; }
+            recorder.now = s;
         }
         report.cells_drawn = render_cells_drawn();
         const uint64_t r0 = get_ticks();
@@ -1027,9 +1127,11 @@ static void run_race(int course, int watch, const unsigned transmission[2], unsi
                    "(%u ahead), %u skipped\n", (unsigned long)s.ticks, fps, s.phase, s.lap, s.rank + 1,
                    (long)s.speed_index, report.objects, render_cells_drawn(), report.static_tris, render_cell_loads(), render_ahead_loads(),
                    sum_skipped);
+            if (recorder.on) recorder_note(&report);
             window_frames = 0; window_start = get_ticks();
         }
     }
+    if (recorder.on) podium = results = 0;
     overlap.on = 0;
     sound_engine_off();
     sound_mute(0);   /* the engine back for the next race */
@@ -1044,6 +1146,36 @@ static void run_race(int course, int watch, const unsigned transmission[2], unsi
     if ((podium || results) && !spectating && !two) {   /* spectator mode, multiplayer: no record, no initials */
         name_run(&record);   /* phases 29/30: the name entry, or straight to the attract */
         if (record.record) save_write();   /* the time took a place in its course's table */
+    }
+}
+
+/* The boot menu's BENCHMARK: a stretch of each course raced by the computer, as Spectator's, with the settings as they are, and
+ * the numbers on one screen, to photograph, until START. */
+static void run_benchmark(void) {
+    static const uint8_t order[3] = { 0, 2, 1 };
+    settings.spectator = 1; settings.time_trial = settings.multiplayer = 0;
+    report_on = 0;
+    memset(&recorder, 0, sizeof recorder);
+    recorder.on = 1;
+    const unsigned dry = sound_underruns;
+    for (unsigned i = 0; i < 3; ++i) {
+        sound_effects_enable(0);   /* the last race's */
+        sound_effects_enable(!settings.effects_off);
+        recorder.course = order[i];
+        recorder.now = (race_status_t){ 0 };
+        recorder.lap_at = 0;
+        run_race(order[i], 0, (const unsigned[2]){ 0, 0 }, order[i]);
+    }
+    recorder.on = 0;
+    render_course(NULL, NULL);
+    render_actors(NULL);
+    render_resolution(320, 240);   /* small letters: not at the race's size */
+    for (unsigned frame = 0; game_poll(), !joypad_get_buttons_pressed(JOYPAD_PORT_1).start; ++frame) {
+        if (frame == 10) debugf("GAME benchmark shown\n");
+        render_begin_2d();
+        recorder_draw(sound_underruns - dry);
+        render_end();
+        sound_update();
     }
 }
 
@@ -1073,6 +1205,7 @@ static int run_attract(void) {
     snprintf(scene, sizeof scene, "rom:/course%u.scn", course);
     snprintf(sky, sizeof sky, "rom:/sky%u.sky", course);
     render_course(NULL, NULL);   /* the last course out before the cars load (run_race) */
+    sound_trim();
     const unsigned weather = settings.weather;   /* the settings', as a race's */
     render_set_weather(weather);
     race_set_lights(weather == RENDER_NIGHT);
@@ -1594,6 +1727,7 @@ int main(void) {
     settings.time_trial = (uint8_t)testopt("time_trial", 0) & 1;
     settings.spectator = (uint8_t)testopt("spectator", 0) & 1;
     settings.multiplayer = (uint8_t)testopt("multiplayer", 0) & 1;
+    settings.benchmark = testopt("benchmark", 0) != 0;
 #ifdef GAME_BENCH
     render_room(384, 240);
 #else
@@ -1632,6 +1766,11 @@ int main(void) {
 #endif
 #endif
     resolution_set();
+    if (settings.benchmark) {
+        run_benchmark();
+        settings.benchmark = settings.spectator = 0;
+        longjmp(reboot, 1);   /* back to the boot menu */
+    }
     for (;;) {
 #ifdef GAME_SELECT_ONLY
         /* Screenshots of the select screens: straight to them, every time. */

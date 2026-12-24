@@ -3120,6 +3120,7 @@ static void unload_course(void) {
     if (!file) return;
     rspq_wait();
     for (unsigned s = 0; s < RING; ++s) if (frame_blocks[s]) { rspq_block_free(frame_blocks[s]); frame_blocks[s] = NULL; }
+    for (unsigned s = 0; s < RING; ++s) if (frame_queue[s]) { rspq_queue_destroy(frame_queue[s]); frame_queue[s] = NULL; }
     for (unsigned c = 0; c < 256; ++c) if (cell_cache[c].verts) cell_free(c);
     free(chunks); chunks = NULL;
     free(chunk_tris); chunk_tris = NULL;
