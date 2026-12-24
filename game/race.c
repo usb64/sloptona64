@@ -397,15 +397,17 @@ void race_set_solo(int on) { nm_race_solo = on != 0; }
 void race_set_spectator(int on) { spectator = on != 0; }
 unsigned race_watched(void) { return watched; }
 
-/* Superspeed (race_set_superspeed; patch 0011): how far the cars move a tick against the arcade's, 1, 2 or 4. */
+/* Superspeed (race_set_superspeed; patch 0011): how far the cars move a tick against the arcade's: 1, 1.5, 2 or 4. */
 static const nm_race_pace_t PACE_ARCADE = { 1, 1, 1, 1, 1, 0 };
 nm_race_pace_t nm_race_pace = { 1, 1, 1, 1, 1, 0 };
-static int superspeed = 1, chaos;
+static float superspeed = 1;
+static int chaos;
 static int coasting;   /* race_set_coasting's mode */
 void race_set_superspeed(unsigned level) {
-    superspeed = level > 1 ? 4 : level ? 2 : 1;
+    static const float PACES[] = { 1, 1.5f, 2, 4, 4 };
+    superspeed = PACES[level];
     nm_race_pace = PACE_ARCADE;
-    chaos = level > 2;
+    chaos = level == 4;
     nm_race_pace.knocks = level > 0;   /* any touch crashes an opponent (the user, 23 December) */
     race_set_coasting(coasting);
 }
@@ -419,7 +421,7 @@ static void pace_tick(void) {
     nm_race_pace.player = rolling == 1 || rolling == 4 || rolling == 5 ? 1 : fminf(superspeed, nm_race_pace.player + step);
     if (rolling != 1 && !nm_race_duo.second) nm_race_pace.field = fminf(superspeed, nm_race_pace.field + step);
     nm_race_pace.ease = chaos ? nm_race_pace.player : 1 + 0.3f * (nm_race_pace.player - 1) / (superspeed - 1);
-    nm_race_pace.crash_height = superspeed == 4 ? 4.0f : 2.5f;
+    nm_race_pace.crash_height = superspeed == 4 ? 4.0f : superspeed == 2 ? 2.5f : 1.75f;
     nm_race_pace.crash_turns = superspeed == 4 ? 3 : 2;
 }
 
@@ -1327,7 +1329,7 @@ nm_opponent_tier_t nm_opponent_tiers[2] = { { NM_FAR_OPPONENT_PROFILES, NM_FAR_O
 void race_set_coasting(int mode) {
     coasting = mode;
     /* Superspeed: as far between full steps as at the arcade's pace, or the cars miss the bends. */
-    nm_opponent_tiers[0].period = mode < 0 || NM_FAR_OPPONENT_PERIOD < superspeed ? 1 : NM_FAR_OPPONENT_PERIOD / superspeed;
+    nm_opponent_tiers[0].period = mode < 0 || NM_FAR_OPPONENT_PERIOD < superspeed ? 1 : (int)(NM_FAR_OPPONENT_PERIOD / superspeed);
     nm_opponent_tiers[1] = mode > 0 && superspeed == 1 ? (nm_opponent_tier_t){ RACE_NEAR_AHEAD, RACE_NEAR_BEHIND, 2 }
                                     : (nm_opponent_tier_t){ 0, 0, 1 };
 }
@@ -1434,6 +1436,9 @@ static unsigned light_pools(const float view[12], float focus) {
         float frame[12];
         if (depth < -20.0f || depth > GAME_POOL_DEPTH || !headlight_frame(part, frame) ||
             !nm_pose_compose(view, frame, pools[n].matrix) || !pool_in_view(pools[n].matrix, focus)) continue;
+        float body[12];
+        if (!(i == 0 || i == nm_race_duo.car ? nm_player_part_pose(math, car, 0, body) : nm_intro_body_pose(math, car, body)) ||
+            !nm_pose_compose(view, body, pools[n].car)) continue;
         /* The road's three heights: every time for the near cars, every third time for the far. */
         const float *p = frame + 9;
         const int same = i < ROADS && fabsf(p[0] - roads[i].at[0]) + fabsf(p[2] - roads[i].at[2]) < 15.0f;

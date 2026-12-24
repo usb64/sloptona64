@@ -26,8 +26,8 @@ typedef struct { const char *line[5]; uint8_t count, saved, *value, stock, run; 
 static const row_t rows[] = {
     { { "WEATHER            NORMAL", "WEATHER             NIGHT", "WEATHER              SNOW",
         "WEATHER              RAIN", "WEATHER            AUTUMN" }, 5, 0, &chosen.weather, 0, 0, "weather" },
-    { { "SUPERSPEED            OFF", "SUPERSPEED             X1", "SUPERSPEED             X2",
-        "SUPERSPEED          CHAOS" }, 4, 3, &chosen.superspeed, 0, 0, "superspeed" },
+    { { "SUPERSPEED            OFF", "SUPERSPEED            X.5", "SUPERSPEED             X1", "SUPERSPEED             X2",
+        "SUPERSPEED          CHAOS" }, 5, 3, &chosen.superspeed, 0, 0, "superspeed" },
     { { "RESOLUTION            LOW", "RESOLUTION         NORMAL", "RESOLUTION           HIGH",
         "RESOLUTION         ARCADE", "RESOLUTION         POTATO" }, 5, 2, &chosen.resolution, 1, 0, "resolution" },
     { { "FILTERING              ON", "FILTERING             OFF" }, 2, 10, &chosen.unfiltered, 0, 0, "unfiltered" },
@@ -50,7 +50,7 @@ static const char *const boot_rows[] = { "START SOLO GAME", "START MULTIPLAYER G
 enum { BOOT_SOLO, BOOT_MULTIPLAYER, BOOT_TIME_TRIAL, BOOT_SPECTATOR, BOOT_BENCHMARK, BOOT_OPTIONS, BOOT_ROWS };
 enum { ASK_IDLE, ASK_SURE, ASK_DONE };   /* CLEAR and DISABLE: asked, then done by a second push */
 
-enum { SAVED_BYTES = 16 };   /* room for more rows */
+enum { SAVED_BYTES = 20, WAS_BYTES = 16 };   /* before 25 December: 16, SUPERSPEED without its X.5 */
 
 /* The rows chosen, into what the game goes by; the mode is the boot menu's. */
 static void settings_apply(void) {
@@ -71,13 +71,16 @@ static void old_settings(void) {
     chosen.resolution = b[4] >> 3 & 3;
     if (chosen.resolution < 2) chosen.resolution ^= 1;   /* normal was 0 */
     chosen.superspeed = b[4] >> 5 & 3;
+    if (chosen.superspeed) ++chosen.superspeed;
     chosen.music = b[4] >> 7;
     if ((b[0] & 0xfc) == 0x50 && (b[0] & 3) < 3) chosen.engine = b[0] & 3;
 }
 
 void settings_load(void) {
-    uint8_t b[SAVED_BYTES];
-    if (save_read(SAVE_SETTINGS, b, sizeof b)) {
+    uint8_t b[SAVED_BYTES] = { 0 };
+    const int now = save_read(SAVE_SETTINGS, b, SAVED_BYTES);
+    if (now || save_read(SAVE_SETTINGS, b, WAS_BYTES)) {
+        if (!now && b[3]) ++b[3];
         for (unsigned r = 0; r < ROWS; ++r) if (rows[r].value && b[rows[r].saved] < rows[r].count) *rows[r].value = b[rows[r].saved];
     } else if (save_present()) old_settings();
     controls_load();
@@ -128,8 +131,12 @@ menu_input_t menu_input(unsigned how) {
 
 void menu_back(const screen2d_t *art) {
     if (art && art->file) {
+        /* The course select's back (select_screen.c ROLE_COURSE_BG), going to the right, 15 pixels a second: its whole
+         * width, wider than the screen, is one turn of the arcade's layer, so its ends meet (tools/scene/convert_select.py). */
+        const int turn = screen2d_part(art, 1)->image.width, x = (int)(get_ticks_ms() / 66 % (unsigned)turn);
         screen2d_mode(0);
-        screen2d_draw(art, 1, 0, 0);   /* the course select's back (select_screen.c ROLE_COURSE_BG) */
+        screen2d_draw(art, 1, x, 0);
+        screen2d_draw(art, 1, x - turn, 0);
         screen2d_darken(170);
     } else {
         rdpq_set_mode_fill(RGBA32(0, 0, 0, 255));
@@ -137,15 +144,17 @@ void menu_back(const screen2d_t *art) {
     }
 }
 
+unsigned menu_piece = SETTINGS_PIECES;   /* none yet */
 static void menu_music(void) {
-    static uint32_t last = SETTINGS_PIECES;   /* none; kept over the soft reboot */
     sound_music_enable(chosen.music == 0);
     /* One of them at random, never the last one again: played once. */
-    last = last == SETTINGS_PIECES ? getentropy32() % SETTINGS_PIECES
-                                   : (last + 1 + getentropy32() % (SETTINGS_PIECES - 1)) % SETTINGS_PIECES;
-    sound_command(SOUND_MUSIC_SETTINGS + last);
+    menu_piece = menu_piece == SETTINGS_PIECES ? getentropy32() % SETTINGS_PIECES
+                                               : (menu_piece + 1 + getentropy32() % (SETTINGS_PIECES - 1)) % SETTINGS_PIECES;
+    sound_command(SOUND_MUSIC_SETTINGS + menu_piece);
 }
 
+/* The chosen row's blinking: three times a second. */
+#define BLINK(frame) ((frame) % 20 < 12)
 /* The rows shown: a page of the options menu's, and all it has. */
 static unsigned rows_shown(uint8_t out[ROWS]) {
     unsigned n = 0;
@@ -202,7 +211,7 @@ static void options_run(const screen2d_t *art) {
             const char *text = q->line[q->value ? *q->value % q->count : 0];
             if (r == at && ask == ASK_SURE) text = q->run == RUN_CLEAR ? "CLEAR ALL?  RIGHT AGAIN" : "ARE YOU SURE?  RIGHT AGAIN";
             if (r == at && ask == ASK_DONE) text = "SAVED DATA CLEARED";
-            line[n] = r != at || (frame & 32) == 0 ? text : NULL; place[n++] = (uint8_t)(9 + 4 * (r - first));
+            line[n] = r != at || BLINK(frame) ? text : NULL; place[n++] = (uint8_t)(9 + 4 * (r - first));
         }
         line[n] = "PUSH START"; place[n++] = 44;
         attract_layer_lines(line, place, n);
@@ -212,9 +221,11 @@ static void options_run(const screen2d_t *art) {
     if (memcmp(&before, &chosen, sizeof chosen)) settings_save();
 }
 
+/* The game's version, small, in the bottom right corner. A release's name is the user's to choose. */
+#define GAME_VERSION "Prerelease"
+
 void settings_run(void) {
     static screen2d_t art;
-    screen2d_free(&art);   /* a run left by the reboot */
     screen2d_load(&art, "rom:/select.t2d");
     if (!attract_layer_load()) { screen2d_free(&art); return; }
     unsigned at = 0, no_pad = 0;   /* no_pad: MULTIPLAYER asked for without a second controller: said until one is there */
@@ -243,13 +254,14 @@ void settings_run(void) {
         unsigned n = 0;
         line[n] = "BOOT MENU"; place[n++] = 3;
         for (unsigned r = 0; r < count; ++r) {
-            line[n] = r != at || (frame & 32) == 0 ? boot_rows[settings.stock ? STOCK[r] : r] : NULL;
+            line[n] = r != at || BLINK(frame) ? boot_rows[settings.stock ? STOCK[r] : r] : NULL;
             place[n++] = (uint8_t)(settings.stock ? 15 + 5 * r : 9 + 4 * r);
         }
         line[n] = "Accessible at any time by"; place[n++] = 36;
         line[n] = "Holding Z and pressing START"; place[n++] = 39;
         line[n] = no_pad ? "CONNECT CONTROLLER 2" : "PUSH START"; place[n++] = 44;
         attract_layer_lines(line, place, n);
+        rdpq_text_print(&(rdpq_textparms_t){ .width = 288, .align = ALIGN_RIGHT }, 1, 16, 228, GAME_VERSION);
         render_end();
         sound_update();
     }

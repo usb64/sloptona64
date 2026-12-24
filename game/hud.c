@@ -191,10 +191,62 @@ static int split_place(unsigned sprite, unsigned rows, float *x, float *y) {
     return 1;
 }
 
+/* TIME EXTENSION!! for the pictures of 192 and 240 rows: the arcade's letters, two pixels thick in eight rows, and the
+ * checkered ground they stand on come out of any reduction as mud. Its letters again, five rows high. */
+static const char *const EXTENSION[5] = {
+    "########.##.##....##.#######......#######.##....##.########.#######.##....##.#######.##..######..##....##.##.##",
+    "...##....##.###..###.##...........##.......##..##.....##....##......####..##.##......##.##....##.####..##.##.##",
+    "...##....##.########.######.......######....####......##....######..##.##.##.#######.##.##....##.##.##.##.##.##",
+    "...##....##.##.##.##.##...........##.......##..##.....##....##......##..####......##.##.##....##.##..####......",
+    "...##....##.##....##.#######......#######.##....##....##....#######.##....##.#######.##..######..##....##.##.##",
+};
+enum { EXTENSION_W = 111 };
+/* A sprite's texel, or 0. */
+static uint16_t sprite_texel(const nm_hud_sprite_t *p, int x, int y) {
+    if (x < 0 || y < 0 || x >= p->width || y >= p->height) return 0;
+    const surface_t *const sheet = &sheets[p->sheet];
+    const unsigned ux = p->u + (unsigned)x, uy = p->v + (unsigned)y;
+    const uint8_t byte = ((const uint8_t *)sheet->buffer)[(uy * sheet->width + ux) / 2];
+    return tlut[NM_HUD_SHEET_BANK(p->sheet) * 16 + (ux & 1 ? byte & 15 : byte >> 4)];
+}
+/* The banner in W x H pixels: its letters in the middle in the arcade's colours, a black edge round them, the ground a
+ * checkerboard of the picture's own pixels. In the arcade's own picture, texel for pixel. */
+static void extension_banner(const nm_hud_sprite_t *p, uint16_t *out, int W, int H) {
+    const int x0 = (W - EXTENSION_W) / 2, y0 = (H - 5) / 2;
+    for (int y = 0; y < H; ++y) for (int x = 0; x < W; ++x) {
+        if (H == p->height) { out[y * W + x] = sprite_texel(p, x, y); continue; }
+        int lit = 0, edge = 0;
+        for (int dy = -1; dy <= 1; ++dy) for (int dx = -1; dx <= 1; ++dx) {
+            const int gx = x - x0 + dx, gy = y - y0 + dy;
+            if (gx < 0 || gy < 0 || gx >= EXTENSION_W || gy >= 5 || EXTENSION[gy][gx] != '#') continue;
+            edge = 1;
+            if (!dx && !dy) lit = 1;
+        }
+        uint16_t c = 1;
+        if (lit) {   /* the arcade's colour there: its letters run through a gradient, column by column */
+            const int at = 4 + (x - x0) * (p->width - 8) / EXTENSION_W;
+            for (int d = 0; d < 12 && c == 1; ++d)
+                for (int ty = 4; ty < 12 && c == 1; ++ty) {
+                    const uint16_t t = sprite_texel(p, at + (d & 1 ? -(d + 1) / 2 : d / 2), ty);
+                    if (t >> 11 > 8) c = t;
+                }
+        }
+        out[y * W + x] = edge ? c : (x + y) & 1;
+    }
+}
+
 static const small_t *small_sprite(unsigned sprite) {
     small_t *out = &small[sprite];
     if (out->texels) return out;
     const nm_hud_sprite_t *p = nm_hud_sprites + sprite;
+    if (sprite == NM_HUD_EXTENSION) {
+        const int W = ky > 1.5f ? p->width : EXTENSION_W + 8, H = ky > 1.5f ? p->height : 11;
+        uint16_t *const made = malloc_uncached_aligned(64, W * H * 2);
+        extension_banner(p, made, W, H);
+        /* Its middle where the arcade's is. */
+        *out = (small_t){ PhysicalAddr(made), W, H, (p->width - W / (HUD_K * kx)) / 2, (p->height - H / (HUD_K * ky)) / 2 };
+        return out;
+    }
     const float size = split_size(sprite), rx = size * HUD_K * kx / (float)p->scale, ry = size * HUD_K * ky / (float)p->scale;
     const int W = (int)ceilf(p->width * rx), H = (int)ceilf(p->height * ry);
     uint16_t *const made = malloc_uncached_aligned(64, W * H * 2), *dst = made;
@@ -281,6 +333,16 @@ static void sprite_rects(const small_t *sm, int x, int y) {
     }
 }
 
+/* The map with its markers and the traffic panel. */
+static int guide_sprite(unsigned sprite) {
+    switch (sprite) {
+    case NM_HUD_CONDITION_FRAME: case NM_HUD_CONDITION_LABEL: case NM_HUD_RADAR_OPPONENT: case NM_HUD_RADAR_PLAYER:
+    case NM_HUD_MARKER_LEADER: case NM_HUD_MARKER_PLAYER: case NM_HUD_MARKER_SECOND: case NM_HUD_MARKER_TOP: return 1;
+    }
+    for (unsigned c = 0; c < 3; ++c) if (nm_hud_course_maps[c].player && sprite == nm_hud_course_maps[c].sprite) return 1;
+    return 0;
+}
+
 void hud_draw(unsigned half) {
     if (!loaded) return;
     if (half) hud_seat(half - 1);
@@ -298,6 +360,7 @@ void hud_draw(unsigned half) {
     for (unsigned i = 0; i < count; ++i) {
         const nm_hud_quad_t *q = &quads[i];
         if (nm_race_solo && q->sprite == NM_HUD_BIG_SLASH) continue;
+        if (settings.spectator && !settings.benchmark && guide_sprite(q->sprite)) continue;   /* the benchmark: as a race has it */
         float at[2] = { q->at[0], q->at[1] };
         if (half && !split_place(q->sprite, hud.rows, &at[0], &at[1])) continue;
         if (q->turn[0] == 1.0f && q->turn[1] == 0.0f) {

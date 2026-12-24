@@ -116,7 +116,6 @@ static void label(unsigned button, int x, int y, const controls_t *c, int chosen
 
 void controls_run(const screen2d_t *back) {
     static screen2d_t art;
-    screen2d_free(&art);   /* a run left by the reboot */
     if (!screen2d_load(&art, "rom:/pad.t2d")) return;
     rdpq_font_t *font = (rdpq_font_t *)rdpq_text_get_font(LABEL_FONT);
     rdpq_font_style(font, STYLE_BUTTON, &(rdpq_fontstyle_t){ .color = RGBA32(200, 200, 210, 255) });

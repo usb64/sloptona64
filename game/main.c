@@ -13,7 +13,6 @@
  * Dreamcast port does. The test switch throttle=1 (game/testopt.h; on in the
  * GAME_DEMO build) drives with the throttle held, for emulator runs without input. */
 #include <libdragon.h>
-#include <setjmp.h>
 #include <math.h>
 #include <string.h>
 #include <stdlib.h>
@@ -21,6 +20,7 @@
 #include "render.h"
 #include "race.h"
 #include "sound.h"
+#include "reset.h"
 #include "rumble.h"
 #include "attract_layer.h"
 #include "title_screen.h"
@@ -725,13 +725,14 @@ static void overlap_tick(void) {
 }
 
 /* While a race loads (no frame, no game_poll): the pad at every vblank, so that a tap counts too. Any C button: Pounding
- * Pavement (from the transmission screen on, select_run); Z+START: the reboot, at the next game_poll. */
-static volatile int reboot_wanted;
+ * Pavement (from the transmission screen on, select_run); Z+START: the reset, at the load's next pause. */
+static volatile int reset_wanted;
+static int reset_test;   /* a check without a pad: Z+START after so many polls (reset=N), or as a race loads (-1) */
 static void loading_pad(void *arg) {
     joypad_poll();
     const joypad_buttons_t held = joypad_get_buttons_held(JOYPAD_PORT_1);
     if (held.c_left || held.c_up || held.c_right || held.c_down) race_set_music(3);
-    if (held.z && joypad_get_buttons_pressed(JOYPAD_PORT_1).start) reboot_wanted = 1;
+    if (reset_test < 0 || (held.z && joypad_get_buttons_pressed(JOYPAD_PORT_1).start)) reset_wanted = 1;
 #ifdef GAME_LOADING_PAD_TEST
     race_set_music(3);   /* a check without a pad */
 #endif
@@ -817,6 +818,8 @@ static void run_race(int course, int watch, const unsigned transmission[2], unsi
     unsigned sum_skipped = 0;
     rdp_counters(rdp_now);
     const int watch_test = testopt("watch", 0);
+    if (testopt("orbit", -1) >= 0)   /* the free camera without a pad: so many degrees round the car */
+        freecam = (typeof(freecam)){ .on = 1, .last = get_ticks(), .yaw = testopt("orbit", 0) * (float)(M_PI / 180), .pitch = testopt("tilt", 5) * 0.01f };
     int start_latch = 0, finished = 0, pause = 0;
     unsigned phase_now = 0;   /* the race's phase after the last frame: 22 while it is under way */
     uint64_t finished_at = 0;
@@ -1326,7 +1329,6 @@ static int run_title(void) {
  * 1 when START ends it. */
 static int run_warning(void) {
     static screen2d_t warning;
-    screen2d_free(&warning);   /* a run left by the reboot */
     if (game_country() != 0) return 0;
     if (!screen2d_load(&warning, "rom:/warning.t2d")) return 0;
     debugf("GAME warning\n");
@@ -1467,7 +1469,7 @@ static void bench_race(unsigned slot) {
     sound_music_echo(slot == 5);
     sound_rain(rain);
     race_set_coasting(slot == 9 || slot == 28 ? 1 : slot == 8 ? -1 : 0);
-    race_set_superspeed(slot == 19 ? 1 : slot == 21 ? 2 : 0);
+    race_set_superspeed(slot == 19 ? 2 : slot == 21 ? 3 : 0);
     render_set_small_textures(slot == 10);   /* before the course loads */
     race_set_native_math(slot != 11);
     if (slot == 20) { potato_set(1); race_set_coasting(1); }
@@ -1645,34 +1647,16 @@ static void run_bench(void) {
 }
 #endif
 
-/* Z+START: back to the settings screen from anywhere (game_poll, between frames), what the screen left freed. */
-static jmp_buf reboot;
-static int reboot_armed;
+/* Z+START, anywhere: the full reset (reset.c), back to the boot menu. */
 void game_poll(void) {
     joypad_poll();
-    if (reboot_armed && (reboot_wanted || (joypad_get_buttons_pressed(JOYPAD_PORT_1).start && joypad_get_buttons_held(JOYPAD_PORT_1).z))) {
-        reboot_wanted = 0;
-        longjmp(reboot, 1);
-    }
+    if (reset_test > 0 && --reset_test == 0) reset_wanted = 1;
+    if (reset_wanted || (joypad_get_buttons_pressed(JOYPAD_PORT_1).start && joypad_get_buttons_held(JOYPAD_PORT_1).z)) game_reset(menu_piece);
 }
-static void soft_reboot(void) {
-    debugf("GAME soft reboot\n");
-    overlap.on = 0;
-    rspq_wait();
-    sound_pause(0);
-    game_rumble_stop();
-    race_stop();
-    potato_set(0);
-    render_resolution(320, 240);
-    title_unload();
-    results_art_free();
-    sound_engine_off();
-    sound_mute(0);
-    sound_music_enable(0);   /* on again as the settings screen has it */
-    sound_music_echo(0);
-    sound_rain(0);
-    freecam.on = 0;
-    render_course(NULL, NULL);
+/* The music fed while a busy frame loads cells and makes cars' instances, and while a race loads (loading_pad). */
+static void load_pause(void) {
+    sound_top_up();
+    if (reset_wanted) game_reset(menu_piece);
 }
 
 /* What the settings change outside a race's set-up: the sound's volumes, the country's HUD, the picture's filtering. */
@@ -1698,6 +1682,7 @@ int main(void) {
     throttle = testopt("throttle", 0);
 #endif
     freeze_at = testopt("freeze", 0);
+    reset_test = testopt("reset", 0);
     report_on = testopt("report", 0);
     no_hud = testopt("no_hud", 0);
     if (testopt("no_anim", 0)) race_set_clock(0);   /* the moving scenery left out (as the benchmark's row) */
@@ -1734,7 +1719,7 @@ int main(void) {
     resolution_room();
 #endif
     render_init(NULL);
-    render_set_idle(sound_top_up);   /* the music fed while a busy frame loads cells and makes cars' instances */
+    render_set_idle(load_pause);
     rdpq_text_register_font(1, rdpq_font_load_builtin(FONT_BUILTIN_DEBUG_MONO));
     load_catalog("rom:/cars.cat");
     render_set_wait(overlap_tick);   /* the race's ticks in the renderer's waits (overlap.on gates them) */
@@ -1753,14 +1738,12 @@ int main(void) {
         for (;;) run_race(test_course, testopt("script", 0), (const unsigned[2]){ 0, !testopt("autopilot", 0) }, (unsigned)testopt("music", test_course));
     }
 #ifndef GAME_SELECT_ONLY
-    volatile int cold = 1;
-    if (setjmp(reboot)) { soft_reboot(); cold = 0; }
-    reboot_armed = 1;
     /* DIRECT BOOT: a cold start goes past the boot menu, to a solo game; Z+START comes back to it. settings=0: runs with
      * no pad (an emulator) go past it too. */
-    if (testopt("settings", 1) && !(cold && settings.direct_boot)) settings_run();
+    const int again = game_was_reset(&menu_piece);
+    if (again) { joypad_poll(); joypad_poll(); }   /* the START of Z+START, still held, is no push */
+    if (testopt("settings", 1) && (again || !settings.direct_boot)) settings_run();
     settings_effects();
-    if (!settings.debug) report_on = testopt("report", 0);   /* left open before the reboot */
 #ifdef GAME_ROOM_TEST
     settings.resolution = GAME_ROOM_TEST;   /* a check without a pad: the setting changed on the screen */
 #endif
@@ -1768,8 +1751,7 @@ int main(void) {
     resolution_set();
     if (settings.benchmark) {
         run_benchmark();
-        settings.benchmark = settings.spectator = 0;
-        longjmp(reboot, 1);   /* back to the boot menu */
+        game_reset(menu_piece);   /* back to the boot menu */
     }
     for (;;) {
 #ifdef GAME_SELECT_ONLY

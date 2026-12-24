@@ -13,7 +13,7 @@ typedef struct {
     uint8_t multiplayer; /* the boot menu's MULTIPLAYER: two drivers, a half of the picture each (race_set_multiplayer) */
     uint8_t benchmark;  /* the boot menu's BENCHMARK: the computer races every course, then a screen of numbers (game/main.c run_benchmark) */
     uint8_t resolution; /* the race's picture: 0 low, 1 normal, 2 high, 3 arcade, 4 potato (game/main.c RESOLUTIONS) */
-    uint8_t superspeed; /* 0 off, 1 (X1) every car at twice the speed, 2 (X2) at four times, 3 (Chaos) X2 with the player flipping easily (race_set_superspeed) */
+    uint8_t superspeed; /* 0 off, 1 (X.5) every car at one and a half times the speed, 2 (X1) at twice, 3 (X2) at four times, 4 (Chaos) X2 with the player flipping easily (race_set_superspeed) */
     uint8_t music;      /* 0 on, 1 the boot and options menus silent, 2 off everywhere (sound_music_enable) */
     uint8_t engine;     /* the cars' volume, engines, tyres and crashes: 0 normal, 1 low, 2 off (sound_engine_volume) */
     uint8_t fps;        /* 1: the frames a second in the picture's bottom left corner (game/main.c fps_draw) */
@@ -47,7 +47,8 @@ typedef struct { int down, across; uint8_t a, leave; /* START or B */ } menu_inp
 menu_input_t menu_input(unsigned how);
 /* Their back: the course select's art darkened (NULL: black). */
 void menu_back(const screen2d_t *art);
-/* joypad_poll, and Z+START anywhere: the soft reboot back to the boot menu (game/main.c). Call it between
- * frames only. Each screen frees what an interrupted run of it left before loading again. */
+/* The menus' last piece of music, kept over Z+START's reset: the next is another. */
+extern unsigned menu_piece;
+/* joypad_poll, and Z+START anywhere: the full reset back to the boot menu (game/main.c). Call it between frames only. */
 void game_poll(void);
 #endif

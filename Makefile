@@ -47,7 +47,7 @@ else ifneq ($(filter use trace,$(PROFILE)),)
 # -freorder-blocks-and-partition: it puts a function's cold half in a section of its own, and the two halves of an address
 # (HI16, LO16) in different ones, which the linker cannot pair: it warns and may get the address wrong.
 PROFILE_CFLAGS = $(if $(wildcard $(PROFILE_DIR)/$(basename $(notdir $@)).gcda),-fprofile-use=$(PROFILE_DIR) \
-    -fprofile-prefix-path=$(CURDIR)/$(patsubst %/,%,$(dir $@)) -fprofile-partial-training -fno-reorder-blocks-and-partition \
+    -fprofile-prefix-path=$(CURDIR)/$(patsubst %/,%,$(dir $@)) -fprofile-correction -fprofile-partial-training -fno-reorder-blocks-and-partition \
     -fno-unroll-loops -fno-peel-loops -fno-tracer -Wno-coverage-mismatch -Wno-error)
 PROFILE_DEFINE := $(if $(filter trace,$(PROFILE)),-DGAME_TRACE)
 endif
@@ -661,7 +661,7 @@ GAME_OBJS := $(BUILD_DIR)/game/race.o $(RACE_SIM_OBJS) $(BUILD_DIR)/game/sound.o
     $(BUILD_DIR)/game/title_screen.o \
     $(BUILD_DIR)/game/screen2d.o $(BUILD_DIR)/game/select_screen.o $(BUILD_DIR)/game/results_screen.o \
     $(BUILD_DIR)/game/name_screen.o $(BUILD_DIR)/native/gameplay/name_scene.o $(BUILD_DIR)/game/save.o $(BUILD_DIR)/game/game_settings.o \
-    $(BUILD_DIR)/game/quad3d.o $(BUILD_DIR)/game/attract_layer.o $(BUILD_DIR)/game/rumble.o $(BUILD_DIR)/game/controls.o $(BUILD_DIR)/game/sound_test.o \
+    $(BUILD_DIR)/game/quad3d.o $(BUILD_DIR)/game/attract_layer.o $(BUILD_DIR)/game/rumble.o $(BUILD_DIR)/game/reset.o $(BUILD_DIR)/game/controls.o $(BUILD_DIR)/game/sound_test.o \
     $(BUILD_DIR)/game/sampler.o
 ifneq ($(PROFILE_DEFINE),)
 GAME_OBJS += $(BUILD_DIR)/src/platform/profile_dump.o

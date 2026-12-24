@@ -24,9 +24,11 @@
  *   resolution=N the options menu's resolution: 0 low, 1 normal, 2 high, 3 arcade, 4 potato
  *   unfiltered=1, effects_off=1, japanese=1, direct_boot=1, stock=1, saturn=1  its other rows (stock: custom content disabled; saturn: in the
  *              ROM with the Saturn's music only)
- *   superspeed=N the options menu's Superspeed: 0 off, 1 X1, 2 X2, 3 Chaos
+ *   superspeed=N the options menu's Superspeed: 0 off, 1 X.5, 2 X1, 3 X2, 4 Chaos
+ *   reset=N    Z+START after N polls of the pads, over and over; -1: as a race loads
  *   music_set=N the options menu's music row: 0 on, 1 off in the menus, 2 off everywhere
  *   spectator=1 the boot menu's Spectator; watch=N with it: the picture on the car N places ahead of the player's
+ *   orbit=N    the free camera N degrees round the car; tilt=N: its height, in hundredths (5)
  *   time_trial=1 the boot menu's Time Trial
  *   benchmark=1 the boot menu's Benchmark; benchmark=N: N seconds of each course in place of its laps
  *   multiplayer=1 the boot menu's Multiplayer; autopilot=1 with it: the computer drives both cars (as Spectator's)

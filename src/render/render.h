@@ -37,6 +37,7 @@ typedef struct {
     float bend, end, bank;      /* headlights: the road's height at the bend and the end, over the frame's origin, and its
                                  * rise a unit along the frame's +x */
     float matrix[12];
+    float car[12];              /* headlights: the car's body to view (its lamps are on it) */
 } render_pool_t;
 
 typedef struct {

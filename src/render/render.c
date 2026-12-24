@@ -192,21 +192,20 @@ static int chunk_visible(const uint8_t *chunk, const float m[12], float *nearest
  * Night: the scenery and the cars at a moonlit blue (of 256 a channel), the sky darker still, the palettes left as
  * they are (textured faces are texel x vertex colour). Snow: the ground, grass, trees and earth (warm or green
  * colours) under snow, greys (the road, concrete) frosted. Rain: the scenery darker, wet; the cars as they are.
- * The sky's cloud rows give way to a gradient (draw_sky), which the cars' windows reflect. Autumn: the greens turned
- * (scenery_palette), all of it under a warm low sun, the cars' light and dark sides farther apart (harsh); the clouds
- * stay over its gradient, lit from below. */
+ * The sky's cloud rows give way to a gradient (draw_sky). Autumn: the greens turned (scenery_palette), all of it under
+ * a warm low sun, the cars' light and dark sides farther apart (harsh). In autumn and at night the panorama's clouds and
+ * mountains stay over the gradient, in its light. The cars' windows show their clouds in the sky's colours. */
 static int weather, night;
+#define CLOUDS (night || weather == RENDER_AUTUMN)   /* the panorama's clouds and mountains stay, recoloured, over the gradient */
 static int small_tex;   /* the scenery's 64-texel textures halved along one axis at load (plan row 47: no gain, off) */
 static const uint8_t NIGHT[3] = { 72, 84, 122 }, NIGHT_SKY[3] = { 26, 34, 74 }, RAIN[3] = { 176, 180, 190 };
 static const uint8_t SNOW_WHITE[3] = { 236, 240, 246 };
 static const uint8_t AUTUMN[3] = { 255, 226, 192 };
-/* Per weather (RENDER_CLEAR..RENDER_AUTUMN): the sky's gradient, its top and its horizon, and the windows' reflection
- * (the horizon's colour, a little brighter: the side windows mostly see the sky near it). */
+/* Per weather (RENDER_CLEAR..RENDER_AUTUMN): the sky's gradient, its top and its horizon. */
 /* Rain's top: (72, 76, 86) as its two fog sheets left it (70% their colour, the horizon's), now that they stop above
  * the horizon (submit_fog, plan row 59). */
 static const uint8_t SKY_TOP[RENDER_WEATHERS][3] = { { 0 }, { 4, 6, 22 }, { 150, 154, 162 }, { 107, 111, 120 }, { 62, 34, 104 } };
-static const uint8_t SKY_HORIZON[RENDER_WEATHERS][3] = { { 0 }, { 26, 34, 70 }, { 198, 202, 208 }, { 122, 126, 134 }, { 255, 196, 84 } };
-static const uint8_t SKY_WINDOW[RENDER_WEATHERS][3] = { { 0 }, { 30, 40, 84 }, { 204, 208, 214 }, { 130, 134, 142 }, { 255, 150, 72 } };
+static const uint8_t SKY_HORIZON[RENDER_WEATHERS][3] = { { 0 }, { 58, 70, 128 }, { 198, 202, 208 }, { 122, 126, 134 }, { 255, 196, 84 } };
 static inline void night_rgb(uint8_t *c, const uint8_t k[3]) {
     for (int i = 0; i < 3; ++i) c[i] = (uint8_t)(c[i] * k[i] >> 8);
 }
@@ -239,13 +238,21 @@ static inline void autumn_rgb(uint8_t *c) {   /* a vertex's: the green ones are 
     if (leafy(c)) dry_grass(c, c[0], c[1], c[1]);
     night_rgb(c, AUTUMN);
 }
-/* The sunset on what the panorama has blue to white: violet, rose, orange, gold, as bright as it was. */
-static void sunset_rgb(uint8_t *c) {
-    static const uint8_t AT[4][3] = { { 104, 48, 124 }, { 226, 74, 98 }, { 255, 146, 70 }, { 255, 226, 160 } };
+/* A colour of a ramp of 4 at t of 256. */
+static void ramp_rgb(const uint8_t at[4][3], int t, uint8_t out[3]) {
+    const int w = t * 3 >= 767 ? 767 : t * 3, k = w >> 8, f = w & 255;
+    for (int i = 0; i < 3; ++i) out[i] = (uint8_t)(at[k][i] + ((at[k + 1 < 4 ? k + 1 : 3][i] - at[k][i]) * f >> 8));
+}
+/* What the panorama has blue to white, as bright as it was: in the sunset violet, rose, orange, gold; at night clouds and
+ * mountains in the moon's light. */
+static void cloud_rgb(uint8_t *c) {
+    static const uint8_t SUNSET[4][3] = { { 104, 48, 124 }, { 226, 74, 98 }, { 255, 146, 70 }, { 255, 226, 160 } };
+    static const uint8_t MOONLIT[4][3] = { { 20, 24, 64 }, { 44, 52, 104 }, { 76, 88, 142 }, { 148, 162, 204 } };
+    const uint8_t (*const AT)[3] = night ? MOONLIT : SUNSET;
     int lo = c[0], hi = c[0];
     for (int i = 1; i < 3; ++i) { if (c[i] < lo) lo = c[i]; if (c[i] > hi) hi = c[i]; }
-    const int w = hi ? lo * 767 / hi : 0, k = w >> 8, f = w & 255;
-    for (int i = 0; i < 3; ++i) c[i] = (uint8_t)((AT[k][i] + ((AT[k + 1][i] - AT[k][i]) * f >> 8)) * hi / 255);
+    ramp_rgb(AT, hi ? lo * 256 / hi : 0, c);
+    for (int i = 0; i < 3; ++i) c[i] = (uint8_t)(c[i] * hi / 255);
 }
 /* The scenery's colour (a vertex's, a palette's) in the weather. */
 static inline void scenery_rgb(uint8_t *c) {
@@ -276,27 +283,23 @@ static void palette(const mat_rec_t *m, unsigned luma, uint16_t out[16]) {
     }
 }
 
-/* In weather, a window reflecting the open sky shows the weather's sky (SKY_WINDOW), the panorama's clouds gone as
- * from the sky (draw_sky). In autumn they stay, over orange (the user, 24 December): from SKY_WINDOW where the texture has
- * its blue to a pale gold where it has its white. */
-static struct { const uint8_t *ramps; uint32_t flags; uint16_t colours[16]; } window_pal;   /* autumn's last one: the cars share it */
+/* In weather, a window reflecting the open sky has the same texture of clouds, gliding as in the clear, in the colours of the
+ * weather's sky: from its deep blue, a level of 0, to its white (the user, 24 December: another texture, nothing over it). */
+static const uint8_t WINDOW_SKY[RENDER_WEATHERS][4][3] = {
+    [RENDER_NIGHT] = { { 2, 3, 10 }, { 18, 22, 58 }, { 46, 56, 106 }, { 176, 188, 222 } },
+    [RENDER_SNOW] = { { 40, 44, 52 }, { 118, 126, 138 }, { 178, 184, 194 }, { 246, 248, 252 } },
+    [RENDER_RAIN] = { { 20, 22, 28 }, { 68, 74, 86 }, { 112, 118, 130 }, { 186, 190, 198 } },
+    [RENDER_AUTUMN] = { { 30, 12, 44 }, { 134, 50, 116 }, { 246, 104, 62 }, { 255, 226, 150 } },
+};
+static struct { const uint8_t *ramps; uint32_t flags; uint16_t colours[16]; } window_pal;   /* the last one: the cars share it */
 static void sky_window_palette(const mat_rec_t *m, uint16_t out[16]) {
-    const uint8_t *c = SKY_WINDOW[weather];
-    if (weather != RENDER_AUTUMN) {
-        for (unsigned n = 0; n < 16; ++n) out[n] = rgba5551(c[0], c[1], c[2], !((m->flags & MAT_CUTOUT) && n == 15));
-        return;
-    }
     if (window_pal.ramps != m->ramps || window_pal.flags != m->flags) {
-        static const uint8_t CLOUD[3] = { 255, 236, 196 };
         window_pal.ramps = m->ramps; window_pal.flags = m->flags;
-        palette(m, 255, window_pal.colours);
         for (unsigned n = 0; n < 16; ++n) {
-            uint8_t t[3], o[3];
-            rgb_of_5551(window_pal.colours[n], t);
-            int white = t[2] ? (t[0] < t[1] ? t[0] : t[1]) * 256 / t[2] : 256;   /* the blue sky's red is low, a cloud's is not */
-            white = white < 96 ? 0 : white > 240 ? 256 : (white - 96) * 256 / 144;
-            for (int i = 0; i < 3; ++i) o[i] = (uint8_t)(c[i] + ((CLOUD[i] - c[i]) * white >> 8));
-            window_pal.colours[n] = rgb_5551(o, window_pal.colours[n]);
+            uint8_t c[3];
+            const int level = m->ramps[192 + n];
+            ramp_rgb(WINDOW_SKY[weather], (level > 63 ? 63 : level) * 256 / 63, c);
+            window_pal.colours[n] = rgba5551(c[0], c[1], c[2], !((m->flags & MAT_CUTOUT) && n == 15));
         }
     }
     memcpy(out, window_pal.colours, 32);
@@ -306,8 +309,10 @@ static void sky_window_palette(const mat_rec_t *m, uint16_t out[16]) {
  * own, the rest as grass. The whole material by its brightest colour: its darker texels' hues wander. */
 static void scenery_palette(const mat_rec_t *m, unsigned luma, uint16_t out[16]) {
     palette(m, luma, out);
-    const uint8_t top[3] = { m->ramps[63], m->ramps[127], m->ramps[191] };
-    if (weather != RENDER_AUTUMN || !leafy(top)) return;
+    const uint8_t top[3] = { m->ramps[63], m->ramps[127], m->ramps[191] }, mid[3] = { m->ramps[32], m->ramps[96], m->ramps[160] };
+    /* Advanced's grass is yellow at its brightest, full red and green: green only by its middle. */
+    const int grass = mid[1] > mid[0] && mid[0] > mid[2] && mid[1] * 5 > mid[2] * 7;
+    if (weather != RENDER_AUTUMN || !(leafy(top) || grass)) return;
     static const uint8_t LEAF[5][3] = { { 232, 92, 24 }, { 248, 144, 28 }, { 188, 62, 26 }, { 240, 184, 48 }, { 164, 100, 44 } };
     const uint8_t *leaf = LEAF[(top[0] / 16 + top[1] / 16 + top[2] / 16) % 5];
     for (unsigned n = 0; n < 16; ++n) {
@@ -316,6 +321,7 @@ static void scenery_palette(const mat_rec_t *m, unsigned luma, uint16_t out[16])
         int v = c[1] * 340 / top[1];   /* a turned leaf is brighter than a green one */
         if (v > 255) v = 255;
         if (m->flags & MAT_CUTOUT) for (int i = 0; i < 3; ++i) c[i] = (uint8_t)(leaf[i] * v / 255);
+        else if (grass) dry_grass(c, mid[0], mid[1], v);
         else dry_grass(c, top[0], top[1], v);
         out[n] = rgb_5551(c, out[n]);
     }
@@ -409,10 +415,11 @@ static color_t from5551(uint16_t c) {
 static uint16_t sky5551(uint16_t c) {   /* a colour of the panorama (its ground rows, its fills) in the weather */
     uint8_t k[3];
     rgb_of_5551(c, k);
-    if (weather == RENDER_NIGHT) night_rgb(k, NIGHT_SKY);
+    if (night && k[1] * 8 >= k[2] * 9) night_rgb(k, NIGHT_SKY);   /* the land */
+    else if (night) cloud_rgb(k);
     else if (weather != RENDER_AUTUMN) scenery_rgb(k);
     else if (k[1] * 8 >= k[0] * 7 && k[1] > k[2] * 2) dry_grass(k, k[0], k[1], k[1] * 5 / 4);   /* the meadow, dark as it is */
-    else sunset_rgb(k);
+    else cloud_rgb(k);
     if (weather == RENDER_RAIN)   /* behind all the fog (plan row 87): as far gone as at 200 units */
         for (int i = 0; i < 3; ++i) k[i] = (uint8_t)(k[i] + ((SKY_HORIZON[RENDER_RAIN][i] - k[i]) * 179 >> 8));
     return rgb_5551(k, c);
@@ -450,7 +457,7 @@ static void load_sky(const char *name) {
     assertf(sky.file && !memcmp(sky.file, "SKY2", 4), "%s: not a sky file (SKY2)", name);
     const uint8_t *p = sky.file;
     sky.w = be16(p + 4); sky.sky_rows = be16(p + 6); sky.ground_w = be16(p + 8); sky.ground_rows = be16(p + 10);
-    if (weather == RENDER_AUTUMN) sky_cut(sky.file + 32 + 512);
+    if (CLOUDS) sky_cut(sky.file + 32 + 512);
     if (weather) {   /* the panorama's palette and fills (big-endian 5551, as the file holds them) */
         for (unsigned i = 0; i < 256; ++i) {
             const uint16_t c = sky5551(be16(sky.file + 32 + 2 * i));
@@ -534,8 +541,9 @@ static color_t sky_gradient(float t) {   /* t: 0 the top, 1 the horizon */
     if (t < 0) t = 0;
     if (t > 1) t = 1;
     const uint8_t *a = SKY_TOP[weather], *b = SKY_HORIZON[weather];
-    if (weather == RENDER_AUTUMN) {   /* between them rose, then orange */
-        static const uint8_t MID[2][3] = { { 214, 62, 96 }, { 255, 118, 40 } };
+    if (CLOUDS) {   /* between them rose, then orange; at night two deeper blues */
+        static const uint8_t MIDS[2][2][3] = { { { 214, 62, 96 }, { 255, 118, 40 } }, { { 12, 16, 48 }, { 28, 36, 84 } } };
+        const uint8_t (*const MID)[3] = MIDS[night];
         if (t < 0.4f) { b = MID[0]; t *= 2.5f; }
         else if (t < 0.75f) { a = MID[0]; b = MID[1]; t = (t - 0.4f) / 0.35f; }
         else { a = MID[1]; t = (t - 0.75f) * 4.0f; }
@@ -554,6 +562,23 @@ static void disc(float cx, float cy, float r) {
     }
 }
 
+/* Night's stars behind the clouds, fixed in the sky: STARS over a turn, a pixel each in one of three lights. top: the screen
+ * row of the panorama's row 0. */
+static void draw_stars(int u0, float top, float k, int y0, int y1) {
+    enum { STARS = 120 };
+    static const uint8_t LIGHT[3][3] = { { 92, 104, 156 }, { 150, 160, 204 }, { 236, 240, 255 } };
+    for (unsigned l = 0; l < 3; ++l) {
+        rdpq_set_mode_fill(RGBA32(LIGHT[l][0], LIGHT[l][1], LIGHT[l][2], 255));
+        for (unsigned i = l; i < STARS; i += 3) {
+            const uint32_t at = i * 2654435761u ^ i * i * 40503u;
+            int dx = ((int)(at >> 21) - u0) & 2047;
+            if (dx > 1024) dx -= 2048;
+            const int x = (int)(dx * (float)sky.w / sky.aw), y = (int)(top + (48 + (at >> 8 & 255) * 0.0032f * sky.a_sky_rows) * k);
+            if (x >= 0 && x < 320 && y >= y0 && y < y1) fill_rect(x, y, x + 1, y + 1);
+        }
+    }
+}
+
 /* The moon at night, autumn's sun low over the horizon where its light comes from. */
 #ifndef SUN_U
 #define SUN_U 504
@@ -568,14 +593,14 @@ static void draw_moon(int u0, uint16_t scroll, float k, float crop) {
     rdpq_mode_combiner(RDPQ_COMBINER_FLAT);
     rdpq_mode_blender(RDPQ_BLENDER_MULTIPLY);
     rdpq_set_prim_color(night ? RGBA32(150, 160, 200, 28) : RGBA32(255, 214, 110, 56));   /* the halo */
-    disc(cx, cy, night ? 20.0f : 34.0f);
-    disc(cx, cy, night ? 14.0f : 22.0f);
+    disc(cx, cy, night ? 28.0f : 34.0f);
+    disc(cx, cy, night ? 18.0f : 22.0f);
     rdpq_set_mode_fill(night ? RGBA32(236, 236, 214, 255) : RGBA32(255, 246, 204, 255));
-    disc(cx, cy, night ? 8.0f : 13.0f);
+    disc(cx, cy, night ? 10.0f : 13.0f);
     if (!night) return;
     rdpq_set_mode_fill(RGBA32(204, 204, 186, 255));   /* two darker patches */
-    disc(cx - 2.5f, cy - 2.0f, 2.2f);
-    disc(cx + 2.5f, cy + 2.5f, 1.6f);
+    disc(cx - 3.0f, cy - 2.5f, 2.8f);
+    disc(cx + 3.0f, cy + 3.0f, 2.0f);
 }
 
 /* The panorama copied 1:1 at 320x240 (4 pixels a cycle); at another size drawn scaled, which copy mode cannot.
@@ -618,9 +643,10 @@ static void draw_sky(uint16_t heading5, uint16_t scroll, int shift, int whole_gr
                     rdpq_set_mode_fill(sky_gradient(t));
                     fill_rect(0, yy, 320, yy + 4 < y1 ? yy + 4 : y1);
                 }
-                sky_mode(weather == RENDER_AUTUMN);
+                if (night && kind == 1) draw_stars(u0, (float)(y - v) * k - crop, k, y0, y1);
+                sky_mode(CLOUDS);
             }
-            if (kind == 2 || (kind == 1 && (!weather || weather == RENDER_AUTUMN))) {
+            if (kind == 2 || (kind == 1 && (!weather || CLOUDS))) {
                 const int src_rows = kind == 1 ? sky.sky_rows : sky.ground_rows;
                 const int a_rows = kind == 1 ? sky.a_sky_rows : sky.a_ground_rows;
                 int t0 = (int)floorf((v - (kind == 1 ? 48 : sky_end)) * (float)src_rows / a_rows + 0.5f) + skip;
@@ -650,7 +676,7 @@ static void draw_sky(uint16_t heading5, uint16_t scroll, int shift, int whole_gr
         }
         y += h; v = (v + h) & 1023;
     }
-    if (night || weather == RENDER_AUTUMN) draw_moon(u0, scroll, k, crop);
+    if (CLOUDS) draw_moon(u0, scroll, k, crop);
     rdpq_mode_pop();
 }
 
@@ -793,10 +819,10 @@ static int foggy(void) { return weather == RENDER_RAIN || opt.fog_to > 0; }   /*
 static int fogged(unsigned surface) { return foggy() && !opt.rdpq_loads && !(surface & SURFACE_GLASS); }
 #define COMBINER_SETS RDPQ_COMBINER1((TEX0, 0, SHADE, 0), (0, 0, 0, TEX0))   /* alpha: the texture's */
 static int lit_mode;            /* recording a mesh the RSP lights (lit_batch) */
-static uint32_t lit_tint;       /* the weather's colour on those (RGBA; 0: none) */
+static int lit_tinted;          /* the weather colours those: the primitive colour (submit_objects), lit_tints */
 static void setup_mode(setup_t *s, int mode, unsigned surface) {
     const int fog = fogged(surface);   /* alpha then the texture's alone: the vertices' is the fog */
-    const int tinted = lit_mode && !mode && lit_tint;   /* no fog then */
+    const int tinted = lit_mode && !mode && lit_tinted;   /* no fog then */
     const uint64_t cc = tinted ? RDPQ_COMBINER1((SHADE, 0, PRIM, 0), (0, 0, 0, SHADE))
                       : fog && !mode ? RDPQ_COMBINER1((0, 0, 0, SHADE), (0, 0, 0, 1))
                       : mode == 3 || (fog && mode == 2) ? COMBINER_SETS : mode == 2 ? RDPQ_COMBINER_TEX_SHADE
@@ -811,7 +837,6 @@ static void setup_mode(setup_t *s, int mode, unsigned surface) {
     if (s->pipe) { setup_cmd(s, 0xe7000000, 0); s->pipe = 0; }
     setup_cmd(s, 0xfc000000 | ((uint32_t)(cc >> 32) & 0xffffff), (uint32_t)cc);
     setup_cmd(s, 0xef000000 | ((uint32_t)(som >> 32) & 0xffffff), (uint32_t)som);
-    if (tinted) setup_cmd(s, 0xfa000000, lit_tint);
 }
 
 /* n palettes from pals on, into TLUT slots 0..n-1. */
@@ -1388,16 +1413,26 @@ enum { LIT_TABLES = 3, LIT_LEVELS = 8, LIT_PALS = 16, LIT_SPARE = 128 };
 static const uint8_t lit_pal[LIT_TABLES][LIT_LEVELS] = {
     { 0, 1, 2, 3, 4, 5, 6, 7 }, { 8, 9, 10, 10, 11, 11, 11, 11 }, { 12, 13, 14, 14, 15, 15, 15, 15 } };
 static const uint8_t lit_pal_light[LIT_PALS] = { 131, 152, 168, 184, 200, 216, 232, 248, 131, 152, 174, 210, 131, 152, 174, 240 };
-static uint16_t lit_pals[LIT_PALS * 16] __attribute__((aligned(16)));
+/* At night a car in the light of a lamp (car_lamps) has its colours brighter: LAMP_LEVELS steps from the night's to
+ * LAMPLIGHT, a set of palettes and a colour for the untextured faces each. */
+enum { LAMP_LEVELS = 8 };
+static const uint8_t LAMPLIGHT[3] = { 255, 244, 214 };
+static uint16_t lit_pals[LAMP_LEVELS][LIT_PALS * 16] __attribute__((aligned(16)));
+static uint32_t lit_tints[LAMP_LEVELS];
 
 static void lit_palettes(void) {    /* in the weather's colour (as tint) */
-    const uint8_t *k = night ? NIGHT : weather == RENDER_AUTUMN ? AUTUMN : NULL;
-    lit_tint = k ? (uint32_t)k[0] << 24 | (uint32_t)k[1] << 16 | (uint32_t)k[2] << 8 | 0xff : 0;
-    for (unsigned i = 0; i < LIT_PALS; ++i)
-        for (unsigned n = 0; n < 16; ++n) {
+    const uint8_t *const tint_ = night ? NIGHT : weather == RENDER_AUTUMN ? AUTUMN : NULL;
+    lit_tinted = tint_ != NULL;
+    for (unsigned at = 0; at < (night ? LAMP_LEVELS : 1) * LIT_PALS * 16u; ++at) {
+            const unsigned level = at / (LIT_PALS * 16), i = at / 16 % LIT_PALS, n = at % 16;
+            uint8_t lamp[3];
+            const uint8_t *const k = tint_ ? lamp : NULL;
+            for (int a = 0; k && a < 3; ++a)
+                lamp[a] = (uint8_t)(tint_[a] + ((int)LAMPLIGHT[a] - tint_[a]) * (int)level / (LAMP_LEVELS - 1));
+            if (k) lit_tints[level] = (uint32_t)k[0] << 24 | (uint32_t)k[1] << 16 | (uint32_t)k[2] << 8 | 0xff;
             unsigned l = (i >= 8 && i < 12 ? 63 - 4 * n : 4 * n) * lit_pal_light[i] * 255 / (63 * 128);
             if (l > 255) l = 255;
-            lit_pals[i * 16 + n] = rgba5551((uint8_t)(k ? l * k[0] >> 8 : l), (uint8_t)(k ? l * k[1] >> 8 : l),
+            lit_pals[level][i * 16 + n] = rgba5551((uint8_t)(k ? l * k[0] >> 8 : l), (uint8_t)(k ? l * k[1] >> 8 : l),
                                             (uint8_t)(k ? l * k[2] >> 8 : l), i < 8 || n < 15);
         }
     data_cache_hit_writeback(lit_pals, sizeof lit_pals);
@@ -2105,6 +2140,8 @@ static uint64_t obj_mask[RENDER_MAX_OBJECTS];
 static float obj_depth[RENDER_MAX_OBJECTS];
 static uint8_t obj_opaque[RENDER_MAX_OBJECTS];      /* nothing see-through in it (act.opaque) */
 static uint8_t obj_lit[RENDER_MAX_OBJECTS];         /* lit by the RSP: 1 + its light in lit_lights, 0: by the CPU */
+static uint8_t obj_lamp[RENDER_MAX_OBJECTS];        /* its lamplight: a step of lit_pals */
+static float obj_light[RENDER_MAX_OBJECTS][3];      /* and with one, its light, as lit_lights */
 static float lit_lights[3][3];                      /* the race's and the frame's two, in the view: away from the light */
 static int parts_test;   /* the parts tested against the view: not on the screens fitted otherwise, whose objects are small */
 
@@ -2160,7 +2197,38 @@ static void object_matrix(T3DMat4FP *out, const float M[12], const float m[12], 
     t3d_mat4_to_fixed(out, (T3DMat4 *)&w);
 }
 
-static void prepare_objects(const render_object_t *objects, unsigned count, const float m[12], const float eye[3],
+/* The lamps' light on a car whose first part is at `at` in the view: the headlights behind or before it, the floodlight
+ * it is under. The step of lit_pals; L, the light of the night, turned towards theirs (away from the light). */
+static unsigned car_lamps(const render_pool_t *pools, unsigned count, const float at[3], float L[3]) {
+    float sum[3] = { 0, 0, 0 }, all = 0;
+    for (unsigned k = 0; k < count; ++k) {
+        const float *P = pools[k].matrix;
+        const float d[3] = { at[0] - P[9], at[1] - P[10], at[2] - P[11] };
+        if (pools[k].kind == RENDER_POOL_GLOW || d[2] > 32.0f || d[2] < -32.0f) continue;
+        const float x = d[0] * P[0] + d[1] * P[1] + d[2] * P[2], y = d[0] * P[3] + d[1] * P[4] + d[2] * P[5];
+        const float z = d[0] * P[6] + d[1] * P[7] + d[2] * P[8];
+        float w;
+        if (pools[k].kind == RENDER_POOL_LAMP) {   /* 7 corners' radius, its matrix scaled: from straight above */
+            const float s2 = P[0] * P[0] + P[1] * P[1] + P[2] * P[2], r2 = (x * x + z * z) / (s2 * s2 * 49.0f);
+            if (r2 >= 1.0f) continue;
+            w = 0.9f * (1.0f - r2);
+            for (int a = 0; a < 3; ++a) sum[a] -= w * P[3 + a] / sqrtf(s2);
+        } else {                                   /* past the car's own nose */
+            const float side = 2.0f + 0.2f * z, off = fabsf(x) / side;
+            if (z < 3.5f || z > 26.0f || off >= 1.0f || fabsf(y) > 5.0f) continue;
+            w = (1.0f - z / 26.0f) * fminf(1.0f, 2.0f - 2.0f * off) * 1.2f;
+            const float l = 1.0f / sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+            for (int a = 0; a < 3; ++a) sum[a] += w * d[a] * l;
+        }
+        all += w;
+    }
+    if (all <= 0.0f) return 0;
+    const float most = all < 1.0f ? all : 1.0f;
+    for (int a = 0; a < 3; ++a) L[a] = L[a] * (1.0f - most) + sum[a] / all * most;
+    return (unsigned)(most * (LAMP_LEVELS - 1) + 0.5f);
+}
+
+static void prepare_objects(const render_frame_t *f, const render_object_t *objects, unsigned count, const float m[12], const float eye[3],
                             uint32_t frame, const float light[3], const float lights[2][3], const uint16_t reflection[2]) {
     obj_count = 0;
     if (!count) return;
@@ -2196,9 +2264,11 @@ static void prepare_objects(const render_object_t *objects, unsigned count, cons
         }
 
     T3DMat4FP *mats = act.matrices + slot * act.max_objects;
+    float lamp_at[3] = { 0, 0, -1e9f }, lamp_light[3] = { 0, 0, 0 };   /* a car's parts follow one another: worked out once */
+    unsigned lamp = 0;
     for (unsigned k = 0; k < count; ++k) {
         const unsigned mi = objects[k].mesh;
-        obj_lit[k] = 0;
+        obj_lit[k] = obj_lamp[k] = 0;
         if (mi >= act.nmesh) continue;
         const amesh_t mesh = amesh_at(mi);
         const float *M = objects[k].matrix;
@@ -2222,6 +2292,14 @@ static void prepare_objects(const render_object_t *objects, unsigned count, cons
             }
             obj_block[k] = in->block[0];
             obj_lit[k] = objects[k].light == 1 || objects[k].light == 2 ? objects[k].light + 1 : 1;
+            if (f->pool_count && obj_lit[k] == 1) {
+                if (fabsf(M[9] - lamp_at[0]) + fabsf(M[10] - lamp_at[1]) + fabsf(M[11] - lamp_at[2]) > 3.0f) {
+                    memcpy(lamp_at, M + 9, sizeof lamp_at);
+                    memcpy(lamp_light, Lv, sizeof lamp_light);
+                    lamp = car_lamps(f->pools, f->pool_count, lamp_at, lamp_light);
+                }
+                if ((obj_lamp[k] = (uint8_t)lamp)) memcpy(obj_light[k], lamp_light, sizeof lamp_light);
+            }
             continue;
         }
 
@@ -2366,18 +2444,24 @@ static void submit_objects(uint32_t frame, int front) {
         order[at] = (uint16_t)k;
     }
     t3d_state_set_depth_offset(RENDER_OBJECT_DEPTH_OFFSET);
-    unsigned light = 0, palettes = 0;   /* as the RSP and TMEM hold them: the others' blocks load palettes of their own */
+    unsigned light = 0, palettes = 0, lamp = 0;   /* as the RSP and TMEM hold them: the others' blocks load palettes of their own */
     for (unsigned i = 0; i < n; ++i) {
         const unsigned k = order[i];
         if (obj_lit[k]) {
-            if (light != obj_lit[k]) {
-                light = obj_lit[k];
-                const float *L = lit_lights[light - 1];
+            if (light != obj_lit[k] || obj_lamp[k]) {
+                light = obj_lamp[k] ? 0 : obj_lit[k];
+                const float *L = obj_lamp[k] ? obj_light[k] : lit_lights[light - 1];
                 const float length = sqrtf(L[0] * L[0] + L[1] * L[1] + L[2] * L[2]);   /* the select screen's: 1.3 */
                 const float s = -1.0f / (length > LIT_LENGTH ? length : LIT_LENGTH);
                 t3d_face_light_set_direction((const float[3]){ s * L[0], s * L[1], s * L[2] }, -s * L[2]);
             }
-            if (!palettes) { setup_t setup = SETUP_INIT; setup_palettes(&setup, lit_pals, LIT_PALS); setup_send(&setup); }
+            if (!palettes || lamp != obj_lamp[k]) {
+                setup_t setup = SETUP_INIT;
+                lamp = obj_lamp[k];
+                setup_palettes(&setup, lit_pals[lamp], LIT_PALS);
+                if (lit_tinted) setup_cmd(&setup, 0xfa000000, lit_tints[lamp]);
+                setup_send(&setup);
+            }
         }
         palettes = obj_lit[k];
         t3d_matrix_push(&mats[k]);
@@ -2422,13 +2506,13 @@ static void pools_init(void) {
         memset(pool_verts[k], 0, POOL_VERTS / 2 * sizeof(T3DVertPacked));
     }
     pool_bent = malloc_uncached_aligned(16, POOL_RING * POOL_MAX * (POOL_VERTS / 2) * sizeof(T3DVertPacked));
-    /* Headlights: warm white. Rows across at z = 1.8 (the bumper), the bend and the end, bright along the middle and
+    /* Headlights: warm white. Rows across at the lamps, the bend and the end, bright along the middle and
      * fading to the sides (the chase camera is low: the road ahead is a thin strip on screen, so the pool runs long).
      * Each car's copy gets its road's heights (submit_pools). */
     const uint32_t hl = 0xfff0c800;
     T3DVertPacked *h = pool_verts[0];
     static const struct { float x, z; uint8_t a; } corner[POOL_VERTS] = {
-        { -1.5f, 1.8f, 0 }, { -0.6f, 1.8f, 0x90 }, { 0.6f, 1.8f, 0x90 }, { 1.5f, 1.8f, 0 },
+        { 0, 0, 0 }, { 0, 0, 0xb0 }, { 0, 0, 0xb0 }, { 0, 0, 0 },   /* at the lamps (submit_pools) */
         { -3.6f, 0.7f * RENDER_POOL_BEND, 0 }, { 0, RENDER_POOL_BEND, 0xa8 }, { 3.6f, 0.7f * RENDER_POOL_BEND, 0 },
         { -5.5f, 0.8f * RENDER_POOL_END, 0 }, { 0, RENDER_POOL_END, 0x30 }, { 5.5f, 0.8f * RENDER_POOL_END, 0 } };
     for (unsigned i = 0; i < POOL_VERTS; ++i) pool_corner(h, i, corner[i].x, corner[i].z, hl | corner[i].a);
@@ -2458,6 +2542,9 @@ static void pools_init(void) {
 }
 
 #define POOL_NEARER 0.85f
+#define LAMP_X 0.57f            /* a car's lamps, on its body: on the bumper's face, the body's nose at 2.47 */
+#define LAMP_Y 0.4f
+#define LAMP_Z 2.42f
 static void submit_pools(const render_frame_t *f, const float m[12], const float eye[3], uint32_t slot) {
     const unsigned n = f->pool_count < POOL_MAX ? f->pool_count : POOL_MAX;
     rdpq_mode_push();
@@ -2499,12 +2586,21 @@ static void submit_pools(const render_frame_t *f, const float m[12], const float
                 const render_pool_t *p = &f->pools[k];
                 T3DVertPacked bent[POOL_VERTS / 2];
                 memcpy(bent, pool_verts[0], sizeof bent);
+                for (unsigned i = 0; i < 4; ++i) {   /* from the car's own lamps, wherever it leans */
+                    static const float x[4] = { -0.85f, -LAMP_X, LAMP_X, 0.85f };
+                    int16_t *c = i & 1 ? bent[i / 2].posB : bent[i / 2].posA;
+                    float d[3];
+                    for (int a = 0; a < 3; ++a)
+                        d[a] = p->car[9 + a] + x[i] * p->car[a] + LAMP_Y * p->car[3 + a] + LAMP_Z * p->car[6 + a] - p->matrix[9 + a];
+                    for (int a = 0; a < 3; ++a)
+                        c[a] = (int16_t)((d[0] * p->matrix[3 * a] + d[1] * p->matrix[3 * a + 1] + d[2] * p->matrix[3 * a + 2]) * POOL_UNIT);
+                }
                 for (unsigned i = 0; i < POOL_VERTS; ++i) {
                     int16_t *c = i & 1 ? bent[i / 2].posB : bent[i / 2].posA;
                     const float z = c[2] * (1.0f / POOL_UNIT);
                     const float row = z <= RENDER_POOL_BEND ? p->bend * (z / RENDER_POOL_BEND) : p->bend + (p->end - p->bend) *
                                       ((z - RENDER_POOL_BEND) / (RENDER_POOL_END - RENDER_POOL_BEND));
-                    c[1] = (int16_t)(row * POOL_UNIT + p->bank * c[0]);
+                    if (i > 3) c[1] = (int16_t)(row * POOL_UNIT + p->bank * c[0]);
                     if (fade < 1.0f) {
                         uint32_t *rgba = i & 1 ? &bent[i / 2].rgbaB : &bent[i / 2].rgbaA;
                         *rgba = (*rgba & ~0xffu) | (uint32_t)((*rgba & 0xff) * fade);
@@ -2522,7 +2618,7 @@ static void submit_pools(const render_frame_t *f, const float m[12], const float
 }
 
 /* The cars' lamps, on after all the objects: at the bumper's two round holes, of the cars facing the camera (by their
- * headlight pools). Billboards in view space, all in one matrix and mode, blended, depth-tested. */
+ * headlight pools). Discs lying on the bumper, in view space, all in one matrix and mode, blended, depth-tested. */
 enum { LAMP_CARS = 10, LAMP_LOAD = 5, LAMP_CORNERS = 14 };   /* two lamps a car, each a middle and six; five cars' a vertex load */
 static void submit_lamps(const render_frame_t *f, const float m[12], const float eye[3], uint32_t slot) {
     static T3DVertPacked *verts;
@@ -2535,21 +2631,20 @@ static void submit_lamps(const render_frame_t *f, const float m[12], const float
     T3DVertPacked *v = verts + slot * LAMP_CARS * (LAMP_CORNERS / 2);
     unsigned n = 0;
     for (unsigned k = 0; k < f->pool_count && n < LAMP_CARS; ++k) {
-        const float *M = f->pools[k].matrix;
+        const float *M = f->pools[k].car;
         if (f->pools[k].kind != RENDER_POOL_HEADLIGHTS) continue;
         float at[3];   /* between the lamps */
-        for (int a = 0; a < 3; ++a) at[a] = M[9 + a] + 0.42f * M[3 + a] + 2.5f * M[6 + a];
+        for (int a = 0; a < 3; ++a) at[a] = M[9 + a] + LAMP_Y * M[3 + a] + LAMP_Z * M[6 + a];
         if (at[2] < 1.0f || at[0] * M[6] + at[1] * M[7] + at[2] * M[8] >= 0.0f) continue;
         const float r = fmaxf(0.2f, at[2] * (ky > 1 ? 0.0095f : 0.006f));   /* two rows (of a field) at least, however far */
         for (int side = 0; side < 2; ++side) {
             float c[3];
-            for (int a = 0; a < 3; ++a) c[a] = (at[a] + (side ? 0.57f : -0.57f) * M[a]) * 0.94f;   /* before the bumper */
+            for (int a = 0; a < 3; ++a) c[a] = at[a] + (side ? LAMP_X : -LAMP_X) * M[a];
             for (unsigned i = 0; i < 7; ++i) {
                 static const float y[7] = { 0, 1, 0.5f, -0.5f, -1, -0.5f, 0.5f }, x[7] = { 0, 0, 0.87f, 0.87f, 0, -0.87f, -0.87f };   /* POOL_TURN's reason */
                 const unsigned at_ = LAMP_CORNERS * n + 7 * side + i;
                 int16_t *p = at_ & 1 ? v[at_ / 2].posB : v[at_ / 2].posA;
-                p[0] = (int16_t)((c[0] + r * x[i]) * POOL_UNIT); p[1] = (int16_t)((c[1] + r * y[i]) * POOL_UNIT);
-                p[2] = (int16_t)(c[2] * POOL_UNIT);
+                for (int a = 0; a < 3; ++a) p[a] = (int16_t)((c[a] + r * (x[i] * M[a] + y[i] * M[3 + a])) * POOL_UNIT);   /* flat on it */
                 *(at_ & 1 ? &v[at_ / 2].rgbaB : &v[at_ / 2].rgbaA) = i ? 0xfff6d860 : 0xffffffff;
             }
         }
@@ -2568,6 +2663,7 @@ static void submit_lamps(const render_frame_t *f, const float m[12], const float
     rdpq_mode_end();
     t3d_state_set_drawflags((opt.no_zbuf ? 0 : T3D_FLAG_DEPTH) | T3D_FLAG_SHADED);
     t3d_matrix_push(&mats[slot]);
+    t3d_state_set_depth_offset(2 * RENDER_OBJECT_DEPTH_OFFSET);   /* before the body, which has one */
     for (unsigned from = 0; from < n; from += LAMP_LOAD) {
         const unsigned cars = n - from < LAMP_LOAD ? n - from : LAMP_LOAD;
         t3d_vert_load(v + LAMP_CORNERS / 2 * from, 0, LAMP_CORNERS * cars);
@@ -2575,6 +2671,7 @@ static void submit_lamps(const render_frame_t *f, const float m[12], const float
             for (unsigned i = 0; i < 6; ++i) t3d_tri_draw(7 * l, 7 * l + 1 + i, 7 * l + 1 + (i + 1) % 6);
         t3d_tri_sync();
     }
+    t3d_state_set_depth_offset(0);
     t3d_matrix_pop(1);
     rdpq_mode_pop();
 }
@@ -3310,7 +3407,7 @@ void render_begin(const render_frame_t *f) {
     if (f->cells && !f->frustum_cells && !opt.no_scenery) prefetch_plan(SPLIT ? NULL : f->cells, f->ahead_cells);   /* a half reads what shows alone (below) */
     else prefetch_plan(NULL, NULL);
     parts_test = f->fit == 0;
-    if (!opt.no_objects) prepare_objects(f->objects, f->object_count, m, eye, frame_count, race_light(f->light), f->lights, reflection);
+    if (!opt.no_objects) prepare_objects(f, f->objects, f->object_count, m, eye, frame_count, race_light(f->light), f->lights, reflection);
     const uint64_t s0 = get_ticks(), prepared = s0 - p0 - (counts.wait_ticks - p0_wait);
     /* The scenery to draw, read from the ROM and recorded where it is not in memory. */
     const uint32_t slot = frame_count % RING;

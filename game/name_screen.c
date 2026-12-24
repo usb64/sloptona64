@@ -252,7 +252,6 @@ void name_run(const race_record_result_t *record) {
     if (post.audio_command) sound_command(post.audio_command);
     if (!post.start_name) { debugf("GAME no record: no name entry\n"); return; }
     for (unsigned i = 0; i < 2; ++i) material_of[i] = (int)i;
-    screen2d_free(&art); free_models();   /* a run left by the reboot */
     if (!screen2d_load(&art, "rom:/name.t2d") || !load_models() || !nm_name_scene_init(&scene, &nm_name_layout_data)) {
         debugf("GAME name entry: no art\n");
         screen2d_free(&art); free_models();

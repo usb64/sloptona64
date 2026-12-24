@@ -51,12 +51,12 @@ class Out:
     def __init__(self):
         self.records, self.pixels = [], b''
 
-    def part(self, role, x, y, img):
+    def part(self, role, x, y, img, wide=320):
         """img: uint16 RGBA5551 at N64 scale, its top left at (x, y) on the 320x240 screen; clipped to it and
         padded to a multiple of 4 pixels wide (transparent), as the RDP loads 8-byte rows."""
         h, w = img.shape
         top, left = max(0, -y), max(0, -x)
-        bottom, right = min(h, 240 - y), min(w, 320 - x)
+        bottom, right = min(h, 240 - y), min(w, wide - x)
         if bottom <= top or right <= left:
             return
         img = img[top:bottom, left:right]
@@ -105,7 +105,17 @@ def main():
     out = Out()
     for screen in ('course', 'transmission', 'gentlemen'):
         d = os.path.join(rte, screen)
-        out.place(LAYER_ROLES[screen, 2], 0, 0, rgba(os.path.join(d, 'layer_2.tga'))[:384, :496], opaque=True)
+        back = rgba(os.path.join(d, 'layer_2.tga'))[:384]
+        if screen == 'course':
+            # The menus scroll it round and round (game_settings.c menu_back). The arcade's layer is 512 across, its last 16
+            # columns never seen and empty: the checkers go on in them (64 columns a turn), so that the ends meet.
+            back = back.copy()
+            back[:, 496:512] = back[:, 432:448]
+            back[64:320, 496:512] = back[64:320, :1]   # the logo's rows
+            out.part(LAYER_ROLES[screen, 2], 0, 0, np.concatenate([reduce(back[:, :496], True, (320, 240)),
+                                                                   reduce(back[:, 496:512], True, (12, 240))], axis=1), wide=332)
+        else:
+            out.place(LAYER_ROLES[screen, 2], 0, 0, back[:, :496], opaque=True)
         out.overlay(LAYER_ROLES[screen, 0], rgba(os.path.join(d, 'layer_0.tga')))
         sprites = os.path.join(d, 'sprites.txt')
         if os.path.isfile(sprites):

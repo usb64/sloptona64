@@ -109,7 +109,6 @@ static void silence(void) { sound_pause(0); sound_stop(); }
 void sound_test_run(const screen2d_t *back) {
     static screen2d_t art;
     static entry_t *entries;
-    screen2d_free(&art);   /* a run left by the reboot */
     free(entries); entries = NULL;
     unsigned count;
     entries = entries_load(&count);
