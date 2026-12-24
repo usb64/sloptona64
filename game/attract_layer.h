@@ -18,6 +18,6 @@ void attract_layer_draw(void);
 void attract_layer_text(const char *word, unsigned row);
 /* The same for `count` lines at once, each at its row (NULL: none), in one pass (the boot menu). */
 void attract_layer_lines(const char *const *words, const uint8_t *rows, unsigned count);
-/* A word in the bottom left corner (the FPS counter). */
-void attract_layer_corner(const char *word);
+/* A word in the bottom left corner, or the right one (the FPS counter). */
+void attract_layer_corner(const char *word, int right);
 #endif

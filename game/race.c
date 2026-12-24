@@ -39,7 +39,8 @@
 #include "expert_actors.h"    /* Expert's birds, horses and statue, ticked with the props */
 
 static nm_race_scene_t race;
-static nm_intro_scene_t presentation;   /* only view, cells, detail, reflection: as practice.c */
+static nm_intro_scene_t first_view, *seen = &first_view;   /* only view, cells, detail, reflection: as practice.c */
+#define presentation (*seen)   /* multiplayer: the seated driver's (race_seat) */
 static nm_drive_params_t *math;
 static nm_contact_pack_t contact;
 static nm_road_pack_t road;
@@ -58,7 +59,29 @@ static nm_race_sound_cooldowns_t cooldowns;
 static uint8_t ambient[2];
 static uint32_t commands[48];
 static unsigned command_count;
+/* Multiplayer (race_set_multiplayer; upstream patch 0014): nm_race_duo.car is the second driver's car. */
+nm_race_duo_t nm_race_duo;
+static uint32_t rumbles[2][8];      /* each driver's effects of the ticks since race_rumble_commands */
+static uint8_t rumble_count[2];
+/* Two drivers on one speaker: whether the second's command is heard too: an effect the first's tick does not play, a voice
+ * that is neither the last one again nor over another. */
+static int heard(uint32_t command) {
+    static uint32_t voice, voice_tick;
+    if (command >> 16 == 0x9e) {
+        for (unsigned i = 0; i < command_count; ++i) if (commands[i] == command) return 0;
+        return 1;
+    }
+    const uint32_t since = race.ticks - voice_tick;
+    if (nm_race_duo.second && (since < 128 || (command == voice && since < 640))) return 0;
+    voice = command; voice_tick = race.ticks;
+    return 1;
+}
 static void sound(uint32_t command) {
+    if (nm_race_duo.car && command >> 16 != 0xbe) {
+        const unsigned seat = nm_race_duo.second;
+        if (command >> 16 == 0x9e && rumble_count[seat] < 8) rumbles[seat][rumble_count[seat]++] = command;
+        if (command && !heard(command)) return;
+    }
     if (command && command_count < sizeof commands / sizeof commands[0]) commands[command_count++] = command;
 }
 /* The windows' twins with Advanced's tunnel texture (race_set_tunnel_twins: pairs mesh, twin) and which are shown:
@@ -175,7 +198,8 @@ static uint8_t glazing(void) {
  * another car (race_watch). */
 #include "autopilot.h"
 static int spectator;
-static autopilot_t autopilot;
+static autopilot_t autopilots[2];
+#define autopilot autopilots[nm_race_duo.second]
 static unsigned watched;   /* the car the picture follows: 0 the player's */
 static struct {            /* the camera behind a watched opponent, and what it sees */
     float view[12];
@@ -337,7 +361,9 @@ static unsigned signal_parts(float focus, const uint16_t *catalog, unsigned cata
     return n;
 }
 
+static void duo_stop(void);
 void race_stop(void) {
+    duo_stop();
     free(signal_data); free(signal_frames);
     signal_data = NULL; signal_frames = NULL;
     /* The world and clock tables too: left between scenes they broke up the heap (ares, the attract's third course:
@@ -387,7 +413,7 @@ static void pace_tick(void) {
     const float step = (superspeed - 1) / 64.0f;
     const unsigned rolling = race.rolling[0];
     nm_race_pace.player = rolling == 1 || rolling == 4 || rolling == 5 ? 1 : fminf(superspeed, nm_race_pace.player + step);
-    if (rolling != 1) nm_race_pace.field = fminf(superspeed, nm_race_pace.field + step);
+    if (rolling != 1 && !nm_race_duo.second) nm_race_pace.field = fminf(superspeed, nm_race_pace.field + step);
     nm_race_pace.crash_height = superspeed == 4 ? 4.0f : 2.5f;
     nm_race_pace.crash_turns = superspeed == 4 ? 3 : 2;
 }
@@ -412,6 +438,155 @@ static nm_spin_smoke_t spin_smoke;
 static int spin_tick(void) {
     const unsigned owner = race.shared.inhibit_owner < race.count ? race.shared.inhibit_owner : 0u;
     return nm_spin_smoke_tick(math, &spin_smoke, race.active_phase, &race.cars[owner].car, &race.cars[0].car, race.view);
+}
+
+/* ---- Multiplayer ---- */
+static int multiplayer;             /* race_set_multiplayer: the race started next has two drivers */
+static unsigned second_transmission;
+void race_set_multiplayer(int on, unsigned gearbox) { multiplayer = on; second_transmission = gearbox; }
+
+/* What a driver has besides the car, of the one not seated (race_seat). */
+static struct {
+    uint8_t scene[sizeof race - offsetof(nm_race_scene_t, shared)];
+    nm_intro_scene_t *view;
+    nm_controls_t last;
+    uint32_t view_held;
+    unsigned transmission;
+    uint8_t tunnel_windows[2];
+    nm_race_sound_beep_t beep;
+    nm_race_sound_cooldowns_t cooldowns;
+    nm_spin_smoke_t spin_smoke;
+    float pace;
+} away;
+/* What the other driver's tick asks of one, whoever is seated. */
+static struct {
+    uint8_t pit, racing, done, goal;   /* done: over the line (goal) or out of time, and coasting until the other is too */
+    int32_t rpm;
+    int16_t slip;
+    uint32_t cells[16];
+    race_result_t result;
+} drivers[2];
+static unsigned ending;                /* ticks since both were done */
+
+static void exchange(void *a, void *b, unsigned size) {
+    uint8_t t[256];
+    for (uint8_t *p = a, *q = b; size;) {
+        const unsigned n = size < sizeof t ? size : sizeof t;
+        memcpy(t, p, n); memcpy(p, q, n); memcpy(q, t, n);
+        p += n; q += n; size -= n;
+    }
+}
+#define EXCHANGE(a, b) exchange(&(a), &(b), sizeof(a))
+
+/* Seats a driver (0 the first, 1 the second): theirs becomes car 0 and the scene about it, so that everything written for
+ * the arcade's one player serves both. The field, its order and its rolling cars are the race's and stay. */
+void race_seat(unsigned seat) {
+    const unsigned duo = nm_race_duo.car;
+    if (!duo || seat == nm_race_duo.second) return;
+    nm_race_duo.second = (uint8_t)seat;
+    const nm_race_order_t order = race.order;
+    uint8_t rolling[sizeof race.rolling];
+    memcpy(rolling, race.rolling, sizeof rolling);
+    EXCHANGE(race.cars[0], race.cars[duo]);
+    exchange(&race.shared, away.scene, sizeof away.scene);
+    race.order = order;
+    memcpy(race.rolling + 1, rolling + 1, sizeof rolling - 1);
+#define RENUMBER(id) ((id) = (id) == 0 ? duo : (id) == duo ? 0 : (id))
+    for (unsigned i = 0; i < race.count; ++i) {
+        nm_race_car_t *c = &race.cars[i];
+        RENUMBER(c->next); RENUMBER(c->previous); RENUMBER(c->remembered);
+        RENUMBER(race.order.rank[i]); RENUMBER(race.order.track[i]);
+    }
+#undef RENUMBER
+    EXCHANGE(seen, away.view);
+    EXCHANGE(last, away.last);
+    EXCHANGE(view_held, away.view_held);
+    EXCHANGE(transmission, away.transmission);
+    EXCHANGE(tunnel_windows, away.tunnel_windows);
+    EXCHANGE(beep, away.beep);
+    EXCHANGE(cooldowns, away.cooldowns);
+    EXCHANGE(spin_smoke, away.spin_smoke);
+    EXCHANGE(nm_race_pace.player, away.pace);
+    hud_seat(seat);
+}
+
+static void duo_stop(void) {
+    race_seat(0);
+    nm_race_duo = (nm_race_duo_t){ 0 };
+    free(away.view);
+    away.view = NULL;
+}
+
+/* The second driver's car, beside the first's: the opponent nearest to it on the grid gives up its place. */
+static int duo_start(void) {
+    if (!multiplayer) return 1;
+    unsigned duo = 1;
+    float nearest = 1e30f;
+    for (unsigned i = 1; i < race.count; ++i) {
+        const float *p = race.cars[0].car.boundary.ground.position, *q = race.cars[i].car.boundary.ground.position;
+        const float d = (p[0] - q[0]) * (p[0] - q[0]) + (p[2] - q[2]) * (p[2] - q[2]);
+        if (d < nearest) { nearest = d; duo = i; }
+    }
+    nm_race_car_t *car = &race.cars[duo];
+    nm_player_t *c = &car->car;
+    const uint16_t next = car->next, previous = car->previous;
+    *car = race.cars[0];
+    car->next = next; car->previous = previous;
+    car->rank = (uint8_t)(race.count - 1 - duo);   /* as the order starts (nm_traffic_order_init) */
+    c->boundary.damage.body_model = road.start->body_model[second_transmission];
+    race.rolling[duo] = 0;
+    float *height = &car->effects.height.reference_height;
+    if (race.rolling[0]) {   /* the rolling start's other lane; the pose moves the car on by the profile it is given */
+        --c->phase[0];
+        if (!nm_car_rolling_entry_pose(road.profiles + (uint16_t)c->phase[0], 1, c, height)) return 0;
+    } else {
+        c->lateral.current = c->lateral.target = c->lateral.current == 384 ? 1408 : 384;
+        c->phase[0] = (int16_t)road.grid[0].profile; c->phase[1] = (int16_t)road.grid[0].previous;   /* as the first's was posed */
+        if (!nm_player_grid_pose(math, &contact, &road, paths + car->route, c, height)) return 0;
+    }
+    memset(&away, 0, sizeof away);
+    memset(drivers, 0, sizeof drivers);
+    memset(rumble_count, 0, sizeof rumble_count);
+    ending = 0;
+    if (!(away.view = calloc(1, sizeof *away.view))) return 0;
+    memcpy(away.scene, &race.shared, sizeof away.scene);
+    away.transmission = second_transmission;
+    away.pace = nm_race_pace.player;
+    nm_spin_smoke_reset(&away.spin_smoke);
+    nm_race_duo.car = (uint8_t)duo;
+    autopilots[1] = autopilots[0];
+    drivers[0].racing = drivers[1].racing = 1;
+    debugf("RACE multiplayer: the second driver is car %u\n", duo);
+    return 1;
+}
+
+/* After a driver's tick. One who is over the line, or out of time, coasts as the arcade's finish does until the other is
+ * done too. */
+static void duo_tick(void) {
+    const unsigned me = nm_race_duo.second, it = !me;
+    const nm_player_t *car = &race.cars[0].car;
+    drivers[me].pit = race.rolling[0] == 4 || race.rolling[0] == 5;
+    drivers[me].rpm = car->filtered_rpm;
+    drivers[me].slip = car->force.tire_angle[1];
+    memcpy(drivers[me].cells, race.shared.visible_cells, sizeof drivers[me].cells);
+    race_result_t *r = &drivers[me].result;
+    if (race.phase >= 23 && !drivers[me].done) {
+        drivers[me].done = 1;
+        drivers[me].racing = 0;
+        drivers[me].goal = race.phase == 23;
+        *r = (race_result_t){ .phase = 25, .rank = race.cars[0].rank, .course = race.course, .clock = race.shared.clock,
+                              .best = (int16_t)car->lap.best_ticks };
+        if (drivers[me].goal && drivers[it].goal && r->rank <= drivers[it].result.rank) r->rank = drivers[it].result.rank + 1;
+        if (!drivers[me].goal) {   /* out of time, perhaps in the pit */
+            race.phase = 23;
+            race.shared.pit.crew = race.shared.pit.suspended = 0;
+            race.shared.timer_hold = 0;
+        }
+    }
+    if (!drivers[me].done) return;
+    if (drivers[me].goal) race.cars[0].rank = (uint8_t)r->rank;   /* its place stands, whoever passes it now */
+    else r->rank = race.cars[0].rank;                             /* the others go on passing it */
+    if (race.phase == 24 && race.finish.timer < 64) race.finish.timer = 64;
 }
 
 /* Beginner's rolling-start camera about the player's car, as the user's recording of the arcade shows it: this ROM set's
@@ -469,7 +644,7 @@ int race_start(const char *root, unsigned course, unsigned gearbox) {
     transmission = gearbox;
     if (transmission && !nm_shifter_check(math->gear_selector)) {
         debugf("RACE the drive pack's shifter table is not the one expected: automatic\n");
-        transmission = 0;
+        transmission = second_transmission = 0;
     }
     /* Alone: the opponents left on the grid unstepped, undrawn, out of the interactions (patch 0010), and the fewest
      * cars upstream's scene takes (3), so every per-car pass runs over 3 in place of the grid's 20 to 40. */
@@ -486,12 +661,18 @@ int race_start(const char *root, unsigned course, unsigned gearbox) {
     autopilot = (autopilot_t){ .line = race.cars[0].route,
                                .pace = AP_PACE_LOW + (AP_PACE_HIGH - AP_PACE_LOW) * (float)(get_ticks() / 64 % 256) / 255.0f };
     if (nm_race_solo) race.cars[0].rank = 0;   /* no traffic pass ranks the player: first, the HUD's place */
-    for (unsigned i = 0; i < race.count; ++i) { presentation.detail_order[i] = (uint8_t)i; presentation.detail_depth[i] = INT16_MAX; }
-    const char *why = nm_race_camera_pass(&race, &presentation, math, &scenery, &cameras, view_held);
-    if (why) { debugf("RACE initial camera pass: %s\n", why); race_stop(); return 0; }
-    render_idle();
+    if (!duo_start()) { debugf("RACE multiplayer start\n"); race_stop(); return 0; }
+    for (unsigned seat = nm_race_duo.car != 0; ; --seat) {   /* the first driver seated at the end */
+        race_seat(seat);
+        if (nm_race_duo.car) race.passing = (nm_traffic_pass_t){ race.cars[0].next, race.cars[0].previous, 0 };
+        for (unsigned i = 0; i < race.count; ++i) { presentation.detail_order[i] = (uint8_t)i; presentation.detail_depth[i] = INT16_MAX; }
+        const char *why = nm_race_camera_pass(&race, &presentation, math, &scenery, &cameras, view_held);
+        if (why) { debugf("RACE initial camera pass: %s\n", why); race_stop(); return 0; }
+        render_idle();
+        hud_race_start(&race, math, course, transmission);
+        if (!seat) break;
+    }
     sound(nm_music_race[music]);   /* as the game starts it */
-    hud_race_start(&race, math, course, transmission);
     signal_load(course);
     render_idle();
     world_load(course);
@@ -726,7 +907,7 @@ static void watch_frame(void) {
         !nm_scenery_bitmaps(&cells, watch.cells)) memcpy(watch.cells, race.shared.visible_cells, sizeof race.shared.visible_cells);
 }
 
-int race_tick(const race_input_t *in) {
+static int driver_tick(const race_input_t *in) {
 #ifdef GAME_PROFILE
     uint64_t prof_t = get_ticks();
 #endif
@@ -760,6 +941,11 @@ int race_tick(const race_input_t *in) {
     /* Manual: one gear up or down per press (upstream's sequential shifter, include/shifter.h). */
     input.active.gear_selector = transmission ? nm_shifter_sequential(race.cars[0].car.gear, in->shift) : 0;
     input.active.variant = (uint8_t)((race.counter_base + race.ticks) & 1u);
+    if (nm_race_duo.car) {
+        const unsigned it = !nm_race_duo.second;
+        for (unsigned i = 0; i < 16; ++i) race.shared.visible_cells[i] |= drivers[it].cells[i];   /* the opponents either sees */
+        nm_race_duo.apart = drivers[0].pit || drivers[1].pit;
+    }
     const uint32_t clock_before = race.shared.clock;
     const uint8_t crashes_before = race.cars[0].car.boundary.damage.crash_count;
     int16_t remaining_before[44]; int8_t inhibit_before[44];
@@ -770,11 +956,13 @@ int race_tick(const race_input_t *in) {
         nm_race_sound_countdown(race.phase, UINT32_C(1) << race.phase, race.start_stage,
             (int)road.profile_count - 1 - race.cars[0].car.phase[0], road.profile_count - 1) : 0;
     pace_tick();
+    const uint32_t marks_timer = marks.timer;
     const unsigned tumble = superspeed > 1 ? 2 : 0;   /* the opponents' crash: Superspeed's the attract's long one */
     const int result = race_sim_o3(&race, math, &nm_intro_speeds, &contact, &road, paths, &input,
         (race.counter_base + race.ticks) & 3u, &marks, road.profile_count, nm_intro_crash_sequences[tumble].rows,
         nm_intro_crash_sequences[tumble].count);
     RACE_MARK(0);
+    if (nm_race_duo.second && marks.timer < marks_timer) marks.timer = marks_timer;   /* the road's marks age once a tick */
     if (result == 2) return 2;          /* the finish: the podium and results come next (not yet here) */
     if (spectator) autopilot_settle(&autopilot, &race);
     if (result != 1) { debugf("RACE step rejected at tick %lu\n", (unsigned long)race.ticks); return 0; }
@@ -805,17 +993,21 @@ int race_tick(const race_input_t *in) {
     }
     nm_race_sound_cooldowns_tick(&cooldowns);
     if (race.active_phase == 23) {
-        for (unsigned i = 0; i < race.finish.audio_count; ++i) sound(race.finish.audio_commands[i]);
-        sound(nm_music_finish[music]); sound(NM_RACE_SOUND_RPM_OFF); sound(NM_RACE_SOUND_SLIP_OFF);
+        const unsigned me = nm_race_duo.second;
+        for (unsigned i = 0; i < race.finish.audio_count && (!nm_race_duo.car || drivers[me].goal); ++i) sound(race.finish.audio_commands[i]);
+        if (!nm_race_duo.car || drivers[!me].done) {   /* multiplayer: the race goes on until the other is done */
+            if (!nm_race_duo.car || drivers[me].goal) sound(nm_music_finish[music]);
+            sound(NM_RACE_SOUND_RPM_OFF); sound(NM_RACE_SOUND_SLIP_OFF);
+        }
     }
     nm_race_intent_output_t events;
     if (!nm_race_scene_events(&race, nm_race_intent_rows, 57, nm_race_intent_alternate[race.course],
             nm_race_intent_special[GAME_COUNTRY & 1u], nm_race_announcement_rows + nm_race_announcement_offsets[race.course],
             nm_race_announcement_counts[race.course], nm_race_announcement_ranks, input.award.penalty, &events)) return 0;
     for (unsigned i = 0; i < events.count; ++i) if (race.shared.flags & NM_RACE_SOUND_GATE) sound(events.command[i]);
-    { uint32_t out[2]; for (unsigned i = 0, n = nm_race_sound_ambient(ambient, race.shared.flags, race.ticks - 1u, &race.cars[0].car, out); i < n; ++i) sound(out[i]); }
+    if (!nm_race_duo.second) { uint32_t out[2]; for (unsigned i = 0, n = nm_race_sound_ambient(ambient, race.shared.flags, race.ticks - 1u, &race.cars[0].car, out); i < n; ++i) sound(out[i]); }
     nm_player_effect_timers(&race.cars[0].car);
-    sound(nm_race_sound_front_smoke(&front_smoke, race.cars[0].car.force.trigger_count[0]));
+    if (!nm_race_duo.second) sound(nm_race_sound_front_smoke(&front_smoke, race.cars[0].car.force.trigger_count[0]));
     sound(nm_race_sound_skid(race.shared.flags, race.cars[0].car.force.trigger_count[1], race.cars[0].car.force.grip[1]));
     { const int16_t lane = nm_race_sound_wall_lane(&race.cars[0].car); if (lane) race.cars[0].car.boundary.damage.signal = lane; }
     (void)nm_player_contact_clear(&race.cars[0].car);
@@ -832,12 +1024,16 @@ int race_tick(const race_input_t *in) {
     if (update.action == NM_REFLECTION_UV) { presentation.reflection_u = update.u_offset; presentation.reflection_v = update.v_offset; }
     if (!nm_race_scene_wrong_way(&race, &contact)) return 0;
     if (!spin_tick()) return 0;
-    sound(nm_race_sound_rpm(&race_sound, race.shared.flags, race.cars[0].car.filtered_rpm));
-    sound(nm_race_sound_slip(&race_sound, race.shared.flags, race.cars[0].car.force.tire_angle[1]));
+    if (!nm_race_duo.car) {
+        sound(nm_race_sound_rpm(&race_sound, race.shared.flags, race.cars[0].car.filtered_rpm));
+        sound(nm_race_sound_slip(&race_sound, race.shared.flags, race.cars[0].car.force.tire_angle[1]));
+    }
     uint32_t cues[NM_PIT_CREW]; unsigned cue_count;
     if (!nm_race_scene_pit_crew(&race, cues, &cue_count)) return 0;
     for (unsigned i = 0; i < cue_count; ++i) if (race.shared.flags & NM_RACE_SOUND_GATE) sound(cues[i]);
-    {   /* the props (rows 75..86: after the pit crew, before the slot machine) */
+    /* the props (rows 75..86: after the pit crew, before the slot machine). Multiplayer: once a tick too, by turns, so that
+     * both cars knock cones over; Expert's birds and horses follow the first driver alone. */
+    if (!nm_race_duo.car || nm_race_duo.second == (race.course != 1 && (race.ticks & 1))) {
         const uint32_t hit = nm_props_race_step(&race, math, &contact);
         if (race.shared.flags & NM_RACE_SOUND_GATE) sound(hit);
     }
@@ -862,9 +1058,29 @@ int race_tick(const race_input_t *in) {
         debugf("\n");
     }
 #endif
+    if (nm_race_duo.car) duo_tick();
     hud_race_tick(&race, view_held, watched);
     RACE_MARK(2);
     return 1;
+}
+
+/* Multiplayer: the first driver's tick, with the opponents', then the second's (in[1]). */
+int race_tick(const race_input_t *in) {
+    int result = driver_tick(in);
+    if (!nm_race_duo.car || result != 1) return result;
+    race_seat(1);
+    result = driver_tick(in + 1);
+    race_seat(0);
+    /* One engine for both: the faster one, of those still racing. */
+    const int a = drivers[0].racing, b = drivers[1].racing;
+    if (a || b) {
+        const int32_t rpm = a && (!b || drivers[0].rpm > drivers[1].rpm) ? drivers[0].rpm : drivers[1].rpm;
+        const int16_t slip = a && (!b || abs(drivers[0].slip) > abs(drivers[1].slip)) ? drivers[0].slip : drivers[1].slip;
+        sound(nm_race_sound_rpm(&race_sound, NM_RACE_SOUND_GATE, rpm));
+        sound(nm_race_sound_slip(&race_sound, NM_RACE_SOUND_GATE, slip));
+    }
+    if (result == 1 && drivers[0].done && drivers[1].done && ++ending > (drivers[0].goal || drivers[1].goal ? 384 : 128)) return 2;
+    return result;
 }
 
 /* The catalogue entry of a model address (the race-car export's instances). */
@@ -884,33 +1100,56 @@ static const uint32_t crash_bodies[2][16] = {
     {0x8f8040,0x8ed774,0x8ec963,0x8ef396,0x8ebb52,0x8f0fb8,0x8f2bda,0x8f641e,
      0x8ead41,0x8f1dc9,0x8f01a7,0x8f560d,0x8ee585,0x8f47fc,0x8f39eb,0x8f722f}};
 
+#ifndef GAME_LOD_LOW
+#define GAME_LOD_LOW 24.0f
+#endif
+#ifndef GAME_LOD_MID
+#define GAME_LOD_MID 30.0f
+#endif
+#ifndef GAME_LOD_SKIP
+#define GAME_LOD_SKIP 2.5f      /* opponents smaller than this (rows) are not drawn: under 2 pixels on the N64 */
+#endif
+#ifndef GAME_LOD_TINY
+#define GAME_LOD_TINY 24.0f     /* opponents smaller than this: the level-1 body alone (no windows, wheels) */
+#endif
+#ifndef GAME_LOD_NEAR
+#define GAME_LOD_NEAR 10.0f     /* the nearest opponents this tall or more keep the arcade's level (about 27 units away) */
+#endif
+
 /* The player's car as render/scene/practice.c draws it (nm_practice_render_player_car): its own part list
  * (player_parts.h) for the view's show bits, the body and hood the damage word picks (nm_player_damage_body,
  * nm_player_hood), as the pit's draw sees it: the wheels the crew has off left out (nm_pit_drawn_player). Not yet:
- * the glass's own RAM model (the opponents' is drawn). */
-static unsigned player_parts(const float view[12], const uint16_t *catalog, unsigned catalog_count,
-                             render_object_t *out, unsigned n, unsigned room) {
+ * the glass's own RAM model (the opponents' is drawn). other: multiplayer's other driver's car, seen from outside. */
+static unsigned player_parts(const float view[12], float focus, unsigned other, const uint16_t *catalog,
+                             unsigned catalog_count, render_object_t *out, unsigned n, unsigned room) {
     static nm_player_t drawn_car;
     unsigned wheels_off = 0;
     /* The attract's cinematic: its car 0 (the Hornet) with the keyed cameras' show bits, no pit (practice.c). */
-    const nm_player_t *car = attract == 1 ? &presentation.cars[0]
+    const nm_player_t *car = attract == 1 ? &presentation.cars[0] : other ? &race.cars[other].car
                            : nm_pit_drawn_player(&race.shared.pit, &race.cars[0].car, &drawn_car, &wheels_off);
-    const unsigned show = attract == 1 || watched ? nm_player_show(1u, 0u)
+    const unsigned gearbox = other ? away.transmission : transmission;
+    const nm_spin_smoke_t *smoke = other ? &away.spin_smoke : &spin_smoke;
+    const unsigned show = attract == 1 || watched || other ? nm_player_show(1u, 0u)
                                        : nm_player_show((uint32_t)race.camera_frame.mode, race.camera_frame.eye);
     unsigned mask = nm_player_part_mask(show);
     for (unsigned wheel = 0; wheel < 4; ++wheel)
         if (wheels_off & (1u << nm_pit_wheel_bits[wheel])) mask &= ~(1u << (NM_PLAYER_PART_WHEEL + wheel));
     float matrices[NM_PLAYER_PARTS][12];
     if (!nm_player_parts_shown(math, car, view, player_wheel_offsets, show, matrices)) return n;
+    if (other) {   /* as the opponents (car_parts): left out where it cannot show, its body alone far away */
+        const float z = matrices[NM_PLAYER_PART_BODY][11], rows = z > 0.1f ? 1.28f * focus / z : 1e9f;
+        if (z < -3.0f || rows < GAME_LOD_SKIP) return n;
+        if (rows < GAME_LOD_NEAR) mask &= 1u << NM_PLAYER_PART_BODY;
+    }
     for (unsigned part = 0; part < NM_PLAYER_PARTS; ++part) {
         if (!(mask & (1u << part))) continue;
-        uint32_t model = nm_player_part_model(part, transmission);
+        uint32_t model = nm_player_part_model(part, gearbox);
         if (part == NM_PLAYER_PART_BODY) {
             const uint32_t damage = car->boundary.damage.damage;
             const int body = nm_player_damage_body(damage);
             if (show & NM_PLAYER_SHOW_HOOD)
-                model = (transmission ? nm_player_manual_hood_models : nm_player_hood_models)[nm_player_hood(damage)];
-            else if (body >= 0) model = crash_bodies[transmission != 0][body];
+                model = (gearbox ? nm_player_manual_hood_models : nm_player_hood_models)[nm_player_hood(damage)];
+            else if (body >= 0) model = crash_bodies[gearbox != 0][body];
         }
         unsigned entry = catalog_entry(model);
         if (part == NM_PLAYER_PART_GLASS) entry = nm_intro_window_models[0];
@@ -927,7 +1166,7 @@ static unsigned player_parts(const float view[12], const uint16_t *catalog, unsi
     /* Its contact effects (nm_car_effects: the standing start's wheelspin smoke, off-road dust, sparks), in
      * the body's frame; the smoke's checker faces are glass (drawn last, translucent). */
     nm_car_effect_t fx[NM_CAR_EFFECTS_MAX];
-    const unsigned effects = attract == 1 ? 0 : nm_car_effects(car, race.camera_frame.view, fx);   /* race only */
+    const unsigned effects = attract == 1 ? 0 : nm_car_effects(car, other ? 2 : race.camera_frame.view, fx);   /* race only */
     float frame[12], M[12];
     if (effects && nm_car_effect_frame(math, car, show & NM_PLAYER_SHOW_WHEELS, matrices[NM_PLAYER_PART_BODY], frame))
         for (unsigned i = 0; i < effects && n < room; ++i) {
@@ -939,9 +1178,9 @@ static unsigned player_parts(const float view[12], const uint16_t *catalog, unsi
             ++n;
         }
     for (unsigned i = 0; attract != 1 && nm_spin_smoke_phase(race.active_phase) && i < NM_SPIN_SMOKE_PARTICLES && n < room; ++i) {
-        if (!(spin_smoke.drawn >> i & 1)) continue;
-        const unsigned entry = catalog_entry(nm_fx_model(NM_FX_SPIN, spin_smoke.life[i]));
-        if (entry >= catalog_count || catalog[entry] == 0xffff || !nm_spin_smoke_matrix(math, view, &spin_smoke, i, out[n].matrix))
+        if (!(smoke->drawn >> i & 1)) continue;
+        const unsigned entry = catalog_entry(nm_fx_model(NM_FX_SPIN, smoke->life[i]));
+        if (entry >= catalog_count || catalog[entry] == 0xffff || !nm_spin_smoke_matrix(math, view, smoke, i, out[n].matrix))
             continue;
         out[n].mesh = catalog[entry]; out[n].light = 0; out[n].scroll = 0; out[n].anim = 0;
         ++n;
@@ -954,21 +1193,6 @@ static unsigned player_parts(const float view[12], const uint16_t *catalog, unsi
  * body (and a crash attachment), window and wheels; a shadow under the player's
  * only (the user, 23 December). `catalog` maps
  * upstream's model numbers (the race-car export's instances) to actor meshes. */
-#ifndef GAME_LOD_LOW
-#define GAME_LOD_LOW 24.0f
-#endif
-#ifndef GAME_LOD_MID
-#define GAME_LOD_MID 30.0f
-#endif
-#ifndef GAME_LOD_SKIP
-#define GAME_LOD_SKIP 2.5f      /* opponents smaller than this (rows) are not drawn: under 2 pixels on the N64 */
-#endif
-#ifndef GAME_LOD_TINY
-#define GAME_LOD_TINY 24.0f     /* opponents smaller than this: the level-1 body alone (no windows, wheels) */
-#endif
-#ifndef GAME_LOD_NEAR
-#define GAME_LOD_NEAR 10.0f     /* the nearest opponents this tall or more keep the arcade's level (about 27 units away) */
-#endif
 static unsigned near_cars = 6;  /* how many of them (race_set_near_cars): the start's grid stays cheap */
 void race_set_near_cars(unsigned count) { near_cars = count; }
 static unsigned car_parts(const float view[12], float focus, const uint16_t *catalog, unsigned catalog_count,
@@ -991,7 +1215,7 @@ static unsigned car_parts(const float view[12], float focus, const uint16_t *cat
                 EMIT(nm_intro_special_phase_models[(presentation.ticks ? presentation.ticks - 1 : 0) & 7], P);
             if (i == 0) continue;
         }
-        if (i == 0) { n = player_parts(view, catalog, catalog_count, out, n, room); continue; }
+        if (i == 0 || i == nm_race_duo.car) { n = player_parts(view, focus, i, catalog, catalog_count, out, n, room); continue; }
         if (!level || i >= sizeof nm_intro_body_models / sizeof nm_intro_body_models[0]) continue;
         const nm_player_t *car = attract == 1 ? &presentation.cars[i] : &race.cars[i].car;
         float body[12], M[12];
@@ -1177,7 +1401,7 @@ static unsigned light_pools(const float view[12], float focus) {
     unsigned n = flood_pools(view, 0);
     const unsigned count = attract == 1 ? presentation.count : race.count;
     for (unsigned i = 0; lights_on && i < count && n < RACE_POOLS; ++i) {
-        if (i && ((nm_race_solo && !attract) || !(watched ? watch.level : presentation.detail_level)[i])) continue;
+        if (i && ((nm_race_solo && !attract) || (i != nm_race_duo.car && !(watched ? watch.level : presentation.detail_level)[i]))) continue;
         const nm_player_t *car = attract == 1 ? &presentation.cars[i] : &race.cars[i].car;
         float part[12];
         if (!nm_intro_shadow_pose(math, car, part)) continue;   /* the player's too: its part 1 is not its shadow */
@@ -1204,7 +1428,7 @@ static unsigned light_pools(const float view[12], float focus) {
 
 void race_frame_lights(render_frame_t *f) {
     f->pools = pools;
-    f->pool_count = light_pools(f->view, f->focus);
+    f->pool_count = light_pools(f->view, nm_race_duo.car ? f->focus * RENDER_SPLIT_X : f->focus);
 }
 
 /* The scenery cells of the view about a second on (NULL: not known), for the renderer to read before they are drawn: the
@@ -1212,7 +1436,8 @@ void race_frame_lights(render_frame_t *f) {
  * its next AHEAD_ROWS rows (one a road profile, about 8 units; a car covers some 80 a second at speed). */
 static const uint32_t *cells_ahead(void) {
     enum { AHEAD_ROWS = 12 };
-    static uint32_t bitmaps[16];
+    static uint32_t both[2][16];
+    uint32_t *const bitmaps = both[nm_race_duo.second];
     const nm_path_pack_t *line = &paths[0];
     const nm_player_t *car = &race.cars[0].car;
     const unsigned at = (uint16_t)car->phase[0];
@@ -1249,6 +1474,9 @@ static void frame_list(render_frame_t *f, const uint16_t *catalog, unsigned cata
     if (attract == 1) {   /* the cinematic's cells (501520), as its detail pass chose them */
         if (!nm_scenery_bitmaps(&presentation.cells, attract_cells)) memset(attract_cells, 0, sizeof attract_cells);
         f->cells = attract_cells;
+    } else if (nm_race_duo.car) {   /* its own copy: the other driver is seated by the time it is drawn */
+        memcpy(drivers[nm_race_duo.second].cells, race.shared.visible_cells, sizeof drivers[0].cells);
+        f->cells = drivers[nm_race_duo.second].cells;
     } else f->cells = watched ? watch.cells : race.shared.visible_cells;
     f->ahead_cells = attract ? NULL : cells_ahead();
     f->sky_heading5 = (uint16_t)presentation.heading >> 5;
@@ -1260,7 +1488,7 @@ static void frame_list(render_frame_t *f, const uint16_t *catalog, unsigned cata
     f->glazing = road.slot == 0 ? glazing() : 0;
     f->reflection_s = presentation.reflection_u; f->reflection_t = presentation.reflection_v;
     f->objects = objects;
-    f->object_count = car_parts(presentation.view, f->focus, catalog, catalog_count, objects, room);
+    f->object_count = car_parts(presentation.view, nm_race_duo.car ? f->focus * RENDER_SPLIT_Y : f->focus, catalog, catalog_count, objects, room);
     if (attract) {   /* the course's chosen objects and the moving scenery; no signal or crew */
         f->object_count = world_parts(f->cells, catalog, catalog_count, objects, f->object_count, room);
         f->object_count = clock_parts(catalog, catalog_count, objects, f->object_count, room);
@@ -1322,6 +1550,7 @@ void race_status(race_status_t *s) {
 }
 
 void race_result(race_result_t *r) {
+    if (nm_race_duo.car) { *r = drivers[nm_race_duo.second].result; return; }
     r->phase = race.phase;
     r->rank = race.cars[0].rank;
     r->course = race.course;
@@ -1368,6 +1597,7 @@ const nm_drive_params_t *race_math(void) { return math; }
 
 int race_finish(float poses[4][12]) {
     if (!started || !race.finish_branch) return 0;
+    if (nm_race_duo.car && (!drivers[nm_race_duo.second].goal || race.finish.timer <= 64)) return 0;   /* seen, then gone */
     for (unsigned part = 0; part < 4; ++part)
         if (!nm_finish_actor_pose(&race.finish_actor, part, race.finish_branch, poses[part])) return 0;
     return race.finish_branch;
@@ -1388,5 +1618,12 @@ unsigned race_sound_commands(uint32_t *out, unsigned room) {
     const unsigned n = command_count < room ? command_count : room;
     memcpy(out, commands, n * sizeof *out);
     command_count = 0;
+    return n;
+}
+
+unsigned race_rumble_commands(unsigned seat, uint32_t out[8]) {
+    const unsigned n = rumble_count[seat];
+    memcpy(out, rumbles[seat], n * sizeof *out);
+    rumble_count[seat] = 0;
     return n;
 }

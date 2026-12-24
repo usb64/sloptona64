@@ -154,15 +154,20 @@ static void load_scene(const char *name) {
     data_cache_hit_writeback(file, size);
 }
 
+/* The part of the picture being drawn: all of it, or with two drivers a half (render_frame_t.half): its first row and its
+ * height of the picture's 240; the focus across and down it, and how far the arcade's view reaches above and below its
+ * centre, in the arcade's pixels (window_set). */
+static struct { int y, h; float fx, fy, up, down; } window = { 0, 240, 0, 0, 0, 0 };
+#define SPLIT (window.h < 240)
+
 /* Whether a chunk's box can be on screen: not when all its corners are behind
  * the near plane or beyond one side of the view (the arcade's projection,
  * x = 248 + f x / z over 496 columns and y over 384 rows, with a margin). */
-static int chunk_visible(const uint8_t *chunk, const float m[12], float f, float centre_y, float *nearest_out) {
+static int chunk_visible(const uint8_t *chunk, const float m[12], float *nearest_out) {
     float nearest = 1e30f;
     float lo[3], hi[3];
     for (int a = 0; a < 3; ++a) { lo[a] = bef(chunk + 4 + 4 * a); hi[a] = bef(chunk + 16 + 4 * a); }
-    const float kx = 264.0f / f, ky_up = (384.0f - centre_y + 128.0f + 16.0f) / f,
-                ky_down = (centre_y - 128.0f + 16.0f) / f;
+    const float kx = 264.0f / window.fx, ky_up = (window.up + 16.0f) / window.fy, ky_down = (window.down + 16.0f) / window.fy;
     unsigned behind = 0, left = 0, right = 0, above = 0, below = 0;
     for (int c = 0; c < 8; ++c) {
         const float p[3] = { c & 1 ? hi[0] : lo[0], c & 2 ? hi[1] : lo[1], c & 4 ? hi[2] : lo[2] };
@@ -308,7 +313,7 @@ static float kx = 1, ky = 1;
 static int to_x(int x) { return (int)lrintf(x * kx); }
 static int to_y(int y) { return (int)lrintf(y * ky); }
 static void fill_rect(int x0, int y0, int x1, int y1) {
-    x0 = to_x(x0); y0 = to_y(y0); x1 = to_x(x1); y1 = to_y(y1);
+    x0 = to_x(x0); y0 = to_y(window.y + y0); x1 = to_x(x1); y1 = to_y(window.y + y1);
     if (x1 > x0 && y1 > y0) rdpq_fill_rectangle(x0, y0, x1, y1);
 }
 
@@ -317,6 +322,24 @@ static void fill_rect(int x0, int y0, int x1, int y1) {
  * x = 248 + f x / z and y = (384 - centre_y) + 128 - f y / z (raster.cpp
  * upstream); here at screen = o + s * arcade: the race's s = 320/496 with the
  * middle 240 rows kept, or a 2D screen's fit (RENDER_FIT). */
+/* A half's picture: the arcade's, less high and a little less wide, so that the road ahead and the whole car fit its 120
+ * rows; what they leave out is above the horizon. */
+#define SPLIT_X RENDER_SPLIT_X
+#define SPLIT_Y RENDER_SPLIT_Y
+#define SPLIT_CROP 48.0f    /* rows cut off its top */
+#define ARCADE_K (320.0f / 496.0f)
+/* The row of the whole picture the view's axis is on. */
+static float centre_row(float centre_y) { return ARCADE_K * (512.0f - centre_y) - (384.0f * ARCADE_K - 240.0f) * 0.5f; }
+static void window_set(const render_frame_t *f) {
+    window.y = f->half == 2 ? 120 : 0; window.h = f->half ? 120 : 240;
+    window.fx = window.fy = f->focus;
+    window.up = 512.0f - f->centre_y; window.down = f->centre_y - 128.0f;
+    if (!SPLIT) return;
+    const float row = SPLIT_Y * centre_row(f->centre_y) - SPLIT_CROP;
+    window.fx *= SPLIT_X; window.fy *= SPLIT_Y;
+    window.up = row / ARCADE_K; window.down = (120.0f - row) / ARCADE_K;
+}
+
 static void arcade_projection(T3DMat4 *p, float f, float near, float far, int fit) {
     const float s = fit == 1 ? RENDER_FIT : 320.0f / 496.0f, t = fit == 1 ? RENDER_FIT : fit == 2 ? 240.0f / 384.0f : s;
     const float ox = fit == 1 ? RENDER_FIT_X : 0.0f, oy = fit == 1 ? RENDER_FIT_Y : fit == 2 ? 0.0f : -(384.0f * s - 240.0f) * 0.5f;
@@ -329,6 +352,10 @@ static void arcade_projection(T3DMat4 *p, float f, float near, float far, int fi
     p->m[2][2] = (far + near) / (far - near);
     p->m[3][2] = -2.0f * far * near / (far - near);
     p->m[2][3] = 1.0f;
+    if (!SPLIT) return;
+    p->m[0][0] = s * window.fx / 160.0f;
+    p->m[1][1] = s * window.fy / 60.0f;
+    p->m[2][1] = (60.0f - s * window.up) / 60.0f;
 }
 
 static void arcade_view(T3DMat4 *v, const float *m) {
@@ -449,7 +476,7 @@ static void sky_run(const surface_t *pages, unsigned page_w, int period, int u, 
             for (int r = 0; r < rows; r += step) {
                 const int n = rows - r < step ? rows - r : step;
                 rdpq_load_tile(TILE0, uu, t0 + r, uu + w, t0 + r + n);
-                const int X0 = to_x(x), X1 = to_x(x + w), Y0 = to_y(y0 + r), Y1 = to_y(y0 + r + n);
+                const int X0 = to_x(x), X1 = to_x(x + w), Y0 = to_y(window.y + y0 + r), Y1 = to_y(window.y + y0 + r + n);
                 if (X1 > X0 && Y1 > Y0)
                     rdpq_texture_rectangle_scaled(TILE0, X0, Y0, X1, Y1, uu, t0 + r, uu + w, t0 + r + n);
             }
@@ -488,7 +515,7 @@ static color_t sky_gradient(float t) {   /* t: 0 the top, 1 the horizon */
 static void disc(float cx, float cy, float r) {
     for (int y = (int)floorf(cy - r); y <= (int)ceilf(cy + r); ++y) {
         const float dy = y + 0.5f - cy, w2 = r * r - dy * dy;
-        if (w2 <= 0 || y < 0 || y >= 240) continue;
+        if (w2 <= 0 || y < 0 || y >= window.h) continue;
         const float w = sqrtf(w2);
         const int x0 = (int)lrintf(cx - w), x1 = (int)lrintf(cx + w);
         if (x1 > 0 && x0 < 320 && x1 > x0) fill_rect(x0 < 0 ? 0 : x0, y, x1 > 320 ? 320 : x1, y + 1);
@@ -527,10 +554,11 @@ static void sky_mode(int cut) {
     rdpq_mode_tlut(TLUT_RGBA16);
 }
 
-static void draw_sky(uint16_t heading5, uint16_t scroll) {
+/* shift: a half's: the panorama's rows moved up by it, so that its horizon meets the scenery's. */
+static void draw_sky(uint16_t heading5, uint16_t scroll, int shift) {
     /* The arcade's rows (y on its 384, v in the layer's 1024) to the N64's: scaled by 320/496 and the
      * middle 240 kept, as the scenery is (arcade_projection). */
-    const float k = 320.0f / 496.0f, crop = (384.0f * k - 240.0f) * 0.5f;
+    const float k = ARCADE_K, crop = (384.0f * k - 240.0f) * 0.5f + shift;
     rdpq_mode_push();
     sky_mode(0);
     rdpq_tex_upload_tlut(sky.tlut, 0, 256);
@@ -548,7 +576,7 @@ static void draw_sky(uint16_t heading5, uint16_t scroll) {
         int y0 = (int)floorf(y * k - crop + 0.5f), y1 = (int)floorf((y + h) * k - crop + 0.5f);
         int skip = 0;
         if (y0 < 0) { skip = -y0; y0 = 0; }
-        if (y1 > 240) y1 = 240;
+        if (y1 > window.h) y1 = window.h;
         if (y1 > y0) {
             if (weather && (kind == 1 || (kind == 0 && v < 48) || (kind == 0 && v >= 672))) {
                 /* the gradient in bands of 4 rows (fill mode: one colour a rectangle) */
@@ -1581,6 +1609,7 @@ static int mesh_splits(const amesh_t *mesh, const uint8_t *verts) {
     return side > RENDER_SPLIT_SIZE;
 }
 
+static int cell_evict_oldest(uint32_t frame, int spare);
 static struct instance *instance_get(unsigned mi, unsigned draw, uint32_t frame) {
     if (draw >= act.instances[mi]) {
         const amesh_t mesh = amesh_at(mi);
@@ -1605,17 +1634,18 @@ static struct instance *instance_get(unsigned mi, unsigned draw, uint32_t frame)
         struct instance *in = &act.buffers[mi][draw];
         /* heap_fits tests the largest piece alone: another allocation can still fail when the heap is broken up. */
         void *vb[ACT_VERT_RING], *pb[ACT_VERT_RING];
-        int ok = 1;
-        for (unsigned k = 0; k < ACT_VERT_RING; ++k) {
-            vb[k] = memalign(16, one); pb[k] = memalign(16, npal * 33 + 16);
-            ok &= vb[k] && pb[k];
-        }
-        if (!ok) {
+        for (;;) {
+            int ok = 1;
+            for (unsigned k = 0; k < ACT_VERT_RING; ++k) {
+                vb[k] = memalign(16, one); pb[k] = memalign(16, npal * 33 + 16);
+                ok &= vb[k] && pb[k];
+            }
+            if (ok) break;
 #ifdef RENDER_DEBUG_HEAP
             { const struct mallinfo h = mallinfo(); debugf("HEAP fail mesh %u free %d\n", mi, h.fordblks); }
 #endif
             for (unsigned k = 0; k < ACT_VERT_RING; ++k) { free(vb[k]); free(pb[k]); }
-            return NULL;
+            if (!cell_evict_oldest(frame, 0)) return NULL;   /* a whole piece, where a cell was */
         }
         uint32_t strip_bytes = 0;   /* the mesh's strips, shared by its instances; kept when they go (strips_free_unused) */
         if (!act.strips[mi] && !opt.tri_list) act.strips[mi] = mesh_strips(&mesh, &strip_bytes);
@@ -1667,6 +1697,7 @@ static struct instance *instance_get(unsigned mi, unsigned draw, uint32_t frame)
  * last read them. */
 enum { ACT_IDLE_FRAMES = 60 };
 static int mesh_idle(uint32_t mi, uint32_t frame, uint32_t idle) {
+    if (SPLIT) idle *= 2;   /* a half counts as a frame */
     return act.instances[mi] && (!idle || (frame - act.last_drawn[mi] >= idle && rdp_done_with(act.last_drawn[mi])));
 }
 static void mesh_evict(uint32_t mi) {
@@ -1786,16 +1817,14 @@ static uint8_t obj_nparts[RENDER_MAX_OBJECTS];
 static uint64_t obj_mask[RENDER_MAX_OBJECTS];
 static float obj_depth[RENDER_MAX_OBJECTS];
 static uint8_t obj_opaque[RENDER_MAX_OBJECTS];      /* nothing see-through in it (act.opaque) */
-/* The frame's view for the parts' test (render_begin): the focus and the centre row in the arcade's pixels; 0: no
- * test (the screens fitted otherwise, whose objects are small). */
-static float view_focus, view_centre;
+static int parts_test;   /* the parts tested against the view: not on the screens fitted otherwise, whose objects are small */
 
 /* The batches of an object in parts whose sphere reaches into the view (the arcade's 496 x 384 screen about its
  * centre, a margin round it), by M (object to view, rigid) and inv (the mesh's units). */
 static uint64_t parts_in_view(const float M[12], float inv, const float (*sph)[4], unsigned n, float far) {
-    if (!view_focus) return n >= 64 ? ~0ull : (1ull << n) - 1;
-    const float tx = 270.0f / view_focus, up = (384.0f - view_centre + 128.0f + 24.0f) / view_focus;
-    const float down = (view_centre - 128.0f + 24.0f) / view_focus;
+    if (!parts_test) return n >= 64 ? ~0ull : (1ull << n) - 1;
+    const float tx = 270.0f / window.fx, up = (window.up + 24.0f) / window.fy;
+    const float down = (window.down + 24.0f) / window.fy;
     const float kx = sqrtf(1.0f + tx * tx), ku = sqrtf(1.0f + up * up), kd = sqrtf(1.0f + down * down);
     uint64_t mask = 0;
     for (unsigned bi = 0; bi < n; ++bi) {
@@ -2296,8 +2325,8 @@ enum { ROOFS, TREES, OVER_GRID = 16, OVER_NONE = -32768 };
 #define OVER_TILE 4.0f
 static struct { uint8_t *file; const uint32_t *keys[2]; const int16_t *heights[2]; uint32_t n[2]; } over;
 static int16_t over_grid[2][OVER_GRID][OVER_GRID];
-static int sheltered;
-int render_sheltered(void) { return sheltered; }
+static uint8_t sheltered[2];   /* a half's each */
+int render_sheltered(void) { return sheltered[0] && sheltered[1]; }
 
 static void overhead_load(const char *scene) {
     if (weather != RENDER_SNOW && weather != RENDER_RAIN && weather != RENDER_AUTUMN) return;
@@ -2316,7 +2345,7 @@ static void overhead_load(const char *scene) {
         over.heights[t] = (const int16_t *)p; p += 2 * (over.n[t] + (over.n[t] & 1));
     }
 }
-static void overhead_free(void) { free(over.file); memset(&over, 0, sizeof over); sheltered = 0; }
+static void overhead_free(void) { free(over.file); memset(&over, 0, sizeof over); sheltered[0] = sheltered[1] = 0; }
 
 static int over_tile(float v) { return (int)floorf(v * (1.0f / OVER_TILE)); }
 /* Table t's tiles from x0, z0 on into its grid. */
@@ -2343,19 +2372,19 @@ static int under(int t, const float p[3]) {
  * one: they would show through its walls. */
 enum { FLAKES = 320, LEAF_COLOURS = 4 };
 static float flakes[FLAKES][3];
-static int flakes_set;
 static uint32_t flake_seed = 0x9e3779b9u;
 static float flake_rand(void) {   /* -1..1 */
     flake_seed = flake_seed * 1664525u + 1013904223u;
     return (float)(flake_seed >> 8) * (2.0f / 16777216.0f) - 1.0f;
 }
 
-static void draw_precipitation(const render_frame_t *f, const float m[12], const float eye[3]) {
-    static uint64_t last;
-    static float age, cover;
+static void draw_precipitation(const float m[12], const float eye[3]) {
+    /* A half's own, of half the flakes: they fall about its camera. */
+    static struct { uint64_t last; float age, cover; int set; } halves[2];
+    const unsigned second = window.y != 0, first = second ? FLAKES / 2 : 0, end = SPLIT && !second ? FLAKES / 2 : FLAKES;
     const uint64_t now = get_ticks();
-    float dt = last ? TIMER_MICROS(now - last) * 1e-6f : 0.0f;
-    last = now;
+    float dt = halves[second].last ? TIMER_MICROS(now - halves[second].last) * 1e-6f : 0.0f;
+    halves[second].last = now;
     if (dt > 0.1f) dt = 0.1f;
     const int snow = weather == RENDER_SNOW, leaves = weather == RENDER_AUTUMN, fill = snow || leaves;
     static const float BOX[3] = { 10, 10, 10 }, LEAF_BOX[3] = { 22, 8, 22 };
@@ -2367,21 +2396,23 @@ static void draw_precipitation(const render_frame_t *f, const float m[12], const
     overhead_near(ROOFS, x0, z0);
     if (leaves) overhead_near(TREES, x0, z0);
     /* A roof with gaps (Expert's girders) covers them too. */
-    cover = under(ROOFS, eye) ? 0.35f : cover - dt;
-    sheltered = cover > 0;
-    if (sheltered) return;
-    if (!flakes_set) {
-        for (unsigned i = 0; i < FLAKES; ++i) for (int a = 0; a < 3; ++a) flakes[i][a] = c[a] + box[a] * flake_rand();
-        flakes_set = 1;
+    halves[second].cover = under(ROOFS, eye) ? 0.35f : halves[second].cover - dt;
+    sheltered[second] = halves[second].cover > 0;
+    if (!SPLIT) sheltered[1] = sheltered[0];
+    if (sheltered[second]) return;
+    if (!halves[second].set) {
+        for (unsigned i = first; i < end; ++i) for (int a = 0; a < 3; ++a) flakes[i][a] = c[a] + box[a] * flake_rand();
+        halves[second].set = 1;
     }
     const float fall = (snow ? 1.8f : leaves ? 1.5f : 16.0f) * dt;   /* world units (about a metre) a second */
-    const float s = 320.0f / 496.0f, oy = -(384.0f * s - 240.0f) * 0.5f, cy = (384.0f - f->centre_y) + 128.0f;
-    const float fo = f->focus * s;
-    const int W = to_x(320), H = to_y(240);
+    const float s = ARCADE_K, row = SPLIT ? s * window.up : s * window.up - (384.0f * s - 240.0f) * 0.5f;
+    const float fx = window.fx * s, fo = window.fy * s;
+    const int W = to_x(320), H = to_y(window.h), Y = to_y(window.y);
     float sway[8] = { 0 };   /* the leaves', by their number */
     if (leaves) {
-        age += dt;
+        float age = halves[second].age + dt;
         if (age > 6.2831853f) age -= 6.2831853f;
+        halves[second].age = age;
         for (int i = 0; i < 8; ++i) sway[i] = sinf(age * (1 + (i & 1)) + i * 0.8f);
     }
     rdpq_mode_push();
@@ -2399,9 +2430,9 @@ static void draw_precipitation(const render_frame_t *f, const float m[12], const
 #define FLAKE_CMD(a, b) do { \
         if (n == sizeof w / sizeof *w) { t3d_rdp_send(w, n); n = 0; } \
         w[n++] = (a); w[n++] = (b); } while (0)
-#define FLAKE_RECT(x0, y0, x1, y1) FLAKE_CMD(0xf6000000 | (uint32_t)((x1) - fill) << 14 | (uint32_t)((y1) - fill) << 2, \
-                                             (uint32_t)(x0) << 14 | (uint32_t)(y0) << 2)
-    for (unsigned i = 0; i < FLAKES; ++i) {
+#define FLAKE_RECT(x0, y0, x1, y1) FLAKE_CMD(0xf6000000 | (uint32_t)((x1) - fill) << 14 | (uint32_t)(Y + (y1) - fill) << 2, \
+                                             (uint32_t)(x0) << 14 | (uint32_t)(Y + (y0)) << 2)
+    for (unsigned i = first; i < end; ++i) {
         if (leaves && i % (FLAKES / LEAF_COLOURS) == 0) {
             static const uint8_t LEAF[LEAF_COLOURS][3] = { { 224, 84, 20 }, { 248, 168, 40 }, { 176, 48, 20 }, { 150, 88, 32 } };
             const uint32_t k = rgb_5551(LEAF[i / (FLAKES / LEAF_COLOURS)], 1);
@@ -2420,7 +2451,7 @@ static void draw_precipitation(const render_frame_t *f, const float m[12], const
             v[r] = m[r] * (q[0] - eye[0]) + m[3 + r] * (q[1] - eye[1]) + m[6 + r] * (q[2] - eye[2]);
         if (v[2] < 0.6f) continue;
         const float iz = 1.0f / v[2];
-        const int x = (int)(kx * (s * 248.0f + fo * v[0] * iz)), y = (int)(ky * (oy + s * cy - fo * v[1] * iz));
+        const int x = (int)(kx * (s * 248.0f + fx * v[0] * iz)), y = (int)(ky * (row - fo * v[1] * iz));
         if (x < 0 || x >= W - 4 || y < 0 || y >= H - 4) continue;
         if (under(ROOFS, p) || (leaves && !under(TREES, p))) continue;
         if (snow) {
@@ -2626,7 +2657,7 @@ static void cell_free(unsigned c) {
 static int cell_evict_oldest(uint32_t frame, int spare) {
     int oldest = -1;
     for (unsigned c = 0; c < 256; ++c)
-        if (cell_cache[c].verts && cell_cache[c].last_frame != frame && rdp_done_with(cell_cache[c].last_frame) &&
+        if (cell_cache[c].verts && frame - cell_cache[c].last_frame > SPLIT && rdp_done_with(cell_cache[c].last_frame) &&
             !(spare && cell_cache[c].wanted == frame) &&
             (oldest < 0 || cell_cache[c].wanted < cell_cache[oldest].wanted))
             oldest = (int)c;
@@ -2864,6 +2895,18 @@ static void chunk_matrix(T3DMat4FP *out, unsigned k, const float eye[3]) {
  * __rdpq_block_reserve writes it.) */
 static void next_rdp_buffer(void) { rspq_write(0, 0x9, 0, 0, 0); }
 
+/* RDP interrupt: a frame or a frame's first half is drawn. Count it, time its end. */
+static void half_drawn(void *arg) {
+    const struct frame_info *fi = arg;
+    if (fi->timed) pass_reached((void *)(uintptr_t)((fi->slot << 8) | (PASS_MARKS - 1)));
+    ++rdp_frames_done;
+}
+/* The whole frame: show it too. */
+static void frame_drawn(void *arg) {
+    display_show(((struct frame_info *)arg)->surface);
+    half_drawn(arg);
+}
+
 void render_begin(const render_frame_t *f) {
 #ifdef RENDER_RDPLOG
     if (log_state == 1) { rspq_wait(); rdpq_debug_start(); debugf("RDPLOG BEGIN\n"); rdpq_debug_log(true); log_state = 2; }
@@ -2871,6 +2914,8 @@ void render_begin(const render_frame_t *f) {
     const float *m = f->view;
     T3DMat4 proj, view;
     center[1] = f->centre_y;
+    window_set(f);
+    t3d_viewport_set_area(&viewport, 0, to_y(window.y), to_x(320), to_y(window.y + window.h) - to_y(window.y));
     arcade_view(&view, m);
     view.m[3][0] = view.m[3][1] = view.m[3][2] = 0.0f;   /* the eye at the origin: positions go eye-relative */
     arcade_projection(&proj, f->focus, opt_near, opt_far, f->fit);
@@ -2880,13 +2925,12 @@ void render_begin(const render_frame_t *f) {
     float eye[3];
     for (int c = 0; c < 3; ++c) eye[c] = -(m[c * 3 + 0] * m[9] + m[c * 3 + 1] * m[10] + m[c * 3 + 2] * m[11]);
 
-    counts = (render_counts_t){ 0 };
+    if (f->half != 2) counts = (render_counts_t){ 0 };
     const uint64_t p0 = get_ticks();
     const uint16_t reflection[2] = { f->reflection_s, f->reflection_t };
-    if (f->cells && !f->frustum_cells && !opt.no_scenery) prefetch_plan(f->cells, f->ahead_cells);
+    if (f->cells && !f->frustum_cells && !opt.no_scenery) prefetch_plan(SPLIT ? NULL : f->cells, f->ahead_cells);   /* a half reads what shows alone (below) */
     else prefetch_plan(NULL, NULL);
-    view_focus = f->fit == 0 ? f->focus : 0.0f;   /* the parts' test: the race's projection */
-    view_centre = f->centre_y;
+    parts_test = f->fit == 0;
     if (!opt.no_objects) prepare_objects(f->objects, f->object_count, m, eye, frame_count, f->light ? f->light : weather == RENDER_AUTUMN ? AUTUMN_LIGHT : RACE_LIGHT, f->lights, reflection);
     const uint64_t s0 = get_ticks(), prepared = s0 - p0 - counts.wait_ticks;
     /* The scenery to draw, read from the ROM and recorded where it is not in memory. */
@@ -2900,11 +2944,11 @@ void render_begin(const render_frame_t *f) {
             if (!(bits >> bit & 1)) continue;
             const unsigned first_chunk = be16(cell_table + 4 * c), chunk_count = be16(cell_table + 4 * c + 2);
             const float cell_far = f->far_cells && !(f->far_cells[w] >> bit & 1) ? RENDER_FREE_FAR : INFINITY;
-            if (f->frustum_cells) {   /* read from the ROM only what this view shows */
+            if (f->frustum_cells || SPLIT) {   /* read from the ROM only what this view shows */
                 unsigned k = first_chunk;
                 float near;
                 while (k < first_chunk + chunk_count &&
-                       (!chunk_visible(chunk_table + 28 * k, m, f->focus, f->centre_y, &near) || near > cell_far)) ++k;
+                       (!chunk_visible(chunk_table + 28 * k, m, &near) || near > cell_far)) ++k;
                 if (k == first_chunk + chunk_count) continue;
             }
             if (!cell_load((unsigned)c, frame_count)) continue;
@@ -2912,7 +2956,7 @@ void render_begin(const render_frame_t *f) {
             for (unsigned k = first_chunk; k < first_chunk + chunk_count; ++k) {
                 const uint8_t *ch = chunk_table + 28 * k;
                 float nearest;
-                if (!chunk_visible(ch, m, f->focus, f->centre_y, &nearest) || nearest > cell_far) continue;
+                if (!chunk_visible(ch, m, &nearest) || nearest > cell_far) continue;
                 chunk_matrix(&chunk_mats[slot * nchunk + k], k, eye);
                 unsigned at = ordered++;
                 for (; at && chunk_order[at - 1].nearest > nearest; --at) chunk_order[at] = chunk_order[at - 1];
@@ -2927,16 +2971,17 @@ void render_begin(const render_frame_t *f) {
             }
         }
     }
-    glaze_move(f->glazing & 63);
+    if (f->half != 2) glaze_move(f->glazing & 63);
     if (f->pool_count) pools_init();
     prefetch_step();   /* one in every frame, waits or none: spread out, not two or three in the frame that needs them */
     const uint64_t w0 = get_ticks(), picked = w0 - s0, w0_wait = counts.wait_ticks;
-    surface_t *fb;
-    if (wait_fn) while (!(fb = display_try_get())) { if (!prefetch_step()) wait_fn(); }   /* the wait put to use */
+    static surface_t *fb;   /* the second half goes on in the first's */
+    if (f->half == 2) wait_rdp_frame(frame_count - RING);
+    else if (wait_fn) while (!(fb = display_try_get())) { if (!prefetch_step()) wait_fn(); }   /* the wait put to use */
     else fb = display_get();
     counts.wait_ticks += get_ticks() - w0;
     queue_open(slot);
-    rdpq_attach(fb, display_get_zbuf());
+    if (f->half != 2) rdpq_attach(fb, display_get_zbuf());
     t3d_frame_start();
     /* tiny3d starts frames with the RDP's antialiasing, which reads the frame
      * buffer back at every pixel for coverage the VI here never uses
@@ -2980,7 +3025,11 @@ void render_begin(const render_frame_t *f) {
 #define PASS_MARK(i) do { PASS_LOG(i); if (fi->timed) { \
         rdpq_sync_full(pass_reached, (void *)(uintptr_t)((pslot << 8) | (i))); next_rdp_buffer(); } } while (0)
     PASS_MARK(0);
-    if (!opt.no_zbuf) t3d_screen_clear_depth();
+    if (!opt.no_zbuf && f->half != 2) {   /* both halves' at once */
+        if (SPLIT) rdpq_set_scissor(0, 0, to_x(320), to_y(240));
+        t3d_screen_clear_depth();
+        if (SPLIT) rdpq_set_scissor(0, 0, to_x(320), to_y(window.h));
+    }
     /* The background's copy mode and the fill: t3d_frame_start's mode (perspective, depth) restored after them,
      * not rdpq_set_mode_standard, which drops it (the select's cars were drawn affine). */
     if (f->background) {
@@ -2990,9 +3039,17 @@ void render_begin(const render_frame_t *f) {
     } else if (opt.no_sky) {
         rdpq_mode_push();
         rdpq_set_mode_fill(opt.fog_to > 0 ? flat_sky() : RGBA32(0, 0, 0, 255));
-        fill_rect(0, 0, 320, 240);
+        fill_rect(0, 0, 320, window.h);
         rdpq_mode_pop();
-    } else draw_sky(f->sky_heading5, f->sky_scroll);
+    } else {
+        int shift = 0;
+        if (SPLIT) {   /* the horizon straight ahead, whole and in the half */
+            const float up = m[4], slope = fabsf(up) > 0.3f ? m[5] / up : 0.0f;   /* the world's up in the view: y, z */
+            const float row = centre_row(f->centre_y) + ARCADE_K * f->focus * slope;
+            shift = (int)lrintf(row * (1.0f - SPLIT_Y) + SPLIT_CROP);
+        }
+        draw_sky(f->sky_heading5, f->sky_scroll, shift);
+    }
     PASS_MARK(1);
     next_rdp_buffer();   /* the last frame's SYNC_FULL: the RDP starts on this one here */
     uint64_t seg = get_ticks(), seg_wait = counts.wait_ticks;
@@ -3034,12 +3091,12 @@ void render_begin(const render_frame_t *f) {
     if (f->pool_count && !opt.no_scenery) submit_pools(f, m, eye, frame_count % POOL_RING);
     if (objects) {
         submit_objects(frame_count, 0);
-        counts.objects = f->object_count;
+        counts.objects += f->object_count;
         if (f->pool_count) submit_lamps(f, m, eye, frame_count % POOL_RING);
     }
     if (foggy()) t3d_fog_set_enabled(false);
     if (weather == RENDER_RAIN && opt.rain_fog == 1 && f->cells && f->fit == 0 && !opt.no_scenery) submit_fog(m, eye, frame_count);
-    if (over.file && f->cells && f->fit == 0 && !opt.no_fall) draw_precipitation(f, m, eye);
+    if (over.file && f->cells && f->fit == 0 && !opt.no_fall) draw_precipitation(m, eye);
     PASS_MARK(3);
     SEGMENT(2);
     counts.cpu_ticks[2] += prepared;
@@ -3067,14 +3124,11 @@ void render_begin(const render_frame_t *f) {
     SEGMENT(3);
 #undef SEGMENT
 #undef PASS_MARK
-}
-
-/* RDP interrupt: the frame is drawn. Show it, count it, time its end. */
-static void frame_drawn(void *arg) {
-    struct frame_info *fi = arg;
-    display_show(fi->surface);
-    if (fi->timed) pass_reached((void *)(uintptr_t)((fi->slot << 8) | (PASS_MARKS - 1)));
-    ++rdp_frames_done;
+    if (f->half == 1) {   /* a half is a frame to all that is kept a frame long (the rings, rdp_frames_done) */
+        rdpq_sync_full(half_drawn, fi);
+        rspq_flush();
+        ++frame_count;
+    } else if (f->half) rdpq_set_scissor(0, 0, to_x(320), to_y(240));   /* what the caller draws over both */
 }
 
 unsigned render_pass_times(float ms[RENDER_PASSES]) {
@@ -3099,7 +3153,7 @@ void render_trim(int all) {
     if (!file) return;
     rspq_wait();
     for (unsigned c = 0; c < 256; ++c)
-        if (cell_cache[c].verts && (all || cell_cache[c].last_frame + 1 != frame_count)) cell_free(c);
+        if (cell_cache[c].verts && (all || frame_count - cell_cache[c].last_frame > 1u + SPLIT)) cell_free(c);
     if (act.file) instances_evict_idle(frame_count, all ? 0 : 2);
 }
 

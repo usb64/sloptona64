@@ -46,6 +46,10 @@ typedef struct {
     uint8_t fit;                /* 0: the arcade's screen scaled by 320/496, cropped to 240 rows (the race);
                                  * 1: as RENDER_FIT (a 3D picture over a 2D screen fitted to the title-safe area);
                                  * 2: 320/496 across, 240/384 down (the arcade's monitor: the transmission screen) */
+#define RENDER_SPLIT_X 0.85f    /* a half's picture over the whole one's, across and down */
+#define RENDER_SPLIT_Y 0.75f
+    uint8_t half;               /* 0: the whole picture; two drivers (fit 0): 1 the top half, then 2 the bottom half of the
+                                 * same picture, a render_begin each before the one render_end */
     const uint32_t *cells;      /* the draw bitmap of the 256 scenery cells (8 words, cell = word*32+bit) */
     const uint32_t *ahead_cells; /* the cells of the view about a second on (8 words; NULL: none): read in the frame's
                                  * waits, after its own not yet loaded, into spare room */

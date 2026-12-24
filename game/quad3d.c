@@ -13,7 +13,7 @@ void quad3d_mode(void) {
     rdpq_mode_filter(FILTER_BILINEAR);
 }
 
-void quad3d_draw(const surface_t *tex, const float m[12], float centre_x, float centre_y, uint8_t shade) {
+void quad3d_draw(const surface_t *tex, const float m[12], float centre_x, float centre_y, uint8_t shade, unsigned half) {
     static const float corner[4][2] = { { -1, 1 }, { 1, 1 }, { 1, -1 }, { -1, -1 } };
     static const float st[4][2] = { { 0, 0 }, { 32, 0 }, { 32, 32 }, { 0, 32 } };
     float v[4][5];
@@ -24,6 +24,7 @@ void quad3d_draw(const surface_t *tex, const float m[12], float centre_x, float 
         if (Z < 0.05f) return;   /* at or behind the eye: not drawn (the arcade clips it at its near plane) */
         v[c][0] = (centre_x + 280.0f * X / Z) * K;
         v[c][1] = (centre_y - 280.0f * Y / Z) * K - CROP;
+        if (half) { v[c][0] = 160 + (v[c][0] - 160) * 0.8f; v[c][1] = 120.0f * half - 60 + (v[c][1] - 120) * 0.8f; }
         if (fabsf(v[c][0]) > 2000.0f || fabsf(v[c][1]) > 2000.0f) return;
         v[c][0] *= display_get_width() / 320.0f; v[c][1] *= display_get_height() / 240.0f;   /* the picture's size */
         v[c][2] = st[c][0]; v[c][3] = st[c][1];

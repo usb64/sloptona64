@@ -86,6 +86,7 @@ void settings_run(void) {
     if (!attract_layer_load()) { if (have_art) screen2d_free(&art); return; }
     game_settings_t before = settings;
     unsigned at = 0, options = 0, stick_armed = 1, clear = CLEAR_IDLE;   /* options: the options menu, not the boot menu */
+    unsigned no_pad = 0;   /* MULTIPLAYER asked for without a second controller: said until one is there */
     uint32_t frame = 0;
     menu_music();
     debugf("GAME boot menu\n");
@@ -118,8 +119,10 @@ void settings_run(void) {
                 if (memcmp(&before, &settings, sizeof settings)) settings_save();
                 options = 0; at = BOOT_OPTIONS; clear = CLEAR_IDLE;
             } else if (at == BOOT_OPTIONS) { before = settings; options = 1; at = 0; }
-            else if (at != BOOT_MULTIPLAYER) break;   /* no such mode yet: the button does nothing */
+            else if (at != BOOT_MULTIPLAYER || joypad_is_connected(JOYPAD_PORT_2)) break;
+            else no_pad = 1;
         }
+        if (at != BOOT_MULTIPLAYER || options || joypad_is_connected(JOYPAD_PORT_2)) no_pad = 0;
 
         render_begin_2d();
         if (have_art) {
@@ -139,7 +142,7 @@ void settings_run(void) {
                                : clear == CLEAR_ASK ? "CLEAR ALL?  RIGHT AGAIN" : clear == CLEAR_DONE ? "SAVED DATA CLEARED" : "CLEAR SAVED DATA";
             line[n] = r != at || (frame & 32) ? text : NULL; place[n++] = (uint8_t)(options ? 11 + 4 * r : 14 + 5 * r);
         }
-        line[n] = "PUSH START"; place[n++] = 44;
+        line[n] = no_pad ? "CONNECT CONTROLLER 2" : "PUSH START"; place[n++] = 44;
         attract_layer_lines(line, place, n);
         render_end();
         sound_update();
@@ -147,7 +150,8 @@ void settings_run(void) {
     sound_music_enable(settings.music < 2);   /* 1: only this screen silent */
     settings.time_trial = at == BOOT_TIME_TRIAL;
     settings.spectator = at == BOOT_SPECTATOR;
-    debugf("GAME settings: weather %u, time trial %u, spectator %u, resolution %u, superspeed %u, music %u, engine %u\n", settings.weather,
-           settings.time_trial, settings.spectator, settings.resolution, settings.superspeed, settings.music, settings.engine);
+    settings.multiplayer = at == BOOT_MULTIPLAYER;
+    debugf("GAME settings: weather %u, time trial %u, spectator %u, multiplayer %u, resolution %u, superspeed %u, music %u, engine %u\n", settings.weather,
+           settings.time_trial, settings.spectator, settings.multiplayer, settings.resolution, settings.superspeed, settings.music, settings.engine);
     if (have_art) screen2d_free(&art);
 }

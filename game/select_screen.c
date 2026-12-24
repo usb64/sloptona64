@@ -23,6 +23,7 @@
 #include "screen2d.h"
 #include "render.h"
 #include "sound.h"
+#include "attract_layer.h"
 #include "select.h"
 #include "audio/music_select.h"
 
@@ -38,6 +39,8 @@ enum {
     ROLE_COURSE_RING = 8, ROLE_TRANS_RING = 9, ROLE_COURSE_PANEL = 16, ROLE_TRANS_PANEL = 24, ROLE_DIGIT = 32,
     ROLE_DIGIT_BLANK = 42, ROLE_ARROW = 48, ROLE_SMALL_MAP = 52, ROLE_MAP = 56
 };
+
+enum { PLAYER_ROW = 8 };   /* the character row of whose choice it is */
 
 int select_autopilot;
 int select_spin_override = -1;
@@ -108,6 +111,7 @@ static unsigned cars_objects(uint16_t spin, unsigned cursor, render_object_t *ou
 /* ---- drawing ---- */
 
 typedef struct { const screen2d_t *art; const nm_select_t *s; uint32_t counter; } view_t;
+static unsigned driver;   /* multiplayer: whose transmission it is, 0 or 1 */
 
 /* The screen darkened by `a` (0..1): the arcade's fades between the screens, as a fade to black. */
 static void darken(float a) {
@@ -169,6 +173,7 @@ static void trans_front(void *arg) {
     screen2d_draw(v->art, ROLE_TRANS_FG, 0, 0);
     screen2d_draw(v->art, ROLE_ARROW + (cursor & 1u), 0, 0);
     if (st == 9) timer_digits(v);
+    if (settings.multiplayer) attract_layer_text(driver ? "PLAYER 2" : "PLAYER 1", PLAYER_ROW);
     if (st == 6) darken(1.0f);
     else if (st == 7) darken(s->fade / 10.0f);       /* +54 from 10 down, a tick each */
     else if (st == 12) darken(0.0f);
@@ -207,12 +212,14 @@ static void draw(const screen2d_t *art, const nm_select_t *s, uint32_t counter) 
     render_end();
 }
 
-int select_run(unsigned *course, unsigned *transmission, int *pounding) {
+int select_run(unsigned *course, unsigned transmission[2], int *pounding) {
     static screen2d_t art;
     screen2d_free(&art); cars_free();   /* a run left by the reboot */
     if (!screen2d_load(&art, "rom:/select.t2d")) return 0;
     if (art.data_count < 4) { screen2d_free(&art); return 0; }
     if (!cars_load()) debugf("GAME select: no cars for the transmission screen\n");
+    driver = 0;
+    if (settings.multiplayer) attract_layer_load();
     nm_select_t s;
     nm_select_enter(&s);
     sound_command(NM_MUSIC_GAME_START);   /* 2850: phase 12, the credit */
@@ -224,9 +231,10 @@ int select_run(unsigned *course, unsigned *transmission, int *pounding) {
     debugf("GAME select\n");
     for (;;) {
         game_poll();
-        const joypad_buttons_t pressed = joypad_get_buttons_pressed(JOYPAD_PORT_1);
-        const joypad_inputs_t pad = joypad_get_inputs(JOYPAD_PORT_1);
-        const joypad_buttons_t held = joypad_get_buttons_held(JOYPAD_PORT_1);
+        const joypad_port_t port = driver ? JOYPAD_PORT_2 : JOYPAD_PORT_1;
+        const joypad_buttons_t pressed = joypad_get_buttons_pressed(port);
+        const joypad_inputs_t pad = joypad_get_inputs(port);
+        const joypad_buttons_t held = joypad_get_buttons_held(port);
         if (s.state >= 6 &&   /* from the transmission screen on */
             (held.c_left || held.c_up || held.c_right || held.c_down || select_autopilot)) *pounding = 1;
         int step = pressed.d_left ? -1 : pressed.d_right ? 1 : 0;
@@ -258,9 +266,15 @@ int select_run(unsigned *course, unsigned *transmission, int *pounding) {
                 return 0;
             }
             for (unsigned i = 0; i < out.sounds; ++i) sound_command(out.sound[i]);
+            if (s.state == 12 && settings.multiplayer && !driver) {   /* the choice again, for the second driver */
+                transmission[0] = s.transmission;
+                driver = 1;
+                s.state = 8; s.timer = NM_SELECT_TIMER;
+                s.phase_timer += NM_SELECT_TIMER + 160;   /* and as long again */
+            }
             if (s.phase == 19) {
                 *course = s.course;
-                *transmission = s.transmission;
+                transmission[driver] = s.transmission;
                 debugf("GAME select: course %u, %s, after %lu ticks\n", s.course,
                        s.transmission ? "manual" : "automatic", (unsigned long)counter);
                 screen2d_free(&art); cars_free();

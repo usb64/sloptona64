@@ -25,6 +25,7 @@ void podium_screen_draw(const podium_screen_t *p);
 
 typedef struct {
     unsigned rank, mode, show_labels, after_podium, phase;
+    unsigned quiet;     /* set after results_start: 1 no announcer, 2 no GAME OVER tune either (two drivers' results) */
     uint32_t clock, timer, penalty, announcement;
     int16_t best, scroll;
     nm_result_playback_t playback;
@@ -37,6 +38,6 @@ int results_tick(results_t *r, int start_held);
 /* Nonzero: the results stop with GAME OVER at rest (screenshots, GAME_RESULTS_HOLD). */
 extern int results_hold;
 /* The frame's results, over what is drawn already (the race, or nothing: the podium's background is drawn
- * here then). */
-void results_draw(const results_t *r);
+ * here then). half: 0, or a driver's half of the picture (render_frame_t.half). */
+void results_draw(const results_t *r, unsigned half);
 #endif

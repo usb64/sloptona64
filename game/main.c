@@ -159,16 +159,31 @@ static struct { int on; float yaw, pitch, zoom; uint64_t last, note; } freecam;
  * recovery after a crash, the slot machine's reels; held, the CONDITION panel's zoom) is on D-pad left or right
  * while the report is hidden. Otherwise START is the arcade's, as on the cabinet. */
 static int spectating;   /* this race is spectator mode's */
-static race_input_t read_pad(int *start_latch, int racing, int *pause) {
-    game_poll();
-    const joypad_inputs_t in = joypad_get_inputs(JOYPAD_PORT_1);
-    const joypad_buttons_t pressed = joypad_get_buttons_pressed(JOYPAD_PORT_1);
+static int two;          /* this race is multiplayer's: two drivers, a half of the picture each */
+/* What a pad drives: the wheel, the pedals, the gears, the view buttons. */
+static race_input_t read_driving(joypad_port_t port) {
+    const joypad_inputs_t in = joypad_get_inputs(port);
+    const joypad_buttons_t pressed = joypad_get_buttons_pressed(port);
     race_input_t r = { 0 };
     /* The N64 stick reaches about +-80: full lock there. */
     int x = in.stick_x * 127 / 80;
     r.stick = (int8_t)(x > 127 ? 127 : x < -127 ? -127 : x);
-    r.accel = in.btn.a ? 255 : 0;
+    r.accel = in.btn.a || throttle ? 255 : 0;
     r.brake = (in.btn.b || in.btn.z) ? 255 : 0;
+    /* Manual: the D-pad's up one gear up, down one down. */
+    r.shift = (int8_t)(pressed.d_up ? 1 : pressed.d_down ? -1 : 0);
+    /* The view buttons as the arcade holds them (upstream include/race_view.h, 53e120): VR1..VR3 bits 5..7, VR4 bit
+     * 16, START bit 4 (held: the views do not change, the CONDITION panel zooms). C-left, C-up, C-right, C-down are
+     * VR1..VR4. */
+    r.views = (in.btn.c_left ? 1u << 5 : 0) | (in.btn.c_up ? 1u << 6 : 0) | (in.btn.c_right ? 1u << 7 : 0) |
+              (in.btn.c_down ? 1u << 16 : 0);
+    return r;
+}
+static race_input_t read_pad(int *start_latch, int racing, int *pause) {
+    game_poll();
+    const joypad_inputs_t in = joypad_get_inputs(JOYPAD_PORT_1);
+    const joypad_buttons_t pressed = joypad_get_buttons_pressed(JOYPAD_PORT_1);
+    race_input_t r = read_driving(JOYPAD_PORT_1);
     if (pressed.l && settings.debug && !freecam.on) {   /* with the free camera on, L held is its zoom */
         report_on = !report_on; report_dirty = 1;
         options.pass_timing = (uint8_t)(report_on && !no_pass_timing);
@@ -183,14 +198,13 @@ static race_input_t read_pad(int *start_latch, int racing, int *pause) {
         if (pressed.d_up) toggle_change(toggle_at, 1);
         if (pressed.d_down) toggle_change(toggle_at, -1);
     }
-    /* Manual: the D-pad's up one gear up, down one down (while the report is hidden: it has the D-pad then). */
-    r.shift = (int8_t)(!report_on && pressed.d_up ? 1 : !report_on && pressed.d_down ? -1 : 0);
+    if (report_on) r.shift = 0;   /* it has the D-pad */
     /* R: the free camera on or off. While on, C-left/C-right turn it about the car, C-up/C-down tilt it, and
      * with L held C-up/C-down zoom; the C buttons are then not the view buttons. */
     const uint64_t now = get_ticks();
     const float dt = freecam.last ? fminf(TIMER_MICROS(now - freecam.last) / 1e6f, 0.1f) : 0.0f;
     freecam.last = now;
-    if (pressed.r) freecam = (typeof(freecam)){ .on = !freecam.on, .last = now, .note = now };   /* note: shown 1.5 s */
+    if (pressed.r && !two) freecam = (typeof(freecam)){ .on = !freecam.on, .last = now, .note = now };   /* note: shown 1.5 s */
     if (freecam.on) {
         const float turn = 1.8f * dt, tilt = 1.0f * dt, zoom = 30.0f * dt;   /* radians and units a second */
         if (in.btn.c_left) freecam.yaw -= turn;
@@ -205,11 +219,7 @@ static race_input_t read_pad(int *start_latch, int racing, int *pause) {
         freecam.pitch = fminf(fmaxf(freecam.pitch, -0.1f), 0.9f);   /* from just under the arcade's height to high above */
         freecam.zoom = fminf(freecam.zoom, 60.0f);
     }
-    /* The view buttons as the arcade holds them (upstream include/race_view.h, 53e120): VR1..VR3 bits 5..7, VR4 bit
-     * 16, START bit 4 (held: the views do not change, the CONDITION panel zooms). C-left, C-up, C-right, C-down are
-     * VR1..VR4. */
-    r.views = freecam.on ? 0u : (in.btn.c_left ? 1u << 5 : 0) | (in.btn.c_up ? 1u << 6 : 0) | (in.btn.c_right ? 1u << 7 : 0) |
-              (in.btn.c_down ? 1u << 16 : 0);
+    if (freecam.on) r.views = 0;
     r.views |= arcade_start_held ? 1u << 4 : 0;
     if (spectating) {
         /* Spectator mode: the D-pad's left and right to the car behind or ahead of the one shown; another than the player's
@@ -225,21 +235,28 @@ static race_input_t read_pad(int *start_latch, int racing, int *pause) {
 #ifdef GAME_VIEW_TEST
     r.views |= 1u << GAME_VIEW_TEST;   /* checks without a pad: that view button held (5..7: VR1..VR3, 16: VR4) */
 #endif
-    if (throttle) r.accel = 255;
     return r;
+}
+/* The second driver's: START is the first's or theirs, for the pause as for the start. */
+static race_input_t read_second_pad(int *start_latch, int racing, int *pause) {
+    if (joypad_get_buttons_pressed(JOYPAD_PORT_2).start) { if (racing) *pause = 1; else *start_latch = 1; }
+    return read_driving(JOYPAD_PORT_2);
 }
 
 /* The finish's GOAL (the arcade's four letters, game/quad3d.c), over the HUD, about the race view's centre. */
 static screen2d_t finish_art;
 static void hud_overlay(void *arg) {
-    hud_draw();   /* the HUD, the GOAL: at the picture's size */
+    const render_frame_t *f = arg;
+    hud_draw(f->half);   /* the HUD, the GOAL: at the picture's size */
     float poses[4][12];
-    if (finish_art.file && race_finish(poses)) {
-        const float centre_y = *(const float *)arg;
+    if (f->half == 2) race_seat(1);
+    const int goal = finish_art.file && race_finish(poses);
+    if (f->half == 2) race_seat(0);
+    if (goal) {
         quad3d_mode();
         for (unsigned part = 0; part < 4; ++part) {
             const screen2d_part_t *letter = screen2d_part(&finish_art, part);
-            if (letter) quad3d_draw(&letter->image, poses[part], 248.0f, 512.0f - centre_y, 255);
+            if (letter) quad3d_draw(&letter->image, poses[part], 248.0f, 512.0f - f->centre_y, 255, f->half);
         }
     }
     if (freecam.note && TIMER_MICROS(get_ticks() - freecam.note) < 1500000)
@@ -356,12 +373,16 @@ static void fps_draw(void) {
         since = now; frames = 0;
     }
     last = now;
-    attract_layer_corner(text);
+    attract_layer_corner(text, two);   /* multiplayer: the speed is on the left */
 }
 
 static render_object_t objects[RENDER_MAX_OBJECTS];
 
-static void results_overlay(void *arg) { results_draw(arg); }
+static results_t race_results[2];   /* each driver's, over the race */
+static void results_overlay(void *arg) {
+    const unsigned half = ((const render_frame_t *)arg)->half;
+    results_draw(&race_results[half == 2], half);
+}
 
 /* The victory lap, before that screen (upstream's phase 28 up to its photo): the field on the course raced, under the
  * arcade's cameras, with the banner; START skips it. On the race's packs, cells and cars. */
@@ -431,7 +452,7 @@ static void run_podium(const race_result_t *rr) {
         }
         if (done < due) done = due;
         render_begin_2d();
-        if (results) results_draw(&res); else podium_screen_draw(&podium);
+        if (results) results_draw(&res, 0); else podium_screen_draw(&podium);
         render_end();
         sound_update();
     }
@@ -506,6 +527,28 @@ static void freecam_apply(render_frame_t *f) {
 /* The pause (START during the race): the last tick's frame drawn again, dimmed, with PAUSE in the arcade's
  * characters; no ticks, the race's sound held under a drum loop, the rumble off. START again resumes (L still shows the report,
  * which reads only on the next race frame). Returns the time paused, in ticks of get_ticks(). */
+/* The race as it stands, into a new frame (render_end follows): the picture, or each driver's half. */
+static uint64_t draw_race(void (*overlay)(void *)) {
+    uint64_t listing = 0;
+    for (int seat = 0; seat <= two; ++seat) {
+        const uint64_t t0 = get_ticks();
+        render_frame_t f = { 0 };
+        if (seat) race_seat(1);
+        race_frame(&f, catalog, catalog_count, objects, RENDER_MAX_OBJECTS);
+        if (seat) race_seat(0);   /* before render_begin: its waits run ticks */
+        freecam_apply(&f);
+        listing += get_ticks() - t0;
+        if (two) f.half = (uint8_t)(seat + 1);
+        f.overlay = overlay; f.overlay_arg = &f;
+        render_begin(&f);
+    }
+    if (two) {   /* a line between the halves */
+        rdpq_set_mode_fill(RGBA32(0, 0, 0, 255));
+        rdpq_fill_rectangle(0, screen2d_y(119), display_get_width(), screen2d_y(121));
+    }
+    return listing;
+}
+
 static void pause_overlay(void *arg) {
     (void)arg;
     screen2d_darken(144);
@@ -521,17 +564,12 @@ static uint64_t run_pause(int course) {
 #endif
     for (;;) {
         game_poll();
-        const joypad_buttons_t pressed = joypad_get_buttons_pressed(JOYPAD_PORT_1);
-        if (pressed.start) break;
+        if (joypad_get_buttons_pressed(JOYPAD_PORT_1).start || (two && joypad_get_buttons_pressed(JOYPAD_PORT_2).start)) break;
 #ifdef GAME_PAUSE_TEST
         if (TIMER_MICROS(get_ticks() - t0) > 3000000) break;
         { static unsigned shown; if (++shown == 10) debugf("GAME pause shown\n"); }
 #endif
-        render_frame_t f = { 0 };
-        race_frame(&f, catalog, catalog_count, objects, RENDER_MAX_OBJECTS);
-        freecam_apply(&f);
-        f.overlay = pause_overlay;
-        render_begin(&f);
+        draw_race(pause_overlay);
         attract_layer_text("PAUSE", 22);   /* direct, as the attract's layer */
         render_end();
         sound_top_up();   /* the drum loop (sound_pause) */
@@ -552,7 +590,7 @@ static uint64_t run_pause(int course) {
 #endif
 static struct {
     int on, watch, pending;    /* pending: a tick's result other than 1 (0 as -1), for the loop */
-    race_input_t input;        /* the frame's pad, its START and shift already taken by the loop's ticks */
+    race_input_t input[2];     /* the frame's pads, their START and shift already taken by the loop's ticks */
     const uint64_t *start;
     uint64_t *ticks_done;
     uint32_t *simulated;
@@ -573,7 +611,7 @@ static int race_loop_tick(race_input_t *input, int watch, uint32_t *simulated) {
     const uint64_t t0 = get_ticks();
     sound_top_up();   /* a busy stretch's ticks are up to 10 ms each: the music kept fed between them */
     tick_sound += get_ticks() - t0;
-    input->shift = 0;   /* a press shifts once, on the frame's first tick */
+    input[0].shift = input[1].shift = 0;   /* a press shifts once, on the frame's first tick */
     ++*simulated;
     return r;
 }
@@ -590,7 +628,7 @@ static void overlap_tick(void) {
     if (freeze_at && due > (uint64_t)freeze_at) due = (uint64_t)freeze_at;
     if (*overlap.ticks_done >= due) { overlap_idle(); return; }
     const uint64_t t0 = get_ticks();
-    const int r = race_loop_tick(&overlap.input, overlap.watch, overlap.simulated);
+    const int r = race_loop_tick(overlap.input, overlap.watch, overlap.simulated);
     ++*overlap.ticks_done; ++overlap.frame_ticks;
     if (r != 1) { overlap.pending = r ? r : -1; overlap.on = 0; }
     overlap.work += get_ticks() - t0;
@@ -618,7 +656,7 @@ static void potato_set(int on) {
     if (on) render_resolution(POTATO_W, POTATO_H);
 }
 
-static void run_race(int course, int watch, unsigned transmission, unsigned music) {
+static void run_race(int course, int watch, const unsigned transmission[2], unsigned music) {
     const unsigned weather = settings.weather;
     race_set_music(music);
     vi_install_vblank_handler(loading_pad, NULL);
@@ -640,14 +678,17 @@ static void run_race(int course, int watch, unsigned transmission, unsigned musi
         options.pass_timing = (uint8_t)(report_on && !no_pass_timing);
         apply_options();
     }
-    hud_resolution(display_get_width(), display_get_height());
+    two = !watch && settings.multiplayer;
+    race_set_multiplayer(two, transmission[1]);
+    race_set_near_cars(two ? 3 : (unsigned)testopt("near_cars", 6));   /* a half's cars are smaller, and drawn twice */
+    hud_resolution(display_get_width(), display_get_height(), two);
     race_set_solo(!watch && settings.time_trial);   /* the arcade's own run (watch) keeps its field */
     /* 0 the arcade's steps, 1 the far cars coasting, 2 the near tier too; the recorded race's inputs need the first */
     race_set_coasting(watch ? -1 : potato ? 1 : testopt("coast", 1) - 1);
     race_set_superspeed(watch ? 0 : settings.superspeed);
     spectating = !watch && settings.spectator;
-    race_set_spectator(spectating);
-    const int loaded = race_start("rom:", course, transmission);
+    race_set_spectator(spectating || (two && testopt("autopilot", 0)));
+    const int loaded = race_start("rom:", course, transmission[0]);
     vi_uninstall_vblank_handler(loading_pad, NULL);
     if (!loaded) {
         debugf("GAME race start failed\n");
@@ -666,9 +707,7 @@ static void run_race(int course, int watch, unsigned transmission, unsigned musi
     /* The start's picture before its first tick: reading its scenery and cars takes a good part of a second, and the
      * announcer's "Rolling start" and the race's music were heard over the screen before it (the user, 23 December). */
     {
-        render_frame_t f = { 0 };
-        race_frame(&f, catalog, catalog_count, objects, RENDER_MAX_OBJECTS);
-        render_begin(&f);
+        draw_race(NULL);
         render_end();
         rspq_wait();
         sound_top_up();
@@ -690,7 +729,6 @@ static void run_race(int course, int watch, unsigned transmission, unsigned musi
     /* After the finish: the podium (after this loop) or the results over the race (in it). */
     race_result_t result = { 0 };
     race_record_result_t record = { 0 };
-    results_t res;
     int results = 0, podium = 0;
     uint64_t results_done = 0;
     uint32_t simulated = 0;   /* ticks simulated (ticks_done also counts those dropped behind real time) */
@@ -701,7 +739,9 @@ static void run_race(int course, int watch, unsigned transmission, unsigned musi
 #ifdef GAME_FLOW_TEST
         if (simulated >= 1500) break;   /* the flow test: a short race, then the attract again */
 #endif
-        race_input_t input = read_pad(&start_latch, !watch && !finished && phase_now == 22, &pause);
+        const int racing = !watch && !finished && phase_now >= 22 && (two || phase_now == 22);   /* one may have finished */
+        race_input_t input[2] = { read_pad(&start_latch, racing, &pause) };
+        if (two) input[1] = read_second_pad(&start_latch, racing, &pause);
 #ifdef GAME_FREECAM_TEST
 #ifndef GAME_FREECAM_PITCH
 #define GAME_FREECAM_PITCH 0.0f
@@ -755,7 +795,7 @@ static void run_race(int course, int watch, unsigned transmission, unsigned musi
             int r;
             if (overlap.pending) { r = overlap.pending < 0 ? 0 : overlap.pending; overlap.pending = 0; }   /* a wait's tick */
             else {
-            input.start = (uint8_t)start_latch; start_latch = 0;
+            input[0].start = input[1].start = (uint8_t)start_latch; start_latch = 0;
 #if defined(GAME_SAMPLE) && !defined(GAME_SAMPLE_ALL)
             sampler_active = 1;   /* the simulation alone (GAME_SAMPLE_ALL: the whole race from the green light) */
 #endif
@@ -763,7 +803,7 @@ static void run_race(int course, int watch, unsigned transmission, unsigned musi
             static uint64_t sim_ticks;   /* the simulation alone: GAME_SIM_BENCH ticks of the script, timed */
             const uint64_t sim_t0 = get_ticks();
 #endif
-            r = race_loop_tick(&input, watch, &simulated);
+            r = race_loop_tick(input, watch, &simulated);
             ++ticks_done; ++overlap.frame_ticks;
 #ifdef GAME_SIM_BENCH
             sim_ticks += get_ticks() - sim_t0;
@@ -785,7 +825,7 @@ static void run_race(int course, int watch, unsigned transmission, unsigned musi
                 race_result(&result);
                 debugf("GAME result: %lu ticks simulated, clock %lu, rank %u, best lap %d\n", (unsigned long)simulated,
                        (unsigned long)result.clock, result.rank + 1, result.best);
-                if (!spectating && (result.phase == 25 || result.phase == 27)) race_record(&record);
+                if (!spectating && !two && (result.phase == 25 || result.phase == 27)) race_record(&record);
 #ifdef GAME_RESULTS_TEST
                 result.rank = GAME_RESULTS_TEST; result.phase = GAME_RESULTS_TEST < 3 ? 27 : 25; result.clock = 9252; result.best = 1003;
                 /* and a record: the course's best time, its initials asked for */
@@ -797,7 +837,17 @@ static void run_race(int course, int watch, unsigned transmission, unsigned musi
                     /* The collision data (no tick runs after this: without its room Expert's results showed the sky with
                      * no course under it), then the results' art. */
                     race_free_contact();
-                    if (load_results_art() && result.phase == 25) { results = 1; results_start(&res, result.rank, result.clock, result.best, 0); }
+                    if (load_results_art() && result.phase == 25) {
+                        results = 1;
+                        results_start(&race_results[0], result.rank, result.clock, result.best, 0);
+                        if (two) {   /* no announcer over two results, and one GAME OVER tune */
+                            race_seat(1);
+                            race_result(&result);
+                            race_seat(0);
+                            results_start(&race_results[1], result.rank, result.clock, result.best, 0);
+                            race_results[0].quiet = 1; race_results[1].quiet = 2;
+                        }
+                    }
                 }
                 if (results) sound_mute(SOUND_MUTE_ENGINE);   /* the results and GAME OVER without the engine */
                 if (potato && results) resolution_set();      /* read, not raced */
@@ -807,14 +857,18 @@ static void run_race(int course, int watch, unsigned transmission, unsigned musi
             /* The results' ticks, in time since the finish. */
             const uint64_t rdue = (uint64_t)(TIMER_MICROS(get_ticks() - finished_at) * TICK_HZ / 1e6);
             const int start_held = joypad_get_buttons_held(JOYPAD_PORT_1).start;
-            for (unsigned k = 0; k < 4 && results_done < rdue; ++k, ++results_done)
-                if (!results_tick(&res, start_held)) { results = 2; break; }
+            for (unsigned k = 0; k < 4 && results_done < rdue; ++k, ++results_done) {
+                if (two) results_tick(&race_results[1], start_held);   /* in step: over together */
+                if (!results_tick(&race_results[0], start_held)) { results = 2; break; }
+            }
             if (results_done < rdue) results_done = rdue;
             if (results == 2) break;
         }
         if (ticks_done < due) { dropped += due - ticks_done; ticks_done = due; }   /* behind by more than 4: drop the rest */
         if (finished) overlap.on = 0;
-        overlap.input = input; overlap.input.start = 0; overlap.input.shift = 0;   /* the waits' ticks: the pad held */
+        for (int i = 0; i < 2; ++i) {   /* the waits' ticks: the pads held */
+            overlap.input[i] = input[i]; overlap.input[i].start = 0; overlap.input[i].shift = 0;
+        }
         sum_sim += get_ticks() - c0 + overlap.work;   /* and the ticks the last frame's waits ran */
         overlap.work = 0;
         {
@@ -822,8 +876,10 @@ static void run_race(int course, int watch, unsigned transmission, unsigned musi
             uint32_t commands[48];
             for (unsigned i = 0, n = race_sound_commands(commands, 48); i < n; ++i) {
                 sound_command(commands[i]);
-                if (!watch && !spectating) game_rumble_command(commands[i]);   /* the player's hits (watching: nobody holds the pad) */
+                if (!watch && !spectating && !two) game_rumble_command(0, commands[i]);   /* the player's hits (watching: nobody holds the pad) */
             }
+            for (int seat = 0; two && seat < 2; ++seat)
+                for (unsigned i = 0, n = race_rumble_commands((unsigned)seat, commands); i < n; ++i) game_rumble_command((unsigned)seat, commands[i]);
             game_rumble_update();
             sound_update();
             sum_sound += get_ticks() - a0;
@@ -838,19 +894,8 @@ static void run_race(int course, int watch, unsigned transmission, unsigned musi
             sum_report += get_ticks() - q0;
         }
         const uint64_t c2 = get_ticks();
-        render_frame_t f = { 0 };
-        race_frame(&f, catalog, catalog_count, objects, RENDER_MAX_OBJECTS);
-        freecam_apply(&f);
-        sum_list += get_ticks() - c2;
-        f.overlay = no_hud ? NULL : hud_overlay;
-        static float overlay_centre;
-        overlay_centre = f.centre_y;
-        f.overlay_arg = &overlay_centre;
-        if (results) { f.overlay = results_overlay; f.overlay_arg = &res; }   /* the HUD is off from the results on */
-#ifdef GAME_PROFILE
-        const uint64_t p2 = get_ticks();
-#endif
-        render_begin(&f);
+        const uint64_t listed = draw_race(results ? results_overlay : no_hud ? NULL : hud_overlay);   /* the HUD is off from the results on */
+        sum_list += listed;
         if (weather == RENDER_RAIN) sound_rain(!render_sheltered());
         {
             render_counts_t rc;
@@ -876,7 +921,7 @@ static void run_race(int course, int watch, unsigned transmission, unsigned musi
         if (frames % 20 == 0)
             debugf("PROFILE %u ticks %lu us (%lu a tick), frame %lu us, submit %lu us, RSP/RDP after %lu us\n", ticked,
                    (unsigned long)TIMER_MICROS(p1 - p0), (unsigned long)(ticked ? TIMER_MICROS(p1 - p0) / ticked : 0),
-                   (unsigned long)TIMER_MICROS(p2 - p1), (unsigned long)TIMER_MICROS(p3 - p2),
+                   (unsigned long)TIMER_MICROS(listed), (unsigned long)TIMER_MICROS(p3 - p1 - listed),
                    (unsigned long)TIMER_MICROS(p4 - p3));
 #endif
         race_status_t s;
@@ -978,7 +1023,7 @@ static void run_race(int course, int watch, unsigned transmission, unsigned musi
                    report.part_ms[2], report.part_ms[3]);
             debugf("GAME tick %lu: %.1f fps, phase %u, lap %u, rank %u, speed %ld, %u objects, %u cells, %u tris, %u read "
                    "(%u ahead), %u skipped\n", (unsigned long)s.ticks, fps, s.phase, s.lap, s.rank + 1,
-                   (long)s.speed_index, f.object_count, render_cells_drawn(), report.static_tris, render_cell_loads(), render_ahead_loads(),
+                   (long)s.speed_index, report.objects, render_cells_drawn(), report.static_tris, render_cell_loads(), render_ahead_loads(),
                    sum_skipped);
             window_frames = 0; window_start = get_ticks();
         }
@@ -994,7 +1039,7 @@ static void run_race(int course, int watch, unsigned transmission, unsigned musi
     sound_rain(0);   /* with the course */
     if (podium && (podium = load_results_art())) run_podium(&result);
     results_art_free();
-    if ((podium || results) && !spectating) {   /* spectator mode: no record, no initials */
+    if ((podium || results) && !spectating && !two) {   /* spectator mode, multiplayer: no record, no initials */
         name_run(&record);   /* phases 29/30: the name entry, or straight to the attract */
         if (record.record) save_write();   /* the time took a place in its course's table */
     }
@@ -1237,7 +1282,7 @@ enum { BENCH_RACE_TICKS = 2300 };
  * the flakes, the streaks and rain's fog sheets; their colours are made at load). [5] night (plan row 42:
  * its light pools and the music's echo stream; the colours are darkened at load, free a frame). obj: the objects' CPU ms a
  * frame (lighting, colouring, submission; render_counts). */
-static struct { float frame_ms, sim_ms, sound_ms, obj_ms, rdp_ms, wait_ms; unsigned dry, dropped; } bench_race_result[28];
+static struct { float frame_ms, sim_ms, sound_ms, obj_ms, rdp_ms, wait_ms; unsigned dry, dropped; } bench_race_result[29];
 /* The ticks' own sound (sound_top_up) and the waits' (the night echo) are in sound_ms, not in sim_ms or wait_ms; the
  * ticks run in the waits are in sim_ms only. Before plan row 91 sim_ms held the first and wait_ms all of the waits.
  * [8] every opponent stepped every tick (the arcade's); [9] the near tier too (plan row 46). Their sim ms a tick against [0]'s. */
@@ -1252,13 +1297,14 @@ static struct { float frame_ms, sim_ms, sound_ms, obj_ms, rdp_ms, wait_ms; unsig
  * [16] the scenery's small faces left out from 120 units in place of 200 (far_from); [17] the race without its HUD.
  * [23] night without the music's echo: [5] less it is what the echo costs. [24] the loop as the 19 December ROM had it:
  * the frame's commands straight to the RSP's queue and no ticks in the waits; [25] the first of those alone (plan row
- * 70). [24] less [0] is what rows 68 and 70 give together, [25] less [0] row 70's share. */
-static const char *const bench_race_names[28] = { "race", "no music", "no effects", "no engine", "ULC music", "night",
+ * 70). [24] less [0] is what rows 68 and 70 give together, [25] less [0] row 70's share. [28] multiplayer, both cars the
+ * computer's (plan row 116). */
+static const char *const bench_race_names[29] = { "race", "no music", "no effects", "no engine", "ULC music", "night",
                                                    "snow", "rain", "exact AI", "near AI", "half tex", "tgp math",
                                                    "sim Os", "rain sheets", "rain nofog", "cars old", "far 120",
                                                    "no HUD", "low 256", "speed X1", "potato", "speed X2",
                                                    "high 384", "night dry",
-                                                   "old loop", "no queue", "no depth", "freecam" };
+                                                   "old loop", "no queue", "no depth", "freecam", "2 players" };
 static void bench_race(unsigned slot) {
     const uint32_t race_ticks = BENCH_RACE_TICKS;
     sound_music_enable(slot != 1);   /* every stage with its music: the last one's end switched it off */
@@ -1275,8 +1321,11 @@ static void bench_race(unsigned slot) {
     render_set_options(&o);
     const unsigned w = slot == 18 ? 256 : slot == 22 ? 384 : 320, h = w > 320 ? 240 : w * 3 / 4;
     render_resolution(w, h);
-    hud_resolution(w, h);
-    race_set_near_cars(slot == 15 ? 0 : 6);
+    two = slot == 28;   /* both cars driven by the computer */
+    race_set_multiplayer(two, 0);
+    race_set_spectator(two);
+    hud_resolution(w, h, two);
+    race_set_near_cars(slot == 15 ? 0 : two ? 3 : 6);
     race_set_lights(slot == 5 || slot == 23);
     sound_music_echo(slot == 5);
     sound_rain(rain);
@@ -1284,7 +1333,7 @@ static void bench_race(unsigned slot) {
     race_set_superspeed(slot == 19 ? 1 : slot == 21 ? 2 : 0);
     render_set_small_textures(slot == 10);   /* before the course loads */
     race_set_native_math(slot != 11);
-    if (slot == 20) { potato_set(1); hud_resolution(POTATO_W, POTATO_H); race_set_coasting(1); }
+    if (slot == 20) { potato_set(1); hud_resolution(POTATO_W, POTATO_H, 0); race_set_coasting(1); }
     render_trim(1);   /* every car instance and strip out: the stages run back to back, the heap broken up (console,
                        * 19 December: two stages' race starts failed) */
     render_course("rom:/course0.scn", "rom:/sky0.sky");
@@ -1303,9 +1352,9 @@ static void bench_race(unsigned slot) {
     tick_sound = idle_sound = 0;
     /* The game's loop: its ticks by race_loop_tick, those due while the renderer waits run there (overlap);
      * not in [24]. */
-    overlap = (typeof(overlap)){ .on = RACE_OVERLAP && slot != 24, .watch = 1, .start = &start,
+    overlap = (typeof(overlap)){ .on = RACE_OVERLAP && slot != 24, .watch = !two, .start = &start,
                                  .ticks_done = &ticks_done, .simulated = &simulated };
-    race_input_t in = { 0 };
+    race_input_t in[2] = { { 0 } };
     while (simulated < race_ticks) {
         const uint64_t due = (uint64_t)(TIMER_MICROS(get_ticks() - start) * TICK_HZ / 1e6);
         sim += overlap.work;
@@ -1316,7 +1365,7 @@ static void bench_race(unsigned slot) {
             if (overlap.pending) { r = overlap.pending < 0 ? 0 : overlap.pending; overlap.pending = 0; }
             else {
                 const uint64_t t0 = get_ticks();
-                r = race_loop_tick(&in, 1, &simulated);
+                r = race_loop_tick(in, !two, &simulated);
                 sim += get_ticks() - t0;
                 ++ticks_done; ++overlap.frame_ticks;
             }
@@ -1324,20 +1373,21 @@ static void bench_race(unsigned slot) {
         }
         if (ticks_done < due) { dropped += due - ticks_done; ticks_done = due; }
         if (simulated >= race_ticks) overlap.on = 0;
-        overlap.input = in; overlap.input.start = 0;
+        overlap.input[0] = in[0]; overlap.input[0].start = 0;
         uint64_t a0 = get_ticks();
         uint32_t commands[48];
         for (unsigned i = 0, n = race_sound_commands(commands, 48); i < n; ++i) sound_command(commands[i]);
         sound_update();
         snd += get_ticks() - a0;
-        render_frame_t f = { 0 };
-        race_frame(&f, catalog, catalog_count, objects, RENDER_MAX_OBJECTS);
-        if (slot == 27) orbit_apply(&f, 1.05f, 0.0f, 0.0f);
-        static float overlay_centre;
-        overlay_centre = f.centre_y;
-        if (slot != 17) { f.overlay = hud_overlay; f.overlay_arg = &overlay_centre; }
         const uint64_t idle0 = idle_sound;
-        render_begin(&f);
+        if (two) draw_race(hud_overlay);
+        else {
+            render_frame_t f = { 0 };
+            race_frame(&f, catalog, catalog_count, objects, RENDER_MAX_OBJECTS);
+            if (slot == 27) orbit_apply(&f, 1.05f, 0.0f, 0.0f);
+            if (slot != 17) { f.overlay = hud_overlay; f.overlay_arg = &f; }
+            render_begin(&f);
+        }
         render_counts_t rc;
         render_counts(&rc);
         obj += rc.cpu_ticks[2];
@@ -1364,6 +1414,7 @@ static void bench_race(unsigned slot) {
     r->dry = sound_underruns - dry0;
     r->dropped = (unsigned)dropped;
     race_stop();
+    two = 0; race_set_multiplayer(0, 0); race_set_spectator(0);
     if (slot == 20) potato_set(0);
     render_set_options(&options);
     race_set_near_cars(6);
@@ -1410,7 +1461,7 @@ static void run_bench(void) {
     }
     race_stop();
     /* The race stages still open: the rest were answered on the console (§0) and are not run. */
-    static const uint8_t bench_race_open[] = { 0, 26, 5, 7, 27, 18, 22, 20 };
+    static const uint8_t bench_race_open[] = { 0, 26, 5, 7, 27, 18, 22, 20, 28 };
     for (unsigned k = 0; k < sizeof bench_race_open; ++k) bench_race(bench_race_open[k]);
     race_set_superspeed(0);
     race_set_coasting(0);
@@ -1529,6 +1580,7 @@ int main(void) {
     settings.superspeed = (uint8_t)testopt("superspeed", settings.superspeed) & 3;
     settings.music = (uint8_t)testopt("music_set", settings.music) % 3;
     settings.spectator = (uint8_t)testopt("spectator", settings.spectator) & 1;
+    settings.multiplayer = (uint8_t)testopt("multiplayer", settings.multiplayer) & 1;
     settings.engine = (uint8_t)testopt("engine_vol", settings.engine) % 3;
     settings.fps = (uint8_t)testopt("fps", settings.fps) & 1;
     settings.debug = (uint8_t)testopt("debug", settings.debug) & 1;
@@ -1555,7 +1607,7 @@ int main(void) {
     const int test_course = testopt("course", -1);
     if (test_course >= 0) {
         resolution_set();
-        for (;;) run_race(test_course, testopt("script", 0), 0, (unsigned)testopt("music", test_course));
+        for (;;) run_race(test_course, testopt("script", 0), (const unsigned[2]){ 0, !testopt("autopilot", 0) }, (unsigned)testopt("music", test_course));
     }
 #ifndef GAME_SELECT_ONLY
     if (setjmp(reboot)) soft_reboot();
@@ -1575,7 +1627,7 @@ int main(void) {
 #else
         if (run_attract() || run_title() || run_warning()) {
 #endif
-            unsigned course = 0, transmission = 0;
+            unsigned course = 0, transmission[2] = { 0 };
 #ifdef GAME_FLOW_TEST
             select_autopilot = 1;
 #endif
@@ -1586,7 +1638,7 @@ int main(void) {
             results_hold = 1;
 #endif
             int pounding = 0;
-            if (!select_run(&course, &transmission, &pounding)) continue;
+            if (!select_run(&course, transmission, &pounding)) continue;
             run_race((int)course, 0, transmission, pounding ? 3 : course);   /* race_set_music's pieces */
             attract_course = course;   /* the attract goes on from the course raced, as the arcade's */
             heap_stats_t heap;

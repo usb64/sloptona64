@@ -136,8 +136,8 @@ int results_tick(results_t *r, int start_held) {
         r->timer = (uint32_t)countdown;
     } else {
         const unsigned effects = nm_result_wait_step(&r->mode, (int32_t)r->timer, &r->scroll);
-        if (effects & 4) sound_command(0xae1002);   /* GAME OVER */
-        if (effects & 2) {
+        if ((effects & 4) && r->quiet < 2) sound_command(0xae1002);   /* GAME OVER */
+        if ((effects & 2) && !r->quiet) {
             uint32_t command = 0;
             nm_result_announcement_step(nm_result_announcements[r->rank], nm_result_announcement_counts[r->rank],
                 r->penalty, (int32_t)r->timer, &r->announcement, &command);
@@ -147,14 +147,16 @@ int results_tick(results_t *r, int start_held) {
     return r->phase == 26;
 }
 
-static void draw_labels(const results_t *r) {
-    const int16_t *place = art.data;   /* 8 x (x, y), arcade pixels */
+static void draw_labels(const results_t *r, unsigned half) {
+    /* 8 x (x, y), arcade pixels; in a half: its own pixels, the place on the left and the times on the right. */
+    static const int16_t in_half[16] = { 16, 8, 205, 14, 205, 62, 28, 41, 80, 41, 131, 77, 205, 34, 205, 82 };
+    const int16_t *place = half ? in_half : art.data;
     const float scroll = r->scroll;
+#define PLACE(i, along) (half ? place[2 * (i)] + n64x((along) + scroll) : n64x(place[2 * (i)] + (along) + scroll)), \
+                        (half ? place[2 * (i) + 1] + 120 * ((int)half - 1) : n64y(place[2 * (i) + 1]))
     screen2d_mode(1);
-    for (unsigned i = 0; i < 3; ++i)
-        screen2d_draw(&art, ROLE_FIXED + i, n64x(place[2 * i] + scroll), n64y(place[2 * i + 1]));
-    for (unsigned j = 0; j < 3; ++j)
-        screen2d_draw(&art, ROLE_RANK + 3 * r->rank + j, n64x(place[6 + 2 * j] + scroll), n64y(place[7 + 2 * j]));
+    for (unsigned i = 0; i < 3; ++i) screen2d_draw(&art, ROLE_FIXED + i, PLACE(i, 0));
+    for (unsigned j = 0; j < 3; ++j) screen2d_draw(&art, ROLE_RANK + 3 * r->rank + j, PLACE(3 + j, 0));
     const uint32_t times[2] = { r->clock, (uint32_t)(int32_t)r->best };
     for (unsigned t = 0; t < 2; ++t) {
         uint16_t glyphs[8];
@@ -162,15 +164,15 @@ static void draw_labels(const results_t *r) {
         for (unsigned i = 0; i < 8; ++i) {
             const unsigned code = glyphs[i] & 255;
             if (code < 0x20 || code > 0x39) continue;
-            screen2d_draw(&art, ROLE_GLYPH + code - 0x20, n64x(place[12 + 2 * t] + 16.0f * i + scroll),
-                          n64y(place[13 + 2 * t]));
+            screen2d_draw(&art, ROLE_GLYPH + code - 0x20, PLACE(6 + t, 16.0f * i));
         }
     }
+#undef PLACE
 }
 
 /* The eight letters: T(x, -0.01, y) S(1.2) Ry(-other) Rz(-angle) (include/result_actor.h), about the arcade's
  * (248, 240); lit by how much they face the eye. */
-static void draw_letters(const nm_result_actor_t *a) {
+static void draw_letters(const nm_result_actor_t *a, unsigned half) {
     quad3d_mode();
     for (unsigned part = 0; part < 8; ++part) {
         const screen2d_part_t *letter = screen2d_part(&art, ROLE_LETTER + part);
@@ -181,16 +183,16 @@ static void draw_letters(const nm_result_actor_t *a) {
                               -1.2f * cy * sz, 1.2f * cz, 1.2f * sy * sz,
                               1.2f * sy, 0, 1.2f * cy,
                               a->position[part].x, -0.01f, a->position[part].y };
-        quad3d_draw(&letter->image, m, 248.0f, 240.0f, (uint8_t)(96 + 159 * fabsf(cy)));
+        quad3d_draw(&letter->image, m, 248.0f, 240.0f, (uint8_t)(96 + 159 * fabsf(cy)), half);
     }
 }
 
-void results_draw(const results_t *r) {
+void results_draw(const results_t *r, unsigned half) {
     if (!art.file) return;
     if (r->after_podium) {
         draw_background();
         draw_photo(PODIUM_SPAWN_TIMER);
     }
-    if (r->show_labels) draw_labels(r);
-    if (r->mode == 3) draw_letters(&r->playback.actor);
+    if (r->show_labels && !(half && r->mode == 3)) draw_labels(r, half);   /* no room for both in a half */
+    if (r->mode == 3) draw_letters(&r->playback.actor, half);
 }

@@ -19,9 +19,11 @@
 #include "render/ui/hud_draw.h"
 #include <t3d/t3d.h>
 
-static nm_hud_t hud;
-static nm_hud_race_t hud_race;
-static nm_hud_cars_t hud_cars;
+static struct seat { nm_hud_t hud; nm_hud_race_t race; nm_hud_cars_t cars; } seats[2], *seat = seats;   /* hud_seat */
+#define hud (seat->hud)
+#define hud_race (seat->race)
+#define hud_cars (seat->cars)
+void hud_seat(unsigned driver) { seat = &seats[driver]; }
 static surface_t sheets[NM_HUD_SHEET_COUNT];
 static uint16_t *tlut;          /* NM_HUD bank count x 16 colours, RGBA5551 */
 static unsigned banks;
@@ -126,11 +128,47 @@ typedef struct {
 static small_t small[NM_HUD_SPRITE_COUNT];
 static float kx = 1, ky = 1;    /* the picture's size over 320x240 (hud_resolution) */
 
+/* ---- Two drivers: a HUD in each half of the picture (hud_draw 1 the top, 2 the bottom). ---- */
+/* The arcade's elements moved to fit 120 rows: the lap and the last times on the left, the tachometer, small, with the
+ * speed and the gear under them, the clock in the middle, the place on the right with the map, smaller, under it. No traffic
+ * panel: it takes the map's room. */
+static int halves;              /* hud_resolution */
+#define SPLIT_MAP 0.75f
+#define SPLIT_TACH 0.6f
+enum { SPLIT_ROWS = 4 };        /* lap times shown */
+static float split_size(unsigned sprite) {
+    if (!halves) return 1.0f;
+    for (unsigned c = 0; c < 3; ++c) if (nm_hud_course_maps[c].player && sprite == nm_hud_course_maps[c].sprite) return SPLIT_MAP;
+    return sprite == NM_HUD_TACH ? SPLIT_TACH : 1.0f;
+}
+/* Where the arcade's point (x, y) of an element goes; 0: not shown. rows: the lap times' in all. */
+static int split_place(unsigned sprite, unsigned rows, float *x, float *y) {
+    switch (sprite) {
+    case NM_HUD_CONDITION_FRAME: case NM_HUD_CONDITION_LABEL: case NM_HUD_RADAR_OPPONENT: case NM_HUD_RADAR_PLAYER: return 0;
+    case NM_HUD_TACH: case NM_HUD_NEEDLE:
+        *x = 24 + (*x - NM_HUD_TACH_X) * SPLIT_TACH; *y = 98 + (*y - NM_HUD_TACH_Y) * SPLIT_TACH;
+        return 1;
+    case NM_HUD_MARKER_LEADER: case NM_HUD_MARKER_PLAYER: case NM_HUD_MARKER_SECOND: case NM_HUD_MARKER_TOP: break;
+    default:
+        if (split_size(sprite) != 1.0f) break;   /* a map */
+        if (*y >= 184) *y -= 72;                                    /* the rolling start's banner */
+        else if (*y >= 96 && *x >= 130) *y -= *y >= 144 ? 80 : 56;   /* the messages, ACCEL ON lower */
+        else if (*y >= 64 && *x >= 200) { *x -= 155; *y += 54; }    /* the speed, the gear */
+        else if (*y >= NM_HUD_LAP_ROW_Y && *x < 130 && rows > SPLIT_ROWS) {
+            *y -= 16 * (rows - SPLIT_ROWS);
+            return *y >= NM_HUD_LAP_ROW_Y;
+        }
+        return 1;
+    }
+    *x = HUD_X1 + (*x - HUD_X1) * SPLIT_MAP; *y = 54 + (*y - NM_HUD_MAP_C1_Y) * SPLIT_MAP;
+    return 1;
+}
+
 static const small_t *small_sprite(unsigned sprite) {
     small_t *out = &small[sprite];
     if (out->texels) return out;
     const nm_hud_sprite_t *p = nm_hud_sprites + sprite;
-    const float rx = HUD_K * kx / (float)p->scale, ry = HUD_K * ky / (float)p->scale;
+    const float size = split_size(sprite), rx = size * HUD_K * kx / (float)p->scale, ry = size * HUD_K * ky / (float)p->scale;
     const int W = (int)ceilf(p->width * rx), H = (int)ceilf(p->height * ry);
     uint16_t *const made = malloc_uncached_aligned(64, W * H * 2), *dst = made;
     const surface_t *sheet = &sheets[p->sheet];
@@ -157,15 +195,15 @@ static const small_t *small_sprite(unsigned sprite) {
             *dst++ = n >= 8 ? (uint16_t)((rs / n) << 11 | (gs / n) << 6 | (bs / n) << 1 | 1) : 0;
         }
     }
-    *out = (small_t){ PhysicalAddr(made), W, H, p->origin_x / (float)p->scale, p->origin_y / (float)p->scale };
+    *out = (small_t){ PhysicalAddr(made), W, H, size * p->origin_x / (float)p->scale, size * p->origin_y / (float)p->scale };
     return out;
 }
 static void small_sprites(void) { for (unsigned i = 0; i < NM_HUD_SPRITE_COUNT; ++i) small_sprite(i); }
 
 /* The HUD for a w x h picture (render_resolution), before hud_race_start: its sprites are made for one size. */
-void hud_resolution(unsigned w, unsigned h) {
-    if (kx == w / 320.0f && ky == h / 240.0f) return;
-    kx = w / 320.0f; ky = h / 240.0f;
+void hud_resolution(unsigned w, unsigned h, int two) {
+    if (kx == w / 320.0f && ky == h / 240.0f && halves == two) return;
+    kx = w / 320.0f; ky = h / 240.0f; halves = two;
     rspq_wait();    /* the last frame may still draw them */
     for (unsigned i = 0; i < NM_HUD_SPRITE_COUNT; ++i) {
         if (small[i].texels) free_uncached(VirtualUncachedAddr(small[i].texels));
@@ -210,8 +248,9 @@ static void sprite_rects(const small_t *sm, int x, int y) {
     }
 }
 
-void hud_draw(void) {
+void hud_draw(unsigned half) {
     if (!loaded) return;
+    if (half) hud_seat(half - 1);
     static nm_hud_quad_t quads[NM_HUD_MAX_QUADS];
     const unsigned count = nm_hud_place(following ? &other : &hud, quads, hud_sincos, 0);   /* 0: an unturned sprite by its place alone */
     rdpq_set_mode_standard();
@@ -220,15 +259,19 @@ void hud_draw(void) {
         rdpq_mode_filter(FILTER_POINT);
         rdpq_mode_combiner(RDPQ_COMBINER_TEX);
     rdpq_mode_end();
+    /* The bottom half's top is no edge of the screen: no margin above. */
+    const float top = half == 2 ? 125 : SAFE_Y0;
     int tlut_mode = 0;   /* 1: the sheets' palettes are in */
     for (unsigned i = 0; i < count; ++i) {
         const nm_hud_quad_t *q = &quads[i];
         if (nm_race_solo && q->sprite == NM_HUD_BIG_SLASH) continue;
+        float at[2] = { q->at[0], q->at[1] };
+        if (half && !split_place(q->sprite, hud.rows, &at[0], &at[1])) continue;
         if (q->turn[0] == 1.0f && q->turn[1] == 0.0f) {
             if (tlut_mode) { rdpq_mode_tlut(TLUT_NONE); tlut_mode = 0; }
             const small_t *sm = small_sprite(q->sprite);
-            sprite_rects(sm, (int)floorf((SAFE_X0 + (q->at[0] + sm->ox - HUD_X0) * HUD_K) * kx + 0.5f),
-                             (int)floorf((SAFE_Y0 + (q->at[1] + sm->oy - HUD_Y0) * HUD_K) * ky + 0.5f));
+            sprite_rects(sm, (int)floorf((SAFE_X0 + (at[0] + sm->ox - HUD_X0) * HUD_K) * kx + 0.5f),
+                             (int)floorf((top + (at[1] + sm->oy - HUD_Y0) * HUD_K) * ky + 0.5f));
             continue;
         }
         /* Turned sprites (the map's markers, the needle): two triangles from the sheet, point sampled. */
@@ -244,11 +287,15 @@ void hud_draw(void) {
         rdpq_tex_upload_sub(TILE0, &sheets[q->sheet], &parms, p->u, p->v, p->u + p->width, p->v + p->height);
         float v[4][5];
         for (int c = 0; c < 4; ++c) {
-            v[c][0] = (SAFE_X0 + (q->xy[c][0] - HUD_X0) * HUD_K) * kx; v[c][1] = (SAFE_Y0 + (q->xy[c][1] - HUD_Y0) * HUD_K) * ky;
+            float xy[2] = { q->xy[c][0], q->xy[c][1] };
+            if (half && q->sprite == NM_HUD_NEEDLE) split_place(NM_HUD_NEEDLE, 0, &xy[0], &xy[1]);
+            else { xy[0] += at[0] - q->at[0]; xy[1] += at[1] - q->at[1]; }   /* a marker keeps its size */
+            v[c][0] = (SAFE_X0 + (xy[0] - HUD_X0) * HUD_K) * kx; v[c][1] = (top + (xy[1] - HUD_Y0) * HUD_K) * ky;
             v[c][2] = q->uv[c][0] * sw; v[c][3] = q->uv[c][1] * sh; v[c][4] = 1.0f;
         }
         rdpq_triangle(&TRIFMT_TEX, v[0], v[1], v[3]);
         rdpq_triangle(&TRIFMT_TEX, v[0], v[3], v[2]);
     }
     bands_done();
+    hud_seat(0);
 }

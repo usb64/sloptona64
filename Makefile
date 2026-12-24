@@ -556,7 +556,7 @@ $(BUILD_DIR)/game/race.o: $(GAME_GEN)/player_wheels.h
 # Opponents far from the player (15 road profiles ahead, 5 behind) step fully one tick in 4 and coast between
 # (patches/upstream/0006): a close approximation of the arcade, not bit-exact, so the race test (NATIVE_CFLAGS alone)
 # keeps the exact path. FAR_OPPONENTS= restores the arcade's steps in the game.
-FAR_OPPONENTS ?= -DNM_FAR_OPPONENT_PERIOD=4 -DNM_FAR_OPPONENT_BEHIND=5 -DNM_OPPONENT_TIERS_EXTERN -DNM_RACE_SOLO_EXTERN -DNM_RACE_PACE_EXTERN
+FAR_OPPONENTS ?= -DNM_FAR_OPPONENT_PERIOD=4 -DNM_FAR_OPPONENT_BEHIND=5 -DNM_OPPONENT_TIERS_EXTERN -DNM_RACE_SOLO_EXTERN -DNM_RACE_PACE_EXTERN -DNM_RACE_DUO_EXTERN
 # The FPU's divide, square root and an interpolated sine instead of the arcade's 64 KiB tables (patch 0008): the game
 # only, switched at run time (race_set_native_math); the race test keeps the tables.
 NATIVE_MATH ?= -DNM_NATIVE_MATH

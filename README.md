@@ -31,9 +31,11 @@ them on your machine. Built ROMs hold converted game data: never share them.
   through the recompiled sound program and MAME's MultiPCM, then compressed
   for the cartridge; the engine's ten layers played live from the arcade's
   tables ([docs/audio.md](docs/audio.md)).
-- **Boot menu**: a solo game, a time trial (your car alone on the course) or
+- **Boot menu**: a solo game, multiplayer (an experiment: two players, the top
+  and the bottom half of the screen, side by side at the start in a race with
+  the computer's cars), a time trial (your car alone on the course) or
   Spectator mode: the computer drives, you move the camera and, with the
-  D-pad's left and right, from car to car. (Multiplayer is only a button so far.)
+  D-pad's left and right, from car to car.
 - **Options** (from the boot menu): weather (normal, night with floodlights and
   headlights, snow, rain with its sound and fog, autumn at sunset with falling leaves); the resolution of every other screen: Low (256x192, faster), Normal (320x240),
   High (384x240), Arcade (the arcade's 496x384, interlaced; an experiment,

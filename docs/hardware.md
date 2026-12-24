@@ -31,7 +31,7 @@ trace of every car) and how many FPU operations were completed in software.
 ## 3. sloptona64.z64, the game
 
 The game starts at the BOOT MENU: up and down pick START SOLO GAME, START
-MULTIPLAYER GAME (does nothing yet), START TIME TRIAL GAME, START SPECTATOR
+MULTIPLAYER GAME (with a pad in controller port 2), START TIME TRIAL GAME, START SPECTATOR
 MODE or OPTIONS MENU, A or START take it. In the OPTIONS MENU (WEATHER,
 RESOLUTION, SUPERSPEED, MUSIC, ENGINE VOL, FPS COUNTER, DEBUG MODE, CLEAR SAVED
 DATA) left and right change a row, A or START save and go back; CLEAR SAVED DATA
@@ -44,9 +44,10 @@ down shift (manual), C-left, C-up, C-right, C-down are the views VR1..VR4 (held
 as the arcade's buttons). Once the race is under way START pauses (START
 resumes) and the arcade's START (the recovery, the slot machine; held, the
 CONDITION panel's zoom) is on D-pad left or right (in Spectator mode they go to
-the car behind or ahead). R turns the free camera on
+the car behind or ahead). In multiplayer both pads drive and pause, controller 2 picks its
+transmission after controller 1, and there is no free camera, record or name entry. R turns the free camera on
 or off (FREE CAMERA ON or OFF shows briefly): C-left/C-right turn it about the car, C-up/C-down tilt it, L with
-C-up/C-down zooms. A Rumble Pak in controller 1 rumbles with the crashes, wall
+C-up/C-down zooms. A Rumble Pak in controller 1 (in multiplayer in 2 also) rumbles with the crashes, wall
 hits and rubs and the skids. After it: the victory lap and the podium (top three),
 the results, and with a top-six time the name entry (the stick picks a letter,
 A takes it). The best times are saved on the cartridge (16 kbit EEPROM: the
@@ -118,9 +119,10 @@ submission), `s` the sound's a frame (the ticks' and the night echo's in it),
 `no depth` as in the table; `night` (its light, its music in the cave:
 docs/audio.md); `rain`; `freecam`, the free camera turned 60 degrees (row 78); `low 256`
 and `high 384`, 256x192 (the settings' Low) and 384x240 (High) (row 81);
-`potato`, that setting's race (row 103).
-The stages answered on the console before are no longer run: 23 lines.
-The benchmark takes about 6 minutes. **One
+`potato`, that setting's race (row 103); `2 players`, multiplayer with both cars
+driven by the computer (row 116).
+The stages answered on the console before are no longer run: 24 lines.
+The benchmark takes about 7 minutes. **One
 photo of the table** is all it needs.
 
 ## 5. The CPU profile: where the frame's time goes, in one photo

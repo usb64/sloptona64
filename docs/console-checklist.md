@@ -1,19 +1,30 @@
 # Console checklist
 
-## This batch (built from `dev`, 23 December, late): two ROMs
+## This batch (built from `dev`, 24 December): two ROMs
 
 They replace the ones before; what was not answered about those is still below.
 
 | ROM | Built at | What |
 |---|---|---|
-| `sloptona64-bench-usa.z64` | `b0b9c88` | The benchmark: boots straight into it, about six minutes, ends on one table (23 lines) |
-| `sloptona64-usa.z64` | `cfd627f` | The game: the boot menu and its options menu at power-on |
+| `sloptona64-bench-usa.z64` | `@@` | The benchmark: boots straight into it, about seven minutes, ends on one table (24 lines) |
+| `sloptona64-usa.z64` | `@@` | The game: the boot menu and its options menu at power-on |
 
 ## 1. Benchmark: one photo
-- [ ] **One photo of the final table.** New rows: `no depth`, at the stops and as a race line: the picture looks wrong while it
-      runs, that is meant. It says what the depth buffer costs, which decides the next step. Last time `race` was 30.8 ms.
+- [ ] **One photo of the final table.** New rows: `no depth`, at the stops and as a race line (the picture looks wrong while it
+      runs, that is meant; it says what the depth buffer costs, which decides the next step), and `2 players`: what the split
+      screen costs. Last time `race` was 30.8 ms.
 
 ## 2. In the game (`sloptona64-usa.z64`)
+New on 24 December (plan row 116): START MULTIPLAYER GAME, with a second controller in port 2 (without one the menu says so).
+- [ ] **Both pads.** Player 2 picks a transmission after player 1; then each drives their own half: steering, pedals, gears, the
+      C buttons' views, their own Rumble Pak. START on either pauses.
+- [ ] **How smooth is it** on each course (FPS COUNTER)? Does the race ever go into slow motion?
+- [ ] **The picture.** Can each half be read (times, map, place)? Expert's city: does a car or building ever flicker?
+- [ ] **The two cars.** Side by side at the start; do they bump each other as they should? Do the computer's cars race both?
+- [ ] **The end.** Who is first coasts until the other is done too; then both results, GAME OVER on both, no announcer.
+- [ ] **Sound.** One engine for both cars (the faster), one voice at a time. Does it bother you?
+- [ ] **Solo, time trial and spectator as before.**
+
 New on 23 December, late (plan rows 114 and 115):
 - [ ] **WEATHER, AUTUMN.** Trees and grass orange and brown, leaves falling by the trees, a sunset with lit clouds and a low
       sun, more contrast on the cars, a darker shadow under yours. Colours too strong anywhere? Enough leaves? Frame rate
@@ -22,7 +33,7 @@ New on 23 December, late (plan rows 114 and 115):
       rain's sound stops there and comes back outside.
 
 New on 23 December, night (plan rows 111 to 113):
-- [ ] **Boot menu.** Each button starts its mode; multiplayer does nothing. OPTIONS MENU: a change is kept on going back (A or
+- [ ] **Boot menu.** Each button starts its mode. OPTIONS MENU: a change is kept on going back (A or
       START) and over a power cycle.
 - [ ] **FPS COUNTER.** The rate at the bottom left in a race; does it hide anything?
 - [ ] **DEBUG MODE.** Off: L does nothing in a race. On: L opens the report as before.

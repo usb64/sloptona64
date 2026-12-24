@@ -116,6 +116,14 @@ void race_set_solo(int on);
 void race_set_spectator(int on);
 void race_watch(int by);
 unsigned race_watched(void);
+/* Multiplayer, before race_start: a second driver beside the player, in the nearest opponent's place, with the gearbox
+ * given. race_tick then takes two inputs; the race ends (2) once both are over the line or out of time. race_seat: the
+ * driver the functions here speak of from then on (race_frame, race_status, race_result, race_finish; the HUD's too): 0
+ * the first, as race_start and race_tick leave it and race_tick needs it, 1 the second. */
+void race_set_multiplayer(int on, unsigned gearbox);
+void race_seat(unsigned seat);
+/* A driver's own effects (the Rumble Pak's) of the ticks since the last call. */
+unsigned race_rumble_commands(unsigned seat, uint32_t out[8]);
 /* Superspeed, set before race_start (the attract and the victory lap turn it off): 0 off, 1 every car at twice the
  * arcade's top speed and acceleration, 2 at four times; crashes higher and wilder in both. The player's car flips on what
  * would flip it at the arcade's pace; 3 (Chaos): 2, but flipping as easily as that speed makes it. */

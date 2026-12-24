@@ -7,10 +7,12 @@
 #include <libdragon.h>
 #include "rumble.h"
 
-static unsigned strength;           /* the pulse's, 0..8 */
-static uint64_t until;              /* get_ticks() when it ends */
-static unsigned phase;              /* the on/off accumulator */
-static int motor;                   /* as last set */
+static struct {
+    unsigned strength;              /* the pulse's, 0..8 */
+    uint64_t until;                 /* get_ticks() when it ends */
+    unsigned phase;                 /* the on/off accumulator */
+    int motor;                      /* as last set */
+} pads[2];
 
 /* The pulse a command starts: strength 0..8 (0: none), length in ms. */
 static unsigned rumble_pulse(uint32_t command, unsigned *ms) {
@@ -29,30 +31,37 @@ static unsigned rumble_pulse(uint32_t command, unsigned *ms) {
     return s;
 }
 
-static void set_motor(int on) {
-    if (on == motor) return;
-    motor = on;
-    joypad_set_rumble_active(JOYPAD_PORT_1, on);
+static void set_motor(unsigned pad, int on) {
+    if (on == pads[pad].motor) return;
+    pads[pad].motor = on;
+    joypad_set_rumble_active(JOYPAD_PORT_1 + pad, on);
 }
 
-void game_rumble_command(uint32_t command) {
+void game_rumble_command(unsigned pad, uint32_t command) {
     unsigned ms;
     const unsigned s = rumble_pulse(command, &ms);
     if (!s) return;
     const uint64_t end = get_ticks() + TICKS_FROM_MS(ms);
-    if (get_ticks() >= until || s > strength) strength = s;   /* the stronger of two pulses, the later end */
-    if (end > until) until = end;
+    typeof(*pads) *p = &pads[pad];
+    if (get_ticks() >= p->until || s > p->strength) p->strength = s;   /* the stronger of two pulses, the later end */
+    if (end > p->until) p->until = end;
 }
 
 void game_rumble_update(void) {
-    if (!joypad_get_rumble_supported(JOYPAD_PORT_1)) { motor = 0; return; }
-    if (!strength || get_ticks() >= until) { strength = 0; set_motor(0); return; }
-    phase += strength;
-    set_motor(phase >= 8);
-    if (phase >= 8) phase -= 8;
+    for (unsigned pad = 0; pad < 2; ++pad) {
+        typeof(*pads) *p = &pads[pad];
+        if (!joypad_get_rumble_supported(JOYPAD_PORT_1 + pad)) { p->motor = 0; continue; }
+        if (!p->strength || get_ticks() >= p->until) { p->strength = 0; set_motor(pad, 0); continue; }
+        p->phase += p->strength;
+        set_motor(pad, p->phase >= 8);
+        if (p->phase >= 8) p->phase -= 8;
+    }
 }
 
 void game_rumble_stop(void) {
-    strength = 0; until = 0; phase = 0;
-    if (joypad_get_rumble_supported(JOYPAD_PORT_1)) { motor = 1; set_motor(0); }
+    for (unsigned pad = 0; pad < 2; ++pad) {
+        pads[pad] = (typeof(*pads)){ .motor = 1 };
+        if (joypad_get_rumble_supported(JOYPAD_PORT_1 + pad)) set_motor(pad, 0);
+        else pads[pad].motor = 0;
+    }
 }

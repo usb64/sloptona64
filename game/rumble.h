@@ -4,11 +4,11 @@
  * commands the race sends for them. */
 #include <stdint.h>
 
-/* A race sound command: starts a pulse if it is one of the player's hits. */
-void game_rumble_command(uint32_t command);
-/* Once a frame: the motor on or off for the pulse's strength. */
+/* A race sound command: starts a pulse if it is one of the player's hits. pad: 0 port 1's, 1 port 2's. */
+void game_rumble_command(unsigned pad, uint32_t command);
+/* Once a frame: the motors on or off for their pulses' strength. */
 void game_rumble_update(void);
-/* The motor off and the pulse dropped (the race over). */
+/* The motors off and the pulses dropped (the race over). */
 void game_rumble_stop(void);
 
 #endif

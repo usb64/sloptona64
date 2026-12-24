@@ -1,0 +1,164 @@
+diff --git a/platform/dreamcast-native/include/race_field.h b/platform/dreamcast-native/include/race_field.h
+index 2c0e18c..0ebf598 100644
+--- a/platform/dreamcast-native/include/race_field.h
++++ b/platform/dreamcast-native/include/race_field.h
+@@ -9,6 +9,20 @@
+ #include <sh4zam/shz_mem.h>
+ #endif
+ 
++/* N64 port, not the arcade: two human cars in one race (the game's multiplayer). car: the second one's id (0: none, the
++ * arcade's race). The caller steps the scene twice a tick: as it is, the first driver's car0 and the opponents, then with
++ * the two cars' places (and the rest of the scene, one a driver) exchanged, second 1: that driver's car alone, and what
++ * the first pass left of the interactions. The opponents take the nearer of the two for the player. */
++typedef struct { uint8_t car,second,apart; uint64_t window; } nm_race_duo_t;
++#ifdef NM_RACE_DUO_EXTERN
++extern nm_race_duo_t nm_race_duo; /* apart: the two do not touch (one is in the pit). window: the first pass's14 cars. */
++#define NM_DUO_CAR nm_race_duo.car
++#define NM_DUO_SECOND nm_race_duo.second
++#else
++#define NM_DUO_CAR 0u
++#define NM_DUO_SECOND 0
++#endif
++
+ /* Persistent native car storage. No guest pointers; links are spawn indices.
+  * Alignment rounds each array stride, not merely the start of the array. */
+ typedef struct {
+@@ -149,11 +163,25 @@ static inline int nm_race_collide(nm_race_car_t *cars,unsigned count,
+         const nm_collision_car_view_t view[2]={
+             {&a->car,&a->collision_side,&a->effects.correction_yaw,&a->other_yaw},
+             {&b->car,&b->collision_side,&b->effects.correction_yaw,&b->other_yaw}};
++#ifdef NM_RACE_DUO_EXTERN
++        /* Each driver's pass answers for its own car (the player's damage and signals): the pair of the two drivers is
++         * met in both passes and moves only that pass's car0. */
++        static nm_race_car_t other;
++        const unsigned duo=nm_race_duo.car,both=duo && pair[0]==duo && !pair[1];
++        if(duo && (both ? nm_race_duo.apart : pair[0]==duo || pair[1]==duo ||
++                (pair[1] && nm_race_duo.second && (nm_race_duo.window>>pair[0]&nm_race_duo.window>>pair[1]&1)))) {
++            cost=150;continue;
++        }
++        if(both) other=cars[duo];
++#endif
+         const nm_collision_travel_t *travel[2]={&a->collision_motion,&b->collision_motion};
+         const uint8_t ids[2]={(uint8_t)pair[0],(uint8_t)pair[1]};
+         nm_collision_route_t route;
+         if(!nm_collision_pair(math,road,&cars[0].car,&shared->crash_counter,
+             view,travel,ids,&state->contact,record_flags,input,&route)) return 0;
++#ifdef NM_RACE_DUO_EXTERN
++        if(both) cars[duo]=other;
++#endif
+         for(unsigned i=0;i<2;++i) {
+             const nm_player_t *c=&cars[pair[i]].car;
+             bodies[pair[i]].probe=(nm_collision_probe_t){
+@@ -300,9 +328,10 @@ static inline int nm_race_field_traffic(nm_race_car_t *cars, unsigned count,
+         was[i].flags=flags;was[i].next=c->next;was[i].previous=c->previous;
+         was[i].marker=c->near_marker;was[i].rank=c->rank;
+         nm_traffic_near_body_t *n=near+(i ? i-1 : count-1);
+-        n->flags=i ? flags&~((1u<<26)|32u) : flags;
++        const int opponent=i && !NM_DUO_SECOND && i!=NM_DUO_CAR;
++        n->flags=opponent ? flags&~((1u<<26)|32u) : flags;
+         n->marker146=(uint16_t)c->near_marker|NM_GEAR_KEPT;
+-        if(i && (c->relative&255u)!=127u) { c->relative=(c->relative&0xffffff00u)|127u;c->collision_side=255; }
++        if(opponent && (c->relative&255u)!=127u) { c->relative=(c->relative&0xffffff00u)|127u;c->collision_side=255; }
+     }
+     if(!nm_traffic_order(bodies,count,sorted.rank,sorted.track,count,count,shared->flags,&sorted.lap)) return 0;
+     for(unsigned i=0;i<count;++i) {
+@@ -323,13 +352,21 @@ static inline int nm_race_field_traffic(nm_race_car_t *cars, unsigned count,
+     for(unsigned i=0;i<count;++i) {
+         nm_race_car_t *c=cars+i;
+         const nm_traffic_near_body_t *n=near+(i ? i-1 : count-1);
+-        const int16_t marker=nm_yaw_angle(n->marker146);
++        int16_t marker=nm_yaw_angle(n->marker146);
++        uint32_t flags=n->flags;
++        if(NM_DUO_CAR && i) {
++            if(i==NM_DUO_CAR) { flags=was[i].flags;marker=was[i].marker; }
++            else if(NM_DUO_SECOND) { /* near either driver */
++                flags|=was[i].flags&((1u<<10)|(1u<<14)|(1u<<13));
++                if(!marker) marker=was[i].marker;
++            }
++        }
+         if(was[i].next!=bodies[i].next || was[i].previous!=bodies[i].previous || was[i].rank!=bodies[i].rank ||
+            was[i].marker!=marker) {
+             c->next=bodies[i].next;c->previous=bodies[i].previous;c->rank=bodies[i].rank;c->near_marker=marker;
+         }
+-        if(was[i].flags!=n->flags) c->car.boundary.damage.flags=n->flags;
+-        if(!(n->marker146&NM_GEAR_KEPT)) c->car.gear&=UINT32_C(0xffff0000);
++        if(was[i].flags!=flags) c->car.boundary.damage.flags=flags;
++        if(!(n->marker146&NM_GEAR_KEPT) && !(NM_DUO_CAR && i==NM_DUO_CAR)) c->car.gear&=UINT32_C(0xffff0000);
+     }
+     *order=sorted;shared->profile_updates=updates;return 1;
+ }
+@@ -347,6 +384,12 @@ static inline int nm_race_field_window(nm_race_car_t *cars, unsigned count,
+         nm_race_car_t *c=cars+at;
+         order[i]=(uint16_t)at;
+         const float position[2]={c->car.boundary.ground.position[0],c->car.boundary.ground.position[2]};
++#ifdef NM_RACE_DUO_EXTERN
++        /* A car's way since its last tick is measured once a tick, after it moved: the second driver's in its own pass. */
++        const int fresh=!NM_DUO_CAR || (NM_DUO_SECOND ? !at || (at!=NM_DUO_CAR && !(nm_race_duo.window>>at&1)) : at!=NM_DUO_CAR);
++        if(!NM_DUO_SECOND) nm_race_duo.window=(i ? nm_race_duo.window : 0)|UINT64_C(1)<<at;
++        if(fresh)
++#endif
+         if(!nm_collision_track(position,&c->collision_motion)) return 0;
+         uint32_t profile=(uint16_t)c->car.phase[0];
+         if((int32_t)profile<threshold) profile+=profile_wrap;
+@@ -393,6 +436,15 @@ static inline int nm_race_interactions_step(nm_race_car_t *cars,unsigned count,
+     return nm_race_collide(cars,count,shared,math,road,window,phase,record_flags,&input,collisions);
+ }
+ 
++/* The driver an opponent races: the player, or of two the one nearer on the road. */
++static inline unsigned nm_race_driver(const nm_race_car_t *cars,unsigned id) {
++    if(!NM_DUO_CAR) return 0;
++    const uint16_t at=(uint16_t)cars[id].car.rank_key;
++    int a=(int16_t)(uint16_t)(at-(uint16_t)cars[0].car.rank_key),b=(int16_t)(uint16_t)(at-(uint16_t)cars[NM_DUO_CAR].car.rank_key);
++    if(a<0) a=-a;
++    if(b<0) b=-b;
++    return b<a ? NM_DUO_CAR : 0;
++}
+ static inline nm_guided_lane_car_t nm_race_lane_car(const nm_race_car_t *car, unsigned id) {
+     return (nm_guided_lane_car_t){
+         {car->car.boundary.ground.position[0],car->car.boundary.ground.position[2]},
+@@ -474,20 +526,22 @@ static inline int nm_race_opponent_step_inplace(nm_race_car_t *cars, unsigned co
+     const unsigned profile=(uint16_t)next->car.phase[0],cell=next->car.scenery_cell;
+     next->car.profile_updates=context->profile_updates;next->car.checkpoints.clock=context->clock;
+     next->car.boundary.damage.sequence_counter=context->crash_counter;
+-    const nm_guided_lane_car_t player=nm_race_lane_car(cars,0),car=nm_race_lane_car(next,id);
++    const unsigned driver=nm_race_driver(cars,id);
++    const float *const circle=driver ? cars[driver].car.proximity_circle : context->heading_circle;
++    const nm_guided_lane_car_t player=nm_race_lane_car(cars+driver,driver),car=nm_race_lane_car(next,id);
+     const nm_guided_lane_car_t front=nm_race_lane_car(cars+next->next,next->next);
+     const nm_guided_lane_car_t saved=next->remembered==255 ? car :
+         nm_race_lane_car(cars+next->remembered,next->remembered);
+     nm_guided_race_input_t race={&player,&car,&front,next->remembered==255 ? NULL : &saved,
+-        cars[0].car.rank_key,next->car.rank_key,cars[0].car.boundary.heading,cars[0].rank,next->rank,
+-        {context->heading_circle[0],context->heading_circle[1],context->heading_circle[2]}};
++        cars[driver].car.rank_key,next->car.rank_key,cars[driver].car.boundary.heading,cars[driver].rank,next->rank,
++        {circle[0],circle[1],circle[2]}};
+     nm_player_dynamics_input_t dynamics;nm_memset(&dynamics,0,sizeof(dynamics));
+     dynamics.speed_flags=context->flags;dynamics.guided_scale=next->guided_scale;dynamics.guided_mode=context->guided_mode;
+     const unsigned mark=marks->values[profile];
+     /* The cores below update the car in place; see the contract above. */
+     if(!nm_opponent_motion_step_inplace(math,speed,path,road->profiles+profile,&dynamics,&race,marks->timer,
+         (int8_t)(mark<128 ? (int)mark : (int)mark-256),&next->remembered,&next->car)) return 0;
+-    const nm_opponent_finish_input_t in={&cars[0].car,rows,row_count,context->tick,context->event_timer,
++    const nm_opponent_finish_input_t in={&cars[driver].car,rows,row_count,context->tick,context->event_timer,
+         next->other_yaw,(uint8_t)id,next->mode,context->guided_mode,
+         (uint8_t)((context->visible_cells[cell>>5]>>(cell&31))&1),
+         (int8_t)((next->relative&255)<128 ? (int)(next->relative&255) : (int)(next->relative&255)-256)};
+@@ -556,7 +610,7 @@ static const nm_opponent_tier_t nm_opponent_tiers[2]={
+ static inline unsigned nm_race_opponent_period(const nm_race_car_t *cars,unsigned id) {
+     const nm_player_t *c=&cars[id].car;
+     if(c->input_inhibit || c->boundary.damage.spin_ticks || c->boundary.damage.initial_inhibit) return 1;
+-    const int gap=(int16_t)(uint16_t)((uint16_t)c->rank_key-(uint16_t)cars[0].car.rank_key);
++    const int gap=(int16_t)(uint16_t)((uint16_t)c->rank_key-(uint16_t)cars[nm_race_driver(cars,id)].car.rank_key);
+     for(unsigned t=0;t<2;++t) {
+         const nm_opponent_tier_t *k=&nm_opponent_tiers[t];
+         if(k->period>1 && (gap<0 ? -gap>k->behind : gap>k->ahead)) return k->period;
+@@ -659,7 +713,8 @@ static inline int nm_race_movement_step(nm_race_car_t *cars,unsigned count,
+ #ifdef NM_FAR_OPPONENT_PERIOD
+     uint8_t coasting[44];unsigned coasters=0;
+ #endif
+-    for(unsigned id=1;id<(NM_RACE_SOLO ? 1u : count);++id) {
++    for(unsigned id=1;id<(NM_RACE_SOLO || NM_DUO_SECOND ? 1u : count);++id) {
++        if(NM_DUO_CAR && id==NM_DUO_CAR) continue;
+         nm_race_car_t *car=cars+id;
+         shared->updating=(uint8_t)id;
+         if(rolling[id]) {
