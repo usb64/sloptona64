@@ -159,6 +159,8 @@ void render_set_options(const render_options_t *options);
 /* The picture's size (at most render_room's; 320x240 at the start), stretched over the whole screen; interlaced over
  * 240 lines. */
 void render_resolution(unsigned width, unsigned height);
+/* 1: the video hardware stretches it without smoothing, each pixel a block (the options' point_filter is the textures'). */
+void render_sharp(int on);
 
 /* What the last render_begin drew, and the CPU time it spent waiting (for a
  * free frame buffer, for the RSP to finish a frame in flight). */

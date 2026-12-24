@@ -1,13 +1,13 @@
 # Console checklist
 
-## This batch (built from `dev`, 24 December): two ROMs
+## This batch (built from `dev`, 24 December, the second): two ROMs
 
 They replace the ones before; what was not answered about those is still below.
 
 | ROM | Built at | What |
 |---|---|---|
-| `sloptona64-bench-usa.z64` | `3b051dd` | The benchmark: boots straight into it, about eight minutes, ends on one table (25 lines) |
-| `sloptona64-usa.z64` | `3b051dd` | The game: the boot menu and its options menu at power-on |
+| `sloptona64-bench-usa.z64` | the commit of this list | The benchmark: boots straight into it, about eight minutes, ends on one table (25 lines) |
+| `sloptona64-usa.z64` | the commit of this list | The game: the boot menu and its options menu at power-on |
 
 ## 1. Benchmark: one photo
 - [ ] **One photo of the final table.** New rows: `all depth`, at the stops and as a race line, is the scenery drawn as before,
@@ -15,6 +15,20 @@ They replace the ones before; what was not answered about those is still below.
       Last time `race` was 31.6 ms and `2 players` 81.5. (`no depth` at the stops looks wrong while it runs: meant.)
 
 ## 2. In the game (`sloptona64-usa.z64`)
+New on 24 December, last (plan rows 119 to 127): nothing here has had a real controller or a real TV yet.
+- [ ] **CHANGE CONTROLS.** Swap two buttons, drive with the D-pad, for player 1 and for player 2: each their own? Kept over a power
+      cycle? RESTORE DEFAULTS? Does the D-pad steer at the right speed? Z+START must always work.
+- [ ] **SOUND TEST.** Left and right, up and down, A plays, B stops, START leaves; the C buttons turn the cube. Any sound that
+      is wrong, silent or never stops?
+- [ ] **FILTERING OFF.** Sharp pixels in a race at each resolution, no black or shifted picture on your TV. Any faster?
+- [ ] **LANGUAGE.** JAPANESE: the course select, the HUD (km/h, CONDITION), the voices; and back again without a restart.
+- [ ] **SOUND EFFECTS OFF:** music only, engines, rain and crashes silent. **ENGINE VOL LOW:** squeals and crashes quieter too?
+- [ ] **POTATO:** clear enough now, and still fast enough?
+- [ ] **Superspeed.** X1 and X2 crash a bit more often; the car never comes down facing backwards (no REVERSE message), CHAOS too.
+- [ ] **Autumn's windows:** clouds sliding over an orange sky, on cars and buildings.
+- [ ] **DIRECT BOOT:** power on goes straight to the intro; Z+START brings the boot menu.
+- [ ] **DISABLE CUSTOM CONTENT:** asks first, leaves SOLO and OPTIONS; turned on again, your settings are back.
+
 New on 24 December, night (plan rows 117 and 118): most scenery is drawn in order, without the depth buffer.
 - [ ] **Smoother?** FPS COUNTER on, a race on each course, and one in multiplayer.
 - [ ] **Anything drawn over what should hide it?** Barriers, fences, bridges, tunnel walls, stands, far cars behind walls; most
@@ -41,8 +55,8 @@ New on 23 December, late (plan rows 114 and 115):
       rain's sound stops there and comes back outside.
 
 New on 23 December, night (plan rows 111 to 113):
-- [ ] **Boot menu.** Each button starts its mode. OPTIONS MENU: a change is kept on going back (A or
-      START) and over a power cycle.
+- [ ] **Boot menu.** Each button starts its mode. OPTIONS MENU: a change is kept on going back (START or
+      B) and over a power cycle.
 - [ ] **FPS COUNTER.** The rate at the bottom left in a race; does it hide anything?
 - [ ] **DEBUG MODE.** Off: L does nothing in a race. On: L opens the report as before.
 

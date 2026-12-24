@@ -4,8 +4,9 @@
 #include <stdint.h>
 #include "race_scene.h"
 
-/* Load the HUD art (hud/hud.dp, hud/sheet-N.dt under root). */
-int hud_load(const char *root);
+/* The HUD's art and tables of the country in the settings (game_country), read when it is not the one held: 0 when it is
+ * missing. */
+int hud_country(void);
 /* The picture's size the HUD is drawn at (render_resolution), and whether it goes in two halves (two drivers), before
  * hud_race_start. */
 void hud_resolution(unsigned w, unsigned h, int halves);

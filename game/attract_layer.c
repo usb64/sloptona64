@@ -11,6 +11,7 @@
 #include <string.h>
 #include "attract_layer.h"
 #include "screen2d.h"
+#include "game_settings.h"
 #include "attract_2d.h"         /* upstream's include/attract_2d.h (with the generated attract_2d_data.h) */
 
 enum { CELL = 4, LAYER_X = (320 - 62 * CELL) / 2, LAYER_Y = (240 - 48 * CELL) / 2 };
@@ -40,7 +41,7 @@ void attract_layer_begin(unsigned course, const nm_race_record_t *records) {
         for (unsigned i = 0; i < 24; ++i) shown[i].name = __builtin_bswap32(shown[i].name);
         records = shown;
     }
-    nm_a2d_phase2(&layer, course, records, GAME_COUNTRY & 1u, 0u);   /* 53e59a & 1: the demo's Japanese text */
+    nm_a2d_phase2(&layer, course, records, game_country() & 1u, 0u);   /* 53e59a & 1: the demo's Japanese text */
     free_play(0, 0);
 }
 
@@ -57,6 +58,20 @@ typedef struct { uint16_t slot; uint8_t n, col, row, t0, h; } run_t;
 static void draw_layer(const nm_a2d_t *l);
 void attract_layer_draw(void) { draw_layer(&layer); }
 
+/* The characters its font lacks (tools/scene/extra_font.py, in this order: in the atlas from tile row 48 on, 16 of 2x3
+ * tiles a row): their tiles' words are their own slots, over every word the arcade's hold. */
+static const char extras[] = "abcdefghijklmnopqrstuvwxyz()!&?:/#+<>";
+enum { EXTRA_WORD = 0x7800 };
+static int slot_of(uint16_t word) { return (word & 0x7800) == EXTRA_WORD ? word & 0x7ff : nm_a2d_slot(word); }
+static void put_text(nm_a2d_t *l, const char *text, uint32_t at) {
+    for (; *text; ++text, at += 4) {
+        const char *extra = strchr(extras, *text);
+        if (!extra) { nm_a2d_char(l, *text == '[' ? '#' : *text == ']' ? '$' : (uint8_t)*text, at); continue; }
+        const unsigned i = (unsigned)(extra - extras), first = (48 + i / 16 * 3) * 32 + i % 16 * 2;
+        for (unsigned k = 0; k < 6; ++k) *nm_a2d_cell(l, at + 128 * (k / 2) + 2 * (k & 1)) = (uint16_t)(EXTRA_WORD | (first + k / 2 * 32 + (k & 1)));
+    }
+}
+
 /* A word in the arcade's own characters (its font, as the footer's), centred across the screen at character row
  * `row` (each 3 rows tall; PAUSE at 22 is about the middle); the layer is rewritten only when the word changes. */
 void attract_layer_text(const char *word, unsigned row) {
@@ -64,7 +79,7 @@ void attract_layer_text(const char *word, unsigned row) {
     static const char *written;
     if (word != written) {
         memset(&text, 0, sizeof text);
-        nm_a2d_string(&text, word, 0x1000000u + 2u * (31u - (unsigned)strlen(word)) + 128u * row);
+        put_text(&text, word, 0x1000000u + 2u * (31u - (unsigned)strlen(word)) + 128u * row);
         written = word;
     }
     draw_layer(&text);
@@ -74,14 +89,14 @@ void attract_layer_lines(const char *const *words, const uint8_t *rows, unsigned
     static nm_a2d_t text;
     memset(&text, 0, sizeof text);
     for (unsigned i = 0; i < count; ++i)
-        if (words[i]) nm_a2d_string(&text, words[i], 0x1000000u + 2u * (31u - (unsigned)strlen(words[i])) + 128u * rows[i]);
+        if (words[i]) put_text(&text, words[i], 0x1000000u + 2u * (31u - (unsigned)strlen(words[i])) + 128u * rows[i]);
     draw_layer(&text);
 }
 
 void attract_layer_corner(const char *word, int right) {
     static nm_a2d_t text;
     memset(&text, 0, sizeof text);
-    nm_a2d_string(&text, word, 0x1000000u + 128u * 45 + (right ? 2u * (62u - 2u * (unsigned)strlen(word)) : 0));
+    put_text(&text, word, 0x1000000u + 128u * 45 + (right ? 2u * (62u - 2u * (unsigned)strlen(word)) : 0));
     draw_layer(&text);
 }
 
@@ -107,11 +122,11 @@ static void draw_layer(const nm_a2d_t *l) {
         if (!npieces) continue;
         unsigned col = 0;
         while (col < 62) {
-            const int slot = nm_a2d_slot(l->tiles[row * 64 + col]);
+            const int slot = slot_of(l->tiles[row * 64 + col]);
             if (slot < 0) { ++col; continue; }
             unsigned n = 1;
             while (col + n < 62 && (unsigned)slot % 32u + n < 32u &&
-                   nm_a2d_slot(l->tiles[row * 64 + col + n]) == slot + (int)n) ++n;
+                   slot_of(l->tiles[row * 64 + col + n]) == slot + (int)n) ++n;
             for (unsigned k = 0; k < npieces && count < sizeof runs / sizeof runs[0]; ++k) {
                 runs[count++] = (run_t){ (uint16_t)slot, (uint8_t)n, (uint8_t)col, (uint8_t)row,
                                          (uint8_t)pieces[k][0], (uint8_t)pieces[k][1] };

@@ -1,12 +1,13 @@
 /* The cartridge's save, a 16 kbit EEPROM (2048 bytes): game/save.h.
  *
- * Two blocks, the settings and the three courses' records, each kept twice. A save goes over the older copy only, with
+ * Three blocks, the settings, the controls and the three courses' records, each kept twice. A save goes over the older copy only, with
  * a number one higher and a checksum of the whole: power lost while it is written leaves the other copy as it was, and
  * the newest copy whose checksum holds is read. None that holds (a new cartridge, another game's save): the defaults.
  * Nothing else of the cartridge is written, ever: the EEPROM is a chip of its own, and the game starts whatever is in it.
  *
  *   0     records, two copies of 520 bytes: header, 3 x 24 records of 7 bytes, checksum
  *   1040  settings, two copies of 32 bytes
+ *   1104  controls, two copies of 32 bytes
  *
  * (Before 23 December: "DAY1", a checksum and the records as the CPU holds them at 0, "SET" and a byte of settings at
  * 2044, the engine's volume at 2043. Read once, then saved as above.) */
@@ -22,6 +23,7 @@ enum { RECORDS = 3 * 24, RECORD_BYTES = 7 };
 static block_t blocks[SAVE_BLOCKS] = {
     [SAVE_RECORDS] = { 0x534c5231u /* "SLR1" */, 0, 520, 0, -1 },
     [SAVE_SETTINGS] = { 0x534c5331u /* "SLS1" */, 1040, 32, 0, -1 },
+    [SAVE_CONTROLS] = { 0x534c4331u /* "SLC1" */, 1104, 32, 0, -1 },
 };
 _Static_assert(sizeof(head_t) + RECORDS * RECORD_BYTES + 4 <= 520, "the records fit their copy");
 

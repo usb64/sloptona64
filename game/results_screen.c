@@ -18,6 +18,7 @@
 #include "screen2d.h"
 #include "quad3d.h"
 #include "sound.h"
+#include "game_settings.h"
 #include "result_actor_data.h"
 
 #define K (320.0f / 496.0f)
@@ -85,7 +86,7 @@ static void draw_photo(int32_t k) {
         return;
     }
     rdpq_set_mode_standard();
-    rdpq_mode_filter(FILTER_BILINEAR);
+    rdpq_mode_filter(settings.unfiltered ? FILTER_POINT : FILTER_BILINEAR);
     screen2d_draw_scaled(&art, ROLE_PHOTO, 248.0f * K, 196.0f * K - CROP, s / 0.29f);
 }
 

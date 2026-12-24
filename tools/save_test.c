@@ -56,14 +56,16 @@ static int holds(unsigned v) {
 
 int main(void) {
     unsigned cuts = 0;
-    uint8_t s[16], got[16];
+    uint8_t s[16], got[16], c[16];
     for (unsigned round = 0; round < 40; ++round) {
         memset(chip, round & 1 ? 0xff : 0, sizeof chip);   /* a new chip */
         CHECK(!save_read(SAVE_SETTINGS, got, sizeof got));
         fill(999); save_load(); CHECK(holds(999));         /* nothing saved: the defaults stay */
         fill(1); save_write();
         memset(s, 1, sizeof s); save_put(SAVE_SETTINGS, s, sizeof s);
-        unsigned last = 1, last_s = 1;
+        CHECK(!save_read(SAVE_CONTROLS, got, sizeof got));   /* the settings' block is not taken for it */
+        memset(c, 1, sizeof c); save_put(SAVE_CONTROLS, c, sizeof c);
+        unsigned last = 1, last_s = 1, last_c = 1;
         for (unsigned v = 2; v < 80; ++v) {
             fill(v); cut = (int)((v + round) % 70); save_write();
             const int whole = cut != 0; cut = -1;
@@ -75,7 +77,12 @@ int main(void) {
             CHECK(save_read(SAVE_SETTINGS, got, sizeof got));
             CHECK(got[0] == got[15] && (got[0] == v || got[0] == last_s));
             last_s = got[0];
-            cuts += 2;
+            memset(c, (int)v, sizeof c); cut = (int)(v % 5); save_put(SAVE_CONTROLS, c, sizeof c); cut = -1;
+            CHECK(save_read(SAVE_CONTROLS, got, sizeof got));
+            CHECK(got[0] == got[15] && (got[0] == v || got[0] == last_c));
+            last_c = got[0];
+            CHECK(save_read(SAVE_SETTINGS, got, sizeof got) && got[0] == last_s);   /* each block leaves the others alone */
+            cuts += 3;
         }
         /* One copy of each spoilt: the other is read. Both: the defaults, and saving works again. */
         fill(200); save_write(); fill(201); save_write();

@@ -25,6 +25,7 @@ UPSTREAM_TOOLS = os.path.join(HERE, '..', '..', 'extern', 'daytona-arcade-recomp
 sys.path.insert(0, HERE)
 sys.path.insert(1, UPSTREAM_TOOLS)
 from convert_title import reduce, write_t2d  # noqa: E402
+from extra_font import place as place_extra_font  # noqa: E402
 from prepare_material_crops import block_index  # noqa: E402
 
 
@@ -51,6 +52,7 @@ def main():
     rgba = np.stack([(image >> 11 & 31) << 3, (image >> 6 & 31) << 3, (image >> 1 & 31) << 3, (image & 1) * 255],
                     axis=2).astype(np.uint8)
     half = reduce(rgba, False, (width // 2, height // 2))   # 8-aligned tiles: no tile bleeds into another
+    place_extra_font(half)   # below them: the lower case and signs the arcade's text font lacks
     write_t2d(out, [(0, 0, 0, width // 2, height // 2, 0)], [], half.astype('>u2').tobytes())
     print('attract 2D: atlas %dx%d, stored %dx%d' % (width, height, width // 2, height // 2))
 

@@ -1,8 +1,10 @@
 #ifndef SLOPTONA64_GAME_SETTINGS_H
 #define SLOPTONA64_GAME_SETTINGS_H
-/* The boot menu (game/game_settings.c), a row a mode, and its options menu, a row a setting and one that clears the save:
- * the settings are kept in the cartridge's EEPROM with the records (game/save.c), the mode is not. */
+/* The boot menu (game/game_settings.c), a row a mode, and its options menu, two pages of settings, screens of their own
+ * (controls.h, sound_test.h) and a row that clears the save: the settings are kept in the cartridge's EEPROM with the
+ * records (game/save.c), the mode is not. */
 #include <stdint.h>
+#include "screen2d.h"
 
 typedef struct {
     uint8_t weather;    /* the races' weather: render.h's RENDER_CLEAR (normal), _NIGHT, _SNOW, _RAIN, _AUTUMN */
@@ -12,17 +14,37 @@ typedef struct {
     uint8_t resolution; /* the race's picture: 0 low, 1 normal, 2 high, 3 arcade, 4 potato (game/main.c RESOLUTIONS) */
     uint8_t superspeed; /* 0 off, 1 (X1) every car at twice the speed, 2 (X2) at four times, 3 (Chaos) X2 with the player flipping easily (race_set_superspeed) */
     uint8_t music;      /* 0 on, 1 the boot and options menus silent, 2 off everywhere (sound_music_enable) */
-    uint8_t engine; /* the engines' volume: 0 normal, 1 low, 2 off (sound_engine_volume) */
+    uint8_t engine;     /* the cars' volume, engines, tyres and crashes: 0 normal, 1 low, 2 off (sound_engine_volume) */
     uint8_t fps;        /* 1: the frames a second in the picture's bottom left corner (game/main.c fps_draw) */
     uint8_t debug;      /* 1: L opens the debug screen (the report) in a race */
+    uint8_t direct_boot; /* 1: a cold start goes past the boot menu, to a solo game (Z+START still opens it) */
+    uint8_t unfiltered; /* 1: no blur anywhere: textures and 2D art unfiltered, the video hardware's smoothing off */
+    uint8_t effects_off; /* 1: only the music is heard (sound_effects_enable) */
+    uint8_t japanese;   /* 1: the Japanese board's text, HUD, km/h and voices (game_country) */
+    uint8_t stock;      /* 1: DISABLE CUSTOM CONTENT: what the arcade does not have, off and out of the menus */
 } game_settings_t;
+/* What the game goes by: those chosen in the options menu, with custom content disabled the hidden ones at their defaults. */
 extern game_settings_t settings;
+
+/* The arcade's COUNTRY (53e59a) by the LANGUAGE setting: 1 JPN, or the one the ROM was built for (Makefile REGION: 0 USA,
+ * 2 EXPORT). */
+#ifdef GAME_COUNTRY
+static inline unsigned game_country(void) { return settings.japanese ? 1u : GAME_COUNTRY; }
+#endif
 
 /* The saved settings, if the EEPROM holds them. */
 void settings_load(void);
-/* The menus: up and down choose a row, left and right step a setting; A or START start the chosen mode, or go into the
- * options menu and back (saving what changed). */
+/* The menus: up and down choose a row, left, right and A step a setting or open its screen; A or START start the chosen
+ * mode, START or B go back from the options menu (saving what changed). */
 void settings_run(void);
+
+/* For the options menu's screens: port 1's D-pad or stick, a step a push (MENU_REPEAT: and while held; MENU_C: C-left
+ * and C-right too). Polls the pads (game_poll). */
+enum { MENU_REPEAT = 1, MENU_C = 2 };
+typedef struct { int down, across; uint8_t a, leave; /* START or B */ } menu_input_t;
+menu_input_t menu_input(unsigned how);
+/* Their back: the course select's art darkened (NULL: black). */
+void menu_back(const screen2d_t *art);
 /* joypad_poll, and Z+START anywhere: the soft reboot back to the boot menu (game/main.c). Call it between
  * frames only. Each screen frees what an interrupted run of it left before loading again. */
 void game_poll(void);

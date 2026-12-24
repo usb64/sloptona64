@@ -172,27 +172,25 @@ UPSTREAM := extern/daytona-arcade-recomp
 M2SEGMENT := $(CURDIR)/$(UPSTREAM)/build-clang/m2segment
 M2IMAGES := $(CURDIR)/$(UPSTREAM)/build/rom_cache/daytona93
 EXPORT := build/romdata/export
-# The arcade's COUNTRY setting (test mode > GAME ASSIGNMENTS): JPN (its factory value), USA or EXPORT
-# (`make game REGION=USA`). It picks the select screens' art (captured from runs with that setting in the
-# board's EEPROM: upstream's tools/settings_eeprom.py, m2segment --nvram), the attract demo's text and the
-# race's two country voices. USA and EXPORT differ only in what this port does not draw yet (mph).
-REGION ?= JPN
+# The arcade's COUNTRY setting (test mode > GAME ASSIGNMENTS). The ROM holds two boards, chosen by the options menu's
+# LANGUAGE row (game/game_settings.h game_country): INTERNATIONAL is REGION's, USA (mph, the warning screen) or EXPORT
+# (km/h); JAPANESE is JPN's. What differs: the select screens' art and the HUD's, each captured from runs with that
+# setting in the board's EEPROM (upstream's tools/settings_eeprom.py, m2segment --nvram) into export/COUNTRY; the
+# attract demo's text; the race's two country voices.
+REGION ?= USA
 REGION_COUNTRY_USA := 0
 REGION_COUNTRY_JPN := 1
 REGION_COUNTRY_EXPORT := 2
-COUNTRY := $(REGION_COUNTRY_$(REGION))
-ifeq ($(COUNTRY),)
-$(error REGION must be JPN, USA or EXPORT, not "$(REGION)")
+ifeq ($(filter USA EXPORT,$(REGION)),)
+$(error REGION must be USA or EXPORT, not "$(REGION)": the Japanese board is in every ROM, a row of the options menu)
 endif
-# JPN keeps the paths and the runs without an EEPROM it always had (the board's erased EEPROM gives the
-# factory settings); the others capture into export/REGION, from a settings EEPROM with their country.
-REGION_EXPORT := $(if $(filter JPN,$(REGION)),$(EXPORT),$(EXPORT)/$(REGION))
-REGION_NVRAM := $(if $(filter JPN,$(REGION)),,$(EXPORT)/$(REGION)/nvram/ioboard_eeprom.bin)
-M2REGION := $(if $(REGION_NVRAM),--nvram $(CURDIR)/$(EXPORT)/$(REGION)/nvram)
-$(EXPORT)/USA/nvram/ioboard_eeprom.bin $(EXPORT)/EXPORT/nvram/ioboard_eeprom.bin: $(EXPORT)/%/nvram/ioboard_eeprom.bin:
+COUNTRY := $(REGION_COUNTRY_$(REGION))
+COUNTRIES := $(REGION) JPN
+M2COUNTRY = --nvram $(CURDIR)/$(EXPORT)/$*/nvram
+$(COUNTRIES:%=$(EXPORT)/%/nvram/ioboard_eeprom.bin): $(EXPORT)/%/nvram/ioboard_eeprom.bin:
 	@mkdir -p $(EXPORT)/$*; rm -rf $(EXPORT)/$*/nvram
 	python3 -I $(UPSTREAM)/platform/dreamcast-native/tools/settings_eeprom.py $(M2IMAGES)/program.bin \
-	    $(EXPORT)/$*/nvram --country $(if $(filter USA,$*),usa,export)
+	    $(EXPORT)/$*/nvram --country $(if $(filter USA,$*),usa,$(if $(filter JPN,$*),jpn,export))
 # What the region changes is rebuilt when it changes: this file holds the REGION last built.
 REGION_STAMP := $(BUILD_DIR)/region.txt
 $(shell mkdir -p $(BUILD_DIR); [ "$$(cat $(REGION_STAMP) 2>/dev/null)" = "$(REGION)" ] || echo $(REGION) > $(REGION_STAMP))
@@ -384,8 +382,8 @@ $(GAME_FS)/start1.sig $(GAME_FS)/start2.sig: $(GAME_FS)/start%.sig: tools/scene/
     $(EXPORT)/start%/objects.trace $(EXPORT)/race%.trace
 	@mkdir -p $(GAME_FS)
 	python3 -I tools/scene/convert_start.py table $(EXPORT)/start$*/objects.trace $(EXPORT)/race$*.trace $@
-# The title from a board set to free play, as the N64 is (its footer reads FREEPLAY, not CREDIT 0/3), and the
-# country's.
+# The title from a board set to free play, as the N64 is (its footer reads FREEPLAY, not CREDIT 0/3): the same
+# in every country.
 $(EXPORT)/$(REGION)/freeplay/ioboard_eeprom.bin: tools/native/freeplay_eeprom.py
 	rm -rf $(dir $@)
 	python3 -I tools/native/freeplay_eeprom.py $(M2IMAGES)/program.bin $(COUNTRY) $(dir $@)
@@ -397,9 +395,9 @@ $(GAME_FS)/title.t2d: tools/scene/convert_title.py $(EXPORT)/$(REGION)/title/lay
 	python3 -I tools/scene/convert_title.py $(EXPORT)/$(REGION)/title $(M2IMAGES)/program.bin $@
 # USA's warning screen after the title (attract phase 11, frames 3363..3682 on a USA board): one still frame.
 ifeq ($(REGION),USA)
-$(EXPORT)/USA/warning/frame_03485.rgb: $(REGION_NVRAM)
+$(EXPORT)/USA/warning/frame_03485.rgb: $(EXPORT)/USA/nvram/ioboard_eeprom.bin
 	rm -rf $(dir $@); mkdir -p $(dir $@)
-	$(M2SEGMENT) $(M2IMAGES) 3486 $(M2REGION) --dump-frames $(CURDIR)/$(dir $@) 3485 3485 1 > $(dir $@)log
+	$(M2SEGMENT) $(M2IMAGES) 3486 --nvram $(CURDIR)/$(EXPORT)/USA/nvram --dump-frames $(CURDIR)/$(dir $@) 3485 3485 1 > $(dir $@)log
 $(GAME_FS)/warning.t2d: tools/scene/convert_warning.py tools/scene/convert_title.py $(EXPORT)/USA/warning/frame_03485.rgb
 	@mkdir -p $(GAME_FS)
 	python3 -I tools/scene/convert_warning.py $(EXPORT)/USA/warning/frame_03485.rgb $@
@@ -408,24 +406,29 @@ endif
 # The course and transmission select: three runs through the arcade's select (upstream's inputs: the cursor
 # on each course), as upstream's prepare_select.py takes them.
 SELECT_INPUTS := $(CURDIR)/$(UPSTREAM)/platform/dreamcast-native/recipes/inputs
-$(REGION_EXPORT)/select-rte/course/frame.txt: $(REGION_NVRAM)
-	@mkdir -p $(REGION_EXPORT); rm -rf $(REGION_EXPORT)/select-rte
-	$(M2SEGMENT) $(M2IMAGES) 2600 $(M2REGION) --inputs $(CURDIR)/$(UPSTREAM)/scripts/inputs/race_to_end.txt \
-	    --export-native-select $(CURDIR)/$(REGION_EXPORT)/select-rte > $(REGION_EXPORT)/select-rte.log
-$(REGION_EXPORT)/select-adv/course_cursor1/frame.txt: $(REGION_NVRAM)
-	@mkdir -p $(REGION_EXPORT); rm -rf $(REGION_EXPORT)/select-adv
-	$(M2SEGMENT) $(M2IMAGES) 1700 $(M2REGION) --inputs $(SELECT_INPUTS)/course_advanced.txt \
-	    --export-native-select $(CURDIR)/$(REGION_EXPORT)/select-adv > $(REGION_EXPORT)/select-adv.log
-$(REGION_EXPORT)/select-exp/course_cursor2/frame.txt: $(REGION_NVRAM)
-	@mkdir -p $(REGION_EXPORT); rm -rf $(REGION_EXPORT)/select-exp
-	$(M2SEGMENT) $(M2IMAGES) 1740 $(M2REGION) --inputs $(SELECT_INPUTS)/course_expert.txt \
-	    --export-native-select $(CURDIR)/$(REGION_EXPORT)/select-exp > $(REGION_EXPORT)/select-exp.log
-$(GAME_FS)/select.t2d: tools/scene/convert_select.py tools/scene/convert_title.py $(REGION_STAMP) \
-    $(REGION_EXPORT)/select-rte/course/frame.txt $(REGION_EXPORT)/select-adv/course_cursor1/frame.txt \
-    $(REGION_EXPORT)/select-exp/course_cursor2/frame.txt
-	@mkdir -p $(GAME_FS)
-	python3 -I tools/scene/convert_select.py $(REGION_EXPORT)/select-rte $(REGION_EXPORT)/select-adv \
-	    $(REGION_EXPORT)/select-exp $@
+$(COUNTRIES:%=$(EXPORT)/%/select-rte/course/frame.txt): $(EXPORT)/%/select-rte/course/frame.txt: $(EXPORT)/%/nvram/ioboard_eeprom.bin
+	rm -rf $(EXPORT)/$*/select-rte
+	$(M2SEGMENT) $(M2IMAGES) 2600 $(M2COUNTRY) --inputs $(CURDIR)/$(UPSTREAM)/scripts/inputs/race_to_end.txt \
+	    --export-native-select $(CURDIR)/$(EXPORT)/$*/select-rte > $(EXPORT)/$*/select-rte.log
+$(COUNTRIES:%=$(EXPORT)/%/select-adv/course_cursor1/frame.txt): $(EXPORT)/%/select-adv/course_cursor1/frame.txt: \
+    $(EXPORT)/%/nvram/ioboard_eeprom.bin
+	rm -rf $(EXPORT)/$*/select-adv
+	$(M2SEGMENT) $(M2IMAGES) 1700 $(M2COUNTRY) --inputs $(SELECT_INPUTS)/course_advanced.txt \
+	    --export-native-select $(CURDIR)/$(EXPORT)/$*/select-adv > $(EXPORT)/$*/select-adv.log
+$(COUNTRIES:%=$(EXPORT)/%/select-exp/course_cursor2/frame.txt): $(EXPORT)/%/select-exp/course_cursor2/frame.txt: \
+    $(EXPORT)/%/nvram/ioboard_eeprom.bin
+	rm -rf $(EXPORT)/$*/select-exp
+	$(M2SEGMENT) $(M2IMAGES) 1740 $(M2COUNTRY) --inputs $(SELECT_INPUTS)/course_expert.txt \
+	    --export-native-select $(CURDIR)/$(EXPORT)/$*/select-exp > $(EXPORT)/$*/select-exp.log
+SELECT_FRAMES := select-rte/course select-adv/course_cursor1 select-exp/course_cursor2
+SELECT_COUNTRY = $(REGION)
+$(GAME_FS)/select.t2d: $(REGION_STAMP) $(SELECT_FRAMES:%=$(EXPORT)/$(REGION)/%/frame.txt)
+$(GAME_FS)/jp/select.t2d: $(SELECT_FRAMES:%=$(EXPORT)/JPN/%/frame.txt)
+$(GAME_FS)/jp/select.t2d: SELECT_COUNTRY = JPN
+$(GAME_FS)/select.t2d $(GAME_FS)/jp/select.t2d: tools/scene/convert_select.py tools/scene/convert_title.py
+	@mkdir -p $(dir $@)
+	python3 -I tools/scene/convert_select.py $(EXPORT)/$(SELECT_COUNTRY)/select-rte $(EXPORT)/$(SELECT_COUNTRY)/select-adv \
+	    $(EXPORT)/$(SELECT_COUNTRY)/select-exp $@
 # The results and the podium's screen: upstream's label, photo and GAME OVER exports (its recipe steps
 # export_ui and podium_screen), read by tools/scene/convert_results.py through upstream's own tools.
 POST := $(EXPORT)/post
@@ -448,7 +451,7 @@ $(GAME_FS)/results.t2d: tools/scene/convert_results.py tools/scene/convert_title
 	python3 -I tools/scene/convert_results.py $(M2IMAGES) $(POST) $@
 # The attract's 2D layer: upstream's tools/prepare_attract_2d.py (its data header, the atlas of its characters
 # coloured by the pens of an attract frame), the atlas made linear (tools/scene/convert_attract_2d.py).
-$(NATIVE)/headers/attract-2d/attract_2d_data.h $(GAME_FS)/attract2d.t2d &: tools/scene/convert_attract_2d.py $(ATTRACT)/c0/objects.trace
+$(NATIVE)/headers/attract-2d/attract_2d_data.h $(GAME_FS)/attract2d.t2d &: tools/scene/convert_attract_2d.py tools/scene/extra_font.py $(ATTRACT)/c0/objects.trace
 	@mkdir -p $(GAME_FS)
 	python3 -I tools/scene/convert_attract_2d.py $(M2IMAGES) $(ATTRACT)/c0/tiles/pens_00180.bin $(ATTRACT)/a2d \
 	    $(NATIVE)/headers/attract-2d/attract_2d_data.h \
@@ -492,7 +495,7 @@ $(GAME_FS)/selcars.act: tools/scene/convert_select_cars.py tools/scene/convert_a
 	@mkdir -p $(GAME_FS)
 	python3 -I tools/scene/convert_select_cars.py $(EXPORT)/selcars/objects.trace $(EXPORT)/selcars/models \
 	    $(EXPORT)/selcars/video $(EXPORT)/selcars/catalog $@ $(GAME_FS)/selcars.scr
-$(BUILD_DIR)/game.dfs: $(GAME_FS)/title.t2d $(GAME_FS)/select.t2d $(GAME_FS)/results.t2d \
+$(BUILD_DIR)/game.dfs: $(GAME_FS)/title.t2d $(GAME_FS)/select.t2d $(GAME_FS)/jp/select.t2d $(GAME_FS)/results.t2d \
     $(GAME_FS)/name.t2d $(GAME_FS)/selcars.act $(GAME_FS)/finish.t2d
 $(BUILD_DIR)/game.dfs: N64_MKDFS_ROOT = $(GAME_FS)
 # The recordings of the sound test (`make soundtest`), linked in.
@@ -510,22 +513,26 @@ $(GAME_FS)/pause.raw: tools/pause_loop.py
 	@mkdir -p $(GAME_FS)
 	python3 -I tools/pause_loop.py $(M2IMAGES) $@
 $(BUILD_DIR)/game.dfs: $(GAME_FS)/pause.raw
-$(GAME_FS)/index.txt: $(SOUNDTEST_FS)/index.txt
+$(GAME_FS)/index.txt: tools/sound_names.py $(SOUNDTEST_FS)/index.txt
 	@mkdir -p $(GAME_FS)
 	rm -rf $(GAME_FS)/music $(GAME_FS)/sfx
 	cp -al $(SOUNDTEST_FS)/music $(SOUNDTEST_FS)/sfx $(GAME_FS)/
-	cp $(SOUNDTEST_FS)/index.txt $@
-# The HUD art (upstream's tools/prepare_hud.py: docs/building.md). USA and EXPORT: the same with the program's
-# entries for that country (tools/native/prepare_hud_region.py: TRAFFIC, REVERSE, and USA's mph), from a race traced
-# with its EEPROM (the layer the tool checks the art against shows that country's) and JPN's map traces.
-ifeq ($(REGION),JPN)
-HUD_ART := $(NATIVE)/hud
-else
-HUD_ART := $(EXPORT)/$(REGION)/hud
-$(EXPORT)/$(REGION)/hud-trace/hud.trace: $(REGION_NVRAM)
+	python3 -I tools/sound_names.py $(M2IMAGES)/program.bin $(SOUNDTEST_FS)/index.txt $@
+# The options menu's own pictures: the controller, the sound test's cube.
+$(GAME_FS)/pad.t2d: tools/menu_art.py tools/scene/convert_title.py
+	@mkdir -p $(GAME_FS)
+	python3 -I tools/menu_art.py pad $@
+$(GAME_FS)/cat.t2d: tools/menu_art.py tools/scene/convert_title.py game/art/cat.png
+	@mkdir -p $(GAME_FS)
+	python3 -I tools/menu_art.py cat game/art/cat.png $@
+$(BUILD_DIR)/game.dfs: $(GAME_FS)/pad.t2d $(GAME_FS)/cat.t2d
+# The HUD art of both countries: upstream's tools/prepare_hud.py with the program's entries for that country
+# (tools/native/prepare_hud_region.py: TRAFFIC, REVERSE, and USA's mph), from a race traced with its EEPROM (the layer
+# the tool checks the art against shows that country's) and the map traces, the same in all (docs/building.md).
+$(COUNTRIES:%=$(EXPORT)/%/hud-trace/hud.trace): $(EXPORT)/%/hud-trace/hud.trace: $(EXPORT)/%/nvram/ioboard_eeprom.bin
 	rm -rf $(dir $@)
-	$(M2SEGMENT) $(M2IMAGES) 13300 $(M2REGION) --inputs $(CURDIR)/$(DN)/recipes/inputs/inputs-finish-fast.txt \
-	    --trace-hud $(CURDIR)/$(dir $@) 250 > $(EXPORT)/$(REGION)/hud-trace.log
+	$(M2SEGMENT) $(M2IMAGES) 13300 $(M2COUNTRY) --inputs $(CURDIR)/$(DN)/recipes/inputs/inputs-finish-fast.txt \
+	    --trace-hud $(CURDIR)/$(dir $@) 250 > $(EXPORT)/$*/hud-trace.log
 # Its course maps: upstream's steps trace_hud2, trace_hud1 and trace_hud_lead (recipes/build_assets.sh).
 HUD_MAPS := 2 1 -lead
 HUD_RACE_2 := inputs-advanced-timeout.txt 8000
@@ -535,18 +542,29 @@ $(HUD_MAPS:%=$(EXPORT)/hud-trace%/hud.trace): $(EXPORT)/hud-trace%/hud.trace:
 	rm -rf $(dir $@)
 	$(M2SEGMENT) $(M2IMAGES) $(word 2,$(HUD_RACE_$*)) --inputs $(CURDIR)/$(DN)/recipes/inputs/$(word 1,$(HUD_RACE_$*)) \
 	    --trace-hud $(CURDIR)/$(dir $@) 250 > /dev/null
-$(HUD_ART)/hud/hud.dp: tools/native/prepare_hud_region.py $(EXPORT)/$(REGION)/hud-trace/hud.trace \
-    $(HUD_MAPS:%=$(EXPORT)/hud-trace%/hud.trace)
-	rm -rf $(HUD_ART)
-	python3 -I tools/native/prepare_hud_region.py $(COUNTRY) $(M2IMAGES) $(EXPORT)/$(REGION)/hud-trace $(HUD_ART) \
+HUD_MAP_TRACES := $(HUD_MAPS:%=$(EXPORT)/hud-trace%/hud.trace)
+$(COUNTRIES:%=$(EXPORT)/%/hud/hud/hud.dp): $(EXPORT)/%/hud/hud/hud.dp: $(EXPORT)/%/hud-trace/hud.trace \
+    tools/native/prepare_hud_region.py $(HUD_MAP_TRACES)
+	rm -rf $(EXPORT)/$*/hud
+	python3 -I tools/native/prepare_hud_region.py $(REGION_COUNTRY_$*) $(M2IMAGES) $(EXPORT)/$*/hud-trace $(EXPORT)/$*/hud \
 	    --course-map 2 $(EXPORT)/hud-trace2 --course-map 1 $(EXPORT)/hud-trace1 --second-marker 1 $(EXPORT)/hud-trace-lead \
-	    --first-bank 60 --max-banks 4 > $(EXPORT)/$(REGION)/hud.log
+	    --first-bank 60 --max-banks 4 > $(EXPORT)/$*/hud.log
+HUD_ART := $(EXPORT)/$(REGION)/hud
 $(HUD_ART)/hud_data.h: $(HUD_ART)/hud/hud.dp
 $(BUILD_DIR)/game/hud.o $(BUILD_DIR)/game/race.o: $(HUD_ART)/hud_data.h
-endif
-$(GAME_FS)/hud/hud.dp: $(HUD_ART)/hud/hud.dp
+# The Japanese HUD's tables beside the other's (game/hud.c): its sprites, its sheets' sizes and palettes, where REVERSE
+# goes. The rest of the header is the same.
+$(BUILD_DIR)/game/gen/hud_data_jp.h: tools/native/hud_tables_jp.sed $(EXPORT)/JPN/hud/hud/hud.dp
+	@mkdir -p $(dir $@)
+	sed -n -f $< $(EXPORT)/JPN/hud/hud_data.h > $@
+$(BUILD_DIR)/game/hud.o: $(BUILD_DIR)/game/gen/hud_data_jp.h
+$(GAME_FS)/hud/hud.dp: $(HUD_ART)/hud/hud.dp $(REGION_STAMP)
 	@mkdir -p $(GAME_FS)/hud
 	cp $(HUD_ART)/hud/* $(GAME_FS)/hud/
+$(GAME_FS)/jp/hud/hud.dp: $(EXPORT)/JPN/hud/hud/hud.dp
+	@mkdir -p $(GAME_FS)/jp/hud
+	cp $(EXPORT)/JPN/hud/hud/* $(GAME_FS)/jp/hud/
+$(BUILD_DIR)/game.dfs: $(GAME_FS)/jp/hud/hud.dp
 # The controls of a scripted race for the test switch script=1 (docs/building.md, Watch mode).
 $(NATIVE)/headers/script-fast/race_script_data.h: tools/native/race_script.py tools/native/watch_race.txt
 	@mkdir -p $(dir $@)
@@ -573,7 +591,7 @@ NATIVE_MATH ?= -DNM_NATIVE_MATH
 GAME_CFLAGS := -Isrc/render -Isrc/platform -I$(GAME_GEN) -I$(HUD_ART) -I$(NATIVE)/headers/script-fast \
     -I$(NATIVE)/headers/result-data -I$(NATIVE)/headers/name -I$(NATIVE)/headers/name-layout \
     -I$(NATIVE)/headers/attract-2d $(NATIVE_CFLAGS) -DGAME_COUNTRY=$(COUNTRY) $(FAR_OPPONENTS) $(NATIVE_MATH)
-$(BUILD_DIR)/game/attract_layer.o $(BUILD_DIR)/game/race.o: $(REGION_STAMP)
+$(patsubst %,$(BUILD_DIR)/game/%.o,attract_layer race hud main select_screen): $(REGION_STAMP)
 $(BUILD_DIR)/game/%.o: CFLAGS += $(GAME_CFLAGS) $(GAMEFLAGS)
 # The HUD small (plan row 73): nearly all of it runs once a frame or a tick, and at -O3 its drawing alone was 16 KiB of
 # code, the whole instruction cache.
@@ -589,7 +607,7 @@ GAME_OBJS := $(BUILD_DIR)/game/race.o $(RACE_SIM_OBJS) $(BUILD_DIR)/game/sound.o
     $(BUILD_DIR)/game/title_screen.o \
     $(BUILD_DIR)/game/screen2d.o $(BUILD_DIR)/game/select_screen.o $(BUILD_DIR)/game/results_screen.o \
     $(BUILD_DIR)/game/name_screen.o $(BUILD_DIR)/native/gameplay/name_scene.o $(BUILD_DIR)/game/save.o $(BUILD_DIR)/game/game_settings.o \
-    $(BUILD_DIR)/game/quad3d.o $(BUILD_DIR)/game/attract_layer.o $(BUILD_DIR)/game/rumble.o \
+    $(BUILD_DIR)/game/quad3d.o $(BUILD_DIR)/game/attract_layer.o $(BUILD_DIR)/game/rumble.o $(BUILD_DIR)/game/controls.o $(BUILD_DIR)/game/sound_test.o \
     $(BUILD_DIR)/game/sampler.o
 $(BUILD_DIR)/sloptona64.elf: $(BUILD_DIR)/game/main.o $(GAME_OBJS) $(RENDER_OBJS) \
     $(RACE_OBJS) $(BUILD_DIR)/src/platform/fpu_ieee.o $(BUILD_DIR)/libsoftfloat.a

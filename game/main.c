@@ -6,8 +6,7 @@
  * arcade's flow: the attract (cinematic, title), START, the course and
  * transmission select, the race, back to the attract.
  *
- * Controls: stick steers, A accelerates, B (or Z) brakes, START recovers;
- * manual: R shifts up, L down; C-left/up/right/down pick the views VR1..VR4.
+ * Controls: game/controls.c (the options menu's CHANGE CONTROLS).
  *
  * The arcade ticks its game at 57.5 Hz. Ticks follow real time here: a frame
  * that takes longer to draw is followed by several ticks (up to 4), as the
@@ -30,6 +29,7 @@
 #include "name_screen.h"
 #include "save.h"
 #include "game_settings.h"
+#include "controls.h"
 #include "testopt.h"
 #include "screen2d.h"
 #include "quad3d.h"
@@ -71,8 +71,8 @@ static render_options_t options;
  * but the settings', which stays at 320x240. The RDP sets the race's pace, by the pixel: low is 64% of them, high
  * 120%, the arcade's own 248% (an experiment: its speed does not matter). Potato is low, its races as below. */
 static const uint16_t RESOLUTIONS[5][2] = { { 256, 192 }, { 320, 240 }, { 384, 240 }, { 496, 384 }, { 256, 192 } };
-enum { POTATO = 4, POTATO_W = 160, POTATO_H = 120 };
-static int potato;   /* this race is drawn as potato: 160x120 and every cut the picture can take (the user, 23 December) */
+enum { POTATO = 4, POTATO_W = 208, POTATO_H = 156 };   /* two thirds of low's pixels (it was 160x120 until 24 December) */
+static int potato;   /* this race is drawn as potato: at that size and with every cut the picture can take (the user, 23 December) */
 static void resolution_room(void) {
     const uint16_t *r = RESOLUTIONS[settings.resolution];
     if (r[0] > 320) render_room(r[0], r[1]); else render_room(320, 240);
@@ -91,6 +91,7 @@ static unsigned far_step, near_step, guard_step;
  * drawn beyond, small faces and rear faces left out, no snowflakes or streaks. */
 static void apply_options(void) {
     render_options_t o = options;
+    if (settings.unfiltered) o.point_filter = 1;
     if (potato) {
         o.no_sky = o.cull = o.no_fall = 1;
         if (!o.small_tri) o.small_tri = 7;   /* under two of its larger pixels */
@@ -138,7 +139,7 @@ static void toggle_text(int toggle, char *out, size_t n) {
     case 2: value = options.no_sky ? "OFF" : "on"; break;
     case 3: value = no_hud ? "OFF" : "on"; break;
     case 4: value = options.no_zbuf ? "OFF" : "on"; break;
-    case 5: value = options.point_filter ? "POINT" : "bilinear"; break;
+    case 5: value = options.point_filter || settings.unfiltered ? "POINT" : "bilinear"; break;
     case 6: snprintf(number, sizeof number, "%s%.0f", far_step ? "" : "default ", far_step ? FAR_STEPS[far_step] : 800.0f); value = number; break;
     case 7: snprintf(number, sizeof number, "%s%.0f", near_step ? "" : "default ", near_step ? NEAR_STEPS[near_step] : 1.0f); value = number; break;
     case 8: value = options.no_textures ? "OFF" : "on"; break;
@@ -155,67 +156,58 @@ static void toggle_text(int toggle, char *out, size_t n) {
  * running under it, so R again returns to it exactly. Presentation only: the race never sees it. */
 static struct { int on; float yaw, pitch, zoom; uint64_t last, note; } freecam;
 
-/* racing: the race is under way (phase 22, not watched): START pauses (*pause), and the arcade's START (the
- * recovery after a crash, the slot machine's reels; held, the CONDITION panel's zoom) is on D-pad left or right
- * while the report is hidden. Otherwise START is the arcade's, as on the cabinet. */
+/* racing: the race is under way (phase 22, not watched): the pad's actions (game/controls.h) are what the settings say, among
+ * them the pause (*pause) and the arcade's START (the recovery after a crash, the slot machine's reels; held, the CONDITION
+ * panel's zoom). Otherwise START is the arcade's, as on the cabinet. While the report is up it has the D-pad. */
 static int spectating;   /* this race is spectator mode's */
 static int two;          /* this race is multiplayer's: two drivers, a half of the picture each */
 /* What a pad drives: the wheel, the pedals, the gears, the view buttons. */
-static race_input_t read_driving(joypad_port_t port) {
-    const joypad_inputs_t in = joypad_get_inputs(port);
-    const joypad_buttons_t pressed = joypad_get_buttons_pressed(port);
+static race_input_t read_driving(const controls_read_t *c) {
     race_input_t r = { 0 };
-    /* The N64 stick reaches about +-80: full lock there. */
-    int x = in.stick_x * 127 / 80;
-    r.stick = (int8_t)(x > 127 ? 127 : x < -127 ? -127 : x);
-    r.accel = in.btn.a || throttle ? 255 : 0;
-    r.brake = (in.btn.b || in.btn.z) ? 255 : 0;
-    /* Manual: the D-pad's up one gear up, down one down. */
-    r.shift = (int8_t)(pressed.d_up ? 1 : pressed.d_down ? -1 : 0);
+    r.stick = c->steer;
+    r.accel = c->held & ACT(ACT_ACCEL) || throttle ? 255 : 0;
+    r.brake = c->held & ACT(ACT_BRAKE) ? 255 : 0;
+    r.shift = (int8_t)(c->pressed & ACT(ACT_GEAR_UP) ? 1 : c->pressed & ACT(ACT_GEAR_DOWN) ? -1 : 0);
     /* The view buttons as the arcade holds them (upstream include/race_view.h, 53e120): VR1..VR3 bits 5..7, VR4 bit
-     * 16, START bit 4 (held: the views do not change, the CONDITION panel zooms). C-left, C-up, C-right, C-down are
-     * VR1..VR4. */
-    r.views = (in.btn.c_left ? 1u << 5 : 0) | (in.btn.c_up ? 1u << 6 : 0) | (in.btn.c_right ? 1u << 7 : 0) |
-              (in.btn.c_down ? 1u << 16 : 0);
+     * 16, START bit 4 (held: the views do not change, the CONDITION panel zooms). */
+    r.views = (c->held & ACT(ACT_VIEW1) ? 1u << 5 : 0) | (c->held & ACT(ACT_VIEW2) ? 1u << 6 : 0) |
+              (c->held & ACT(ACT_VIEW3) ? 1u << 7 : 0) | (c->held & ACT(ACT_VIEW4) ? 1u << 16 : 0);
     return r;
 }
 static race_input_t read_pad(int *start_latch, int racing, int *pause) {
     game_poll();
     const joypad_inputs_t in = joypad_get_inputs(JOYPAD_PORT_1);
     const joypad_buttons_t pressed = joypad_get_buttons_pressed(JOYPAD_PORT_1);
-    race_input_t r = read_driving(JOYPAD_PORT_1);
-    if (pressed.l && settings.debug && !freecam.on) {   /* with the free camera on, L held is its zoom */
+    const controls_read_t c = controls_read(0, report_on);
+    race_input_t r = read_driving(&c);
+    if (c.pressed & ACT(ACT_DEBUG) && settings.debug && !freecam.on) {   /* with the free camera on, held it is its zoom */
         report_on = !report_on; report_dirty = 1;
         options.pass_timing = (uint8_t)(report_on && !no_pass_timing);
         apply_options();
     }
-    else if (pressed.start) { if (racing) *pause = 1; else *start_latch = 1; }
-    if (racing && !report_on && (pressed.d_left || pressed.d_right)) *start_latch = 1;
-    const int arcade_start_held = racing ? !report_on && (in.btn.d_left || in.btn.d_right) : in.btn.start;
+    else if (!racing && pressed.start) *start_latch = 1;
+    if (racing && c.pressed & ACT(ACT_PAUSE)) *pause = 1;
+    if (racing && c.pressed & ACT(ACT_START)) *start_latch = 1;
+    const int arcade_start_held = racing ? (c.held & ACT(ACT_START)) != 0 : in.btn.start;
     if (report_on) {
         if (pressed.d_left) { toggle_at = (toggle_at + TOGGLES - 1) % TOGGLES; report_dirty = 1; }
         if (pressed.d_right) { toggle_at = (toggle_at + 1) % TOGGLES; report_dirty = 1; }
         if (pressed.d_up) toggle_change(toggle_at, 1);
         if (pressed.d_down) toggle_change(toggle_at, -1);
     }
-    if (report_on) r.shift = 0;   /* it has the D-pad */
-    /* R: the free camera on or off. While on, C-left/C-right turn it about the car, C-up/C-down tilt it, and
-     * with L held C-up/C-down zoom; the C buttons are then not the view buttons. */
+    /* The free camera on or off. While on, the view buttons (the C ones) are its own: VIEW1 and VIEW3 turn it about the car,
+     * VIEW2 and VIEW4 tilt it, and with DEBUG held zoom. */
     const uint64_t now = get_ticks();
     const float dt = freecam.last ? fminf(TIMER_MICROS(now - freecam.last) / 1e6f, 0.1f) : 0.0f;
     freecam.last = now;
-    if (pressed.r && !two) freecam = (typeof(freecam)){ .on = !freecam.on, .last = now, .note = now };   /* note: shown 1.5 s */
+    if (c.pressed & ACT(ACT_FREECAM) && !two) freecam = (typeof(freecam)){ .on = !freecam.on, .last = now, .note = now };   /* note: shown 1.5 s */
     if (freecam.on) {
         const float turn = 1.8f * dt, tilt = 1.0f * dt, zoom = 30.0f * dt;   /* radians and units a second */
-        if (in.btn.c_left) freecam.yaw -= turn;
-        if (in.btn.c_right) freecam.yaw += turn;
-        if (in.btn.l) {
-            if (in.btn.c_up) freecam.zoom -= zoom;
-            if (in.btn.c_down) freecam.zoom += zoom;
-        } else {
-            if (in.btn.c_up) freecam.pitch += tilt;
-            if (in.btn.c_down) freecam.pitch -= tilt;
-        }
+        if (c.held & ACT(ACT_VIEW1)) freecam.yaw -= turn;
+        if (c.held & ACT(ACT_VIEW3)) freecam.yaw += turn;
+        const int by = (c.held & ACT(ACT_VIEW2) ? 1 : 0) - (c.held & ACT(ACT_VIEW4) ? 1 : 0);
+        if (c.held & ACT(ACT_DEBUG)) freecam.zoom -= by * zoom;
+        else freecam.pitch += by * tilt;
         freecam.pitch = fminf(fmaxf(freecam.pitch, -0.1f), 0.9f);   /* from just under the arcade's height to high above */
         freecam.zoom = fminf(freecam.zoom, 60.0f);
     }
@@ -237,10 +229,13 @@ static race_input_t read_pad(int *start_latch, int racing, int *pause) {
 #endif
     return r;
 }
-/* The second driver's: START is the first's or theirs, for the pause as for the start. */
+/* The second driver's: the pause and the arcade's START are the first's or theirs. */
 static race_input_t read_second_pad(int *start_latch, int racing, int *pause) {
-    if (joypad_get_buttons_pressed(JOYPAD_PORT_2).start) { if (racing) *pause = 1; else *start_latch = 1; }
-    return read_driving(JOYPAD_PORT_2);
+    const controls_read_t c = controls_read(1, 0);
+    if (!racing && joypad_get_buttons_pressed(JOYPAD_PORT_2).start) *start_latch = 1;
+    if (racing && c.pressed & ACT(ACT_PAUSE)) *pause = 1;
+    if (racing && c.pressed & ACT(ACT_START)) *start_latch = 1;
+    return read_driving(&c);
 }
 
 /* The finish's GOAL (the arcade's four letters, game/quad3d.c), over the HUD, about the race view's centre. */
@@ -558,13 +553,14 @@ static uint64_t run_pause(int course) {
     debugf("GAME paused\n");
     game_rumble_stop();
     sound_pause(1);
-    if (potato) resolution_set();   /* PAUSE is not to be read at 160x120 */
+    if (potato) resolution_set();   /* PAUSE is easier read */
 #ifdef GAME_PAUSE_TEST
     attract_layer_load();   /* settings=0 skips the screen that loads PAUSE's characters */
 #endif
     for (;;) {
         game_poll();
-        if (joypad_get_buttons_pressed(JOYPAD_PORT_1).start || (two && joypad_get_buttons_pressed(JOYPAD_PORT_2).start)) break;
+        if (joypad_get_buttons_pressed(JOYPAD_PORT_1).start || (two && joypad_get_buttons_pressed(JOYPAD_PORT_2).start) ||
+            controls_read(0, 0).pressed & ACT(ACT_PAUSE) || (two && controls_read(1, 0).pressed & ACT(ACT_PAUSE))) break;
 #ifdef GAME_PAUSE_TEST
         if (TIMER_MICROS(get_ticks() - t0) > 3000000) break;
         { static unsigned shown; if (++shown == 10) debugf("GAME pause shown\n"); }
@@ -1188,12 +1184,12 @@ static int run_title(void) {
     return started;
 }
 
-#if GAME_COUNTRY == 0
 /* USA's warning after the title, as a USA board shows it (attract phase 11: 320 ticks; tools/scene/convert_warning.py):
  * 1 when START ends it. */
 static int run_warning(void) {
     static screen2d_t warning;
     screen2d_free(&warning);   /* a run left by the reboot */
+    if (game_country() != 0) return 0;
     if (!screen2d_load(&warning, "rom:/warning.t2d")) return 0;
     debugf("GAME warning\n");
     const uint64_t start = get_ticks();
@@ -1210,9 +1206,6 @@ static int run_warning(void) {
     screen2d_free(&warning);
     return started;
 }
-#else
-static int run_warning(void) { return 0; }
-#endif
 
 #ifdef GAME_BENCH
 /* The benchmark (plan #23): the same frames under each speed option, one table, one photo. The race is stopped at
@@ -1543,6 +1536,16 @@ static void soft_reboot(void) {
     render_course(NULL, NULL);
 }
 
+/* What the settings change outside a race's set-up: the sound's volumes, the country's HUD, the picture's filtering. */
+static void settings_effects(void) {
+    sound_engine_volume(settings.engine);
+    sound_effects_enable(!settings.effects_off);
+    sound_music_enable(settings.music < 2);
+    if (!hud_country()) debugf("GAME no HUD art\n");
+    apply_options();
+    render_sharp(settings.unfiltered);
+}
+
 int main(void) {
     stack_paint();
     debug_init_isviewer();
@@ -1579,16 +1582,9 @@ int main(void) {
     fpu_ieee_init();
     joypad_init();
     settings_load();
-    settings.weather = (uint8_t)testopt("weather", settings.weather) % RENDER_WEATHERS;
-    settings.time_trial = (uint8_t)testopt("time_trial", settings.time_trial) & 1;
-    settings.resolution = (uint8_t)testopt("resolution", settings.resolution) % 5;
-    settings.superspeed = (uint8_t)testopt("superspeed", settings.superspeed) & 3;
-    settings.music = (uint8_t)testopt("music_set", settings.music) % 3;
-    settings.spectator = (uint8_t)testopt("spectator", settings.spectator) & 1;
-    settings.multiplayer = (uint8_t)testopt("multiplayer", settings.multiplayer) & 1;
-    settings.engine = (uint8_t)testopt("engine_vol", settings.engine) % 3;
-    settings.fps = (uint8_t)testopt("fps", settings.fps) & 1;
-    settings.debug = (uint8_t)testopt("debug", settings.debug) & 1;
+    settings.time_trial = (uint8_t)testopt("time_trial", 0) & 1;
+    settings.spectator = (uint8_t)testopt("spectator", 0) & 1;
+    settings.multiplayer = (uint8_t)testopt("multiplayer", 0) & 1;
 #ifdef GAME_BENCH
     render_room(384, 240);
 #else
@@ -1601,24 +1597,26 @@ int main(void) {
     render_set_wait(overlap_tick);   /* the race's ticks in the renderer's waits (overlap.on gates them) */
     race_load_drive("rom:");   /* kept for good: below everything that comes and goes */
     sound_init();
-    if (!hud_load("rom:/")) debugf("GAME no HUD art\n");
+    hud_country();   /* its sheets kept for good, low in the heap */
     save_load();
     if (!screen2d_load(&finish_art, "rom:/finish.t2d")) debugf("GAME no GOAL art\n");
 #ifdef GAME_BENCH
     run_bench();
 #endif
-    sound_engine_volume(settings.engine);
-    sound_music_enable(settings.music < 2);
+    settings_effects();
     const int test_course = testopt("course", -1);
     if (test_course >= 0) {
         resolution_set();
         for (;;) run_race(test_course, testopt("script", 0), (const unsigned[2]){ 0, !testopt("autopilot", 0) }, (unsigned)testopt("music", test_course));
     }
 #ifndef GAME_SELECT_ONLY
-    if (setjmp(reboot)) soft_reboot();
+    volatile int cold = 1;
+    if (setjmp(reboot)) { soft_reboot(); cold = 0; }
     reboot_armed = 1;
-    if (testopt("settings", 1)) settings_run();   /* settings=0: runs with no pad (an emulator) go past it */
-    sound_engine_volume(settings.engine);
+    /* DIRECT BOOT: a cold start goes past the boot menu, to a solo game; Z+START comes back to it. settings=0: runs with
+     * no pad (an emulator) go past it too. */
+    if (testopt("settings", 1) && !(cold && settings.direct_boot)) settings_run();
+    settings_effects();
     if (!settings.debug) report_on = testopt("report", 0);   /* left open before the reboot */
 #ifdef GAME_ROOM_TEST
     settings.resolution = GAME_ROOM_TEST;   /* a check without a pad: the setting changed on the screen */

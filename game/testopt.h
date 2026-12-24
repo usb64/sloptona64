@@ -19,7 +19,10 @@
  *   tgp_math=1 the arcade's TGP tables for divide, length and sine, not the FPU (plan row 53)
  *   no_anim=1  the moving scenery (the frame-counter animations) left out, as the benchmark's "no anim" row
  *   settings=0 no boot menu (an emulator run has no pad to press START)
+ *   menu=N     the options menu from the start, at its row N (from 1); menu_push=N: A pushed there so many times;
+ *              controls_row=N: CHANGE CONTROLS from its row N; sound=N: the sound test at number N, played
  *   resolution=N the options menu's resolution: 0 low, 1 normal, 2 high, 3 arcade, 4 potato
+ *   unfiltered=1, effects_off=1, japanese=1, direct_boot=1, stock=1  its other rows (stock: custom content disabled)
  *   superspeed=N the options menu's Superspeed: 0 off, 1 X1, 2 X2, 3 Chaos
  *   music_set=N the options menu's music row: 0 on, 1 off in the menus, 2 off everywhere
  *   spectator=1 the boot menu's Spectator; watch=N with it: the picture on the car N places ahead of the player's

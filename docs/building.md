@@ -162,8 +162,8 @@ Advanced and Expert time-outs and the Expert finish; the recipe's `trace_hud*`
 steps), written to `build/romdata/native/hud`. Its sheets and palette match
 upstream's `recipes/expected.sha256`.
 
-That art is the JPN board's. `make game REGION=USA` (or `EXPORT`) makes its own
-in `build/romdata/export/REGION/hud`: a fifth HUD trace of the fast race with
+That art is the JPN board's. `make game` packs two countries' (below, `REGION`), each
+in `build/romdata/export/COUNTRY/hud`: a fifth HUD trace of the fast race with
 that country's EEPROM, then `tools/native/prepare_hud_region.py`, upstream's
 tool with the program's entries for that country (the TRAFFIC label, the
 REVERSE message, and for USA the mph unit; `game/hud.c` shows the speed in mph).
@@ -234,11 +234,11 @@ transmission select and GENTLEMEN START YOUR ENGINES screens (upstream's
 select logic, `include/select.h`, with its timers and announcer calls), then the
 race, which returns to the attract a few seconds after its finish.
 
-The arcade's COUNTRY setting (test mode > GAME ASSIGNMENTS) is a build setting:
-`make game REGION=USA` (or `EXPORT`; the default `JPN` is the factory value and
-the arcade this port was made from). It selects the select screens' art,
-captured from arcade runs with that setting in the board's EEPROM, the attract
-demo's text, the race's country voices and the HUD (above, The HUD).
+The arcade's COUNTRY setting (test mode > GAME ASSIGNMENTS) is the options menu's LANGUAGE:
+INTERNATIONAL is the build's `REGION` (`USA`, the default, or `EXPORT`), JAPANESE the JPN board, and one ROM
+holds both (about 1 MB more). What differs: the select screens' art, captured from arcade runs with
+that setting in the board's EEPROM, the attract demo's text, two of the race's voices, the HUD (above, The HUD)
+and its mph or km/h. The first build makes both countries' captures, so it takes some minutes longer than it did.
 
 `make game` exports the 2D art itself:
 - the title (`m2segment ... 3120 --export-native-2d`, as upstream's recipe

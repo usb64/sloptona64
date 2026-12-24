@@ -37,17 +37,21 @@ them on your machine. Built ROMs hold converted game data: never share them.
   Spectator mode: the computer drives, you move the camera and, with the
   D-pad's left and right, from car to car.
 - **Options** (from the boot menu): weather (normal, night with floodlights and
-  headlights, snow, rain with its sound and fog, autumn at sunset with falling leaves); the resolution of every other screen: Low (256x192, faster), Normal (320x240),
+  headlights, snow, rain with its sound and fog, autumn at
+  sunset with falling leaves); the resolution of every other screen: Low (256x192, faster), Normal (320x240),
   High (384x240), Arcade (the arcade's 496x384, interlaced; an experiment,
-  slow) and Potato (races at 160x120 with everything cut that can be, for speed);
+  slow) and Potato (races at 208x156 with everything cut that can be, for speed);
   Superspeed: every car at twice (X1) or four times (X2) the speed
   and acceleration, where any car you touch flies, or Chaos: X2 with
   your car flipping far more easily; the music (on, not in the menus, off);
-  the engines' volume (normal, low, off); an FPS counter; a debug screen (L in
-  a race); and clearing the saved settings and records.
+  every car noise's volume (normal, low, off); sound effects on or off; texture filtering and anti-aliasing
+  on or off; the language (international or Japanese: signs, HUD, voices); an FPS counter; a debug screen (L in
+  a race); Direct Boot, past the boot menu; the controls of both players, on a picture of the controller;
+  a sound test; clearing the saved settings and records; and Disable Custom Content, which leaves the
+  arcade's game and the plain settings.
 - **Music**: press or hold any C button between the transmission screen and
   the start of the race to hear Pounding Pavement, on any course.
-- **Extras**: Z+START restarts at the options screen from anywhere; Rumble Pak;
+- **Extras**: Z+START restarts at the boot menu from anywhere; Rumble Pak;
   a free camera (R); a speed report on screen (L, with DEBUG MODE on) with toggles for measuring
   what each part of the frame costs.
 

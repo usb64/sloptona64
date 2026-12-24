@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "screen2d.h"
+#include "game_settings.h"
 
 static uint16_t be16(const uint8_t *p) { return (uint16_t)(p[0] << 8 | p[1]); }
 static uint32_t be32(const uint8_t *p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
@@ -72,7 +73,7 @@ int screen2d_y(int y) { return (int)lrintf(y * (display_get_height() / 240.0f));
 void screen2d_mode(int transparent) {
     if (whole_size()) { rdpq_set_mode_copy(transparent); return; }
     rdpq_set_mode_standard();
-    rdpq_mode_filter(FILTER_BILINEAR);
+    rdpq_mode_filter(settings.unfiltered ? FILTER_POINT : FILTER_BILINEAR);
     if (transparent) rdpq_mode_alphacompare(128);
 }
 
@@ -82,7 +83,7 @@ void screen2d_blit(const surface_t *image, int x, int y, int s0, int t0, int w, 
     /* Both edges on whole pixels: parts that touch still do. */
     const int x0 = screen2d_x(x), y0 = screen2d_y(y), x1 = screen2d_x(x + w), y1 = screen2d_y(y + h);
     if (x1 <= x0 || y1 <= y0) return;
-    p.scale_x = (float)(x1 - x0) / w; p.scale_y = (float)(y1 - y0) / h; p.filtering = true;
+    p.scale_x = (float)(x1 - x0) / w; p.scale_y = (float)(y1 - y0) / h; p.filtering = !settings.unfiltered;
     rdpq_tex_blit(image, x0, y0, &p);
 }
 

@@ -266,13 +266,6 @@ static uint16_t rgba5551(uint8_t r, uint8_t g, uint8_t b, int opaque) {
 }
 
 /* The 16 colours of a textured material at light level `luma`. */
-/* In weather, a window reflecting the open sky shows the weather's sky (SKY_WINDOW), the panorama's clouds gone as
- * from the sky (draw_sky). */
-static void sky_window_palette(const mat_rec_t *m, uint16_t out[16]) {
-    const uint8_t *c = SKY_WINDOW[weather];
-    for (unsigned n = 0; n < 16; ++n) out[n] = rgba5551(c[0], c[1], c[2], !((m->flags & MAT_CUTOUT) && n == 15));
-}
-
 static void palette(const mat_rec_t *m, unsigned luma, uint16_t out[16]) {
     const uint8_t *ramps = m->ramps, *lumas = ramps + 192;
     for (unsigned n = 0; n < 16; ++n) {
@@ -280,6 +273,32 @@ static void palette(const mat_rec_t *m, unsigned luma, uint16_t out[16]) {
         if (l > 63) l = 63;
         out[n] = rgba5551(ramps[l], ramps[64 + l], ramps[128 + l], !((m->flags & MAT_CUTOUT) && n == 15));
     }
+}
+
+/* In weather, a window reflecting the open sky shows the weather's sky (SKY_WINDOW), the panorama's clouds gone as
+ * from the sky (draw_sky). In autumn they stay, over orange (the user, 24 December): from SKY_WINDOW where the texture has
+ * its blue to a pale gold where it has its white. */
+static struct { const uint8_t *ramps; uint32_t flags; uint16_t colours[16]; } window_pal;   /* autumn's last one: the cars share it */
+static void sky_window_palette(const mat_rec_t *m, uint16_t out[16]) {
+    const uint8_t *c = SKY_WINDOW[weather];
+    if (weather != RENDER_AUTUMN) {
+        for (unsigned n = 0; n < 16; ++n) out[n] = rgba5551(c[0], c[1], c[2], !((m->flags & MAT_CUTOUT) && n == 15));
+        return;
+    }
+    if (window_pal.ramps != m->ramps || window_pal.flags != m->flags) {
+        static const uint8_t CLOUD[3] = { 255, 236, 196 };
+        window_pal.ramps = m->ramps; window_pal.flags = m->flags;
+        palette(m, 255, window_pal.colours);
+        for (unsigned n = 0; n < 16; ++n) {
+            uint8_t t[3], o[3];
+            rgb_of_5551(window_pal.colours[n], t);
+            int white = t[2] ? (t[0] < t[1] ? t[0] : t[1]) * 256 / t[2] : 256;   /* the blue sky's red is low, a cloud's is not */
+            white = white < 96 ? 0 : white > 240 ? 256 : (white - 96) * 256 / 144;
+            for (int i = 0; i < 3; ++i) o[i] = (uint8_t)(c[i] + ((CLOUD[i] - c[i]) * white >> 8));
+            window_pal.colours[n] = rgb_5551(o, window_pal.colours[n]);
+        }
+    }
+    memcpy(out, window_pal.colours, 32);
 }
 
 /* A scenery material's: in autumn a green one turned, the see-through ones (trees, bushes) each a leaf's colour of its
@@ -2522,6 +2541,7 @@ static unsigned cells_drawn;
 
 /* The actor meshes out of memory, once the RSP and RDP are done with them. */
 static void unload_actors(void) {
+    window_pal.ramps = NULL;
     if (!act.file) return;
     rspq_wait();
     instances_evict(0, 1);
@@ -2542,20 +2562,44 @@ void render_actors(const char *actors) {
 }
 
 static unsigned room_width, room_height, room_buffers;   /* the frame buffers' and the z-buffer's allocated size */
+/* render_sharp: the picture stretched without the video hardware's smoothing. Under 320 wide libdragon does not offer it: a
+ * 16-bit picture then shows garbage when a line starts before clock 128, as NTSC's does (108). There sharp_vi sets it, each
+ * time libdragon has set a size's mode, the line starting at 128 (in the overscan). */
+static int sharp;
+static filter_options_t vi_filter(unsigned w) { return sharp && w >= 320 ? FILTERS_DISABLED : FILTERS_RESAMPLE; }
+static void sharp_vi(void) {
+    if (!sharp || display_get_width() >= 320 || vi_get_aa_mode() == VI_AA_MODE_NONE) return;
+    int x0, y0, x1, y1;
+    vi_get_output(&x0, &y0, &x1, &y1);
+    vi_write_begin();
+    vi_set_aa_mode(VI_AA_MODE_NONE);
+    vi_set_output(x0 < 128 ? 128 : x0, y0, x1, y1);
+    vi_write_end();
+}
+
 /* The picture's size from the next frame on, stretched over the whole screen by the video hardware (plan row 81).
  * Away from 320x240 only render_begin's frame and what scales itself to display_get_width() draw right. */
-void render_resolution(unsigned w, unsigned h) {
-    if (display_get_width() == w && display_get_height() == h) return;
+static void picture(unsigned w, unsigned h) {
     resolution_t r = RESOLUTION_320x240;
     r.width = (int)w; r.height = (int)h;
     if (h > 240) r.interlaced = INTERLACE_HALF;   /* a field shows 240 lines at most */
-    display_change(r, DEPTH_16_BPP, room_buffers, GAMMA_NONE, FILTERS_RESAMPLE);
+    display_change(r, DEPTH_16_BPP, room_buffers, GAMMA_NONE, vi_filter(w));
+}
+void render_sharp(int on) {
+    if (sharp == on) return;
+    sharp = on;
+    if (room_width) picture(display_get_width(), display_get_height());
+}
+void render_resolution(unsigned w, unsigned h) {
+    if (display_get_width() == w && display_get_height() == h) return;
+    picture(w, h);
     t3d_viewport_set_area(&viewport, 0, 0, (int)w, (int)h);
     kx = w / 320.0f; ky = h / 240.0f;
 }
 
 void render_begin_2d(void) {
     counts = (render_counts_t){ 0 };
+    sharp_vi();
     const uint64_t w0 = get_ticks();
     surface_t *fb = display_get();
     counts.wait_ticks += get_ticks() - w0;
@@ -2582,7 +2626,7 @@ void render_room(unsigned width, unsigned height) {
     resolution_t largest = RESOLUTION_320x240;
     largest.width = (int)width; largest.height = (int)height;
     display_init(largest, DEPTH_16_BPP, room_buffers, GAMMA_NONE, FILTERS_RESAMPLE);
-    display_change(RESOLUTION_320x240, DEPTH_16_BPP, room_buffers, GAMMA_NONE, FILTERS_RESAMPLE);
+    picture(320, 240);
     free(pad);
 }
 
@@ -3009,6 +3053,7 @@ void render_begin(const render_frame_t *f) {
     if (f->half != 2) glaze_move(f->glazing & 63);
     if (f->pool_count) pools_init();
     prefetch_step();   /* one in every frame, waits or none: spread out, not two or three in the frame that needs them */
+    sharp_vi();
     const uint64_t w0 = get_ticks(), picked = w0 - s0, w0_wait = counts.wait_ticks;
     static surface_t *fb;   /* the second half goes on in the first's */
     if (f->half == 2) wait_rdp_frame(frame_count - RING);

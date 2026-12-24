@@ -16,6 +16,22 @@
 #include "hud_game.h"
 #include "hud_scene.h"
 #include "render.h"
+#include "game_settings.h"
+/* The HUD's tables by the country (game_country): the build's own (hud_data.h) or the Japanese board's (hud_data_jp.h, from
+ * its header: Makefile). The names upstream's layout reads stand for the ones in use. */
+#include "hud_data.h"
+#include "hud_data_jp.h"
+_Static_assert(sizeof nm_hud_sprites == sizeof nm_hud_sprites_jp, "the same sprites in both");
+_Static_assert(NM_HUD_SHEET_BANKS, "a palette bank a sheet");
+static int japanese;
+static const nm_hud_sprite_t *sprite_table(void) { return japanese ? nm_hud_sprites_jp : nm_hud_sprites; }
+static const uint16_t (*sheet_table(void))[2] { return japanese ? nm_hud_sheets_jp : nm_hud_sheets; }
+static const uint8_t *bank_table(void) { return japanese ? nm_hud_sheet_banks_jp : nm_hud_sheet_banks; }
+static int reverse_x(void) { return japanese ? NM_HUD_REVERSE_X_JP : NM_HUD_REVERSE_X; }
+#define nm_hud_sprites sprite_table()
+#define nm_hud_sheets sheet_table()
+#define nm_hud_sheet_banks bank_table()
+#define NM_HUD_REVERSE_X reverse_x()
 #include "render/ui/hud_draw.h"
 #include <t3d/t3d.h>
 
@@ -31,7 +47,16 @@ static int loaded;
 
 static uint32_t le32(const uint8_t *p) { return (uint32_t)p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
 
-int hud_load(const char *root) {
+/* Reduced copies (small_sprite) gone: another size, other art. */
+static void small_free(void);
+
+int hud_country(void) {
+    const int want = game_country() == 1;
+    if (loaded && japanese == want) return 1;
+    japanese = want;
+    loaded = 0;
+    small_free();
+    const char *const root = japanese ? "rom:/jp/" : "rom:/";
     char path[128];
     /* Palettes: "DPAL", the count, ARGB8888 little-endian, 16 a bank. */
     snprintf(path, sizeof path, "%shud/hud.dp", root);
@@ -40,7 +65,7 @@ int hud_load(const char *root) {
     if (!pal || le32(pal) != 0x4c415044) { debugf("HUD no palette\n"); return 0; }
     const unsigned colours = le32(pal + 4);
     banks = colours / 16;
-    tlut = malloc_uncached_aligned(16, colours * 2 + 16);
+    if (!tlut) tlut = malloc_uncached_aligned(16, colours * 2 + 16);   /* the same number in both */
     for (unsigned i = 0; i < colours; ++i) {
         const uint32_t c = le32(pal + 8 + 4 * i);
         const unsigned a = c >> 24, r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
@@ -52,7 +77,10 @@ int hud_load(const char *root) {
         snprintf(path, sizeof path, "%shud/sheet-%u.dt", root, i);
         uint8_t *data = asset_load(path, &size);
         if (!data || (unsigned)size < 32 + w * h / 2) { debugf("HUD no sheet %u\n", i); return 0; }
-        uint8_t *texels = malloc_uncached_aligned(8, w * h / 2);
+        /* Kept for good, with room for either country's (one sheet is twice as high in Japan). */
+        const unsigned room = sizeof(char[256 * 256 / 2]);
+        uint8_t *texels = sheets[i].buffer ? sheets[i].buffer : malloc_uncached_aligned(8, i < NM_HUD_SHEET_COUNT - 1 ? room : room / 4);
+        assertf(w * h / 2 <= (i < NM_HUD_SHEET_COUNT - 1 ? room : room / 4), "HUD sheet %u: %ux%u", i, w, h);
         for (unsigned y = 0; y < h; ++y)
             for (unsigned x = 0; x < w; x += 2)
                 texels[(y * w + x) / 2] = (uint8_t)(nm_hud_sheet_texel(data + 32, w, h, x, y) << 4 |
@@ -87,12 +115,11 @@ void hud_race_tick(const nm_race_scene_t *race, uint32_t views_held, unsigned wa
     nm_hud_observe(race, &hud_race, &hud_cars);
     hud_race.held = views_held;
     nm_hud_tick(&hud, &hud_race, &hud_cars);
-#if GAME_COUNTRY == 0
     /* b1e4, USA (53e59a == 0): mph, the car's speed (+34) x 230.4 (28b5740) / 1.6, rounded; its unit is the
-     * SPEED_UNIT art (tools/native/prepare_hud_region.py). Upstream's hud.h has km/h only. */
-    if (hud.speed_drawn)
-        nm_hud_number((uint32_t)lrintf(race->cars[0].car.boundary.speed * nm_race_pace.player * 230.4f / 1.6f), hud.speed, 3);
-#endif
+     * SPEED_UNIT art (tools/native/prepare_hud_region.py). Upstream's hud.h has the others' km/h. */
+    const float unit = game_country() == 0 ? 230.4f / 1.6f : 230.4f;
+    if (hud.speed_drawn && game_country() == 0)
+        nm_hud_number((uint32_t)lrintf(race->cars[0].car.boundary.speed * nm_race_pace.player * unit), hud.speed, 3);
     following = watched != 0;
     if (!following) return;
     /* Its place and speed; no lap times, nor what else is the player's own: the lap's and pit's messages, the tachometer. */
@@ -102,7 +129,7 @@ void hud_race_tick(const nm_race_scene_t *race, uint32_t views_held, unsigned wa
     other.gear_lever = NM_HUD_BLANK; other.gear_digit = 0;
     nm_hud_number(car->rank + 1u, other.rank, 2);
     other.suffix = nm_hud_suffix(car->rank + 1u);
-    nm_hud_number((uint32_t)lrintf(car->car.boundary.speed * nm_race_pace.field * 230.4f / 1.6f), other.speed, 3);
+    nm_hud_number((uint32_t)lrintf(car->car.boundary.speed * nm_race_pace.field * unit), other.speed, 3);
 }
 
 static void hud_sincos(uint16_t angle, float *sine, float *cosine) {
@@ -204,6 +231,9 @@ static void small_sprites(void) { for (unsigned i = 0; i < NM_HUD_SPRITE_COUNT; 
 void hud_resolution(unsigned w, unsigned h, int two) {
     if (kx == w / 320.0f && ky == h / 240.0f && halves == two) return;
     kx = w / 320.0f; ky = h / 240.0f; halves = two;
+    small_free();
+}
+static void small_free(void) {
     rspq_wait();    /* the last frame may still draw them */
     for (unsigned i = 0; i < NM_HUD_SPRITE_COUNT; ++i) {
         if (small[i].texels) free_uncached(VirtualUncachedAddr(small[i].texels));

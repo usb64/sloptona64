@@ -215,7 +215,7 @@ static void draw(const screen2d_t *art, const nm_select_t *s, uint32_t counter) 
 int select_run(unsigned *course, unsigned transmission[2], int *pounding) {
     static screen2d_t art;
     screen2d_free(&art); cars_free();   /* a run left by the reboot */
-    if (!screen2d_load(&art, "rom:/select.t2d")) return 0;
+    if (!screen2d_load(&art, game_country() == 1 ? "rom:/jp/select.t2d" : "rom:/select.t2d")) return 0;
     if (art.data_count < 4) { screen2d_free(&art); return 0; }
     if (!cars_load()) debugf("GAME select: no cars for the transmission screen\n");
     driver = 0;

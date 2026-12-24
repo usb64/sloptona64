@@ -30,6 +30,7 @@
 #include "shifter.h"
 #include "player_wheels.h"   /* generated: tools/native/player_wheels.py */
 #include "race_sim.h"
+#include "game_settings.h"
 #include "attract.h"
 #include "vr_demo.h"
 #include "frontend.h"
@@ -198,6 +199,7 @@ static uint8_t glazing(void) {
 /* Spectator mode (race_set_spectator): the computer drives the player's car (autopilot.h), and the picture may follow
  * another car (race_watch). */
 #include "autopilot.h"
+#include "superspeed.h"
 static int spectator;
 static autopilot_t autopilots[2];
 #define autopilot autopilots[nm_race_duo.second]
@@ -396,25 +398,27 @@ void race_set_spectator(int on) { spectator = on != 0; }
 unsigned race_watched(void) { return watched; }
 
 /* Superspeed (race_set_superspeed; patch 0011): how far the cars move a tick against the arcade's, 1, 2 or 4. */
-static const nm_race_pace_t PACE_ARCADE = { 1, 1, 1, 1, 0, 0 };
-nm_race_pace_t nm_race_pace = { 1, 1, 1, 1, 0, 0 };
-static int superspeed = 1;
+static const nm_race_pace_t PACE_ARCADE = { 1, 1, 1, 1, 1, 0 };
+nm_race_pace_t nm_race_pace = { 1, 1, 1, 1, 1, 0 };
+static int superspeed = 1, chaos;
 static int coasting;   /* race_set_coasting's mode */
 void race_set_superspeed(unsigned level) {
     superspeed = level > 1 ? 4 : level ? 2 : 1;
     nm_race_pace = PACE_ARCADE;
-    nm_race_pace.flips = level > 2;
+    chaos = level > 2;
     nm_race_pace.knocks = level > 0;   /* any touch crashes an opponent (the user, 23 December) */
     race_set_coasting(coasting);
 }
 /* Before a tick: the pace taken up over about a second once the rolling start is over. The pit runs at the arcade's (its
- * stop is a set path), the field on. A crash flies higher and turns two or three times as often. */
+ * stop is a set path), the field on. A crash flies higher and turns two or three times as often, and starts more easily:
+ * at 1/1.3 of the arcade's speeds (the user, 24 December: a little easier than the arcade's), in Chaos by the whole pace. */
 static void pace_tick(void) {
     if (superspeed == 1) return;
     const float step = (superspeed - 1) / 64.0f;
     const unsigned rolling = race.rolling[0];
     nm_race_pace.player = rolling == 1 || rolling == 4 || rolling == 5 ? 1 : fminf(superspeed, nm_race_pace.player + step);
     if (rolling != 1 && !nm_race_duo.second) nm_race_pace.field = fminf(superspeed, nm_race_pace.field + step);
+    nm_race_pace.ease = chaos ? nm_race_pace.player : 1 + 0.3f * (nm_race_pace.player - 1) / (superspeed - 1);
     nm_race_pace.crash_height = superspeed == 4 ? 4.0f : 2.5f;
     nm_race_pace.crash_turns = superspeed == 4 ? 3 : 2;
 }
@@ -962,6 +966,7 @@ static int driver_tick(const race_input_t *in) {
     if (nm_race_duo.second && marks.timer < marks_timer) marks.timer = marks_timer;   /* the road's marks age once a tick */
     if (result == 2) return 2;          /* the finish: the podium and results come next (not yet here) */
     if (spectator) autopilot_settle(&autopilot, &race);
+    else if (superspeed != 1) superspeed_face_forward(&race.cars[0].car, &contact);
     if (result != 1) { debugf("RACE step rejected at tick %lu\n", (unsigned long)race.ticks); return 0; }
     /* The tick's sound commands, in code/practice.c's order. */
     sound(countdown);
@@ -1002,7 +1007,7 @@ static int driver_tick(const race_input_t *in) {
     }
     nm_race_intent_output_t events;
     if (!nm_race_scene_events(&race, nm_race_intent_rows, 57, nm_race_intent_alternate[race.course],
-            nm_race_intent_special[GAME_COUNTRY & 1u], nm_race_announcement_rows + nm_race_announcement_offsets[race.course],
+            nm_race_intent_special[game_country() & 1u], nm_race_announcement_rows + nm_race_announcement_offsets[race.course],
             nm_race_announcement_counts[race.course], nm_race_announcement_ranks, input.award.penalty, &events)) return 0;
     for (unsigned i = 0; i < events.count; ++i) if (race.shared.flags & NM_RACE_SOUND_GATE) sound(events.command[i]);
     if (!nm_race_duo.second) { uint32_t out[2]; for (unsigned i = 0, n = nm_race_sound_ambient(ambient, race.shared.flags, race.ticks - 1u, &race.cars[0].car, out); i < n; ++i) sound(out[i]); }
@@ -1022,7 +1027,10 @@ static int driver_tick(const race_input_t *in) {
     if (update.action == NM_REFLECTION_TUNNEL) tunnel_windows[0] = tunnel_windows[1] = 1;
     if (update.action == NM_REFLECTION_RESTORE) { tunnel_windows[0] = 0; if (!update.others_only) tunnel_windows[1] = 0; }
     if (update.action == NM_REFLECTION_UV) { presentation.reflection_u = update.u_offset; presentation.reflection_v = update.v_offset; }
-    if (!nm_race_scene_wrong_way(&race, &contact)) return 0;
+    if (superspeed != 1 && superspeed_tossed(&race.cars[0].car)) {   /* no wrong-way message or voice for a crash's turns */
+        race.wrong_way = 0;
+        race.cars[0].car.boundary.damage.flags &= ~NM_WRONG_WAY_FLAG;
+    } else if (!nm_race_scene_wrong_way(&race, &contact)) return 0;
     if (!spin_tick()) return 0;
     if (!nm_race_duo.car) {
         sound(nm_race_sound_rpm(&race_sound, race.shared.flags, race.cars[0].car.filtered_rpm));

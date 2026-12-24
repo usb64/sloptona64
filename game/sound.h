@@ -20,8 +20,13 @@ void sound_idle(void);
 extern unsigned sound_underruns, sound_gap_ms;
 /* The engine's layers silent until the next race sends its controllers (a race's end). */
 void sound_engine_off(void);
-/* The engines' volume, the player's and the opponents' (the settings' row): 0 normal, 1 low, 2 off (not mixed). */
+/* The cars' volume, the player's and the opponents': the engines, tyres, crashes, scrapes and passes (the settings' row):
+ * 0 normal, 1 low, 2 off (not mixed). */
 void sound_engine_volume(unsigned level);
+/* Everything but the music silent (0) or heard again (1): effects, voices, engines, rain (the settings' SOUND EFFECTS). */
+void sound_effects_enable(int on);
+/* Everything stopped, the music too (the sound test). */
+void sound_stop(void);
 /* The benchmark's sound split: SOUND_MUTE_EFFECTS, SOUND_MUTE_ENGINE left silent (not mixed) until set to 0. */
 enum { SOUND_MUTE_EFFECTS = 1, SOUND_MUTE_ENGINE = 2 };
 void sound_mute(unsigned parts);

@@ -129,6 +129,16 @@ static void engine_load(void) {
 static unsigned muted;   /* sound_mute */
 static float engine_volume = 1.0f;
 void sound_engine_volume(unsigned level) { engine_volume = level == 0 ? 1.0f : level == 1 ? 0.4f : 0.0f; }   /* low: 8 dB down */
+/* The kit's notes (9exx) that a car makes, at the engines' volume: the rest are the course's, the signal's, the pit
+ * crew's and the menus'. By the arcade's sound test (tools/sound_names.py): crashes 00 07 08 09 0a 15 16 1b 27, SPIN 06,
+ * WALLRUB 0b 0c, SANDRUN 0f, PASS 10 14 17 18 1e 1f 20 26 28, TIRE SKID 13 24 25, PILON CRASH 1d; 19, a bump, has no
+ * name there. */
+#define NOTE(n) (UINT64_C(1) << (n))
+static const uint64_t car_notes =
+    NOTE(0x00) | NOTE(0x07) | NOTE(0x08) | NOTE(0x09) | NOTE(0x0a) | NOTE(0x15) | NOTE(0x16) | NOTE(0x1b) | NOTE(0x27) |
+    NOTE(0x06) | NOTE(0x0b) | NOTE(0x0c) | NOTE(0x0f) | NOTE(0x10) | NOTE(0x14) | NOTE(0x17) | NOTE(0x18) | NOTE(0x1e) |
+    NOTE(0x1f) | NOTE(0x20) | NOTE(0x26) | NOTE(0x28) | NOTE(0x13) | NOTE(0x24) | NOTE(0x25) | NOTE(0x1d) | NOTE(0x19);
+static int effects_off, rain_on;   /* sound_effects_enable; sound_rain, whatever the first says */
 void sound_mute(unsigned parts) {
     muted = parts;
     if (parts & SOUND_MUTE_ENGINE) sound_engine_off();
@@ -142,7 +152,7 @@ void sound_engine_off(void) {
 
 /* update_engines (upstream sfx.c engine_words): each layer's row from the controllers, once a frame. */
 static void engine_update(void) {
-    if (!engine.up || (muted & SOUND_MUTE_ENGINE)) return;
+    if (!engine.up || (muted & SOUND_MUTE_ENGINE) || effects_off) return;
     const unsigned rpm = engine.controls[0x17] & 127, slip = engine.controls[0x19] & 15, skid = engine.controls[0x37] & 15;
     for (unsigned l = 0; l < ENGINE_LAYERS; ++l) {
         unsigned row = rpm, level_row = rpm;
@@ -151,7 +161,7 @@ static void engine_update(void) {
         else if (l == 8) row = level_row = slip;
         else if (l == 9) row = level_row = skid;
         const int ch = ENGINE_CH + (int)l;
-        const float volume = (l < 8 ? engine_volume : 1.0f) * (0.501f / 255.0f);   /* 8 and 9: the tyres */
+        const float volume = engine_volume * (0.501f / 255.0f);
         const engine_row_t *level = &engine.row[l][level_row < engine.rows[l] ? level_row : 0];
         /* Off, or at most 1/255 on both sides (most rpm layers outside their band, the opponents' with none near):
          * not mixed at all, as mixing a channel costs the same at any volume. */
@@ -260,16 +270,15 @@ void sound_music_release(void) { if (music) wav64_play(music, MUSIC_CH); }
 /* The rain weather's loop (tools/rain_sound.py: synthesized, about 72 KB), resident: VADPCM decoded in place by the
  * RSP, nothing streamed. Loaded on first use, kept. */
 void sound_rain(int on) {
+    rain_on = on;
 #ifndef SOUND_OFF
     static wav64_t *rain;
-    if (!on) { mixer_ch_stop(RAIN_CH); return; }
+    if (!on || effects_off) { mixer_ch_stop(RAIN_CH); return; }
     if (!rain && !(rain = wav64_load("rom:/rain.wav64", &(wav64_loadparms_t){ .streaming_mode = WAV64_STREAMING_NONE })))
         return;
     wav64_set_loop(rain, true);
     if (!mixer_ch_playing(RAIN_CH)) wav64_play(rain, RAIN_CH);
     mixer_ch_set_vol(RAIN_CH, 0.30f, 0.30f);
-#else
-    (void)on;
 #endif
 }
 
@@ -286,7 +295,7 @@ static void fx_play(wav64_t *wave, unsigned slot, float volume) {
 
 /* path: the recording to stream for `command` (NULL: the arcade's, sfx/eCCCCCC.wav64). */
 static void play_effect(uint32_t command, float volume, const char *path_for) {
-    if (muted & SOUND_MUTE_EFFECTS) return;
+    if ((muted & SOUND_MUTE_EFFECTS) || effects_off) return;
     unsigned slot = FX_PAIRS;
     const wav64_t *res = NULL;
     for (unsigned i = 0; i < RESIDENT && !res; ++i) if (resident_keys[i] == command) res = resident[i];
@@ -319,6 +328,32 @@ static void play_effect(uint32_t command, float volume, const char *path_for) {
     fx_started[slot] = ++play_clock;
 }
 
+static void effects_stop(void) {
+    for (unsigned i = 0; i < FX_PAIRS; ++i) if (mixer_ch_playing(2 + 2 * i)) mixer_ch_stop(2 + 2 * i);
+}
+
+void sound_effects_enable(int on) {
+    effects_off = !on;
+#ifndef SOUND_OFF
+    if (!effects_off) { sound_rain(rain_on); return; }
+    const int rain = rain_on;   /* kept: back with the effects */
+    effects_stop();
+    sound_engine_off();
+    sound_rain(0);
+    rain_on = rain;
+#endif
+}
+
+void sound_stop(void) {
+#ifndef SOUND_OFF
+    if (music) { mixer_ch_stop(MUSIC_CH); wav64_close(music); music = NULL; }
+    echo_stop();
+    effects_stop();
+    sound_engine_off();
+    sound_rain(0);
+#endif
+}
+
 void sound_command(uint32_t command) {
 #ifdef SOUND_OFF
     (void)command; return;
@@ -338,7 +373,11 @@ void sound_command(uint32_t command) {
     /* Kit notes come as 9exx (velocity 127) or 9exxvv: the index's 9exx7f at vv/127 (the tyre skid's 9e135f). */
     uint32_t key = command <= 0xffff ? command << 8 | 0x7f : command;
     float volume = 1.0f;
-    if (key >> 16 == 0x9e) { volume = (key & 0x7f) / 127.0f; key |= 0x7f; }
+    if (key >> 16 == 0x9e) {
+        volume = (key & 0x7f) / 127.0f; key |= 0x7f;
+        if (car_notes >> (key >> 8 & 63) & 1) volume *= engine_volume;
+        if (volume == 0.0f) return;   /* off: no channel taken */
+    }
     if (bsearch(&key, effects, effect_count, sizeof *effects, cmp_u32)) {
         static unsigned logged;
         if (logged++ < 16) debugf("SOUND %06lx: effect\n", (unsigned long)key);

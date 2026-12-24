@@ -1,6 +1,7 @@
 /* Flying letters: game/quad3d.h. */
 #include <math.h>
 #include "quad3d.h"
+#include "game_settings.h"
 
 #define K (320.0f / 496.0f)
 #define CROP ((384.0f * K - 240.0f) / 2.0f)
@@ -10,7 +11,7 @@ void quad3d_mode(void) {
     rdpq_mode_combiner(RDPQ_COMBINER1((TEX0, 0, PRIM, 0), (0, 0, 0, TEX0)));
     rdpq_mode_alphacompare(1);
     rdpq_mode_persp(true);
-    rdpq_mode_filter(FILTER_BILINEAR);
+    rdpq_mode_filter(settings.unfiltered ? FILTER_POINT : FILTER_BILINEAR);
 }
 
 void quad3d_draw(const surface_t *tex, const float m[12], float centre_x, float centre_y, uint8_t shade, unsigned half) {
