@@ -2,7 +2,7 @@
 
 **Status (24 December 2026):** the race runs at 32 fps on the console (31.6 ms a frame, §0), night at 27, Potato at 55, two
 players at 12. The depth buffer is 11.5 ms of the RDP's 28.6. Built since and waiting for a photo: the scenery that hides
-nothing drawn without it (row 117), cheaper ticks for two players (row 118).
+nothing drawn without it (row 117), cheaper ticks for two players (row 118), all sound in mono and the ROM at 26 MB (row 129).
 
 How to read this file: §0 the console's numbers, newest first; §6 the hand-off (where things stand, what is next, how to
 set up a machine); §7 every problem and change, a row each. §§1-5 are the original diagnosis of early December, written
@@ -580,17 +580,19 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
   December). A local session works on `dev` and pushes `dev`. Cloud sessions also pushed to a session branch of their
   own (`claude/...`, the last one `claude/youthful-wright-ke633h`, the same commits as `dev`); the user deletes those
   on GitHub. `main` is the default branch: fast-forward it to `dev` only when the user asks (last done 24 December, with
-  this update of the documentation).
-- **The user's notes for Claude.** Cloud sessions keep five notes in their own memory, which a local session may not
+  row 129 and this update of the documentation).
+- **The user's notes for Claude.** Cloud sessions keep six notes in their own memory, which a local session may not
   see; all are rules here too: no benchmarks or timing comparisons in ares (CLAUDE.md); small changes are batched, the
   user told when to run a benchmark and test it all at once, no ROM sent for each; the near AI tier is deferred (below,
   "What to do next"); the 60 fps mode was removed on 22 December, its results and ideas kept (§0, rows 63 and 77);
-  the Saturn-adverts version was halted and undone on 23 December (docs/saturn-revision-notes.md).
+  the Saturn-adverts version was halted and undone on 23 December (docs/saturn-revision-notes.md); the game comes in two
+  versions, with and without the Saturn's soundtrack, and every change goes into both (CLAUDE.md).
 - **Latest work (newest first):** 24 December, last: the ROM from 43 to 26 MB, all sound in mono (row 129). Before: Sky High and Pounding Pavement loop at half their length, the same music (6.8 MB less ROM, docs/audio.md), and a
   second version of the game with the Saturn's soundtrack (row 128).
   Before: the user's list of 13 (rows 119 to 127: two pages of options, Direct
   Boot, Change Controls, the sound test, filtering off, Superspeed eased, autumn's windows, sound effects off, Potato at
-  208x156, both languages in one ROM, Disable Custom Content); ROMs of `7a01c95` sent, no console answer yet. Before: scenery without depth (row 117), cheaper ticks for two players and in
+  208x156, both languages in one ROM, Disable Custom Content). The user has the game, the Saturn version and the benchmark
+  of `13d7cfb`, sent 24 December; no console answer yet to them or to `7a01c95`. Before: scenery without depth (row 117), cheaper ticks for two players and in
   slow frames (row 118), multiplayer (row 116). 23 December, late: autumn, nothing falling under cover (rows 114, 115). Evening: the user's second list (rows 102 to 109: small triangles, Potato, safe
   saves, all music off, night's lines, the attract's and the race's first sounds, Spectator). Before: the list of ten (rows 92 to 101: Beginner's intro camera and trees,
   engine volume, music through the load, the settings' four pieces, Superspeed's contacts, the car select's light, night
@@ -639,12 +641,18 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
 
 ### What to do next, in order
 
-**The race runs at 32 fps on the console** (§0, 24 December: 31.6 ms), two players at 12. First the photo with rows 117 and 118:
+**The race runs at 32 fps on the console** (§0, 24 December: 31.6 ms), two players at 12. First the photo with rows 117, 118 and 129:
 - `race` against `all depth`: `no depth` gained 7 ms of frame, so about half of that on Beginner is a fair guess (39% of its
   scenery; the courses with 66% have more to gain). If it is much less, look at the batches (some 5 to 20% more of them).
 - `2 players` against 81.5, and `2p near AI`. If two players stay under 20 fps, next is what `race_seat` copies twice a
   tick (about 2 KB each way): let the driver who went second go first in the next tick. **Four players** (the user asked,
   24 December) only once two are fast enough: two more drivers' ticks and views.
+- **No line should be slower than on the last photo.** If `race`'s `o` (objects) or its worst frames are, suspect the cars'
+  vertices, spread out as they are read (`vertices_read`, row 129); if the user finds loading slower, the packed files
+  (`PACK` in the Makefile: leave out the large ones, the ROM has room).
+- **The ROMs have room again:** 38 MB in the arcade version, 17.5 in the Saturn one. The Saturn's three songs without the
+  voice, left out for want of room (the user, 24 December), would now fit (about 13 MB, the ROM at about 59): only if the
+  user wants them (`TRACKS` in `tools/saturn_assets.py`; the game would need a way to pick them).
 - **Open, small:** Potato on Advanced showed a line one row high across the road at 160x120, a sliver where two chunks meet;
   not seen since it is 208x156 (row 126).
 - **Waiting for the console:** rows 100, 104 to 109, 111 to 129; rows 80 to 84, 86, 89 and 92 to 101 by eye.
@@ -711,6 +719,14 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
 - **Where things are on the scripted Beginner race** (for frozen frames): the slot machine is nearest at ticks
   100 and 1240 (its reels and glass in view at 1235); the start line at 40; the stands' windows at 700. On
   Advanced the animated flags and banners are in view at ticks 400-408 (self-driving, `course=2 throttle=1`).
+- **Before a build, no earlier one may still be running** (`pgrep -a make`). On 24 December a conversion that hung (a tool
+  fed a file in a new layout) went on for half an hour after its build had been given up, then deleted a scenery file
+  that later builds had made; they made it again, the same.
+- **What the ROM holds packed is opened with `asset_fopen`** (forward only: no `fseek`), never `fopen`: a loader that finds
+  "DCA" at the start of its file was missed. Upstream's loaders get it by a forced include
+  (`src/platform/packed_fopen.h`).
+- **To compare what the mixer plays with a decoded file**, read its output uncached (`UncachedShortAddr`): the RSP writes it
+  behind the cache. The mixer is a sample ahead of the CPU's decoder; the console's 32 kHz is 31,995 Hz.
 - **The upstream sources are a submodule:** change them through `patches/upstream/` or, for host tools, a build-time
   copy (as `tools/render_audio/Makefile` does for the MultiPCM).
 
@@ -730,7 +746,7 @@ date), and are never committed. Commands, with `N64_INST=/opt/libdragon`:
 
 - Make does not track `GAMEFLAGS`: run `touch game/*.c src/render/render.c` before each build with other flags, and
   build the plain game last so `sloptona64.z64` is the normal one.
-- `cars.act` / `cars.cat` (the catalogue, with the moving scenery's `cars.anm`) alone: `make build/game/filesystem/cars.act REGION=USA`.
+- `cars.act` / `cars.vtx` / `cars.cat` (the catalogue, with the moving scenery's `cars.anm`) alone: `make build/game/filesystem/cars.act REGION=USA`.
 - The demo ROM (`sloptona64-demo.z64`, `DEMOFLAGS` for the older checks not yet converted) rewrites
   `sloptona64-demo.eeprom`: `git checkout sloptona64-demo.eeprom` after building it.
 - Send ROMs at milestones with a screenshot or two; say what to test and what to photograph.
@@ -765,7 +781,8 @@ Read `building.md` and `testing.md` first.
 - **Toolchain.** Build libdragon preview `39d0d60`'s toolchain into `N64_INST` (cloud sessions used `/opt/libdragon`),
   then libdragon and `extern/tiny3d`. `git submodule update --init --recursive`, then apply
   `patches/upstream/*.patch` inside `extern/daytona-arcade-recomp` (`git apply ../../patches/upstream/*.patch`).
-- **ROM set.** It is not in the repo: the user's `daytona93.zip` and `daytona.zip`, under `roms/` (ignored). Never
+- **ROM set.** It is not in the repo: the user's `daytona93.zip` (since 23 December one that holds everything:
+  `building.md`), and for the second version their image of the Saturn disc, in `~/roms/saturn`. Never
   committed, nor anything converted from it (`build/`, `assets/`, `*.z64` are ignored).
 - **Host build.** Upstream's host build needs `-DM2_GEN_ROOT` (not `M2_GEN_DIR`).
 - **Audio.** `make -C tools/render_audio`, create its output directories, render (building.md, Audio).

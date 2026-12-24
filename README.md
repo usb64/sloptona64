@@ -30,7 +30,7 @@ them on your machine. Built ROMs hold converted game data: never share them.
   victory lap, results, name entry and high scores (saved to EEPROM), pause.
 - **Sound**: the arcade's music and effects rendered offline from your ROM set
   through the recompiled sound program and MAME's MultiPCM, then compressed
-  for the cartridge; the engine's ten layers played live from the arcade's
+  for the cartridge, all in mono; the engine's ten layers played live from the arcade's
   tables ([docs/audio.md](docs/audio.md)).
 - **Boot menu**: a solo game, multiplayer (an experiment: two players, the top
   and the bottom half of the screen, side by side at the start in a race with
@@ -128,7 +128,7 @@ turn up.
 | `game/` | the game: race loop, screens, HUD, sound, save, test switches |
 | `src/render/` | the renderer (scenery, cars, sky, moving scenery) |
 | `src/audio/` | the MultiPCM engine and its libdragon mixer backend |
-| `src/platform/` | the FPU layer and SoftFloat platform header |
+| `src/platform/` | the FPU layer, SoftFloat's platform header, the packed files' opener |
 | `racetest/`, `selftest/`, `audiotest/`, `soundtest/`, `musictest/` | test ROMs |
 | `tools/` | host tools: scene, car and audio converters, the ares runner, test switches |
 | `patches/upstream/` | the changes applied to upstream at build time |

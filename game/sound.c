@@ -49,7 +49,7 @@ static uint32_t fx_started[FX_VOICES], fx_file[FX_VOICES], play_clock;
 static struct effect { uint32_t command, file, also; } *effects;
 static unsigned effect_count;
 /* The race's most frequent effects, kept in RAM (plan row 41): the arcade's sound log of the scripted Beginner race,
- * kit notes played 3 to 34 times (tyre skids, scrapes, bumps), about 210 KB. Loaded resident (WAV64_STREAMING_NONE:
+ * kit notes played 3 to 34 times (tyre skids, scrapes, bumps), about 155 KB. Loaded resident (WAV64_STREAMING_NONE:
  * VADPCM stays compressed, the mixer decodes it in place), so playing them streams nothing; the mixer keeps each
  * channel's decoder state, so one file plays on several channels at once. The console's race spent 8.7 ms a frame
  * on the effects, streamed. By their files: 0b is 0c too, 10 is 19, 17 is 1f, 18 is 20. */

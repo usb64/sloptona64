@@ -1,6 +1,6 @@
 # Checking on a console
 
-Real hardware is the reference. Everything so far has been developed in ares
+Real hardware is the reference. The work is tried in ares first
 (docs/testing.md); these three ROMs check what an emulator can get wrong. All
 three need a flash cartridge (SummerCart64, EverDrive 64 X7/V3, 64drive). The
 game also needs the Expansion Pak.
@@ -25,7 +25,7 @@ expected 8619a63dc931b76e
 PASS: bit-exact with the arcade
 ```
 
-It also shows the time a tick took (in ares 32.7 ms here, as it formats a text
+It also shows the time a tick took (longer than in the game: it writes a text
 trace of every car) and how many FPU operations were completed in software.
 
 ## 3. sloptona64.z64, the game
@@ -85,7 +85,7 @@ changed shows what that cost is.
 ## 4. The benchmark: every speed option in one photo
 
 `make game REGION=USA GAMEFLAGS=-DGAME_BENCH` builds a ROM that boots
-straight into the benchmark (no pad needed, about six minutes on a console).
+straight into the benchmark (no pad needed, about eight minutes on a console).
 It stops the race at five places: Beginner's grid and mid-lap (the arcade's
 own run, replayed), Expert's grid and tick 700 (the bridge and its buildings),
 Advanced's grid. At each it draws the same frame 30 times under each option
@@ -124,8 +124,7 @@ and `high 384`, 256x192 (the settings' Low) and 384x240 (High) (row 81);
 driven by the computer (row 116), and `2p near AI`, the same with the near
 opponents on the simpler AI too (rows 46, 118).
 The stages answered on the console before are no longer run: 25 lines.
-The benchmark takes about 7 minutes. **One
-photo of the table** is all it needs.
+**One photo of the table** is all it needs.
 
 ## 5. The CPU profile: where the frame's time goes, in one photo
 

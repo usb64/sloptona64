@@ -13,7 +13,8 @@ They replace the ones before; what was not answered about those is still below.
 ## 1. Benchmark: one photo
 - [ ] **One photo of the final table.** New rows: `all depth`, at the stops and as a race line, is the scenery drawn as before,
       so `race` against it is what the new drawing saves; `2p near AI` is two players with simpler opponents near them too.
-      Last time `race` was 31.6 ms, `2 players` 81.5, `night`'s race and `sound` as in the plan's §0: none should be higher now. (`no depth` at the stops looks wrong while it runs: meant.)
+      Last time (`05584ec`) `race` was 31.6 ms with 3.1 of sound, `night` 37.1 with 6.2, `rain` 34.0, `2 players` 81.5: none
+      should be higher now. (`no depth` at the stops looks wrong while it runs: meant.)
 
 ## 2. In the game (`sloptona64-usa.z64`)
 New on 24 December, the last of all (plan row 129): the smaller ROM, all sound in mono.

@@ -35,8 +35,7 @@ Dreamcast port takes its music from vgmrips' logs, about 8 cents flat).
   Until 24 December the last two were 445.4 and 427.2 s: the same music twice. Their loops fall half way between two of the
   search's frames, so only the second repeat matched; it now looks in half frames too (6.8 MB less ROM).
 
-  Everything up to the first repeat is the arcade's output exactly (+6 dB:
-  the MultiPCM peaks at -6 dBFS after the board's 0.5 mix gain).
+  The two sides are mixed to one and raised 3 dB (Known differences, below); nothing else is changed.
 
 - **The race songs' own repeats are stored once** (24 December, `tools/music_repeats.py`, in `make game`): the arcade's
   sequencer plays some passages twice inside the loop, the same music with the LFOs elsewhere. They are found in the
@@ -61,9 +60,8 @@ Dreamcast port takes its music from vgmrips' logs, about 8 cents flat).
 - **Effects and announcer**: every command the game sends (upstream's
   `recipes/sfx-banks.txt`): the countdown, crowd, slot machine and the race
   cues (`ae 20/21 xx`), the percussion kit's 45 notes (`9e xx`) and the
-  announcer's phrases; 102 recordings, 191 s; 30 of them are mono. Five hold
-  a loop (kit notes 01, 02, 11, 23 and the crowd `ae2010`): they get a loop
-  pass like the music's (to do).
+  announcer's phrases, both countries': 177 commands, 165 recordings, all mono (above). None loops: the crowd
+  and the four kit notes that the arcade's chip loops are played once, as long as they were recorded.
 
 - **The race's music is the course's own; any C button pressed or held between the transmission screen and the
   race's start makes it Pounding Pavement** on any course
@@ -120,7 +118,7 @@ Dreamcast port takes its music from vgmrips' logs, about 8 cents flat).
   Checked on the host: the decoder against libdragon's arithmetic (56 dB down, over 500 s and a loop); the cave's
   impulse response (10 dB down after 0.6 to 0.9 s, 40 after 2.8 to 3.0; the room's combs alone fell 60 in about 1), its
   level against the direct music about 8 dB over the room's, the mix of the two unclipped over three pieces' first 90 s
-  but for one sample of the echo, its sides decorrelated (under 0.25). Its cost: the benchmark's `night` line.
+  but for one sample of the echo (both measured before it was mono). Its cost: the benchmark's `night` line.
 
 - **Engine**: the ten engine layers (six rpm layers, the nearest opponent on
   each side, slip, skid) are looping samples whose pitch, level and pan the
@@ -132,7 +130,7 @@ Dreamcast port takes its music from vgmrips' logs, about 8 cents flat).
   MultiPCM curves: `engine.eng`, about 86 KB, held in RAM; the game makes one gain of the two (`sound.c`). Layers played above
   22,050 Hz are stored at a fraction of their rate (low-passed), as the
   mixer's cost grows with the rate (the race fell to 3 fps in ares with them
-  as they were). `game/sound.c` plays them on channels 16..25, set once a
+  as they were). `game/sound.c` plays them on ten channels after the music's one and the effects' eight, set once a
   frame; a layer at most 1/255 loud is stopped, not mixed. They play resident
   (`waveform_t.mem`): the RSP reads `engine.eng` from RAM itself. Streamed, each
   layer made the CPU step in at every mixing round, and the mixer's CPU side was
@@ -173,7 +171,7 @@ as VADPCM, about 35 MB, would not fit). (The benchmark's ULC copy of t03, `u03.w
 was dropped on 24 December: its question was answered, and the Saturn version needed the 0.6 MB.)
 
 The race's eleven most frequent kit notes (the arcade's sound log of the
-scripted Beginner race: tyre skids, scrapes, bumps; about 210 KB) are loaded
+scripted Beginner race: tyre skids, scrapes, bumps; ten recordings, about 155 KB) are loaded
 resident at start-up (`WAV64_STREAMING_NONE`: VADPCM stays compressed in RAM
 and the mixer decodes it in place, each channel with its own decoder state):
 playing them streams nothing from the cartridge. The console's race spent 8.7
@@ -195,6 +193,7 @@ alternative.
 
 ## Known differences
 
+- Mono: the arcade's board pans its voices, the port does not (the user's choice, above).
 - Effects are recorded one at a time, from the boot state. In the arcade they
   share the 56 voices with the music and can steal voices from it (cutting a
   music note); here the music is untouched.
@@ -202,11 +201,11 @@ alternative.
   pass (which differs from the first only in phase).
 - The recordings are resampled from 44,643 Hz to the 32 kHz output rate at
   build time (audioconv64's `--wav-resample`: the mixer does not resample each
-  frame); the music is otherwise the arcade's output, ULC-coded. 22,050 Hz was
+  frame). 22,050 Hz was
   tried for speed (scripted Beginner race in ares: 25.2 to 28.8 fps) and the
   user heard it as dull and crackly on the console; the crackle was the clamp
-  below. A 22,050 Hz build is `SOUND_RATE=22050` for both the conversion
-  (`tools/soundtest_assets.py`) and the game (`GAMEFLAGS=-DSOUND_RATE=22050`).
+  below. 32 kHz stays (the user); a build at another rate (`SOUND_RATE`) would need `tools/music_repeats.py`
+  changed too, which works at 32 kHz only.
   The engine's fast layers keep their 22,050 Hz cut-off
   (tools/render_audio/engine_layers.cpp).
 - **No 16-bit clamp on the MultiPCM's output.** Upstream's MultiPCM (MAME's)

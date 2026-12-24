@@ -37,7 +37,7 @@ compile flags are `RENDERFLAGS`, not `GAMEFLAGS` (`GAMEFLAGS` reaches only
 
 `tools/run-ares.sh ROM --until TEXT --timeout SECONDS [--shot FILE.png]` runs
 a ROM under Xvfb, prints what it logs through IS-Viewer, and exits 0 once TEXT
-appears. `make check` runs the self-test this way.
+appears. `make check` runs the self-test and the audio test this way.
 
 `--shots TEXT PREFIX` takes a screenshot `PREFIX-WORD.png` after every new log
 line holding TEXT (WORD: the line's last word, then `-COUNT` if that name was taken), `ARES_SHOT_DELAY` seconds after
@@ -45,6 +45,18 @@ it: many shots in one run. The attract runs live (since 19 December) and logs
 `GAME attract tick N: phase P, ...` about every 2 s: `--shots "GAME attract tick" DIR/a`
 shoots it as it goes. (The recorded attract's `GAME_ATTRACT_SWEEP` and
 `GAME_ATTRACT_HOLD`, which held recorded frames, went with the recording.)
+
+### Every screen in one run
+
+No pad is needed: a game built with
+`GAMEFLAGS="-DGAME_SELECT_ONLY -DGAME_FLOW_TEST -DGAME_RESULTS_TEST=0"` goes from the course select to the race by itself,
+fakes a finish at tick 300 (first place; 4 is 5th, without the victory lap and podium), and plays on through the victory lap, the podium, the
+results and the name entry, then the select again. `--shots "GAME " DIR/x` photographs each (four to six minutes in all; a
+finish without a podium takes half). `japanese=1`, `weather=N` and the other switches work with it. Build the plain game again
+afterwards (`touch game/*.c` first).
+
+A change to how something is stored is checked against the last ROM: the same switches and `freeze=T` on both, then the two
+screenshots compared.
 
 ares needs a current build (the Ubuntu 24.04 package has no N64 core). On a
 system without SDL3, `tools/ares/ares-no-sdl3.patch` (with

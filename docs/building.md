@@ -1,7 +1,7 @@
 # Building from your ROM set
 
-Nothing from the game is in this repository. The audio (and later the
-graphics and course data) is made from your own MAME ROM set at build time,
+Nothing from the game is in this repository. The audio, graphics and
+course data are made from your own MAME ROM set at build time,
 under `build/` (git-ignored). Never commit or share what it produces.
 
 ## How long it takes
@@ -68,7 +68,8 @@ is over 64 MB; this one is at 46.5.
 
 ## What the ROM holds
 
-`build/game/filesystem` has the converted files as they are, `build/game/packed` as the ROM holds them: what is read whole
+`build/game/filesystem` has the converted files as they are, `build/game/packed` (hard links to them, but for the packed
+ones; `filesystem-saturn` is the same with the Saturn's) as the ROM holds them: what is read whole
 behind a loading screen (the Makefile's `PACK`: screens, scenery, cars' textures, skies, race data) goes through
 libdragon's `mkasset` (LZ4) and is opened with `asset_fopen` or `asset_load`, which also take a plain file. Upstream's own
 loaders do through `src/platform/packed_fopen.h`. Never packed: what a race reads as it goes (the vertices, `course*.vtx`
@@ -139,13 +140,12 @@ tools/render_audio/render_audio extern/daytona-arcade-recomp/build/rom_cache/day
 clamp (`multipcm_unclamped.cpp`, made by its Makefile) and writes 12 dB down:
 docs/audio.md, Known differences. `make game` then converts the renders
 (`tools/soundtest_assets.py`, through `tools/music_loops.py` for the four race
-pieces, and audioconv64) into `build/soundtest/filesystem`, about 2 minutes.
-Its settings come from the environment: `SOUND_RATE` (default 32000) and
-`ULC_QUALITY` (default 85). To convert again, delete
-`build/soundtest/filesystem/index.txt` first. A 22,050 Hz ROM needs both the
-conversion and the game at that rate:
-`SOUND_RATE=22050 make build/soundtest/filesystem/index.txt`, then
-`make game GAMEFLAGS=-DSOUND_RATE=22050`.
+pieces, and audioconv64) into `build/soundtest/filesystem`, half a minute on four
+cores, and stores what the race pieces repeat once (`tools/music_repeats.py`, into
+`build/repeats`: `tNN.wav64` and its jumps, `tNN.jmp`). `ULC_QUALITY` (default 85) in the
+environment sets the short pieces' quality. To convert again, delete
+`build/soundtest/filesystem/index.txt` first. The whole songs as they will be played, to listen to on a PC:
+`build/romdata/repeats-work/tNN/tNN-played.wav`.
 
 ## Scene
 
@@ -239,7 +239,7 @@ from (about a minute).
 
 ### Attract, title and select
 
-The game boots into the arcade's flow: the attract, as the arcade loops it
+After the boot menu (or at once, with DIRECT BOOT) comes the arcade's flow: the attract, as the arcade loops it
 over the three courses in its order (Beginner, Advanced, Expert): each
 course's cinematic, its ranking table (the course's saved records) and its
 V.R. demo race, then the title. They run live, as the arcade runs them
@@ -327,4 +327,5 @@ results with GAME OVER at rest.
 
 `make sloptona64-demo.z64 DEMOFLAGS=-DGAME_FLOW_TEST` runs the flow without a
 pad: START on the title after two seconds, Advanced and manual in the select,
-the race (throttle held) cut after 1500 ticks, and round again.
+the race (throttle held) cut after 1500 ticks, and round again. The same macros in `GAMEFLAGS` do it in the game
+itself (`docs/testing.md`, "Every screen in one run").
