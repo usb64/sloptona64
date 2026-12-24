@@ -2,7 +2,7 @@
 
 ## This batch (built from `dev`, 24 December, the sixth): speed, and simpler opponents for two players
 
-Built at `BUILD`. They replace the ones before (`da9a4cd`), which ran out of memory in long races and over many of them: please do
+Built at `8fdd8a0`. They replace the ones before (`da9a4cd`), which ran out of memory in long races and over many of them: please do
 not use those any more, their benchmark included. What was not answered about them is still below.
 
 | ROM | What |
