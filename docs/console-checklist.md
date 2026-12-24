@@ -6,8 +6,8 @@ They replace the ones before; what was not answered about those is still below.
 
 | ROM | Built at | What |
 |---|---|---|
-| `sloptona64-bench-usa.z64` | `@@` | The benchmark: boots straight into it, about seven minutes, ends on one table (24 lines) |
-| `sloptona64-usa.z64` | `@@` | The game: the boot menu and its options menu at power-on |
+| `sloptona64-bench-usa.z64` | `05584ec` | The benchmark: boots straight into it, about seven minutes, ends on one table (24 lines) |
+| `sloptona64-usa.z64` | `05584ec` | The game: the boot menu and its options menu at power-on |
 
 ## 1. Benchmark: one photo
 - [ ] **One photo of the final table.** New rows: `no depth`, at the stops and as a race line (the picture looks wrong while it
