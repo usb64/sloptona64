@@ -18,12 +18,14 @@
  * ORDER.out: a float a chunk of the .scn (this machine's order), how much nearer than its middle it is drawn; then two
  * bytes a quad, its place in its chunk's order, or 65535 with depth. */
 #include <math.h>
+#include <omp.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-enum { WIDTH = 320, HEIGHT = 240, PIXELS = WIDTH * HEIGHT, DEEP = 24, WITH_DEPTH = 65535, CHUNK_BYTES = 32 };
+enum { WIDTH = 320, HEIGHT = 240, PIXELS = WIDTH * HEIGHT, DEEP = 24, WITH_DEPTH = 65535, CHUNK_BYTES = 32,
+       THREADS = 8 };      /* on any machine, their sums added in turn: the same order for the same course every time */
 #define WRONG_COST 30.0f
 #define LOAD_COST 120.0f
 #define BLOB 16.0f         /* n wrong pixels of a face in one picture count as n (1 + n / BLOB): a patch shows, a line hardly */
@@ -149,9 +151,11 @@ static float patch(float n) { return n * (1 + n / BLOB); }
 typedef struct { int a, b; float d, wrong; } above_t;
 static above_t *aboves;
 static int naboves, room_aboves;
+static int by_record(const void *a, const void *b) { return memcmp(a, b, sizeof(above_t)); }
 static int by_place(const void *a, const void *b) { const float x = *(const float *)a, y = *(const float *)b; return (x > y) - (x < y); }
 /* Each chunk in turn to the `ahead` that leaves least wrong, until nothing changes. */
 static void order_chunks(chunk_t *chunk, int n) {
+    qsort(aboves, (size_t)naboves, sizeof *aboves, by_record);   /* the threads left them in any order */
     float (*step)[2] = malloc((size_t)(2 * naboves + 1) * sizeof *step);   /* where the sum changes, by how much */
     for (int turn = 0, moved = 1; moved && turn < 30; ++turn) {
         moved = 0;
@@ -336,13 +340,13 @@ int main(int argc, char **argv) {
     for (int pass = only_check ? 2 : 0; pass < 3; ++pass) {   /* the chunks' order; the faces'; the check */
         const int check = pass == 2;
         double free_pixels = 0, depth_pixels = 0, wrong = 0, wrong_cars = 0, most = 0;
-#pragma omp parallel
+#pragma omp parallel num_threads(THREADS)
         {
             picture_t *p = malloc(sizeof *p);
             pairs_t mine = { 0 }, here = { 0 };
             float (*over_chunk)[256] = calloc(256, sizeof *over_chunk);
-            float *cars = calloc((size_t)nface, sizeof *cars), *seen_area = calloc((size_t)nface, sizeof *seen_area);
-#pragma omp for schedule(dynamic, 8) reduction(+ : free_pixels, depth_pixels, wrong, wrong_cars) reduction(max : most)
+            float *cars = calloc((size_t)nface, sizeof *cars), *seen_area = calloc((size_t)nface, sizeof *seen_area), *alone_here = calloc((size_t)nface, sizeof *alone_here);
+#pragma omp for schedule(static, 8) reduction(+ : free_pixels, depth_pixels, wrong, wrong_cars) reduction(max : most)
             for (int s = 0; s < (int)count[0]; ++s) {
                 const sample_t *c = &samples[s];
                 if (check && c->slack != 1) continue;
@@ -451,17 +455,18 @@ int main(int argc, char **argv) {
                     if (here.at[i].key) { *pair_of(&mine, here.at[i].key) += patch(here.at[i].n) / c->slack; here.at[i] = (pair_t){ 0 }; }
                 here.used = 0;
                 for (int f = 0; f < nface; ++f) if (cars[f] > 0) {
-#pragma omp atomic
-                    alone[f] += patch(cars[f]) * CAR_COST / c->slack;
+                    alone_here[f] += patch(cars[f]) * CAR_COST / c->slack;
                     cars[f] = 0;
                 }
             }
-#pragma omp critical
-            if (pass == 1) {
+#pragma omp for ordered schedule(static, 1)
+            for (int t = 0; t < THREADS; ++t)
+#pragma omp ordered
+            if (pass == 1 && t == omp_get_thread_num()) {
                 for (uint32_t i = 0; mine.at && i <= mine.mask; ++i) if (mine.at[i].key) *pair_of(&all, mine.at[i].key) += mine.at[i].n;
-                for (int f = 0; f < nface; ++f) area[f] += seen_area[f];
+                for (int f = 0; f < nface; ++f) { area[f] += seen_area[f]; alone[f] += alone_here[f]; }
             }
-            free(p); free(cars); free(seen_area); free(mine.at); free(here.at);
+            free(p); free(cars); free(seen_area); free(alone_here); free(mine.at); free(here.at);
         }
         if (!pass) { order_chunks(chunk, (int)nchunk); continue; }
         if (check) {
