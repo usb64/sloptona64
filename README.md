@@ -3,10 +3,10 @@
 Daytona USA (Sega Model 2, 1993) on the Nintendo 64, for real hardware.
 
 **Status: playable on a console, being made faster.** All three courses race
-with the arcade's own gameplay, opponents, sound and screens. On a console a
-full 40-car race averages about 32 fps (the benchmark's scripted race,
-24 December 2026), 27 at night, 29 in rain and 12 with two players; speed
-work since then has not been measured on the console yet.
+with the arcade's own gameplay, opponents, sound and screens. On a console,
+over whole laps with all opponents (24 December 2026), Beginner averages 35
+fps, Advanced 41 and Expert 40, and 24 to 29 in their slowest places. An
+earlier build ran at 27 at night, 29 in rain and 12 with two players.
 
 No game data is in this repository, and none ever will be. You need your own
 MAME ROM sets (`daytona93` and `daytona`); the build converts everything from

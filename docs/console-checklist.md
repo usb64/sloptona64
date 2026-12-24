@@ -10,9 +10,8 @@
 Built from `1fb1513` (the benchmark's first line shows it). They replace those of `9c5a3e7`. If you have a photo of its benchmark, send it too: the two together show what the list costs.
 
 ## 1. The benchmark: push L, one photo
-- [ ] **Push L at the boot menu and leave the pad alone** for about five minutes: the computer races Beginner (three laps), Advanced
-      and Expert (one each) with your settings, then one screen stays until START. **One photo of it**, at Normal resolution in
-      clear weather. (Another at night or with another resolution is welcome, not needed.)
+- [x] **The photo of `1fb1513` came on 24 December:** 35.5, 41.2 and 40.0 fps (plan §0). Another at night or with another resolution is
+      welcome, not needed: push L at the boot menu and leave the pad alone for about five minutes.
 - [ ] Did it look and run as when you drive? Anywhere it was slower or faster than you know the game?
 - [ ] If you still have it: one photo of the final table of `sloptona64-bench-usa.z64` (`8fdd8a0`). `race` was 31.6 ms, `night`
       37.1, `rain` 34.0, `2 players` 81.5 (24 December): all should be lower now.

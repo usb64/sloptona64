@@ -16,6 +16,28 @@ References used: libdragon preview `39d0d60` (the pinned build) and tiny3d
 
 ## 0. Console measurements
 
+### 24 December 2026, night (build `1fb1513`, the user's photo of the game's own benchmark): whole laps, 35 to 41 fps
+
+Normal resolution, clear weather, all opponents, the computer driving (row 140). The first console numbers for whole laps, so not
+to be compared with the older photos' `race` line (one scripted run of 40 s, 31.6 ms).
+
+| | fps | slowest 2 s | RDP ms | CPU ms | sim | sound | objects |
+|---|---|---|---|---|---|---|---|
+| Beginner, 3 laps | 35.5 | 23.6 | 24.0 | 18.2 | 10.1 | 0.8 | 29 |
+| Advanced, 1 lap | 41.2 | 26.1 | 19.0 | 16.5 | 6.5 | 1.0 | 19 |
+| Expert, 1 lap | 40.0 | 29.0 | 17.3 | 15.6 | 7.8 | 1.0 | 20 |
+
+Slowest places (fps, RDP, CPU): Beginner lap 3 at 10 s 23.6, 37.9, 26.5 and lap 2 at 10 s 23.8, 38.3, 28.0; Advanced at 39 s 26.1, 23.9,
+22.8 and at 29 s 35.3, 23.7, 16.6; Expert at 23 s 29.0, 21.2, 19.4 and at 66 s 30.2, 22.6, 22.0. Least memory free 255 KB, no scenery
+skipped, the sound never dry, 2 ticks dropped in the five races' laps.
+
+- **Beginner is the RDP's, and one place is far the worst: the avenue of trees**, 10 s into every lap. Its frame counted in ares (tick
+  2310, exact counts): 254,000 pixels, 3.3 screens' worth, 155,000 with the depth buffer, 893 KB of textures (510 on average), 2,350
+  triangles. Of those the scenery is 167,000 pixels and 380 KB, the cars the rest: a full pack in the avenue is both at once.
+- **Advanced and Expert dip where neither processor is busy for the whole frame** (Advanced at 39 s: 38 ms a frame, RDP 23.9, CPU 22.8):
+  the two wait for each other there. Orange bars, the CPU the longer, at Advanced's start and end and in some of Expert.
+- **Next by this photo:** the avenue (trees' pixels and depth, the pack's texture loads), then the waits at those dips.
+
 ### The study of 24 December 2026: where the time goes, by counting (estimates, not console numbers)
 
 Everything here is **counted** in ares: what the processors are asked to do, not how long it takes there. The milliseconds are
@@ -665,7 +687,7 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
   Before: the user's list of 13 (rows 119 to 127: two pages of options, Direct
   Boot, Change Controls, the sound test, filtering off, Superspeed eased, autumn's windows, sound effects off, Potato at
   208x156, both languages in one ROM, Disable Custom Content). **The user has the game and the Saturn version of `1fb1513`**
-  (24 December, late: the list of 20, rows 144 to 153) and the benchmark ROM of `8fdd8a0`; no console answer yet to them, to `9c5a3e7`, `da9a4cd` (it leaked, row 138), `13d7cfb` or `7a01c95`. Before: scenery without depth (row 117), cheaper ticks for two players and in
+  (24 December, late: the list of 20, rows 144 to 153) and the benchmark ROM of `8fdd8a0`; the photo of `1fb1513`'s benchmark came the same night (§0), no other answer yet to them, to `9c5a3e7`, `da9a4cd` (it leaked, row 138), `13d7cfb` or `7a01c95`. Before: scenery without depth (row 117), cheaper ticks for two players and in
   slow frames (row 118), multiplayer (row 116). 23 December, late: autumn, nothing falling under cover (rows 114, 115). Evening: the user's second list (rows 102 to 109: small triangles, Potato, safe
   saves, all music off, night's lines, the attract's and the race's first sounds, Spectator). Before: the list of ten (rows 92 to 101: Beginner's intro camera and trees,
   engine volume, music through the load, the settings' four pieces, Superspeed's contacts, the car select's light, night
@@ -719,9 +741,10 @@ create a release on github, ask me what I would like the name to be" (the label 
 
 ### What to do next, in order
 
-**The race runs at 32 fps on the console** (§0, 24 December: 31.6 ms), two players at 12. First the photo with rows 117, 118 and
-129 to 136 (the benchmark ROM), and before it **the photo of the game's own benchmark** (L on the boot menu, row 140; first line `1fb1513`): whole
-laps on every course, their slowest places by lap and second. It decides what is next: blue bars are the RDP's, orange the CPU's.
+**The game's own benchmark on the console** (§0, 24 December, night, build `1fb1513`): 35.5, 41.2 and 40.0 fps over whole laps of
+Beginner, Advanced and Expert, 24 to 29 in the slowest two seconds. **Next: Beginner's avenue of trees** (24 fps, the RDP 38 ms), then the
+dips on the other two where RDP and CPU wait for each other. Two players: 12 (older build). Still wanted: the photo with rows 117, 118 and
+129 to 136 (the benchmark ROM of `8fdd8a0`):
 - `race` against `cpu light` is row 133, `all sky` at the stops against `base` row 134. Rows 130, 131, 135 and 136 have no line
   of their own (they are the build itself): they show in every line's `t`, `o` and `s` against the photo of 24 December.
 - `near AI` is back as a race line: what the deferred tier (row 46) would give now.
