@@ -1074,6 +1074,7 @@ Each finding goes in this table before any change.
 | 150 | The time trial's own tables (3) | Its times went into the arcade's ranking | **Done**: 16 places a course in a block of their own in the EEPROM (two copies, as the others; `tools/save_test.c`); no place on the HUD, no calls about other cars; the finish compares the time: a place gets the results and the initials, none gets GAME OVER alone. Superspeed's times take no place. With Time Trial as the last mode the attract's ranking shows its table |
 | 151 | Superspeed in the attract, its cars crashing into each other (5) | | **Done** (patch 0021): the cinematic and the demo at the setting's pace from the first tick, any two cars that touch crash; the victory lap stays at the arcade's |
 | 152 | Rain's tornado (4) | | **Done** (`game/tornado.h`, `submit_tornado`, patch 0021): one race in 5 in the rain, 10 to 45 s after GO, for 75 to 120 s; it wanders along the course from side to side, lifts and hurries through tunnels, throws every car it touches and is heard within 170 units. `tornado=2` for one at once. Its cost only while it is seen: some 140 triangles, close up a lot of see-through pixels; no benchmark line |
+| 153 | The profile made again after the list (rows 130, 131) | A race runs new code: rumble, night's lights, the tornado | **Done**: seven races' counts and three traces anew; the new order misses the instruction cache 8% less often in them than the old one (counted, not a speed) |
 
 ### Execution order
 
