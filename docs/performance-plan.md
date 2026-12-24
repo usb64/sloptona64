@@ -651,8 +651,8 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
   vertices, spread out as they are read (`vertices_read`, row 129); if the user finds loading slower, the packed files
   (`PACK` in the Makefile: leave out the large ones, the ROM has room).
 - **The ROMs have room again:** 38 MB in the arcade version, 17.5 in the Saturn one. The Saturn's three songs without the
-  voice, left out for want of room (the user, 24 December), would now fit (about 13 MB, the ROM at about 59): only if the
-  user wants them (`TRACKS` in `tools/saturn_assets.py`; the game would need a way to pick them).
+  voice would fit now (about 13 MB), but **stay out: the user's decision**, asked again on 24 December with the room there.
+  Do not offer them again.
 - **Open, small:** Potato on Advanced showed a line one row high across the road at 160x120, a sliver where two chunks meet;
   not seen since it is 208x156 (row 126).
 - **Waiting for the console:** rows 100, 104 to 109, 111 to 129; rows 80 to 84, 86, 89 and 92 to 101 by eye.

@@ -91,7 +91,7 @@ Dreamcast port takes its music from vgmrips' logs, about 8 cents flat).
   name entry's pieces, the options menu's short ones) stays the arcade's. Same format as the arcade's: 32 kHz mono, race
   songs VADPCM, the rest ULC 85; as loud as their counterparts by a plain change of volume (-3 to +4 dB), nothing limited.
   The songs are performances: no part repeats to the sample, so none was cut; each plays to its end and starts again.
-  Left out for room (the user's choice): Let's Go Away, Sky High and Pounding Pavement without the voice.
+  Left out (the user's choice, also since there is room): Let's Go Away, Sky High and Pounding Pavement without the voice.
 - **The pause plays a drum loop** (`sound_pause`): the mixer stands still with the race's sound in it, and the output's
   buffers are filled from `pause.raw` (112 KB, one bar) instead; the race's sound goes on from the same sample. The loop
   is one of the MultiPCM's own samples (`pcm1.bin`, bank 2, sample 103: 8-bit, 24,750 Hz), resampled as a loop by
