@@ -2,7 +2,8 @@
 
 **Status (24 December 2026):** the race runs at 32 fps on the console (31.6 ms a frame, §0), night at 27, Potato at 55, two
 players at 12. The depth buffer is 11.5 ms of the RDP's 28.6. Built since and waiting for a photo: the scenery that hides
-nothing drawn without it (row 117), cheaper ticks for two players (row 118), all sound in mono and the ROM at 26 MB (row 129).
+nothing drawn without it (row 117), cheaper ticks for two players (row 118), all sound in mono and the ROM at 26 MB (row 129),
+and the study of the caches and the RSP's program (rows 130 to 136; what it found: §0, "The study").
 
 How to read this file: §0 the console's numbers, newest first; §6 the hand-off (where things stand, what is next, how to
 set up a machine); §7 every problem and change, a row each. §§1-5 are the original diagnosis of early December, written
@@ -13,6 +14,40 @@ References used: libdragon preview `39d0d60` (the pinned build) and tiny3d
 `f2eccc3` (the submodule).
 
 ## 0. Console measurements
+
+### The study of 24 December 2026: where the time goes, by counting (estimates, not console numbers)
+
+Everything here is **counted** in ares: what the processors are asked to do, not how long it takes there. The milliseconds are
+estimates from those counts; the console decides.
+
+**The CPU mostly waits for memory.** Its instruction cache holds 16 KB, its data cache 8, each address in one place only; a
+race runs some 130 KB of code a frame. `tools/ares/cache-trace.patch` makes ares write down every line fetched and missed. The
+same 40 ticks and 20 frames, before and after rows 130 to 136:
+
+| misses | Beginner | Expert | Advanced |
+|---|---|---|---|
+| instructions, before | 364,058 | 254,277 | 240,896 |
+| instructions, after | 164,295 (-55%) | 150,228 (-41%) | 149,307 (-38%) |
+| data, before | 329,567 | 224,014 | 201,502 |
+| data, after | 219,127 (-34%) | 147,844 (-34%) | 124,955 (-38%) |
+
+At about half a microsecond a miss that is some 7 ms of CPU a frame in Beginner's pack, 4 on the other two. The race on a clear
+day waits for the RDP, so little of it shows there; night, rain and two players wait for the CPU.
+
+**What is left of the data misses:** the cars' records 16 to 22%, the heap (scenery, catalogue, instances) 21 to 25%, the stack
+25% (some nine lines an opponent, down a deep chain of calls), the rest over many tables. No single place stands out any more.
+
+**The RDP** (exact counts of the benchmark's stops fitted to the photo of 24 December, 0.4 ms off on average): 8 clocks for
+every 4 pixels written, 6 to 10 more with the depth buffer; 4 to 6 for 8 bytes of texture loaded (510 KB a frame: 4 to 6 ms);
+10 for a palette's colour (1 to 1.7 ms); 65 to 140 a triangle (1,200 to 1,650 a frame); the depth buffer's clear 1 to 2.7 ms.
+A screen is 76,800 pixels: Beginner's grid draws 200,000 of scenery and cars, Expert's 72,000.
+
+**Upstream** (`HANDOFF.md`, `extern/daytona-arcade-recomp`): nothing newer than our pin. Its own Dreamcast gains were of the
+same kind (fixed places for hot code and data); those of its ideas that suit this machine are in rows 130 to 135.
+
+**Ideas counted and not built:** every other texture row for scenery beyond 100 units (0.3 to 0.5 ms of RDP; a third copy of each
+chunk's commands); four-cornered faces drawn without the double diagonal, in tiny3d's program (0.7 to 1.7 ms, hard, and it has
+184 of 4,096 bytes left); the near AI tier (row 46), worth more where the CPU is the limit: night, two players.
 
 ### 24 December 2026 (build `05584ec`): the depth buffer is the largest single cost, and two players wait for the CPU
 
@@ -587,7 +622,9 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
   "What to do next"); the 60 fps mode was removed on 22 December, its results and ideas kept (§0, rows 63 and 77);
   the Saturn-adverts version was halted and undone on 23 December (docs/saturn-revision-notes.md); the game comes in two
   versions, with and without the Saturn's soundtrack, and every change goes into both (CLAUDE.md).
-- **Latest work (newest first):** 24 December, last: the ROM from 43 to 26 MB, all sound in mono (row 129). Before: Sky High and Pounding Pavement loop at half their length, the same music (6.8 MB less ROM, docs/audio.md), and a
+- **Latest work (newest first):** 24 December, last: the study of the caches and the microcode (§0, "The study"): the cars lit
+  by the RSP, code compiled and placed by a profile, the cars' records in cache-line order, less sky, a quiet wait (rows 130 to
+  136), and autumn's low light on the cars in a race, which row 114 had left out by mistake. Before: the ROM from 43 to 26 MB, all sound in mono (row 129). Before: Sky High and Pounding Pavement loop at half their length, the same music (6.8 MB less ROM, docs/audio.md), and a
   second version of the game with the Saturn's soundtrack (row 128).
   Before: the user's list of 13 (rows 119 to 127: two pages of options, Direct
   Boot, Change Controls, the sound test, filtering off, Superspeed eased, autumn's windows, sound effects off, Potato at
@@ -641,7 +678,11 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
 
 ### What to do next, in order
 
-**The race runs at 32 fps on the console** (§0, 24 December: 31.6 ms), two players at 12. First the photo with rows 117, 118 and 129:
+**The race runs at 32 fps on the console** (§0, 24 December: 31.6 ms), two players at 12. First the photo with rows 117, 118 and
+129 to 136 (one benchmark for all of them):
+- `race` against `cpu light` is row 133, `all sky` at the stops against `base` row 134. Rows 130, 131, 135 and 136 have no line
+  of their own (they are the build itself): they show in every line's `t`, `o` and `s` against the photo of 24 December.
+- `near AI` is back as a race line: what the deferred tier (row 46) would give now.
 - `race` against `all depth`: `no depth` gained 7 ms of frame, so about half of that on Beginner is a fair guess (39% of its
   scenery; the courses with 66% have more to gain). If it is much less, look at the batches (some 5 to 20% more of them).
 - `2 players` against 81.5, and `2p near AI`. If two players stay under 20 fps, next is what `race_seat` copies twice a
@@ -655,12 +696,12 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
   Do not offer them again.
 - **Open, small:** Potato on Advanced showed a line one row high across the road at 160x120, a sliver where two chunks meet;
   not seen since it is 208x156 (row 126).
-- **Waiting for the console:** rows 100, 104 to 109, 111 to 129; rows 80 to 84, 86, 89 and 92 to 101 by eye.
+- **Waiting for the console:** rows 100, 104 to 109, 111 to 136; rows 80 to 84, 86, 89 and 92 to 101 by eye.
 - Night's echo costs 1.8 ms. If the user wants it back: the cave made at build time, a second quiet 8 kHz piece beside each
   race piece, mixed by the RSP (about 6 MB of ROM for the four; the ROMs are 26 and 46.5 of 64 MB).
 - **The resolution's Low** is the speed option now: 27.2 ms, 37 fps, against 30.8; Potato (row 103) at 18.0, 55 fps.
 - Not worth more work: the cars' levels of detail, the far faces, the cars' textures (rows 61, 67), 2 x 2 chunks for the
-  scenery's culling. The near AI tier (row 46) saves CPU, which this race no longer waits for: say so if it is offered.
+  scenery's culling. The near AI tier (row 46) saves CPU, which a clear day's race no longer waits for; night and two players do.
 - Still for the user to look at and listen to: docs/console-checklist.md, section 2.
 
 1. **Speed work goes ahead without waiting** (the user, 16 December: "performance changes do not need to be based on
@@ -686,6 +727,13 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
    course's heap holds.
 
 ### Things found that are easy to lose
+
+- **After a change to much of the code a race runs, the profile and the code's order are made again** (docs/building.md, "The
+  profile"): out of date they still build, a little slower. Trace only a build made whole with the profile in place: an order
+  searched on a half-old build did not hold (24 December).
+- **A loop that waits must not touch memory much**: the RDP waits for the same bus (row 136, `wait_step`).
+- **`race_frame` always names its light** (`f->light`), so the renderer's own default never applies in a race: what a weather
+  changes about the light goes into `race_light` (render.c).
 
 - **A tick upstream refuses stops the race** (`GAME simulation stopped at tick N` in the log, the picture goes on without
   ticks). A negative speed index is one way (`nm_tunnel_light_step`, "scene light"): seen only in a test build that
@@ -958,6 +1006,14 @@ Each finding goes in this table before any change.
 | 127 | Both countries in one ROM, a language row (the user, 24 December) | `REGION` chose one at build time | **Done** (`game_country`, `docs/building.md`): select screens, HUD, its unit, the attract's text, two voices; 1 MB. The USA warning screen shows for INTERNATIONAL only |
 | 128 | The Saturn's soundtrack, in a second version of the game (the user, 24 December) | | **Done** (`make game-saturn`, `sound_saturn`, docs/audio.md and building.md): one program, the row SOUNDTRACK where the ROM holds `saturn/`. 63.5 of 64 MB (46.5 since row 129) |
 | 129 | The ROM smaller, everything in mono, a race no heavier (the user, 24 December) | 43.2 and 63.5 MB | **Done** (docs/building.md, "What the ROM holds"): 26.2 and 46.5 MB. The race songs' repeats stored once (docs/audio.md), effects mono and shared, the cars' equal parts once and their vertices 20 bytes a pair, equal pictures once, what loads behind a loading screen packed. In a race: one mixer channel an effect instead of two, one engine gain, night's echo with one tail instead of two, 126 KB more heap; a car part read for the first time is 37% less to read and then spread out by the CPU, about even. **Not measured on the console:** loading times (less to read, then unpacked) |
+
+| 130 | The race's code does not fit the instruction cache (§0, the study) | GCC placed code that never runs in a race between code that does | **Done, console to measure**: hot files compiled with the branch counts of seven races (`tools/native/profile.py`, `PROFILE=` in the Makefile; docs/building.md, "The profile") |
+| 131 | Functions a frame goes between evict each other | Where the linker puts them is luck | **Done, console to measure**: 420 functions placed by a search over traces of three races (`tools/native/layout.c`, `layout.txt`). Rows 130, 131 and 133 together: 38 to 55% fewer instruction misses |
+| 132 | Small look-ups that miss the cache or call the library | `catalog_entry` searched 1,145 models; `lrintf` and `sqrtf` were calls | **Done**: a hash table; one instruction each (`src/platform/rint.h`, `-fno-math-errno`) |
+| 133 | Colouring the cars' faces was the largest single part of the CPU's drawing (16 to 27% of its code, a third of its data misses in Beginner's pack) | Some 700 faces a frame lit and written anew into each car's own copy of its mesh | **Done, console to measure** (`cpu light` in the benchmark, `cpu_light=1`): tiny3d's program lights them (`patches/tiny3d/0003-face-light.patch`: the arcade's formula, highlight and brightness included), one copy of a mesh for every car, its palettes loaded once a pass. Day, night, snow, rain and autumn compared with the CPU's: 0.1 to 0.4% of the picture differs noticeably, but for falling rain and snow. Window glass that slides and one odd material stay on the CPU |
+| 134 | The panorama's ground was drawn under the road | Most of the 129 to 160 rows below the horizon are covered | **Done, console to measure** (`all sky`, `whole_ground=1`): in a race its first 32 rows, then their colour as a fill: 21,000 pixels and 25 KB of texture a frame less, about 0.6 ms of RDP. Three courses looked at with the fill in magenta: at most 0.2% of the screen shows it, at Expert's start |
+| 135 | 30% of the data misses were on the 40 cars' records | A tick used 28 cache lines a car, its fields spread over 704 bytes | **Done, console to measure** (patch 0017): the members reordered by a search over every access of three races: about 45% fewer misses there, 13 to 19% of all. The race test's hash is unchanged |
+| 136 | Waiting for a frame buffer, the CPU took the memory from the RDP | The polling loop's data and the interrupts' evicted each other: 3,000 lines fetched a frame, by the luck of row 131's order | **Done** (`wait_step`): 10 us between two looks, touching nothing |
 
 ### Execution order
 

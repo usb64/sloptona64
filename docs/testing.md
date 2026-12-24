@@ -24,7 +24,7 @@ A race in weather: add `weather=N` (1 night, 2 snow, 3 rain, 4 autumn: the optio
 holds); with `freeze=700` the frame on Beginner shows it (the headlights and the moon, the snow, the rain's fog).
 `settings=0` skips the boot menu (no pad in ares). `time_trial=1`: the time trial (the player alone, plan row 62). `resolution=N`: the picture's size (0 low, 1 normal, 2 high,
 3 arcade, 4 potato; plan rows 81, 86, 103), on every screen but the settings. `superspeed=N`: every car at
-twice (1) or four times (2) the pace, 3 Chaos (plan row 90); `music_set=N`: the MUSIC row (0 on, 1 not in the menu, 2 off); `spectator=1`: Spectator mode, with `watch=N` the picture on the car N places ahead; `multiplayer=1`: two drivers (plan row 116), with `autopilot=1` both driven by the computer, for a whole race without pads; `fps=1`: the FPS counter; `debug=1`: L opens the report; `unfiltered=1`, `effects_off=1`, `japanese=1`, `direct_boot=1`, `stock=1`, `saturn=1` (`sloptona64-saturn.z64` only): the menu's other rows (plan rows 119 to 128); `menu=N`: the options menu from the start, at its row N (from 1), `menu_push=N` with A pushed there N times, so `menu=12 menu_push=1` is CHANGE CONTROLS (one more, 13, in the Saturn version, and so on for the rows after MUSIC) (`controls_row=N`: at that row) and `menu=13 menu_push=1` the sound test (`sound=N`: number N played); `small_tri=1`: the triangles under a pixel drawn too; `engine_vol=N`: the engines 0 normal, 1 low, 2 off; `course=0 throttle=1 superspeed=2 freeze=650` shows the player's car in the air. `music=3`: Pounding Pavement (0 to 2: the courses' own). `coast=0`: every
+twice (1) or four times (2) the pace, 3 Chaos (plan row 90); `music_set=N`: the MUSIC row (0 on, 1 not in the menu, 2 off); `spectator=1`: Spectator mode, with `watch=N` the picture on the car N places ahead; `multiplayer=1`: two drivers (plan row 116), with `autopilot=1` both driven by the computer, for a whole race without pads; `fps=1`: the FPS counter; `debug=1`: L opens the report; `unfiltered=1`, `effects_off=1`, `japanese=1`, `direct_boot=1`, `stock=1`, `saturn=1` (`sloptona64-saturn.z64` only): the menu's other rows (plan rows 119 to 128); `menu=N`: the options menu from the start, at its row N (from 1), `menu_push=N` with A pushed there N times, so `menu=12 menu_push=1` is CHANGE CONTROLS (one more, 13, in the Saturn version, and so on for the rows after MUSIC) (`controls_row=N`: at that row) and `menu=13 menu_push=1` the sound test (`sound=N`: number N played); `small_tri=1`: the triangles under a pixel drawn too; `cpu_light=1`: the cars' faces lit by the CPU, as before plan row 133; `whole_ground=1`: the panorama's ground all the way down (row 134); `engine_vol=N`: the engines 0 normal, 1 low, 2 off; `course=0 throttle=1 superspeed=2 freeze=650` shows the player's car in the air. `music=3`: Pounding Pavement (0 to 2: the courses' own). `coast=0`: every
 opponent on the arcade's full AI (plan row 91; 1, the default: the far ones coast). `near_cars=0`: the opponents' detail as before plan row 79. `objects_last=1`: the cars after the scenery, as
 before plan row 76. `rain_fog=1`: rain's fog as the two sheets it was (2: none; row 87). `freeze=T` without `course` holds
 the attract at its tick T (Beginner's first: the arcade's frame T + 185, `m2segment --dump-frames`).
@@ -93,6 +93,11 @@ paraLLEl-RDP.
 runs Spectator mode's driver over 18 whole races in three seconds (after `game/autopilot.h` changes). Each one's build line is at its top.
 
 ### Estimating RDP time
+
+**Cache misses.** `tools/ares/cache-trace.patch` writes down every line of code fetched and every data miss between two marks
+of a `PROFILE=trace` build (`trace=N`: 40 ticks from tick N) into `ARES_CACHE_TRACE=FILE`, and with `ARES_ACCESS_TRACE=FILE
+ARES_ACCESS_RANGE=ADDRESS,BYTES` every access to one structure (plan rows 131, 135). These are counts, not times: good for
+comparing two builds over the same ticks (docs/building.md, "The profile").
 
 ares draws instantly, so the RDP counters read 0. `tools/ares/rdp-cost.patch`
 (applied after the SDL3 patch: `git apply`, then rebuild) counts each

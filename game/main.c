@@ -1228,15 +1228,16 @@ static const struct { int course, script, accel; uint32_t tick; } bench_stops[] 
 };
 static const char *const bench_stop_names[] = { "Bgrd", "Blap", "Egrd", "E700", "Agrd" };
 #define BENCH_STOPS (sizeof bench_stops / sizeof bench_stops[0])
-static const char *const bench_names[] = { "base", "all depth", "no depth", "one pixel" };
+static const char *const bench_names[] = { "base", "all depth", "cpu light", "all sky" };
 #define BENCH_OPTS (sizeof bench_names / sizeof bench_names[0])
 static render_options_t bench_option(unsigned i) {
     render_options_t o = { 0 };
     /* Answered on the console (§0, 18 December) and dropped, so the table fits the screen: "no submit" (row 45),
-     * "old sky" (row 50), "all anim" (row 51), "tri list" (row 57: the strips 0.1 to 1.1 ms faster), "no objs" (24 December: 4 to 8 ms). */
+     * "old sky" (row 50), "all anim" (row 51), "tri list" (row 57: the strips 0.1 to 1.1 ms faster), "no objs" (24 December: 4 to 8 ms),
+     * "no depth" (row 110; its race stage stays below) and "one pixel" (what no resolution changes). */
     if (i == 1) o.all_depth = 1;                     /* the scenery all with depth, as before plan row 117 */
-    if (i == 2) o.no_zbuf = 1;                       /* no depth test, write or clear: what the z-buffer costs at full size (row 110) */
-    if (i == 3) o.half_screen = 2;                   /* every triangle, one pixel shown: the cost no resolution changes */
+    if (i == 2) o.cpu_light = 1;                     /* the cars' faces coloured by the CPU, as before plan row 133 */
+    if (i == 3) o.whole_ground = 1;                  /* the panorama's ground drawn all the way down, as before plan row 134 */
     return o;
 }
 static float bench_ms[BENCH_STOPS][BENCH_OPTS][4];   /* frame, RDP, CPU, wait */
@@ -1284,7 +1285,7 @@ enum { BENCH_RACE_TICKS = 2300 };
  * the flakes, the streaks and rain's fog sheets; their colours are made at load). [5] night (plan row 42:
  * its light pools and the music's echo stream; the colours are darkened at load, free a frame). obj: the objects' CPU ms a
  * frame (lighting, colouring, submission; render_counts). */
-static struct { float frame_ms, sim_ms, sound_ms, obj_ms, rdp_ms, wait_ms; unsigned dry, dropped; } bench_race_result[31];
+static struct { float frame_ms, sim_ms, sound_ms, obj_ms, rdp_ms, wait_ms; unsigned dry, dropped; } bench_race_result[32];
 /* The ticks' own sound (sound_top_up) and the waits' (the night echo) are in sound_ms, not in sim_ms or wait_ms; the
  * ticks run in the waits are in sim_ms only. Before plan row 91 sim_ms held the first and wait_ms all of the waits.
  * [8] every opponent stepped every tick (the arcade's); [9] the near tier too (plan row 46). Their sim ms a tick against [0]'s. */
@@ -1301,14 +1302,15 @@ static struct { float frame_ms, sim_ms, sound_ms, obj_ms, rdp_ms, wait_ms; unsig
  * the frame's commands straight to the RSP's queue and no ticks in the waits; [25] the first of those alone (plan row
  * 70). [24] less [0] is what rows 68 and 70 give together, [25] less [0] row 70's share. [28] multiplayer, both cars the
  * computer's (plan row 116). [29] the scenery all with the depth buffer, as before plan row 117.
- * [30] two drivers with the near tier too ([9]): its sim ms a tick against [28]'s (plan row 118). */
-static const char *const bench_race_names[31] = { "race", "no music", "no effects", "no engine", "ULC music", "night",
+ * [30] two drivers with the near tier too ([9]): its sim ms a tick against [28]'s (plan row 118).
+ * [31] the cars' faces coloured by the CPU, as before plan row 133: its objects (o) and frame against [0]'s. */
+static const char *const bench_race_names[32] = { "race", "no music", "no effects", "no engine", "ULC music", "night",
                                                    "snow", "rain", "exact AI", "near AI", "half tex", "tgp math",
                                                    "sim Os", "rain sheets", "rain nofog", "cars old", "far 120",
                                                    "no HUD", "low 256", "speed X1", "potato", "speed X2",
                                                    "high 384", "night dry",
                                                    "old loop", "no queue", "no depth", "freecam", "2 players", "all depth",
-                                                   "2p near AI" };
+                                                   "2p near AI", "cpu light" };
 static void bench_race(unsigned slot) {
     const uint32_t race_ticks = BENCH_RACE_TICKS;
     sound_music_enable(slot != 1);   /* every stage with its music: the last one's end switched it off */
@@ -1322,6 +1324,7 @@ static void bench_race(unsigned slot) {
     o.direct = slot == 24 || slot == 25;
     o.no_zbuf = slot == 26;
     o.all_depth = slot == 29;
+    o.cpu_light = slot == 31;
     render_set_options(&o);
     const unsigned w = slot == 18 ? 256 : slot == 22 ? 384 : 320, h = w > 320 ? 240 : w * 3 / 4;
     render_resolution(w, h);
@@ -1465,7 +1468,7 @@ static void run_bench(void) {
     }
     race_stop();
     /* The race stages still open: the rest were answered on the console (§0) and are not run. */
-    static const uint8_t bench_race_open[] = { 0, 29, 5, 7, 27, 18, 22, 20, 28, 30 };
+    static const uint8_t bench_race_open[] = { 0, 31, 29, 9, 5, 7, 27, 18, 22, 20, 28, 30 };
     for (unsigned k = 0; k < sizeof bench_race_open; ++k) bench_race(bench_race_open[k]);
     race_set_superspeed(0);
     race_set_coasting(0);
@@ -1506,7 +1509,7 @@ static void run_bench(void) {
                           b->frame_ms, b->rdp_ms, b->wait_ms, b->sim_ms, b->obj_ms, b->sound_ms, b->dropped);
             rdpq_text_print(NULL, 1, 24, y, line); y += 8;
         }
-        /* 25 lines (27 fit: the last baseline at 227) */
+        /* 27 lines, and no more fit: the last baseline at 227 */
         render_end();
     }
 }
@@ -1578,6 +1581,7 @@ int main(void) {
     options.one_texture = (uint8_t)testopt("one_texture", 0);
     options.rdpq_loads = (uint8_t)testopt("rdpq_loads", 0);
     options.objects_last = (uint8_t)testopt("objects_last", 0);
+    options.whole_ground = (uint8_t)testopt("whole_ground", 0);   /* the panorama's ground all the way down (row 134) */
     options.cpu_light = (uint8_t)testopt("cpu_light", 0);   /* the cars' faces lit by the CPU (plan row 133) */
     options.no_textures = (uint8_t)testopt("no_textures", 0);
     options.no_scenery = (uint8_t)testopt("no_scenery", 0);

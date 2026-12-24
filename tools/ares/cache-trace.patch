@@ -1,8 +1,8 @@
 diff --git a/ares/n64/cpu/cpu.cpp b/ares/n64/cpu/cpu.cpp
-index 41964d49c..ca0950120 100644
+index 41964d49c..8f8467b31 100644
 --- a/ares/n64/cpu/cpu.cpp
 +++ b/ares/n64/cpu/cpu.cpp
-@@ -4,6 +4,26 @@
+@@ -4,6 +4,37 @@
  namespace ares::Nintendo64 {
  
  CPU cpu;
@@ -18,18 +18,29 @@ index 41964d49c..ca0950120 100644
 +  auto word(u32 w) -> void { fwrite(&w, 4, 1, file); }
 +  auto start() -> void {
 +    if(!file) if(auto name = getenv("ARES_CACHE_TRACE")) file = fopen(name, "wb");
++    if(!accesses) if(auto name = getenv("ARES_ACCESS_TRACE")) if(auto range = getenv("ARES_ACCESS_RANGE"))
++      if(sscanf(range, "%x,%x", &from, &bytes) == 2) accesses = fopen(name, "wb");
 +    if(file) on = true, line = ~0u, instructions = 0, cpu.recompiler.enabled = false;
 +  }
 +  auto stop() -> void {
-+    if(on) { on = false; cpu.recompiler.enabled = true; word(~0u); fflush(file); fprintf(stderr, "CACHETRACE %llu instructions\n", (unsigned long long)instructions); }
++    if(on) { on = false; cpu.recompiler.enabled = true; word(~0u); fflush(file); if(accesses) fflush(accesses); fprintf(stderr, "CACHETRACE %llu instructions\n", (unsigned long long)instructions); }
 +  }
 +  auto fetch(u32 paddr) -> void { ++instructions; if(paddr >> 5 != line) word(line = paddr >> 5); }
 +  auto miss(u32 paddr, bool wrote, u32 pc) -> void { word(1u << 31 | (u32)wrote << 30 | paddr >> 4), word(pc); }
++  //ARES_ACCESS_TRACE=FILE with ARES_ACCESS_RANGE=ADDRESS,BYTES (hex, physical): every access there, for ordering a
++  //structure's members: address | log2(bytes) << 24 | write << 31.
++  FILE* accesses = nullptr;
++  u32 from = 0, bytes = 0;
++  template<u32 Size> auto access(u32 paddr, bool write) -> void {
++    if(paddr - from >= bytes) return;
++    u32 w = paddr | (Size == 1 ? 0 : Size == 2 ? 1 : Size == 4 ? 2 : 3) << 24 | (u32)write << 31;
++    fwrite(&w, 4, 1, accesses);
++  }
 +} cacheTrace;
  #include "context.cpp"
  #include "dcache.cpp"
  #include "tlb.cpp"
-@@ -157,6 +177,7 @@ auto CPU::instruction() -> bool {
+@@ -157,6 +188,7 @@ auto CPU::instruction() -> bool {
    auto access = devirtualize<Read, Word>(ipu.pc);
    if(!access) return true;
  
@@ -38,20 +49,24 @@ index 41964d49c..ca0950120 100644
      if(vaddrAlignedError<Word>(access.vaddr, false)) return true;
      auto block = recompiler.block(ipu.pc, access.paddr);
 diff --git a/ares/n64/cpu/dcache.cpp b/ares/n64/cpu/dcache.cpp
-index 4de28e0ad..f7e28497f 100644
+index 4de28e0ad..1098708bb 100644
 --- a/ares/n64/cpu/dcache.cpp
 +++ b/ares/n64/cpu/dcache.cpp
-@@ -51,6 +51,7 @@ template<u32 Size>
+@@ -50,7 +50,9 @@ auto CPU::DataCache::Line::write(u32 paddr, u64 data) -> void {
+ template<u32 Size>
  auto CPU::DataCache::read(u64 vaddr, u32 paddr) -> u64 {
    auto& line = this->line(vaddr);
++  if(cacheTrace.on) cacheTrace.access<Size>(paddr, false);
    if(!line.hit(paddr)) {
 +    if(cacheTrace.on) cacheTrace.miss(paddr, line.valid() && line.dirty, cpu.ipu.pc);
      if(line.valid() && line.dirty) {
        line.writeBack();
        self.profile.dcacheWritebacks++;
-@@ -80,6 +81,7 @@ template<u32 Size>
+@@ -79,7 +81,9 @@ auto CPU::DataCache::readDebug(u64 vaddr, u32 paddr) -> u64 {
+ template<u32 Size>
  auto CPU::DataCache::write(u64 vaddr, u32 paddr, u64 data) -> void {
    auto& line = this->line(vaddr);
++  if(cacheTrace.on) cacheTrace.access<Size>(paddr, true);
    if(!line.hit(paddr)) {
 +    if(cacheTrace.on) cacheTrace.miss(paddr, line.valid() && line.dirty, cpu.ipu.pc);
      if(line.valid() && line.dirty) {

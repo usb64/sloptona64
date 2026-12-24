@@ -148,6 +148,7 @@ typedef struct {
                                  * as before plan row 71 (the benchmark's comparison) */
     uint8_t objects_last;       /* every object after the scenery, as before plan row 76 (the benchmark's comparison) */
     uint8_t all_depth;          /* the scenery all with the depth buffer, as before plan row 117 (the benchmark's comparison) */
+    uint8_t whole_ground;       /* the panorama's ground drawn all the way down, as before plan row 134 (the benchmark's comparison) */
     uint8_t cpu_light;          /* the cars' faces lit by the CPU, as before plan row 133 (the benchmark's comparison) */
     uint8_t cull;               /* objects: the faces turned away are not drawn */
     uint8_t cull_scenery;       /* every scenery face culled from behind, two-sided ones too (the benchmark: what

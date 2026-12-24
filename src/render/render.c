@@ -397,7 +397,7 @@ static struct {
     uint8_t *file;
     uint16_t w, sky_rows, ground_w, ground_rows;            /* reduced to the N64's scale */
     uint16_t aw, a_sky_rows, a_ground_w, a_ground_rows;     /* the arcade's */
-    color_t fill_sky, fill_ground;
+    color_t fill_sky, fill_ground, fill_near;
     surface_t pages[4], ground;
     unsigned npages;
     uint16_t *tlut;
@@ -443,6 +443,7 @@ static void sky_cut(uint8_t *texels) {
     sky.file[33 + 2 * clear] &= 0xfe;
 }
 
+enum { SKY_GROUND_ROWS = 32 };   /* the ground's rows under the horizon drawn as they are (draw_sky) */
 static void load_sky(const char *name) {
     int size;
     sky.file = asset_load(name, &size);
@@ -468,6 +469,16 @@ static void load_sky(const char *name) {
     assertf(sky.aw == 2048 && sky.npages <= 4, "%s: unexpected panorama", name);
     for (unsigned i = 0; i < sky.npages; ++i)
         sky.pages[i] = surface_make_linear(texels + (size_t)i * 512 * sky.sky_rows, FMT_CI8, 512, sky.sky_rows);
+    /* the ground's colour where draw_sky leaves its texture out */
+    const uint8_t *near = texels + (size_t)sky.npages * 512 * sky.sky_rows + (size_t)sky.ground_w * SKY_GROUND_ROWS;
+    const unsigned npix = sky.ground_rows > SKY_GROUND_ROWS ? sky.ground_w * (sky.ground_rows - SKY_GROUND_ROWS) : 0;
+    uint32_t sum[3] = { 0 };
+    for (unsigned i = 0; i < npix; ++i) {
+        uint8_t c[3];
+        rgb_of_5551(sky.tlut[near[i]], c);
+        for (int a = 0; a < 3; ++a) sum[a] += c[a];
+    }
+    if (npix) sky.fill_near = RGBA32(sum[0] / npix, sum[1] / npix, sum[2] / npix, 255);
     sky.ground = surface_make_linear(texels + (size_t)sky.npages * 512 * sky.sky_rows, FMT_CI8,
                                      sky.ground_w, sky.ground_rows);
     data_cache_hit_writeback(sky.file, size);
@@ -576,7 +587,7 @@ static void sky_mode(int cut) {
 }
 
 /* shift: a half's: the panorama's rows moved up by it, so that its horizon meets the scenery's. */
-static void draw_sky(uint16_t heading5, uint16_t scroll, int shift) {
+static void draw_sky(uint16_t heading5, uint16_t scroll, int shift, int whole_ground) {
     /* The arcade's rows (y on its 384, v in the layer's 1024) to the N64's: scaled by 320/496 and the
      * middle 240 kept, as the scenery is (arcade_projection). */
     const float k = ARCADE_K, crop = (384.0f * k - 240.0f) * 0.5f + shift;
@@ -616,9 +627,19 @@ static void draw_sky(uint16_t heading5, uint16_t scroll, int shift) {
                 int rows = y1 - y0;
                 if (t0 >= src_rows) t0 = src_rows - 1;
                 if (t0 + rows > src_rows) rows = src_rows - t0;
+                /* In a race, rows this far under the horizon are behind the road and the land but for a glimpse (three laps
+                 * in ares: 0.2% of the picture at most): their colour alone (a fill), not 28 KB of texture a frame (plan row
+                 * 134). */
+                if (kind == 2 && !whole_ground && t0 + rows > SKY_GROUND_ROWS) {
+                    const int kept = t0 < SKY_GROUND_ROWS ? SKY_GROUND_ROWS - t0 : 0;
+                    rdpq_set_mode_fill(sky.fill_near);
+                    fill_rect(0, y0 + kept, 320, y0 + rows);
+                    sky_mode(0);
+                    rows = kept;
+                }
                 if (kind == 1)
                     sky_run(sky.pages, 512, sky.w, (int)(u0 * (float)sky.w / sky.aw + 0.5f), t0, rows, y0);
-                else
+                else if (rows > 0)
                     sky_run(&sky.ground, sky.ground_w, sky.ground_w,
                             (int)((u0 % sky.a_ground_w) * (float)sky.ground_w / sky.a_ground_w + 0.5f), t0, rows, y0);
             } else if (kind == 3 || !weather) {
@@ -1205,10 +1226,18 @@ static void (*wait_fn)(void);
 void render_set_wait(void (*fn)(void)) { wait_fn = fn; }
 static int prefetch_step(void);   /* scenery read ahead in the waits (below, with the cells) */
 
+/* A wait for the RDP put to use. Then 10 us off the memory's bus: a loop that only polls, its data and the interrupts'
+ * evicting each other from the cache, fetched 3,000 lines a frame that the RDP then waited for (plan row 136). */
+static void wait_step(void) {
+    if (prefetch_step()) return;
+    if (wait_fn) wait_fn();
+    wait_ticks(TICKS_FROM_US(10));
+}
+
 static void wait_rdp_frame(uint32_t frame) {
     if ((int32_t)(rdp_frames_done - (frame + 1)) >= 0) return;
     rspq_flush();   /* the frame's last commands may still be in the CPU's queue buffer */
-    while ((int32_t)(rdp_frames_done - (frame + 1)) < 0) if (!prefetch_step() && wait_fn) wait_fn();
+    while ((int32_t)(rdp_frames_done - (frame + 1)) < 0) wait_step();
 }
 static int rdp_done_with(uint32_t frame) { return (int32_t)(rdp_frames_done - (frame + 1)) >= 0; }
 
@@ -3274,13 +3303,13 @@ void render_begin(const render_frame_t *f) {
 
     if (f->cells && all_depth != (f->all_depth || opt.all_depth)) { all_depth = !all_depth; cells_free(); }
     if (f->half != 2) counts = (render_counts_t){ 0 };
-    const uint64_t p0 = get_ticks();
+    const uint64_t p0 = get_ticks(), p0_wait = counts.wait_ticks;   /* the second half's counts add to the first's */
     const uint16_t reflection[2] = { f->reflection_s, f->reflection_t };
     if (f->cells && !f->frustum_cells && !opt.no_scenery) prefetch_plan(SPLIT ? NULL : f->cells, f->ahead_cells);   /* a half reads what shows alone (below) */
     else prefetch_plan(NULL, NULL);
     parts_test = f->fit == 0;
     if (!opt.no_objects) prepare_objects(f->objects, f->object_count, m, eye, frame_count, race_light(f->light), f->lights, reflection);
-    const uint64_t s0 = get_ticks(), prepared = s0 - p0 - counts.wait_ticks;
+    const uint64_t s0 = get_ticks(), prepared = s0 - p0 - (counts.wait_ticks - p0_wait);
     /* The scenery to draw, read from the ROM and recorded where it is not in memory. */
     const uint32_t slot = frame_count % RING;
     cells_drawn = 0;
@@ -3329,7 +3358,7 @@ void render_begin(const render_frame_t *f) {
     const uint64_t w0 = get_ticks(), picked = w0 - s0, w0_wait = counts.wait_ticks;
     static surface_t *fb;   /* the second half goes on in the first's */
     if (f->half == 2) wait_rdp_frame(frame_count - RING);
-    else if (wait_fn) while (!(fb = display_try_get())) { if (!prefetch_step()) wait_fn(); }   /* the wait put to use */
+    else if (wait_fn) while (!(fb = display_try_get())) wait_step();
     else fb = display_get();
     counts.wait_ticks += get_ticks() - w0;
     queue_open(slot);
@@ -3400,14 +3429,14 @@ void render_begin(const render_frame_t *f) {
             const float row = centre_row(f->centre_y) + ARCADE_K * f->focus * slope;
             shift = (int)lrintf(row * (1.0f - SPLIT_Y) + SPLIT_CROP);
         }
-        draw_sky(f->sky_heading5, f->sky_scroll, shift);
+        draw_sky(f->sky_heading5, f->sky_scroll, shift, f->all_depth || opt.whole_ground);
     }
     PASS_MARK(1);
     next_rdp_buffer();   /* the last frame's SYNC_FULL: the RDP starts on this one here */
     uint64_t seg = get_ticks(), seg_wait = counts.wait_ticks;
-    counts.cpu_ticks[0] = seg - w0 - (counts.wait_ticks - w0_wait);
+    counts.cpu_ticks[0] += seg - w0 - (counts.wait_ticks - w0_wait);
     /* The CPU's time in a part of the frame, without its waits. */
-#define SEGMENT(i) do { const uint64_t n_ = get_ticks(); counts.cpu_ticks[i] = n_ - seg - (counts.wait_ticks - seg_wait); \
+#define SEGMENT(i) do { const uint64_t n_ = get_ticks(); counts.cpu_ticks[i] += n_ - seg - (counts.wait_ticks - seg_wait); \
                         seg = n_; seg_wait = counts.wait_ticks; } while (0)
     static uint8_t ambient[4] = { 0xff, 0xff, 0xff, 0xff };
     t3d_light_set_ambient(ambient);

@@ -1,23 +1,29 @@
 # Console checklist
 
-## This batch (built from `dev`, 24 December, the fourth): two versions of the game, much smaller, and the benchmark
+## This batch (built from `dev`, 24 December, the fifth): speed
 
-They replace the ones before; what was not answered about those is still below.
+They replace the ones before (`13d7cfb`); what was not answered about those is still below.
 
-| ROM | Built at | What |
-|---|---|---|
-| `sloptona64-bench-usa.z64` | `13d7cfb` | The benchmark, in place of the one of `7a01c95`: boots straight into it, about eight minutes, ends on one table (25 lines) |
-| `sloptona64-usa.z64` | `13d7cfb` | The game, 26 MB (was 43): the boot menu and its options menu at power-on |
-| `sloptona64-saturn-usa.z64` | `13d7cfb` | The same game with the Saturn's soundtrack beside the arcade's, 46.5 MB (was 63.5) |
+| ROM | What |
+|---|---|
+| `sloptona64-bench-usa.z64` | The benchmark: boots straight into it, about ten minutes, ends on one table (27 lines) |
+| `sloptona64-usa.z64` | The game, 26 MB: the boot menu and its options menu at power-on |
+| `sloptona64-saturn-usa.z64` | The same game with the Saturn's soundtrack beside the arcade's, 46.5 MB |
 
 ## 1. Benchmark: one photo
-- [ ] **One photo of the final table.** New rows: `all depth`, at the stops and as a race line, is the scenery drawn as before,
-      so `race` against it is what the new drawing saves; `2p near AI` is two players with simpler opponents near them too.
-      Last time (`05584ec`) `race` was 31.6 ms with 3.1 of sound, `night` 37.1 with 6.2, `rain` 34.0, `2 players` 81.5: none
-      should be higher now. (`no depth` at the stops looks wrong while it runs: meant.)
+- [ ] **One photo of the final table.** `race` was 31.6 ms, `night` 37.1, `rain` 34.0, `2 players` 81.5 (24 December): all should
+      be lower now. New rows: `cpu light` is the cars lit the old way, `all sky` the sky drawn the old way, `near AI` the
+      simpler AI near you (off in the game).
 
 ## 2. In the game (`sloptona64-usa.z64`)
-New on 24 December, the last of all (plan row 129): the smaller ROM, all sound in mono.
+New on 24 December, the last of all (plan rows 130 to 136): the cars are lit by another chip, and the code is laid out anew.
+- [ ] **The cars' colours.** On the select screens, in a race, at night, in autumn, in a tunnel, in the victory lap: does any car
+      look wrong (too dark, too bright, a face of another colour, flickering)? Which car, and where?
+- [ ] **Autumn:** the cars have the low sun's hard shadows now in the race too, as asked on 23 December; before, only outside it.
+- [ ] **The bottom of the sky:** does a plain strip of colour ever show between the road and the sky? (Not in the free camera.)
+- [ ] **Smoother?** FPS COUNTER on: a clear race, a night race, one in the rain and one with two players.
+
+New on 24 December, before that (plan row 129): the smaller ROM, all sound in mono.
 - [ ] **The race songs' joins.** Passages a song plays twice are stored once now, so it jumps about in its file. Listen to a whole
       round of each (SOUND TEST, 4 to 5 minutes; or a race): a click, a stumble, a wrong note? Which song, and about when?
 - [ ] **Mono.** Every sound from the middle, as loud as before? Squeals, crashes, the crowd, the car beside you, the voices?

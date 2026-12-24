@@ -85,7 +85,7 @@ changed shows what that cost is.
 ## 4. The benchmark: every speed option in one photo
 
 `make game REGION=USA GAMEFLAGS=-DGAME_BENCH` builds a ROM that boots
-straight into the benchmark (no pad needed, about eight minutes on a console).
+straight into the benchmark (no pad needed, about ten minutes on a console).
 It stops the race at five places: Beginner's grid and mid-lap (the arcade's
 own run, replayed), Expert's grid and tick 700 (the bridge and its buildings),
 Advanced's grid. At each it draws the same frame 30 times under each option
@@ -98,9 +98,9 @@ and ends on one table, three blocks of option by place:
 | CPU ms | building and submitting the frame, its waits left out |
 
 The options: base (the game as it is), all depth (the scenery all with the depth
-buffer, as before plan row 117), no depth (no depth buffer, the picture wrong:
-what is left to gain, row 110), one pixel (every
-triangle worked out, one pixel shown: what no resolution changes). Rows answered on the console and dropped:
+buffer, as before plan row 117), cpu light (the cars' faces coloured by the CPU,
+as before row 133), all sky (the panorama's ground drawn all the way down, as
+before row 134). Rows answered on the console and dropped: `no depth` and `one pixel` (24 December, row 110),
 `no objs` (4 to 8 ms, 24 December), `tris all` (row 102, kept), `objs last` (row 76, kept), `rdpq cmds` (row 71, kept), `tri list` (the strips, plan row 57, kept), `no submit` (sending the objects is
 most of their cost: plan §0, 18 December), `old sky` and `all anim` (rows 50 and
 51, kept), and before them `cull all`, `half scr` and `no anim`. Where frame ms is well
@@ -117,13 +117,14 @@ plan row 91 without the ticks run in them), `t` the simulation's time per tick
 (its sound left out), `o` the objects' CPU time a frame (lighting, colouring,
 submission), `s` the sound's a frame (the ticks' and the night echo's in it),
 `d` the ticks dropped. `race` is the game as it is; the others change one thing:
-`all depth` as in the table; `night` (its light, its music in the cave:
+`cpu light` and `all depth` as in the table; `near AI`, the near opponents on the
+simpler AI too (row 46, off in the game); `night` (its light, its music in the cave:
 docs/audio.md); `rain`; `freecam`, the free camera turned 60 degrees (row 78); `low 256`
 and `high 384`, 256x192 (the settings' Low) and 384x240 (High) (row 81);
 `potato`, that setting's race (row 103); `2 players`, multiplayer with both cars
-driven by the computer (row 116), and `2p near AI`, the same with the near
+driven by the computer (row 116; its `o` is both halves' since the benchmark of row 136, before the second's alone), and `2p near AI`, the same with the near
 opponents on the simpler AI too (rows 46, 118).
-The stages answered on the console before are no longer run: 25 lines.
+The stages answered on the console before are no longer run: 27 lines, all that fit.
 **One photo of the table** is all it needs.
 
 ## 5. The CPU profile: where the frame's time goes, in one photo

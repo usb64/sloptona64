@@ -29,6 +29,8 @@ same (same lines and speeds, lap times within a small margin). The renderer, sou
   `building.md`. `GAMEFLAGS=-DGAME_BENCH` builds the benchmark; Make does not
   track `GAMEFLAGS`, so `touch game/*.c src/render/render.c` before switching.
 - `make game-saturn REGION=USA`: `sloptona64-saturn.z64`, the second version (Rules). Needs the Saturn disc's image too.
+- The game's code is compiled and placed by a profile (`PROFILE=use`, the default). After a large change to what a race runs,
+  make it again: `docs/building.md`, "The profile".
 - `make racetest`: replays a recorded arcade race. Its hash
   (`8619a63dc931b76e` until gameplay first changes) only flags that gameplay
   changed: when a change is meant, update the expected hash in the same commit

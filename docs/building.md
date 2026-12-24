@@ -36,9 +36,10 @@ upstream's native port based its sound work on).
 
 ## tiny3d
 
-The renderer needs two changes to tiny3d's RSP program: a command for its
-texture loads (`patches/tiny3d/0001-rdp-send.patch`, plan row 71) and the
-triangles too small to see left out (`0002-small-triangles.patch`, row 102).
+The renderer needs three changes to tiny3d's RSP program: a command for its
+texture loads (`patches/tiny3d/0001-rdp-send.patch`, plan row 71), the
+triangles too small to see left out (`0002-small-triangles.patch`, row 102) and
+the arcade's light on the cars' faces (`0003-face-light.patch`, row 133).
 Apply them once, then build the library:
 
 ```bash
@@ -65,6 +66,32 @@ Daytona USA (1995, the USA disc) and a SOUNDTRACK row in the options menu. The d
 one `.bin` or `.iso` without a `.cue`; all of these were checked to give the same music. An `.iso` of the data track alone
 holds none, and the tool says so. `tools/saturn_assets.py` converts 18 of them (docs/audio.md). The build stops if a ROM
 is over 64 MB; this one is at 46.5.
+
+## The profile
+
+The game's hot files are compiled with counts of which branches races take, and its functions placed so that those a frame
+uses do not evict each other from the instruction cache (plan rows 130, 131). Both are in the repository
+(`tools/native/profile/*.gcda`, `tools/native/layout.txt`: counts and names of functions, nothing of the game's data) and used
+by every build; `PROFILE=none` builds without. Nothing needs doing after a small change: a function that no longer matches is
+compiled without its counts (the build says so in warnings: harmless). After a large one, make them again, in this order, with
+ares patched by `tools/ares/cache-trace.patch` for the second half:
+
+```bash
+make game REGION=USA PROFILE=make && python3 tools/native/profile.py run sloptona64.z64
+```
+
+```bash
+make game REGION=USA PROFILE=trace && python3 tools/native/profile.py sections build/sloptona64.map > /tmp/sections
+```
+
+Then a trace of each course (40 ticks from tick N; `ARES_CACHE_TRACE=FILE` names the file, the run ends with `TRACE END`): the
+ROM set with `tools/test_opts.py ROM OUT settings=0 trace=N` and `course=0 script=1` (900), `course=1 spectator=1` (700),
+`course=2 spectator=1` (1100). Last, the search, a few seeds of it, and the best one's lines into `layout.txt` under its first
+line:
+
+```bash
+cc -O3 -march=native -o /tmp/layout tools/native/layout.c && /tmp/layout 60 1 /tmp/sections TRACE0 TRACE1 TRACE2 > /tmp/order
+```
 
 ## What the ROM holds
 

@@ -1,0 +1,351 @@
+diff --git a/platform/dreamcast-native/include/boundary.h b/platform/dreamcast-native/include/boundary.h
+--- a/platform/dreamcast-native/include/boundary.h
++++ b/platform/dreamcast-native/include/boundary.h
+@@ -254,14 +254,20 @@
+ }
+ 
+ typedef struct {
+-    nm_wheels_state_t ground;
+-    nm_damage_state_t damage;
+-    float speed, impact_speed, displacement[3];
+-    int32_t hold_ticks, recovery_ticks;
+-    int16_t heading, rotation, recovery_rotation, pivot_signal;
++    int16_t rotation;
++    int32_t recovery_ticks;
++    uint8_t action;
+     uint16_t center_mask;
++    uint8_t pivot_sound;
++    int32_t hold_ticks;
++    int16_t heading;
++    float speed;
++    nm_wheels_state_t ground;
++    int16_t recovery_rotation, pivot_signal;
++    float displacement[3];
+     int8_t condition;
+-    uint8_t action, pivot_sound;
++    float impact_speed;
++    nm_damage_state_t damage;
+ } nm_boundary_state_t;
+ typedef struct {
+     int32_t speed_index;
+diff --git a/platform/dreamcast-native/include/checkpoint.h b/platform/dreamcast-native/include/checkpoint.h
+--- a/platform/dreamcast-native/include/checkpoint.h
++++ b/platform/dreamcast-native/include/checkpoint.h
+@@ -3,15 +3,24 @@
+ #include "road.h"
+ 
+ typedef struct {
+-    uint16_t furthest, best_ticks, last_ticks, start_ticks;
+-    uint8_t counter, completed, lap;
++    uint8_t completed, lap;
++    uint16_t start_ticks;
++    uint8_t counter;
++    uint16_t furthest, last_ticks, best_ticks;
+ } nm_lap_t;
+ typedef struct {
+-    uint32_t visited, required, clock, finish_flags, display_ticks, reverse;
+-    uint8_t last_lap, completed, total_laps;
++    uint8_t last_lap;
++    uint32_t visited, reverse;
++    uint8_t completed;
++    uint32_t required, display_ticks, finish_flags;
++    uint8_t total_laps;
++    uint32_t clock;
+ } nm_checkpoints_t;
+ /* One explicit write to the lap-time table, not a target guest address. */
+-typedef struct { uint32_t ticks; uint8_t index, written; } nm_lap_write_t;
++typedef struct {
++    uint32_t ticks;
++    uint8_t written, index;
++} nm_lap_write_t;
+ 
+ typedef struct {
+     uint32_t remaining, display, calls;
+diff --git a/platform/dreamcast-native/include/collision.h b/platform/dreamcast-native/include/collision.h
+--- a/platform/dreamcast-native/include/collision.h
++++ b/platform/dreamcast-native/include/collision.h
+@@ -86,7 +86,9 @@
+ }
+ 
+ typedef struct { float position[2]; uint8_t side; } nm_collision_body_t;
+-typedef struct { float previous[2], travel[2]; } nm_collision_travel_t;
++typedef struct {
++    float travel[2], previous[2];
++} nm_collision_travel_t;
+ 
+ typedef struct { float position[2]; uint32_t word5c; } nm_collision_probe_t;
+ 
+diff --git a/platform/dreamcast-native/include/damage.h b/platform/dreamcast-native/include/damage.h
+--- a/platform/dreamcast-native/include/damage.h
++++ b/platform/dreamcast-native/include/damage.h
+@@ -9,14 +9,23 @@
+  * load/publish them across entities, not independent copies per car. Consume
+  * auxiliary_request/sound_requests after each call; they are per-call intents. */
+ typedef struct {
+-    /* overlay_model is legacy naming for entity5c raw vertical-offset bits;
+-     * body_model is the distinct actual model identity at entity14. */
+-    uint32_t flags, damage, body_model, overlay_model, last_surface;
+-    int16_t spin_heading, spin_rotation, remaining, inhibit_ticks, angle[3], sound_ticks, signal;
++    /* overlay_model is legacy naming for entity5c raw vertical-offset bits; body_model is the distinct actual model identity at entity14. */
++    int16_t inhibit_ticks;
++    uint8_t sound_requests, orientation, auxiliary_request;
++    int16_t sound_ticks;
++    uint32_t overlay_model;
+     uint16_t row;
+-    uint8_t spin_ticks, side, override_count, crash_count, initial_inhibit;
+-    uint8_t orientation, sequence_counter, auxiliary_request, sound_requests;
++    int16_t signal, angle[3];
++    uint32_t body_model;
++    int16_t spin_heading;
++    uint32_t last_surface;
+     int8_t shake_ticks;
++    uint32_t damage;
++    int16_t spin_rotation;
++    uint32_t flags;
++    uint8_t override_count, sequence_counter;
++    int16_t remaining;
++    uint8_t initial_inhibit, spin_ticks, crash_count, side;
+ } nm_damage_state_t;
+ typedef struct {
+     uint32_t selected, wheel_surface[4], global_flags;
+diff --git a/platform/dreamcast-native/include/drive.h b/platform/dreamcast-native/include/drive.h
+--- a/platform/dreamcast-native/include/drive.h
++++ b/platform/dreamcast-native/include/drive.h
+@@ -74,7 +74,9 @@
+     int32_t compensation;
+     uint16_t contact[4];
+ } nm_drive_input_t;
+-typedef struct { float drive, brake[2], slope, drag; } nm_drive_terms_t;
++typedef struct {
++    float drive, slope, brake[2], drag;
++} nm_drive_terms_t;
+ typedef struct {
+     float inertial[2], longitudinal_delta; /* Entity16c/170/3c, reference units. */
+     int16_t pitch, bank, speed_index;
+diff --git a/platform/dreamcast-native/include/forces.h b/platform/dreamcast-native/include/forces.h
+--- a/platform/dreamcast-native/include/forces.h
++++ b/platform/dreamcast-native/include/forces.h
+@@ -70,11 +70,14 @@
+     int8_t condition_99, condition_ec, condition_15c, condition_265;
+ } nm_forces_input_t;
+ typedef struct {
+-    float inertial[2], grip[2], rear_bank_force, slip_decay, slip_ratio, longitudinal_delta;
+-    int16_t steer_angle, tire_angle[2];
+-    int8_t trigger_count[2]; /* Entity95/96; signed countdown checks. */
+-    uint32_t rpm_boost;
++    float longitudinal_delta;
++    int16_t tire_angle[2], steer_angle;
+     uint32_t trigger_pair; /* Output event: request the two auxiliary objects, once. */
++    float grip[2], rear_bank_force;
++    uint32_t rpm_boost;
++    float slip_decay;
++    int8_t trigger_count[2]; /* Entity95/96; signed countdown checks. */
++    float inertial[2], slip_ratio;
+ } nm_forces_state_t;
+ 
+ typedef struct {
+diff --git a/platform/dreamcast-native/include/intro_math.h b/platform/dreamcast-native/include/intro_math.h
+--- a/platform/dreamcast-native/include/intro_math.h
++++ b/platform/dreamcast-native/include/intro_math.h
+@@ -256,8 +256,9 @@
+ }
+ 
+ typedef struct {
++    float reference_height, sampled_height;
+     uint16_t sampled_tick;
+-    float sampled_height, sampled_velocity, reference_height, velocity;
++    float velocity, sampled_velocity;
+ } nm_opponent_height_t;
+ 
+ /*cb60: contact-height damping, distinct from the four-wheel suspension.
+@@ -605,8 +606,8 @@
+ typedef struct {
+     nm_opponent_height_t height;
+     int16_t correction_yaw;
+-    uint8_t contact_age;
+     uint8_t requests; /* Bit0: publish inhibit owner; bit1: event4/timer320. */
++    uint8_t contact_age;
+ } nm_opponent_finish_state_t;
+ 
+ /*cdec..cebc. Visibility uses the cell from BEFORE motion. The caller shares
+diff --git a/platform/dreamcast-native/include/player.h b/platform/dreamcast-native/include/player.h
+--- a/platform/dreamcast-native/include/player.h
++++ b/platform/dreamcast-native/include/player.h
+@@ -12,52 +12,70 @@
+ 
+ /* One authoritative copy of each persistent field consumed/published by the
+  * ordered active-player update block. No guest addresses or captured frame state. */
++/* N64 port: members in the order that touches the fewest 16-byte cache lines a tick (plan row 135). */
+ typedef struct {
+-    nm_boundary_state_t boundary;
+-    nm_forces_state_t force;
+-    nm_axle_state_t axle;
+-    nm_drive_terms_t terms;
+-    float previous_lateral, delta[2], lookahead[2];
+-    int32_t rpm, compensation;
+-    uint32_t alignment_frames;
+-    int16_t body_yaw, yaw_delta, yaw_offset, tire_filter, condition;
+-    int8_t countdown[6];
+-    nm_road_lateral_t lateral;
+-    float desired_speed, adjustment_target, adjustment;
+-    int16_t guided_ticks, road_yaw;
+-    uint16_t path_offset, ahead_offset, scenery_cell;
+     int16_t phase[2];
+-    uint16_t path_flags, previous_path_flags;
+-    int8_t surface_ticks[4]; /*91..94: paired rear-wheel surface effects. */
+-    uint8_t profile_updates;
+-    uint32_t gear, brake; /* Gear routines access all32 brake bits; input writes low16 only. */
+-    int32_t steer, filtered_rpm, downshift_rpm;
+-    float resistance;
+-    uint32_t camera_words[6], auxiliary_flags, control;
++    uint16_t scenery_cell;
++    nm_lap_t lap;
++    nm_axle_state_t axle;
+     int32_t camera_mode;
++    uint8_t camera_transition;
++    int32_t filtered_rpm;
++    int16_t yaw_offset;
++    uint8_t pre_sound_requests;
++    int32_t rpm, steer;
++    int8_t response_ticks; /* 98: collision-response gate, not spin ticksec. */
++    float desired_speed, resistance, delta[2];
+     int16_t camera_angles[3];
+-    uint16_t accel;
+-    int8_t shift_ticks, drag_state, input_inhibit;
+-    uint8_t camera_transition, pre_sound_requests, held;
+-    int32_t speed_index;
++    uint32_t gear, control;
++    int16_t tilt[2], condition;
++    uint32_t alignment_frames;
++    float inhibit_scale, correction[2];
++    int32_t downshift_rpm;
++    float lookahead[2];
++    int16_t filtered_pitch;
++    uint32_t camera_words[6];
++    uint8_t route_transition; /* Output intent for sourcedc18; never a guest function pointer. */
++    nm_drive_terms_t terms;
++    int16_t render_roll_offset;
++    int8_t drag_state;
++    uint8_t early_sound_request, held;
++    float adjustment_target;
+     int16_t wheel_phase[2];
+-    float correction[2], inhibit_scale;
+-    int16_t shake_angles[2], inhibit_angle;
+-    int8_t correction_ticks, inhibit_direction;
+-    uint8_t early_sound_request;
+-    int16_t spin_body_offset; /* Sourcec0, distinct from shared yaw_offset. */
+-    int32_t offcourse_ticks;
+-    nm_lap_t lap;
++    uint16_t ahead_offset, path_offset;
++    int16_t inhibit_angle, road_yaw, yaw_delta, bank, tilt_phase; /* Shared501844/501848, body22c. Preserve high shared halfwords externally. */
++    int16_t tire_filter;
++    float previous_lateral;
++    int16_t shake_angles[2];
++    int8_t surface_ticks[4]; /* 91..94: paired rear-wheel surface effects. */
++    uint32_t auxiliary_flags;
++    int32_t compensation;
++    nm_boundary_state_t boundary;
++    uint8_t profile_updates;
++    int8_t input_inhibit;
++    int16_t rank_key; /* 60: low16 lap/profile progression, not race rank6a. */
+     nm_checkpoints_t checkpoints; /* Shared race state: round-trip between participating cars. */
++    int8_t correction_ticks;
++    uint8_t surface_phase; /* 215: signed lookup, then six-bit phase update. */
++    int16_t body_yaw;
++    int32_t speed_index;
++    uint16_t previous_path_flags;
++    nm_road_lateral_t lateral;
++    int8_t countdown[6];
++    float adjustment;
++    uint32_t brake; /* Gear routines access all32 brake bits; input writes low16 only. */
+     nm_lap_write_t lap_write;
+-    int16_t render_angles[3], filtered_pitch, render_yaw_offset, bank, render_roll_offset;
+-    int16_t tilt[2], tilt_phase; /* Shared501844/501848, body22c. Preserve high shared halfwords externally. */
+-    uint8_t surface_phase; /*215: signed lookup, then six-bit phase update. */
+-    int16_t rank_key; /*60: low16 lap/profile progression, not race rank6a. */
+-    uint16_t rank_key_high; /*62: preserved by16-bit progress writes; announcement deltas read all32. */
+-    int8_t response_ticks; /*98: collision-response gate, not spin ticksec. */
+-    uint8_t route_transition; /* Output intent for sourcedc18; never a guest function pointer. */
++    uint16_t accel;
++    int16_t render_yaw_offset;
++    uint16_t path_flags;
++    int16_t render_angles[3];
++    nm_forces_state_t force;
++    int16_t guided_ticks;
++    int8_t inhibit_direction, shift_ticks;
+     float proximity_circle[3]; /* Shared circle output: two coordinates and radius, not car XYZ. */
++    int32_t offcourse_ticks;
++    int16_t spin_body_offset; /* Sourcec0, distinct from shared yaw_offset. */
++    uint16_t rank_key_high; /* 62: preserved by16-bit progress writes; announcement deltas read all32. */
+ } nm_player_t;
+ 
+ /* da58..da80: player fields at entry to the post-finish guided drive.
+diff --git a/platform/dreamcast-native/include/race_field.h b/platform/dreamcast-native/include/race_field.h
+--- a/platform/dreamcast-native/include/race_field.h
++++ b/platform/dreamcast-native/include/race_field.h
+@@ -42,18 +42,21 @@
+ 
+ /* Persistent native car storage. No guest pointers; links are spawn indices.
+  * Alignment rounds each array stride, not merely the start of the array. */
++/* N64 port: members in the order that touches the fewest 16-byte cache lines a tick (plan row 135). */
+ typedef struct {
+-    alignas(32) nm_player_t car;
+-    nm_opponent_finish_state_t effects;
+-    float grid_speed, guided_scale;
+-    uint16_t next, previous;
+-    int16_t other_yaw;
++    alignas(32) uint32_t relative; /* 2a4: full word; opponent height gate consumes only low byte. */
++    uint8_t remembered, collision_side, rank;
++    nm_player_t car;
++    uint16_t next;
++    uint8_t route, mode;
++    uint16_t collision_candidates, collision_adjusted;
+     int16_t near_marker;
+-    uint8_t route, mode, remembered, rank;
+-    uint32_t relative; /*2a4: full word; opponent height gate consumes only low byte. */
++    uint16_t previous;
++    int16_t other_yaw;
++    float guided_scale;
++    nm_opponent_finish_state_t effects;
+     nm_collision_travel_t collision_motion;
+-    uint16_t collision_adjusted, collision_candidates;
+-    uint8_t collision_side;
++    float grid_speed;
+ } nm_race_car_t;
+ 
+ typedef struct {
+diff --git a/platform/dreamcast-native/include/road.h b/platform/dreamcast-native/include/road.h
+--- a/platform/dreamcast-native/include/road.h
++++ b/platform/dreamcast-native/include/road.h
+@@ -15,7 +15,8 @@
+     nm_road_lane_t lanes[8];
+ } nm_road_profile_t;
+ typedef struct {
+-    int16_t current, target, control, step; /* entity +13e/+140/+142/+144 */
++    int16_t current, target, step; /* entity +13e/+140/+142/+144 */
++    int16_t control;
+ } nm_road_lateral_t;
+ typedef struct { float xyz[3]; int32_t angles[3]; } nm_road_pose_t;
+ typedef struct { uint16_t profile, flags; } nm_road_map_t;
+diff --git a/platform/dreamcast-native/include/wheels.h b/platform/dreamcast-native/include/wheels.h
+--- a/platform/dreamcast-native/include/wheels.h
++++ b/platform/dreamcast-native/include/wheels.h
+@@ -7,10 +7,14 @@
+ /* Body-ground state, not a replacement for the complete vehicle state.
+  * Heights/surfaces use the same order as the four authored local wheel points. */
+ typedef struct {
+-    float position[3], world[4][3], height[4], road_frame[6];
+-    uint32_t road, surface[4], selected_surface;
+-    uint16_t mask[4], combined_mask;
+-    int16_t yaw, roll, pitch, road_heading;
++    uint16_t combined_mask;
++    int16_t pitch;
++    uint32_t road, selected_surface;
++    uint16_t mask[4];
++    int16_t road_heading;
++    uint32_t surface[4];
++    int16_t yaw, roll;
++    float position[3], height[4], world[4][3], road_frame[6];
+ } nm_wheels_state_t;
+ 
+ /* 11bd4: translation, yaw, roll; pitch is deliberately NOT in this transform.

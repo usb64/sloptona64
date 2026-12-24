@@ -52,7 +52,8 @@ PROFILE_CFLAGS = $(if $(wildcard $(PROFILE_DIR)/$(basename $(notdir $@)).gcda),-
 PROFILE_DEFINE := $(if $(filter trace,$(PROFILE)),-DGAME_TRACE)
 endif
 PROFILE_STAMP := $(BUILD_DIR)/profile.txt
-$(shell mkdir -p $(BUILD_DIR); [ "$$(cat $(PROFILE_STAMP) 2>/dev/null)" = "$(PROFILE)" ] || echo $(PROFILE) > $(PROFILE_STAMP))
+PROFILE_NOW := $(PROFILE) $(shell cat $(PROFILE_DIR)/*.gcda | cksum)
+$(shell mkdir -p $(BUILD_DIR); [ "$$(cat $(PROFILE_STAMP) 2>/dev/null)" = "$(PROFILE_NOW)" ] || echo "$(PROFILE_NOW)" > $(PROFILE_STAMP))
 
 # ---------------------------------------------------------------------------
 # Berkeley SoftFloat 3e (8086-SSE specialisation) for src/platform/fpu_ieee.c.
