@@ -2,7 +2,7 @@
 
 ## This batch (built from `dev`, 24 December, the fifth): speed
 
-They replace the ones before (`13d7cfb`); what was not answered about those is still below.
+Built at `da9a4cd`. They replace the ones before (`13d7cfb`, whose benchmark photo is not needed any more); what was not answered about those is still below.
 
 | ROM | What |
 |---|---|
