@@ -50,6 +50,35 @@ chunk's commands); four-cornered faces drawn without the double diagonal, in tin
 184 of 4,096 bytes left); the near AI tier (row 46), worth more where the CPU is the limit: night, two players (on for two since
 row 137).
 
+### Counted, 24 December 2026, evening (build `8fdd8a0`): the benchmark against real races; distance; geometry (estimates)
+
+The user asked why the benchmark's races run better than the game, whether a shorter draw distance would help, and what the course's
+and the player's car's geometry could still give. Counted in ares and over the race cameras of `courseN.view`; milliseconds of RDP are
+the study's fit (above), not the console's. A reading of the counters can hold two frames: only means over 2 s are used.
+
+| RDP, estimated | mean | objects | triangles |
+|---|---|---|---|
+| the benchmark's race (Beginner, recorded, 40 s) | 21.2 ms | 24 | 1,345 |
+| Beginner, Spectator, after those 40 s | 24.7 | 34 | 1,718 |
+| Expert, the same, 2 minutes | 16.0 | 19 | 1,384 |
+| Advanced, the same, 2 minutes | 16.5 | 18 | 1,419 |
+
+- **The loops are the same; one mean hides the slow part.** Beginner's last bend and start straight, about 30% of each lap (ticks
+  1040 to 1390, 2316 to 2548, 3476 to 3708), take 28 to 32 ms of RDP against 17 to 24 elsewhere. The stages at Low and Potato, a clean
+  heap before every stage and Normal resolution in clear weather whatever the settings say make the rest of the difference.
+- **What that stretch draws: trees.** Some 200,000 pixels of scenery for a 76,800-pixel screen, 150,000 of them cutouts, nearly all with
+  the depth buffer (two textures, 469 faces, crossed planes). Only 58% of a tree's face is opaque: cut into four strips it is 76% of the
+  pixels, in two about 82%. Without depth (halves in an order, as row 117 does the rest) they would cost some 40%.
+- **Draw distance.** Faces beyond 200 units: 2 to 5% of the scenery's pixels, a quarter of its triangles; beyond 100: 9 to 13%, two
+  thirds. About 1 ms of RDP for a cut at 200, 3 to 4 at 100, which is a second ahead at full speed. The console's `far 120` gave 0.1.
+- **The player's car**: 31,000 pixels, 366 triangles and 134 KB of textures a frame for some 11,000 pixels seen, its shadow included;
+  about 5 ms. Its back faces are culled already (`cull=1` changes nothing): the rest is parts behind other parts. Those no race camera can
+  see could be left out of the race's own mesh: 1 to 2 ms on every course, the picture the same.
+- **Far textures**: two thirds of the texture sets loaded hold no face of 24 pixels or more. Far chunks' small faces in their mean colour:
+  about 0.5 ms (row 30's console number for all loads is 2.8 to 3.6). Two layers on the same four corners (Beginner 10,800 pixels a
+  picture, Advanced 5,600, Expert 1,900) could be one texture: 0.6 ms on Beginner, little elsewhere.
+- **None of it built.** Whether RDP savings show in a frame depends on what rows 117 to 139 left as the limit: the next photo says.
+
 ### 24 December 2026 (build `05584ec`): the depth buffer is the largest single cost, and two players wait for the CPU
 
 | Row | frame | RDP busy | CPU |
