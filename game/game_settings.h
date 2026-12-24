@@ -10,7 +10,8 @@ typedef struct {
     uint8_t weather;    /* the races' weather: render.h's RENDER_CLEAR (normal), _NIGHT, _SNOW, _RAIN, _AUTUMN */
     uint8_t time_trial; /* the boot menu's TIME TRIAL: the player alone on the course, no opponents (race_set_solo) */
     uint8_t spectator;  /* the boot menu's SPECTATOR: the computer drives the player's car, the pad has the cameras (game/main.c run_race) */
-    uint8_t multiplayer; /* the boot menu's MULTIPLAYER: two drivers, a half of the picture each (race_set_multiplayer) */
+    uint8_t multiplayer; /* the boot menu's MULTIPLAYER: two drivers, a half of the picture each (race_set_multiplayer);
+                         * with time_trial, HEAD TO HEAD: the two alone on the course, no records */
     uint8_t benchmark;  /* the boot menu's BENCHMARK: the computer races every course, then a screen of numbers (game/main.c run_benchmark) */
     uint8_t resolution; /* the race's picture: 0 low, 1 normal, 2 high, 3 arcade, 4 potato (game/main.c RESOLUTIONS) */
     uint8_t superspeed; /* 0 off, 1 (X.5) every car at one and a half times the speed, 2 (X1) at twice, 3 (X2) at four times, 4 (Chaos) X2 with the player flipping easily (race_set_superspeed) */

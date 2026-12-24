@@ -106,7 +106,10 @@ void hud_race_start(const nm_race_scene_t *race, const nm_drive_params_t *math, 
     hud_cars.manual = (uint8_t)manual;
     nm_hud_observe(race, &hud_race, &hud_cars);
     nm_hud_reset(&hud, &hud_race, &hud_cars);
-    if (nm_race_solo) memset(hud.count, NM_HUD_BLANK, sizeof hud.count);   /* time trial: no "/40" field */
+    if (settings.multiplayer && nm_race_solo) {   /* head to head: "/2" */
+        nm_hud_number(2, hud.count, 2);
+        hud.count[0] = hud.count[1]; hud.count[1] = NM_HUD_BLANK;
+    } else if (nm_race_solo) memset(hud.count, NM_HUD_BLANK, sizeof hud.count);   /* time trial: no "/40" field */
     hud.course = course;
     following = 0;
 }
@@ -384,7 +387,7 @@ void hud_draw(unsigned half) {
     int tlut_mode = 0;   /* 1: the sheets' palettes are in */
     for (unsigned i = 0; i < count; ++i) {
         const nm_hud_quad_t *q = &quads[i];
-        if (nm_race_solo && q->sprite == NM_HUD_BIG_SLASH) continue;
+        if (nm_race_solo && !half && q->sprite == NM_HUD_BIG_SLASH) continue;
         if (settings.spectator && !settings.benchmark && guide_sprite(q->sprite)) continue;   /* the benchmark: as a race has it */
         float at[2] = { q->at[0], q->at[1] };
         if (half && !split_place(q->sprite, hud.rows, &at[0], &at[1])) continue;

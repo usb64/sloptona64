@@ -1,0 +1,13 @@
+Two drivers alone on the course (the game's head to head): no opponents, but the two cars still meet.
+
+--- a/platform/dreamcast-native/include/race_scene.h
++++ b/platform/dreamcast-native/include/race_scene.h
+@@ -353,7 +353,7 @@
+     if(pitting && !s->rolling[0] && preset && s->view>=2) nm_player_view_reset(math,&s->cars[0].car,restored,preset);
+     unsigned crash=s->cars[0].car.boundary.damage.auxiliary_request;
+     s->stage=NM_RACE_STAGE_INTERACTIONS;
+-    if(!NM_RACE_SOLO && !nm_race_interactions_step(s->cars,s->count,&s->shared,&s->order,s->cooldowns,&s->passing,
++    if((!NM_RACE_SOLO || NM_DUO_CAR) && !nm_race_interactions_step(s->cars,s->count,&s->shared,&s->order,s->cooldowns,&s->passing,
+         &s->collisions,math,road,tick.award.penalty,collision_phase,record_flags,tick.active.dynamics.curve)) return 0;
+     crash|=s->cars[0].car.boundary.damage.auxiliary_request|
+         (!keyed && (s->cars[0].car.auxiliary_flags>>31));

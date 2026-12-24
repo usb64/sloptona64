@@ -525,6 +525,20 @@ static void duo_stop(void) {
     away.view = NULL;
 }
 
+/* Head to head: only the two drivers. The interactions between the cars work on a window of 14, so 14 there are: the
+ * others, neither stepped nor drawn, stand far from the course and from each other, behind in the order, spread over the
+ * course's profiles. */
+static void park_field(void) {
+    for (unsigned i = 1; i < race.count; ++i) {
+        if (i == nm_race_duo.car) continue;
+        nm_player_t *c = &race.cars[i].car;
+        c->boundary.ground.position[0] = 20000.0f + 200.0f * (float)i;
+        c->boundary.ground.position[2] = 20000.0f;
+        c->phase[0] = c->phase[1] = (int16_t)(i * (road.profile_count - 1u) / race.count);
+        c->rank_key = (int16_t)(-32000 + (int)i);
+    }
+}
+
 /* The second driver's car, beside the first's: the opponent nearest to it on the grid gives up its place. */
 static int duo_start(void) {
     if (!multiplayer) return 1;
@@ -562,6 +576,7 @@ static int duo_start(void) {
     away.pace = nm_race_pace.player;
     nm_spin_smoke_reset(&away.spin_smoke);
     nm_race_duo.car = (uint8_t)duo;
+    if (nm_race_solo) park_field();
     autopilots[1] = autopilots[0];
     drivers[0].racing = drivers[1].racing = 1;
     debugf("RACE multiplayer: the second driver is car %u\n", duo);
@@ -658,7 +673,7 @@ int race_start(const char *root, unsigned course, unsigned gearbox) {
     }
     /* Alone: the opponents left on the grid unstepped, undrawn, out of the interactions (patch 0010), and the fewest
      * cars upstream's scene takes (3), so every per-car pass runs over 3 in place of the grid's 20 to 40. */
-    if (nm_race_solo && road.grid_count > 3) road.grid_count = 3;
+    if (nm_race_solo && road.grid_count > (multiplayer ? 14 : 3)) road.grid_count = multiplayer ? 14 : 3;   /* park_field */
     render_idle();
     nm_steer_table_build(steer_table, NM_STEER_CURVE, NM_STEER_DEADZONE);
     if (!nm_race_scene_start_carried(&race, math, &contact, &road, paths, NM_DIFFICULTY_NORMAL, transmission, &marks,
@@ -670,7 +685,7 @@ int race_start(const char *root, unsigned course, unsigned gearbox) {
     watched = 0;
     autopilot = (autopilot_t){ .line = race.cars[0].route,
                                .pace = AP_PACE_LOW + (AP_PACE_HIGH - AP_PACE_LOW) * (float)(get_ticks() / 64 % 256) / 255.0f };
-    if (nm_race_solo) race.cars[0].rank = 0;   /* no traffic pass ranks the player: first, the HUD's place */
+    if (nm_race_solo && !multiplayer) race.cars[0].rank = 0;   /* no traffic pass ranks the player: first, the HUD's place */
     if (!duo_start()) { debugf("RACE multiplayer start\n"); race_stop(); return 0; }
     for (unsigned seat = nm_race_duo.car != 0; ; --seat) {   /* the first driver seated at the end */
         race_seat(seat);
@@ -1235,7 +1250,7 @@ static unsigned car_parts(const float view[12], float focus, const uint16_t *cat
     const unsigned count = attract == 1 ? presentation.count : race.count;
     for (unsigned ordinal = 0; ordinal < count; ++ordinal) {
         const unsigned i = watched ? watch.order[ordinal] : presentation.detail_order[ordinal];
-        if (i && nm_race_solo && !attract) continue;
+        if (i && nm_race_solo && !attract && i != nm_race_duo.car) continue;
         const unsigned level = watched ? watch.level[i] : presentation.detail_level[i];
         /* The attract's special actors (spawn kind 2): their own model by the tick's phase, whatever the body's
          * detail (render/scene/practice.c nm_practice_render_parts). */
@@ -1431,7 +1446,7 @@ static unsigned light_pools(const float view[12], float focus) {
     unsigned n = flood_pools(view, 0);
     const unsigned count = attract == 1 ? presentation.count : race.count;
     for (unsigned i = 0; lights_on && i < count && n < RACE_POOLS; ++i) {
-        if (i && ((nm_race_solo && !attract) || (i != nm_race_duo.car && !(watched ? watch.level : presentation.detail_level)[i]))) continue;
+        if (i && ((nm_race_solo && !attract && i != nm_race_duo.car) || (i != nm_race_duo.car && !(watched ? watch.level : presentation.detail_level)[i]))) continue;
         const nm_player_t *car = attract == 1 ? &presentation.cars[i] : &race.cars[i].car;
         float part[12];
         if (!nm_intro_shadow_pose(math, car, part)) continue;   /* the player's too: its part 1 is not its shadow */

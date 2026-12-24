@@ -50,9 +50,9 @@ static const row_t rows[] = {
     { { "CLEAR SAVED DATA" }, .stock = 1, .run = RUN_CLEAR },
 };
 enum { ROWS = sizeof rows / sizeof rows[0], PAGE = 8, LINES = PAGE + 4 };
-static const char *const boot_rows[] = { "START SOLO GAME", "START MULTIPLAYER GAME", "START TIME TRIAL GAME",
+static const char *const boot_rows[] = { "START SOLO GAME", "START MULTIPLAYER GAME", "START HEAD TO HEAD GAME", "START TIME TRIAL GAME",
                                          "START SPECTATOR MODE", "START BENCHMARK (L)", "OPTIONS MENU" };
-enum { BOOT_SOLO, BOOT_MULTIPLAYER, BOOT_TIME_TRIAL, BOOT_SPECTATOR, BOOT_BENCHMARK, BOOT_OPTIONS, BOOT_ROWS };
+enum { BOOT_SOLO, BOOT_MULTIPLAYER, BOOT_VERSUS, BOOT_TIME_TRIAL, BOOT_SPECTATOR, BOOT_BENCHMARK, BOOT_OPTIONS, BOOT_ROWS };
 enum { ASK_IDLE, ASK_SURE, ASK_DONE };   /* CLEAR and DISABLE: asked, then done by a second push */
 
 enum { SAVED_BYTES = 20, WAS_BYTES = 16 };   /* before 25 December: 16, SUPERSPEED without its X.5 */
@@ -237,7 +237,7 @@ void settings_run(void) {
     static screen2d_t art;
     screen2d_load(&art, "rom:/select.t2d");
     if (!attract_layer_load()) { screen2d_free(&art); return; }
-    unsigned at = 0, no_pad = 0;   /* no_pad: MULTIPLAYER asked for without a second controller: said until one is there */
+    unsigned at = 0, no_pad = 0;   /* no_pad: two players asked for without a second controller: said until one is there */
     menu_music();
     debugf("GAME boot menu\n");
     if (testopt("menu", 0)) options_run(&art);
@@ -251,10 +251,10 @@ void settings_run(void) {
         if (!settings.stock && joypad_get_buttons_pressed(JOYPAD_PORT_1).l) { at = BOOT_BENCHMARK; break; }   /* one push */
         if (in.a || joypad_get_buttons_pressed(JOYPAD_PORT_1).start) {
             if (mode == BOOT_OPTIONS) { options_run(&art); frame = 0; at = settings.stock ? 1 : BOOT_OPTIONS; continue; }
-            if (mode != BOOT_MULTIPLAYER || joypad_is_connected(JOYPAD_PORT_2)) { at = mode; break; }
+            if ((mode != BOOT_MULTIPLAYER && mode != BOOT_VERSUS) || joypad_is_connected(JOYPAD_PORT_2)) { at = mode; break; }
             no_pad = 1;
         }
-        if (mode != BOOT_MULTIPLAYER || joypad_is_connected(JOYPAD_PORT_2)) no_pad = 0;
+        if ((mode != BOOT_MULTIPLAYER && mode != BOOT_VERSUS) || joypad_is_connected(JOYPAD_PORT_2)) no_pad = 0;
 
         render_begin_2d();
         menu_back(&art);
@@ -275,10 +275,10 @@ void settings_run(void) {
         sound_update();
     }
     sound_music_enable(settings.music < 2);   /* 1: only this screen silent */
-    settings.time_trial = at == BOOT_TIME_TRIAL;
+    settings.time_trial = at == BOOT_TIME_TRIAL || at == BOOT_VERSUS;
     settings.spectator = at == BOOT_SPECTATOR;
     settings.benchmark = at == BOOT_BENCHMARK;
-    settings.multiplayer = at == BOOT_MULTIPLAYER;
+    settings.multiplayer = at == BOOT_MULTIPLAYER || at == BOOT_VERSUS;
     debugf("GAME settings: weather %u, time trial %u, spectator %u, multiplayer %u, resolution %u, superspeed %u, music %u, engine %u, "
            "unfiltered %u, effects off %u, japanese %u, stock %u\n", settings.weather, settings.time_trial, settings.spectator,
            settings.multiplayer, settings.resolution, settings.superspeed, settings.music, settings.engine, settings.unfiltered,

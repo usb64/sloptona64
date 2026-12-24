@@ -33,7 +33,8 @@
  *   orbit=N    the free camera N degrees round the car; tilt=N: its height, in hundredths (5)
  *   time_trial=1 the boot menu's Time Trial
  *   benchmark=1 the boot menu's Benchmark; benchmark=N: N seconds of each course in place of its laps
- *   multiplayer=1 the boot menu's Multiplayer; autopilot=1 with it: the computer drives both cars (as Spectator's)
+ *   multiplayer=1 the boot menu's Multiplayer; autopilot=1 with it: the computer drives both cars (as Spectator's);
+ *              with time_trial=1 the boot menu's Head to Head
  *   fps=1      the FPS counter; debug=1: L opens the report
  *   engine_vol=N the engines' volume: 0 normal, 1 low, 2 off
  *   music=N    the race's music (race_set_music): 0 The King of Speed, 1 Sky High, 2 Let's Go Away, 3 Pounding Pavement
