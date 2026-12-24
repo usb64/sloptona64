@@ -6,9 +6,9 @@ They replace the ones before; what was not answered about those is still below.
 
 | ROM | Built at | What |
 |---|---|---|
-| `sloptona64-bench-usa.z64` | `@@HASH@@` | The benchmark, in place of the one of `7a01c95`: boots straight into it, about eight minutes, ends on one table (25 lines) |
-| `sloptona64-usa.z64` | `@@HASH@@` | The game, 26 MB (was 43): the boot menu and its options menu at power-on |
-| `sloptona64-saturn-usa.z64` | `@@HASH@@` | The same game with the Saturn's soundtrack beside the arcade's, 46.5 MB (was 63.5) |
+| `sloptona64-bench-usa.z64` | `13d7cfb` | The benchmark, in place of the one of `7a01c95`: boots straight into it, about eight minutes, ends on one table (25 lines) |
+| `sloptona64-usa.z64` | `13d7cfb` | The game, 26 MB (was 43): the boot menu and its options menu at power-on |
+| `sloptona64-saturn-usa.z64` | `13d7cfb` | The same game with the Saturn's soundtrack beside the arcade's, 46.5 MB (was 63.5) |
 
 ## 1. Benchmark: one photo
 - [ ] **One photo of the final table.** New rows: `all depth`, at the stops and as a race line, is the scenery drawn as before,
