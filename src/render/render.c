@@ -1885,6 +1885,7 @@ static struct instance *instance_get(unsigned mi, unsigned draw, uint32_t frame)
         if (!grown) return NULL;
         act.buffers[mi] = grown;
         struct instance *in = &act.buffers[mi][draw];
+        in->shared = 0;   /* realloc's bytes are what was there: taken for one copy, the other was never freed */
         /* heap_fits tests the largest piece alone: another allocation can still fail when the heap is broken up. */
         void *vb[ACT_VERT_RING], *pb[ACT_VERT_RING];
         for (;;) {

@@ -107,7 +107,7 @@ void race_set_native_math(int on);
  * it (the benchmark's `cars old` row). */
 void race_set_near_cars(unsigned count);
 /* The potato picture (plan row 103): only the course and the cars drawn (no props, moving scenery or pit crew), the
- * nearest RACE_POTATO_CARS opponents at the least detail the picture's 160x120 pixels show. The race is the same. */
+ * nearest RACE_POTATO_CARS opponents in less detail. The race is the same. */
 enum { RACE_POTATO_CARS = 14 };
 void race_set_potato(int on);
 /* The time trial: the player alone on the course (no opponents stepped, drawn or met; patch 0010). Before race_start. */

@@ -41,7 +41,7 @@ them on your machine. Built ROMs hold converted game data: never share them.
   headlights, snow, rain with its sound and fog, autumn at
   sunset with falling leaves); the resolution of every other screen: Low (256x192, faster), Normal (320x240),
   High (384x240), Arcade (the arcade's 496x384, interlaced; an experiment,
-  slow) and Potato (races at 208x156 with everything cut that can be, for speed);
+  slow) and Potato (Low's 256x192, races with everything cut that can be, for speed);
   Superspeed: every car at twice (X1) or four times (X2) the speed
   and acceleration, where any car you touch flies, or Chaos: X2 with
   your car flipping far more easily; the music (on, not in the menus, off);

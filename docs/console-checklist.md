@@ -2,7 +2,8 @@
 
 ## This batch (built from `dev`, 24 December, the sixth): speed, and simpler opponents for two players
 
-Built at `7b9c505`. They replace the ones before (`da9a4cd`: a photo of that benchmark is as welcome if you have it already); what was not answered about those is still below.
+Built at `BUILD`. They replace the ones before (`da9a4cd`), which ran out of memory in long races and over many of them: please do
+not use those any more, their benchmark included. What was not answered about them is still below.
 
 | ROM | What |
 |---|---|
@@ -20,6 +21,7 @@ New on 24 December, the last of all (plan row 137): with two players the opponen
 second tick; those close enough to react to you work as at the arcade.
 - [ ] **A two-player race, FPS COUNTER on.** Smoother? Do the opponents still race you as before: blocking, letting you by, bumps?
       Do the cars further ahead drive smoothly, or do they twitch? On which course?
+- [ ] **A whole two-player race on Expert:** is all the scenery there to the end of the second lap?
 - [ ] **Lapping slow cars** (Beginner, one player too): do they now drive as smoothly beside you as the others?
 
 New on 24 December, before that (plan rows 130 to 136): the cars are lit by another chip, and the code is laid out anew.
@@ -51,7 +53,7 @@ New on 24 December, before that (plan rows 119 to 127): nothing here has had a r
 - [ ] **FILTERING OFF.** Sharp pixels in a race at each resolution, no black or shifted picture on your TV. Any faster?
 - [ ] **LANGUAGE.** JAPANESE: the course select, the HUD (km/h, CONDITION), the voices; and back again without a restart.
 - [ ] **SOUND EFFECTS OFF:** music only, engines, rain and crashes silent. **ENGINE VOL LOW:** squeals and crashes quieter too?
-- [ ] **POTATO:** clear enough now, and still fast enough?
+- [ ] **POTATO** (at Low's resolution now): clear enough, and still fast enough?
 - [ ] **Superspeed.** X1 and X2 crash a bit more often; the car never comes down facing backwards (no REVERSE message), CHAOS too.
 - [ ] **Autumn's windows:** clouds sliding over an orange sky, on cars and buildings.
 - [ ] **DIRECT BOOT:** power on goes straight to the intro; Z+START brings the boot menu.

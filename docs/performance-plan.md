@@ -623,15 +623,15 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
   deferred for one (below, "What to do next"); the 60 fps mode was removed on 22 December, its results and ideas kept (§0, rows 63 and 77);
   the Saturn-adverts version was halted and undone on 23 December (docs/saturn-revision-notes.md); the game comes in two
   versions, with and without the Saturn's soundtrack, and every change goes into both (CLAUDE.md).
-- **Latest work (newest first):** 24 December, last: the near AI tier for two players, and cars being lapped on the arcade's
-  steps beside you in every mode (row 137). Before: the study of the caches and the microcode (§0, "The study"): the cars lit
+- **Latest work (newest first):** 24 December, last: Potato at Low's size (row 139), a leak of row 133's fixed (row 138), the near AI
+  tier for two players, and cars being lapped on the arcade's steps beside you in every mode (row 137). Before: the study of the caches and the microcode (§0, "The study"): the cars lit
   by the RSP, code compiled and placed by a profile, the cars' records in cache-line order, less sky, a quiet wait (rows 130 to
   136), and autumn's low light on the cars in a race, which row 114 had left out by mistake. Before: the ROM from 43 to 26 MB, all sound in mono (row 129). Before: Sky High and Pounding Pavement loop at half their length, the same music (6.8 MB less ROM, docs/audio.md), and a
   second version of the game with the Saturn's soundtrack (row 128).
   Before: the user's list of 13 (rows 119 to 127: two pages of options, Direct
   Boot, Change Controls, the sound test, filtering off, Superspeed eased, autumn's windows, sound effects off, Potato at
   208x156, both languages in one ROM, Disable Custom Content). The user has the game, the Saturn version and the benchmark
-  of `7b9c505`, sent 24 December; no console answer yet to them, to `da9a4cd`, `13d7cfb` or `7a01c95`. Before: scenery without depth (row 117), cheaper ticks for two players and in
+  of `BUILD`, sent 24 December; no console answer yet to them, to `da9a4cd` (it leaked, row 138), `13d7cfb` or `7a01c95`. Before: scenery without depth (row 117), cheaper ticks for two players and in
   slow frames (row 118), multiplayer (row 116). 23 December, late: autumn, nothing falling under cover (rows 114, 115). Evening: the user's second list (rows 102 to 109: small triangles, Potato, safe
   saves, all music off, night's lines, the attract's and the race's first sounds, Spectator). Before: the list of ten (rows 92 to 101: Beginner's intro camera and trees,
   engine volume, music through the load, the settings' four pieces, Superspeed's contacts, the car select's light, night
@@ -698,9 +698,9 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
   voice would fit now (about 13 MB), but **stay out: the user's decision**, asked again on 24 December with the room there.
   Do not offer them again.
 - **Open, small:** Potato on Advanced showed a line one row high across the road at 160x120, a sliver where two chunks meet;
-  not seen since it is 208x156 (row 126). The same for one picture in a two-player race (ares, 24 December): Beginner, the lower
+  not seen since it is larger (rows 126, 139). The same for one picture in a two-player race (ares, 24 December): Beginner, the lower
   half, just past the start line on lap 2, the ground's colour through a crack one row high.
-- **Waiting for the console:** rows 100, 104 to 109, 111 to 137; rows 80 to 84, 86, 89 and 92 to 101 by eye.
+- **Waiting for the console:** rows 100, 104 to 109, 111 to 139; rows 80 to 84, 86, 89 and 92 to 101 by eye.
 - Night's echo costs 1.8 ms. If the user wants it back: the cave made at build time, a second quiet 8 kHz piece beside each
   race piece, mixed by the RSP (about 6 MB of ROM for the four; the ROMs are 26 and 46.5 of 64 MB).
 - **The resolution's Low** is the speed option now: 27.2 ms, 37 fps, against 30.8; Potato (row 103) at 18.0, 55 fps.
@@ -1019,6 +1019,8 @@ Each finding goes in this table before any change.
 | 135 | 30% of the data misses were on the 40 cars' records | A tick used 28 cache lines a car, its fields spread over 704 bytes | **Done, console to measure** (patch 0017): the members reordered by a search over every access of three races: about 45% fewer misses there, 13 to 19% of all. The race test's hash is unchanged |
 | 136 | Waiting for a frame buffer, the CPU took the memory from the RDP | The polling loop's data and the interrupts' evicted each other: 3,000 lines fetched a frame, by the luck of row 131's order | **Done** (`wait_step`): 10 us between two looks, touching nothing |
 | 137 | Two players wait for the CPU (row 118; the user, 24 December: "turn on simpler AI for nearby cars on 2 player mode. Make sure it still feels like the arcade though") | In two-player races the opponents 6 to 15 profiles ahead of a driver (50 to 120 m) and 3 to 5 behind stepped fully every tick. Found on the way, in every mode: a car's distance was counted with its laps (`rank_key`), so one being lapped was a lap away from the player it was beside, and coasted 3 ticks in 4 there; with two players it could also drive against the wrong one | **Done, console to measure** (`2 players` against `2p old AI`; `coast=1` is the old way). The near tier (row 46) on when two play, one full step in 2; off with Superspeed (too far between steps). Patch 0018: distances by the road, whatever the laps; and every car within 32 units of a driver, the distance at which the arcade's opponents start to block, dodge and pass, takes all its steps, in both tiers. `tools/native/two_drivers.c`, 24 races a course (full steps a tick; place, ticks a lap and passes as with the arcade's steps, well inside their spread): Beginner 17.2 to 15.7 of 37, Expert 12.1 to 10.8 of 28, Advanced 8.5 to 7.3 of 18; the cars ahead turn up to 0.3 to 0.7 degrees more unevenly between two pictures. No coasting car within 23 units of a driver (before the patch they could touch: 8,413 ticks under 12 units in 36 races). The race test unchanged |
+| 138 | Two players on Expert: scenery missing from about lap 2, in the end the road too (found in ares, 24 December, in a whole race) | A leak of row 133's: `instance_get` left `in->shared` as `realloc` found it, and an instance taken for a shared one had only the first of its two copies freed. 13 KB every 460 ticks with one player, 22 to 29 with two, in every mode and from one race to the next | **Done**: one line. What is left after `render_trim(1)` no longer grows (three races, to the byte on Expert). ROMs of `1034088` to `7b9c505` have it: not to be judged by, least of all the benchmark's last race lines |
+| 139 | Potato at Low's resolution (the user, 24 December) | 208x156 | **Done, console to measure** (`potato`): 256x192, 1.5 times the pixels; the cuts as they were. About 5 ms of RDP more than at 160x120 (18.2 ms a frame then) by the cost of Normal's pixels, less since row 117. **Why the resolutions run alike** (the user asked): of the RDP's 29 ms at Normal only about 12 go with the pixels; the triangles, the texture and palette loads and the depth buffer's upkeep are the same at every size, and at Low the CPU is the next limit (1.5 ms of wait left). Potato is faster for its cuts, not its size |
 
 ### Execution order
 

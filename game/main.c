@@ -70,10 +70,10 @@ static int no_hud, toggle_at, report_dirty = 1;
 static render_options_t options;
 /* The picture by settings.resolution, stretched over the whole screen by the video hardware (plan row 81): every screen
  * but the settings', which stays at 320x240. The RDP sets the race's pace, by the pixel: low is 64% of them, high
- * 120%, the arcade's own 248% (an experiment: its speed does not matter). Potato is low, its races as below. */
+ * 120%, the arcade's own 248% (an experiment: its speed does not matter). Potato is low, its races with the cuts below. */
 static const uint16_t RESOLUTIONS[5][2] = { { 256, 192 }, { 320, 240 }, { 384, 240 }, { 496, 384 }, { 256, 192 } };
-enum { POTATO = 4, POTATO_W = 208, POTATO_H = 156 };   /* two thirds of low's pixels (it was 160x120 until 24 December) */
-static int potato;   /* this race is drawn as potato: at that size and with every cut the picture can take (the user, 23 December) */
+enum { POTATO = 4 };
+static int potato;   /* this race is drawn as potato: with every cut the picture can take (the user, 23 December) */
 static void resolution_room(void) {
     const uint16_t *r = RESOLUTIONS[settings.resolution];
     if (r[0] > 320) render_room(r[0], r[1]); else render_room(320, 240);
@@ -554,7 +554,6 @@ static uint64_t run_pause(int course) {
     debugf("GAME paused\n");
     game_rumble_stop();
     sound_pause(1);
-    if (potato) resolution_set();   /* PAUSE is easier read */
 #ifdef GAME_PAUSE_TEST
     attract_layer_load();   /* settings=0 skips the screen that loads PAUSE's characters */
 #endif
@@ -572,7 +571,6 @@ static uint64_t run_pause(int course) {
         sound_top_up();   /* the drum loop (sound_pause) */
     }
     sound_pause(0);
-    if (potato) render_resolution(POTATO_W, POTATO_H);
     debugf("GAME resumed\n");
     return get_ticks() - t0;
 }
@@ -653,7 +651,6 @@ static void potato_set(int on) {
     race_set_potato(on);
     render_set_small_textures(on || testopt("small_tex", 0));
     apply_options();
-    if (on) render_resolution(POTATO_W, POTATO_H);
 }
 
 static void run_race(int course, int watch, const unsigned transmission[2], unsigned music) {
@@ -693,7 +690,7 @@ static void run_race(int course, int watch, const unsigned transmission[2], unsi
     vi_uninstall_vblank_handler(loading_pad, NULL);
     if (!loaded) {
         debugf("GAME race start failed\n");
-        if (potato) { potato_set(0); resolution_set(); }
+        if (potato) potato_set(0);
         return;
     }
     {
@@ -856,7 +853,6 @@ static void run_race(int course, int watch, const unsigned transmission[2], unsi
                     }
                 }
                 if (results) sound_mute(SOUND_MUTE_ENGINE);   /* the results and GAME OVER without the engine */
-                if (potato && results) resolution_set();      /* read, not raced */
             }
         }
         if (results) {
@@ -1039,7 +1035,7 @@ static void run_race(int course, int watch, const unsigned transmission[2], unsi
     sound_mute(0);   /* the engine back for the next race */
     game_rumble_stop();
     freecam.on = 0;
-    if (potato) { potato_set(0); resolution_set(); }
+    if (potato) potato_set(0);
     if (podium) run_victory();
     race_stop();
     sound_rain(0);   /* with the course */
@@ -1295,7 +1291,7 @@ static struct { float frame_ms, sim_ms, sound_ms, obj_ms, rdp_ms, wait_ms; unsig
  * simulation built -Os (plan row 54): answered on the console (12% slower) and the build dropped. */
 /* [13] rain with its fog as two sheets across the view, as before plan row 87; [14] rain without fog. */
 /* 21 December, second table: [26] no depth buffer (row 110; it was the triangles under a pixel, row 102: 0.8 ms); [27] the free camera turned 60
- * degrees (row 78). 22 December: the race at other sizes (row 81): [18] the low setting's 256x192, [20] potato (row 103; it was 288x216), [22] the
+ * degrees (row 78). 22 December: the race at other sizes (row 81): [18] the low setting's 256x192, [20] potato (row 103, at the low setting's since row 139; it was 288x216), [22] the
  * high setting's. ([18] to [23] were the 60 fps mode, removed that day: its numbers are in the plan's §0.) [19] and [21]: Superspeed (row 90), their sim ms a tick against [0]'s. */
 /* Plan row 61, frame against [0]'s: [15] the nearest opponents as before plan row 79 (race_set_near_cars 0);
  * [16] the scenery's small faces left out from 120 units in place of 200 (far_from); [17] the race without its HUD.
@@ -1327,7 +1323,7 @@ static void bench_race(unsigned slot) {
     o.all_depth = slot == 29;
     o.cpu_light = slot == 31;
     render_set_options(&o);
-    const unsigned w = slot == 18 ? 256 : slot == 22 ? 384 : 320, h = w > 320 ? 240 : w * 3 / 4;
+    const unsigned w = slot == 18 || slot == 20 ? 256 : slot == 22 ? 384 : 320, h = w > 320 ? 240 : w * 3 / 4;
     render_resolution(w, h);
     two = slot == 28 || slot == 30;   /* both cars driven by the computer */
     race_set_multiplayer(two, 0);
@@ -1341,7 +1337,7 @@ static void bench_race(unsigned slot) {
     race_set_superspeed(slot == 19 ? 1 : slot == 21 ? 2 : 0);
     render_set_small_textures(slot == 10);   /* before the course loads */
     race_set_native_math(slot != 11);
-    if (slot == 20) { potato_set(1); hud_resolution(POTATO_W, POTATO_H, 0); race_set_coasting(1); }
+    if (slot == 20) { potato_set(1); race_set_coasting(1); }
     render_trim(1);   /* every car instance and strip out: the stages run back to back, the heap broken up (console,
                        * 19 December: two stages' race starts failed) */
     render_course("rom:/course0.scn", "rom:/sky0.sky");

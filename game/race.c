@@ -1256,7 +1256,7 @@ static unsigned car_parts(const float view[12], float focus, const uint16_t *cat
          * keep the arcade's level, with its wheels and windows (plan row 79). */
         unsigned drawn = level;
         float rows = M[11] > 0.1f ? 1.28f * focus / M[11] : 1e9f;
-        if (potato && i) {   /* half the picture's rows, so half as tall; the list runs from near to far */
+        if (potato && i) {   /* less detail, as if half as tall; the list runs from near to far */
             rows *= 0.5f;
             if (M[11] < -3.0f) continue;
             if (++shown > RACE_POTATO_CARS) continue;

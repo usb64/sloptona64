@@ -87,6 +87,10 @@ with ares `dd73766` (6 November 2026), Mesa's software Vulkan driver for
 paraLLEl-RDP.
 
 
+After a change to what the renderer keeps in memory, run a whole race where it is shortest, two players on Expert
+(`multiplayer=1 autopilot=1 course=1`, some 13,000 ticks, a quarter of an hour): `skipped` in the log is to stay small and the road
+in the last pictures (row 138 was found so, and no shorter run had shown it).
+
 ### On the PC, no emulator
 
 `tools/save_test.c` cuts the power at every point of thousands of saves (`game/save.c`); `tools/native/autopilot_race.c`
