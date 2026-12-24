@@ -82,7 +82,7 @@ make -C sloptona64
 
 That builds the two ROM-free test ROMs (below). The game itself,
 `sloptona64.z64`, is `make game REGION=USA` once your ROM sets are converted
-(`building.md`); the ROM is about 51 MB.
+(`building.md`); the ROM is about 44 MB.
 
 ## Test ROMs
 

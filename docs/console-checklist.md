@@ -20,6 +20,8 @@ New on 24 December, last (plan rows 119 to 127): nothing here has had a real con
       cycle? RESTORE DEFAULTS? Does the D-pad steer at the right speed? Z+START must always work.
 - [ ] **SOUND TEST.** Left and right, up and down, A plays, B stops, START leaves; the C buttons turn the cube. Any sound that
       is wrong, silent or never stops?
+- [ ] **Sky High and Pounding Pavement** loop after about 4 minutes, half as late as before. Can you hear the join? (SOUND TEST
+      plays them.)
 - [ ] **FILTERING OFF.** Sharp pixels in a race at each resolution, no black or shifted picture on your TV. Any faster?
 - [ ] **LANGUAGE.** JAPANESE: the course select, the HUD (km/h, CONDITION), the voices; and back again without a restart.
 - [ ] **SOUND EFFECTS OFF:** music only, engines, rain and crashes silent. **ENGINE VOL LOW:** squeals and crashes quieter too?

@@ -21,16 +21,19 @@ Dreamcast port takes its music from vgmrips' logs, about 8 cents flat).
   `include/audio/music_map.h`): 45 recordings, 32.4 minutes. The four race
   pieces loop. They repeat musically but not sample for sample (the driver's
   868 Hz tick does not divide the sample rate; the LFOs run free), so
-  `tools/music_loops.py` finds the loop in the spectrum (95.7 to 98.1%
+  `tools/music_loops.py` finds the loop in the spectrum (96.2 to 98.3%
   spectral match) and blends the last 50 ms of the loop into what precedes
   its start, so the repeat has no click:
 
   | Piece | Intro | Loop |
   | --- | --- | --- |
-  | t03 The King of Speed | 42.3 s | 253.3 s |
-  | t04 Let's Go Away | 9.3 s | 201.8 s |
-  | t05 Sky High | 27.3 s | 445.4 s |
-  | t06 Pounding Pavement | 13.5 s | 427.2 s |
+  | t03 The King of Speed | 40.6 s | 253.3 s |
+  | t04 Let's Go Away | 9.2 s | 201.8 s |
+  | t05 Sky High | 26.7 s | 222.7 s |
+  | t06 Pounding Pavement | 14.2 s | 213.6 s |
+
+  Until 24 December the last two were 445.4 and 427.2 s: the same music twice. Their loops fall half way between two of the
+  search's frames, so only the second repeat matched; it now looks in half frames too (6.8 MB less ROM).
 
   Everything up to the first repeat is the arcade's output exactly (+6 dB:
   the MultiPCM peaks at -6 dBFS after the board's 0.5 mix gain).
@@ -71,7 +74,9 @@ Dreamcast port takes its music from vgmrips' logs, about 8 cents flat).
 - **Splitting the race pieces into repeated chunks would not pay** (the user's question, 22 December): compared in two-second
   windows, 20 to 38% of The King of Speed, Sky High and Pounding Pavement sound nearly the same as an earlier place
   (7% of Let's Go Away), but 5% or less is close to identical, as the melody, the voices and the free-running LFOs differ
-  over the repeated drums. At most about 6 MB of 23, each join a possible click and a seek; the ROM is 15 MB under the cartridge's 64.
+  over the repeated drums. At most about 6 MB of 23, each join a possible click and a seek. Compared again by their notes (24
+  December): one long passage in each still repeats (62 to 88 s, about 5 MB in all), followed each time by other music, so
+  playing it once more means a jump within the piece. The 41 short pieces, 4.8 MB together, have next to nothing to cut.
 - **Night: the music in a giant cave** (`game/room_reverb.c`; a room from 20 December, a cave since the 22nd, both the
   user's wish). The mixer decodes VADPCM on the RSP straight into its mix, so the CPU decodes the race piece a second
   time (libdragon's WAV64 VADPCM with its Huffman layer, the predictor run a sample at a time), in step with the mixer's
@@ -126,6 +131,8 @@ The music is mono (`--wav-mono`, the user's choice for speed: half the decoding;
 21 to 10 MB); effects and the engine keep their stereo placement.
 Effects: VADPCM, the cheapest to decode (about 8.5 MB), mono where the
 recording is. Cartridge total for audio: about 35 MB (32 kHz; below).
+
+(These sizes are from before 24 December, when two race pieces lost their second halves: the ROM is now 43.7 MB.)
 
 **Since 17 December the four race pieces (t03-t06; since the 23rd the settings' t41-t43 too) are
 VADPCM**, the rest of the music ULC (plan row 41). On the console the race

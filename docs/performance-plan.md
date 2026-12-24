@@ -586,7 +586,9 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
   user told when to run a benchmark and test it all at once, no ROM sent for each; the near AI tier is deferred (below,
   "What to do next"); the 60 fps mode was removed on 22 December, its results and ideas kept (§0, rows 63 and 77);
   the Saturn-adverts version was halted and undone on 23 December (docs/saturn-revision-notes.md).
-- **Latest work (newest first):** 24 December, last: the user's list of 13 (rows 119 to 127: two pages of options, Direct
+- **Latest work (newest first):** 24 December, last: Sky High and Pounding Pavement loop at half their length, the same music (6.8 MB less ROM, docs/audio.md); 20 MB
+  are free. The user may want the Saturn version's four race songs in them (about 17 MB; they would supply the tracks).
+  Before: the user's list of 13 (rows 119 to 127: two pages of options, Direct
   Boot, Change Controls, the sound test, filtering off, Superspeed eased, autumn's windows, sound effects off, Potato at
   208x156, both languages in one ROM, Disable Custom Content); ROMs of `7a01c95` sent, no console answer yet. Before: scenery without depth (row 117), cheaper ticks for two players and in
   slow frames (row 118), multiplayer (row 116). 23 December, late: autumn, nothing falling under cover (rows 114, 115). Evening: the user's second list (rows 102 to 109: small triangles, Potato, safe
@@ -647,7 +649,7 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
   not seen since it is 208x156 (row 126).
 - **Waiting for the console:** rows 100, 104 to 109, 111 to 127; rows 80 to 84, 86, 89 and 92 to 101 by eye.
 - Night's echo costs 1.8 ms. If the user wants it back: the cave made at build time, a second quiet 8 kHz piece beside each
-  race piece, mixed by the RSP (about 6 MB of ROM for the four in mono, 12 in stereo; the ROM is 52 of 64 MB).
+  race piece, mixed by the RSP (about 6 MB of ROM for the four in mono, 12 in stereo; the ROM is 44 of 64 MB).
 - **The resolution's Low** is the speed option now: 27.2 ms, 37 fps, against 30.8; Potato (row 103) at 18.0, 55 fps.
 - Not worth more work: the cars' levels of detail, the far faces, the cars' textures (rows 61, 67), 2 x 2 chunks for the
   scenery's culling. The near AI tier (row 46) saves CPU, which this race no longer waits for: say so if it is offered.
@@ -715,7 +717,7 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
 ### Building ROMs for the user
 
 The user builds and tests **USA** only (`REGION=USA`) on a console with the Expansion Pak and a flash cart that takes
-the 50 MB ROM. Built ROMs go in `out/` (ignored), are sent with the checklist (`docs/console-checklist.md`, kept up to
+the 44 MB ROM. Built ROMs go in `out/` (ignored), are sent with the checklist (`docs/console-checklist.md`, kept up to
 date), and are never committed. Commands, with `N64_INST=/opt/libdragon`:
 
 | ROM | How |

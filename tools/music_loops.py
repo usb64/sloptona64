@@ -73,13 +73,20 @@ def band_spectra(mono, fft=4096, hop=2048, bands=64):
 def find_loop(data, rate, min_lag=30.0, max_lag=450.0, threshold=0.95):
     mono = data.mean(1)
     spec, hop = band_spectra(mono)
+    # Lags in half frames: Sky High and Pounding Pavement repeat 4854.5 and 4656.5 frames on, and in whole ones only the
+    # second repeat matched, twice as long.
+    odd = band_spectra(mono[hop // 2:])[0]
     fps = rate / hop
     s0 = int(60 * fps)
+
+    def match(half_lag, start=0):
+        later = (odd if half_lag & 1 else spec)[start + half_lag // 2:]
+        return np.sum(spec[start:start + len(later)] * later, 1)
     sims = []
-    for lag in range(int(min_lag * fps), int(max_lag * fps)):
-        if s0 + lag + int(30 * fps) > len(spec):
+    for lag in range(int(min_lag * fps) * 2, int(max_lag * fps) * 2):
+        if s0 + lag // 2 + int(30 * fps) > len(odd):
             break
-        sims.append((float(np.mean(np.sum(spec[s0:len(spec) - lag] * spec[s0 + lag:], 1))), lag))
+        sims.append((float(np.mean(match(lag, s0))), lag))
     if not sims:
         return None
     best = max(sims)[0]
@@ -87,8 +94,9 @@ def find_loop(data, rate, min_lag=30.0, max_lag=450.0, threshold=0.95):
         return None
     # The shortest lag that matches about as well as the best: two passes of a
     # loop match too, and would double the cartridge space.
-    best, lag_frames = min(((sim, lag) for sim, lag in sims if sim >= best - 0.01), key=lambda x: x[1])
-    sim = np.sum(spec[:len(spec) - lag_frames] * spec[lag_frames:], 1)
+    first = min(lag for sim, lag in sims if sim >= best - 0.01)
+    best, lag_half = max(x for x in sims if first <= x[1] <= first + 2)
+    sim = match(lag_half)
     # Earliest frame from which a 10 s average of the match stays above threshold.
     span = int(10 * fps)
     run = np.convolve(sim, np.ones(span) / span, mode="valid")
@@ -96,7 +104,7 @@ def find_loop(data, rate, min_lag=30.0, max_lag=450.0, threshold=0.95):
     if not len(ok):
         return None
     start = int(ok[0] * hop)
-    lag = int(lag_frames * hop)
+    lag = lag_half * hop // 2
     # Refine the lag to the sample: waveform correlation of 1 s after the start
     # with the same second one lag later, within +-25 ms.
     n, reach = int(rate), int(0.025 * rate)
