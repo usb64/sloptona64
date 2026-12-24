@@ -683,8 +683,9 @@ static void run_race(int course, int watch, const unsigned transmission[2], unsi
     race_set_near_cars(two ? 3 : (unsigned)testopt("near_cars", 6));   /* a half's cars are smaller, and drawn twice */
     hud_resolution(display_get_width(), display_get_height(), two);
     race_set_solo(!watch && settings.time_trial);   /* the arcade's own run (watch) keeps its field */
-    /* 0 the arcade's steps, 1 the far cars coasting, 2 the near tier too; the recorded race's inputs need the first */
-    race_set_coasting(watch ? -1 : potato ? 1 : testopt("coast", 1) - 1);
+    /* 0 the arcade's steps, 1 the far cars coasting, 2 the near tier too (two players: the user, 24 December); the
+     * recorded race's inputs need the first */
+    race_set_coasting(watch ? -1 : potato ? 1 : testopt("coast", two ? 2 : 1) - 1);
     race_set_superspeed(watch ? 0 : settings.superspeed);
     spectating = !watch && settings.spectator;
     race_set_spectator(spectating || (two && testopt("autopilot", 0)));
@@ -1302,7 +1303,7 @@ static struct { float frame_ms, sim_ms, sound_ms, obj_ms, rdp_ms, wait_ms; unsig
  * the frame's commands straight to the RSP's queue and no ticks in the waits; [25] the first of those alone (plan row
  * 70). [24] less [0] is what rows 68 and 70 give together, [25] less [0] row 70's share. [28] multiplayer, both cars the
  * computer's (plan row 116). [29] the scenery all with the depth buffer, as before plan row 117.
- * [30] two drivers with the near tier too ([9]): its sim ms a tick against [28]'s (plan row 118).
+ * [30] two drivers with one player's AI (the far tier alone): its sim ms a tick against [28]'s (plan row 137).
  * [31] the cars' faces coloured by the CPU, as before plan row 133: its objects (o) and frame against [0]'s. */
 static const char *const bench_race_names[32] = { "race", "no music", "no effects", "no engine", "ULC music", "night",
                                                    "snow", "rain", "exact AI", "near AI", "half tex", "tgp math",
@@ -1310,7 +1311,7 @@ static const char *const bench_race_names[32] = { "race", "no music", "no effect
                                                    "no HUD", "low 256", "speed X1", "potato", "speed X2",
                                                    "high 384", "night dry",
                                                    "old loop", "no queue", "no depth", "freecam", "2 players", "all depth",
-                                                   "2p near AI", "cpu light" };
+                                                   "2p old AI", "cpu light" };
 static void bench_race(unsigned slot) {
     const uint32_t race_ticks = BENCH_RACE_TICKS;
     sound_music_enable(slot != 1);   /* every stage with its music: the last one's end switched it off */
@@ -1336,7 +1337,7 @@ static void bench_race(unsigned slot) {
     race_set_lights(slot == 5 || slot == 23);
     sound_music_echo(slot == 5);
     sound_rain(rain);
-    race_set_coasting(slot == 9 || slot == 30 ? 1 : slot == 8 ? -1 : 0);
+    race_set_coasting(slot == 9 || slot == 28 ? 1 : slot == 8 ? -1 : 0);
     race_set_superspeed(slot == 19 ? 1 : slot == 21 ? 2 : 0);
     render_set_small_textures(slot == 10);   /* before the course loads */
     race_set_native_math(slot != 11);

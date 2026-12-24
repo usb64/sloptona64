@@ -14,7 +14,7 @@
  *   rdpq_loads=1   the batches' modes, textures and palettes set by rdpq's commands in the blocks (before plan row 71)
  *   rain_fog=N rain's fog: 0 the RDP's own, 1 the two sheets it was (before plan row 87), 2 none
  *   coast=N    the opponents' steps (race_set_coasting): 0 the arcade's, every car every tick; 1 far cars coast 3 ticks
- *              in 4 (the default); 2 also the near tier (from 6 profiles ahead, 3 behind: 1 tick in 2)
+ *              in 4 (the default); 2 also the near tier (from 6 profiles ahead, 3 behind: 1 tick in 2; two players' default)
  *   small_tex=1 the scenery's 64-wide textures halved across at load (plan row 47: no gain on the console)
  *   tgp_math=1 the arcade's TGP tables for divide, length and sine, not the FPU (plan row 53)
  *   no_anim=1  the moving scenery (the frame-counter animations) left out, as the benchmark's "no anim" row

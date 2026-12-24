@@ -1,0 +1,62 @@
+--- a/platform/dreamcast-native/include/race_field.h
++++ b/platform/dreamcast-native/include/race_field.h
+@@ -464,14 +464,17 @@
+     return nm_race_collide(cars,count,shared,math,road,window,phase,record_flags,&input,collisions);
+ }
+ 
++/* N64 port: the road profiles from car `to` to car `id` (behind: negative), whatever laps they are on. rank_key counts
++ * the laps too: by it a car being lapped was a lap away from the player it was beside. */
++static inline int nm_race_gap(const nm_race_car_t *cars,unsigned id,unsigned to,const nm_road_pack_t *road) {
++    const int lap=(int)road->profile_count-1,gap=(uint16_t)cars[id].car.phase[0]-(uint16_t)cars[to].car.phase[0];
++    return gap>lap/2 ? gap-lap : gap<-lap/2 ? gap+lap : gap;
++}
+ /* The driver an opponent races: the player, or of two the one nearer on the road. */
+-static inline unsigned nm_race_driver(const nm_race_car_t *cars,unsigned id) {
++static inline unsigned nm_race_driver(const nm_race_car_t *cars,unsigned id,const nm_road_pack_t *road) {
+     if(!NM_DUO_CAR) return 0;
+-    const uint16_t at=(uint16_t)cars[id].car.rank_key;
+-    int a=(int16_t)(uint16_t)(at-(uint16_t)cars[0].car.rank_key),b=(int16_t)(uint16_t)(at-(uint16_t)cars[NM_DUO_CAR].car.rank_key);
+-    if(a<0) a=-a;
+-    if(b<0) b=-b;
+-    return b<a ? NM_DUO_CAR : 0;
++    const int a=nm_race_gap(cars,id,0,road),b=nm_race_gap(cars,id,NM_DUO_CAR,road);
++    return (b<0 ? -b : b)<(a<0 ? -a : a) ? NM_DUO_CAR : 0;
+ }
+ static inline nm_guided_lane_car_t nm_race_lane_car(const nm_race_car_t *car, unsigned id) {
+     return (nm_guided_lane_car_t){
+@@ -554,7 +557,7 @@
+     const unsigned profile=(uint16_t)next->car.phase[0],cell=next->car.scenery_cell;
+     next->car.profile_updates=context->profile_updates;next->car.checkpoints.clock=context->clock;
+     next->car.boundary.damage.sequence_counter=context->crash_counter;
+-    const unsigned driver=nm_race_driver(cars,id);
++    const unsigned driver=nm_race_driver(cars,id,road);
+     const float *const circle=driver ? cars[driver].car.proximity_circle : context->heading_circle;
+     const nm_guided_lane_car_t player=nm_race_lane_car(cars+driver,driver),car=nm_race_lane_car(next,id);
+     const nm_guided_lane_car_t front=nm_race_lane_car(cars+next->next,next->next);
+@@ -634,11 +637,13 @@
+ static const nm_opponent_tier_t nm_opponent_tiers[2]={
+     {NM_FAR_OPPONENT_PROFILES,NM_FAR_OPPONENT_BEHIND,NM_FAR_OPPONENT_PERIOD},{0,0,1}};
+ #endif
+-/* The period an opponent steps fully at: 1 (every tick) near the player, crashing or spinning. */
+-static inline unsigned nm_race_opponent_period(const nm_race_car_t *cars,unsigned id) {
++/* The period an opponent steps fully at: 1 (every tick) near the player, crashing or spinning. Bit10: within 32 units of
++ * a driver, all the arcade's opponents ever react to (nm_guided_lane_step), so what a driver meets is the arcade's. */
++static inline unsigned nm_race_opponent_period(const nm_race_car_t *cars,unsigned id,const nm_road_pack_t *road) {
+     const nm_player_t *c=&cars[id].car;
+-    if(c->input_inhibit || c->boundary.damage.spin_ticks || c->boundary.damage.initial_inhibit) return 1;
+-    const int gap=(int16_t)(uint16_t)((uint16_t)c->rank_key-(uint16_t)cars[nm_race_driver(cars,id)].car.rank_key);
++    if(c->input_inhibit || c->boundary.damage.spin_ticks || c->boundary.damage.initial_inhibit ||
++       c->boundary.damage.flags&(1u<<10)) return 1;
++    const int gap=nm_race_gap(cars,id,nm_race_driver(cars,id,road),road);
+     for(unsigned t=0;t<2;++t) {
+         const nm_opponent_tier_t *k=&nm_opponent_tiers[t];
+         if(k->period>1 && (gap<0 ? -gap>k->behind : gap>k->ahead)) return k->period;
+@@ -756,7 +761,7 @@
+             if(!result) return 0;
+             if(result==2) rolling[id]=0;
+ #ifdef NM_FAR_OPPONENT_PERIOD
+-        } else if((shared->tick+id)%nm_race_opponent_period(cars,id)) {
++        } else if((shared->tick+id)%nm_race_opponent_period(cars,id,road)) {
+             coasting[coasters++]=(uint8_t)id;
+ #endif
+         } else if(!nm_race_opponent_step_inplace(cars,count,id,shared,math,speed,contact,road,paths+car->route,

@@ -90,7 +90,10 @@ paraLLEl-RDP.
 ### On the PC, no emulator
 
 `tools/save_test.c` cuts the power at every point of thousands of saves (`game/save.c`); `tools/native/autopilot_race.c`
-runs Spectator mode's driver over 18 whole races in three seconds (after `game/autopilot.h` changes). Each one's build line is at its top.
+runs Spectator mode's driver over 18 whole races in three seconds (after `game/autopilot.h` changes);
+`tools/native/two_drivers.c` races two of them against the field on the arcade's steps, on one player's and on two players', 216
+races in about a minute (after changes to the opponents or to multiplayer): places, lap times, passes, and a FAIL if a driver met
+a car that was coasting. Each one's build line is at its top.
 
 ### Estimating RDP time
 

@@ -63,9 +63,9 @@ same (same lines and speeds, lap times within a small margin). The renderer, sou
   decide. Don't run benchmarks or timing comparisons in ares (the user, 17
   December 2026: they don't reflect real-world results); ares is for functional
   checks only (self-test, race-test hash, screenshots, crashes).
-- The near AI tier (plan row 46, about +1 fps on the console) was deferred by
-  the user on 18 December 2026: leave it off; offer it again only when they ask
-  about speed.
+- The near AI tier (plan rows 46, 137): on in two-player races (the user, 24 December 2026), and they must still feel like
+  the arcade: after a change to the opponents run `tools/native/two_drivers.c` (its build line in it). For one player it is
+  off (deferred by the user on 18 December, about +1 fps on the console): offer it again only when they ask about speed.
 - 2D drawing goes through `screen2d_mode`, `screen2d_blit` and `screen2d_darken` (`game/screen2d.h`), in 320x240
   coordinates: every screen but the boot menu and its options runs at the chosen resolution, which nothing else may switch.
 - The boot menu starts a mode (not saved); settings players see are rows of its options menu

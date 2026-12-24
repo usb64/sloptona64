@@ -1321,14 +1321,14 @@ static int lights_on;
 void race_set_lights(int on) { lights_on = on; }
 
 #ifdef NM_OPPONENT_TIERS_EXTERN
-/* The opponents' coasting tiers (patch 0006, plan row 46): far as the Makefile sets it; near off until set. */
+/* The opponents' coasting tiers (patches 0006, 0018; plan rows 46, 137): far as the Makefile sets it; near off until set. */
 nm_opponent_tier_t nm_opponent_tiers[2] = { { NM_FAR_OPPONENT_PROFILES, NM_FAR_OPPONENT_BEHIND, NM_FAR_OPPONENT_PERIOD },
                                             { 0, 0, 1 } };
 void race_set_coasting(int mode) {
     coasting = mode;
     /* Superspeed: as far between full steps as at the arcade's pace, or the cars miss the bends. */
     nm_opponent_tiers[0].period = mode < 0 || NM_FAR_OPPONENT_PERIOD < superspeed ? 1 : NM_FAR_OPPONENT_PERIOD / superspeed;
-    nm_opponent_tiers[1] = mode > 0 ? (nm_opponent_tier_t){ RACE_NEAR_AHEAD, RACE_NEAR_BEHIND, 2 }
+    nm_opponent_tiers[1] = mode > 0 && superspeed == 1 ? (nm_opponent_tier_t){ RACE_NEAR_AHEAD, RACE_NEAR_BEHIND, 2 }
                                     : (nm_opponent_tier_t){ 0, 0, 1 };
 }
 #else

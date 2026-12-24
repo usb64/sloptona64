@@ -118,12 +118,13 @@ plan row 91 without the ticks run in them), `t` the simulation's time per tick
 submission), `s` the sound's a frame (the ticks' and the night echo's in it),
 `d` the ticks dropped. `race` is the game as it is; the others change one thing:
 `cpu light` and `all depth` as in the table; `near AI`, the near opponents on the
-simpler AI too (row 46, off in the game); `night` (its light, its music in the cave:
+simpler AI too (row 46, off in the game's one-player races); `night` (its light, its music in the cave:
 docs/audio.md); `rain`; `freecam`, the free camera turned 60 degrees (row 78); `low 256`
 and `high 384`, 256x192 (the settings' Low) and 384x240 (High) (row 81);
 `potato`, that setting's race (row 103); `2 players`, multiplayer with both cars
-driven by the computer (row 116; its `o` is both halves' since the benchmark of row 136, before the second's alone), and `2p near AI`, the same with the near
-opponents on the simpler AI too (rows 46, 118).
+driven by the computer (row 116; its `o` is both halves' since the benchmark of row 136, before the second's alone), and `2p old AI`, the same with one
+player's opponents, the near ones on every step (row 137; in ROMs up to `da9a4cd` `2 players` was that, and `2p near AI` the
+simpler one).
 The stages answered on the console before are no longer run: 27 lines, all that fit.
 **One photo of the table** is all it needs.
 

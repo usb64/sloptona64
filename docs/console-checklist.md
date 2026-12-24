@@ -1,8 +1,8 @@
 # Console checklist
 
-## This batch (built from `dev`, 24 December, the fifth): speed
+## This batch (built from `dev`, 24 December, the sixth): speed, and simpler opponents for two players
 
-Built at `da9a4cd`. They replace the ones before (`13d7cfb`, whose benchmark photo is not needed any more); what was not answered about those is still below.
+Built at `BUILD`. They replace the ones before (`da9a4cd`: a photo of that benchmark is as welcome if you have it already); what was not answered about those is still below.
 
 | ROM | What |
 |---|---|
@@ -13,10 +13,16 @@ Built at `da9a4cd`. They replace the ones before (`13d7cfb`, whose benchmark pho
 ## 1. Benchmark: one photo
 - [ ] **One photo of the final table.** `race` was 31.6 ms, `night` 37.1, `rain` 34.0, `2 players` 81.5 (24 December): all should
       be lower now. New rows: `cpu light` is the cars lit the old way, `all sky` the sky drawn the old way, `near AI` the
-      simpler AI near you (off in the game).
+      simpler AI near you (off with one player). `2 players` has it on, as in the game now; `2p old AI` is without.
 
 ## 2. In the game (`sloptona64-usa.z64`)
-New on 24 December, the last of all (plan rows 130 to 136): the cars are lit by another chip, and the code is laid out anew.
+New on 24 December, the last of all (plan row 137): with two players the opponents some 50 to 120 metres ahead of you think every
+second tick; those close enough to react to you work as at the arcade.
+- [ ] **A two-player race, FPS COUNTER on.** Smoother? Do the opponents still race you as before: blocking, letting you by, bumps?
+      Do the cars further ahead drive smoothly, or do they twitch? On which course?
+- [ ] **Lapping slow cars** (Beginner, one player too): do they now drive as smoothly beside you as the others?
+
+New on 24 December, before that (plan rows 130 to 136): the cars are lit by another chip, and the code is laid out anew.
 - [ ] **The cars' colours.** On the select screens, in a race, at night, in autumn, in a tunnel, in the victory lap: does any car
       look wrong (too dark, too bright, a face of another colour, flickering)? Which car, and where?
 - [ ] **Autumn:** the cars have the low sun's hard shadows now in the race too, as asked on 23 December; before, only outside it.
