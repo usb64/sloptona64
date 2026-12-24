@@ -1,0 +1,203 @@
+diff --git a/src/t3d/rsp/rsp_tiny3d.S b/src/t3d/rsp/rsp_tiny3d.S
+--- a/src/t3d/rsp/rsp_tiny3d.S
++++ b/src/t3d/rsp/rsp_tiny3d.S
+@@ -160,12 +160,17 @@
+     SEGMENT_TABLE: .word 0, 0, 0, 0, 0, 0, 0, 0
+     .align 2
+     COLOR_AMBIENT: .word 4294967295, 4294967295
+-    .align 2
++    .align 3
++    ## sloptona64, by hand: one light, the arcade's (t3d_face_light_*), in place of tiny3d's list of them.
++    ## +0 the surface: diffuse, ambient, specular, spare (0..255); +8 the direction, twice; +16 one, in the alphas' lanes;
++    ## +24 the direction's part along the view's axis, four times; +32 on (16) or off (0)
++    LIGHT_DIR_COLOR: .word 0, 0, 0, 0
++    .half 0, 0, 0, 32767, 0, 0, 0, 0
++    .byte 0
+     #if RSPQ_PROFILE
+-    LIGHT_DIR_COLOR: .ds.b 32
+     _RSPQ_OVL_PROFILESLOT: .long 0, 0
+     #else
+-    LIGHT_DIR_COLOR: .ds.b 112
++    .ds.b 79
+     #endif
+     .align 2
+     TRI_COMMAND: .word 0
+@@ -239,7 +244,7 @@
+   ldv $v17, 0, 0, $at                                ## L:363  |     22 | vec16 normMask = load(NORMAL_MASK_SHIFT, 0x00).xyzwxyzw;
+   ldv $v16, 8, 8, $at                                ## L:364  |     23 | vec16 normShift = load(NORMAL_MASK_SHIFT, 0x08).xyzwxyzw;
+   ori $at, $zero, %lo(SCREEN_SCALE)                  ## L:367  |     24 | normMask.w = load(SCREEN_SCALE, 6).x;
+-  lbu $s2, %lo(ACTIVE_LIGHT_SIZE + 0)                ## L:385  |     25 | u8 ptrLightEnd = load(ACTIVE_LIGHT_SIZE);
++  lbu $s2, %lo(LIGHT_DIR_COLOR + 32)                 ## L:385  |     25 | u8 ptrLightEnd = load(ACTIVE_LIGHT_SIZE);
+   lsv $v17, 6, 6, $at                                ## L:367  |     26 | normMask.w = load(SCREEN_SCALE, 6).x;
+   ori $t8, $zero, %lo(COLOR_AMBIENT)                 ## L:404  |     27 | u32 ptrAmbient = COLOR_AMBIENT;
+   lsv $v17, 14, 6, $at                               ## L:368  |     28 | normMask.W = load(SCREEN_SCALE, 6).x;
+@@ -267,6 +272,11 @@
+   lsv $v09, 14, 0, $at                               ## L:391  |     50 | uvGenArgs.W = load(SCREEN_UVGEN_SCALE).x;
+   ori $at, $zero, %lo(UV_GEN_PARAMS)                 ## L:392  |     51 | uvGenArgs.xy = load(UV_GEN_PARAMS).xy;
+   llv $v09, 0, 0, $at                                ## L:392  |     52 | uvGenArgs.xy = load(UV_GEN_PARAMS).xy;
++  ## lit: the colours times two, up to white (.Z: 256 in place of 128)
++  lbu $t3, %lo(LIGHT_DIR_COLOR + 32)
++  sll $t3, $t3, 3
++  addiu $t3, $t3, 128
++  mtc2 $t3, $v09.e6
+   beq $k0, $zero, LABEL_T3DCmd_VertLoad_0001         ## L:410  |     53 | if(isUnlit) {
+   llv $v09, 4, 0, $at                                ## L:393  |     54 | uvGenArgs.zw = load(UV_GEN_PARAMS).xy;
+   ori $s2, $zero, %lo(LIGHT_DIR_COLOR)               ## L:411  |     55 | ptrLightEnd = LIGHT_DIR_COLOR;
+@@ -296,36 +306,60 @@
+   vmadh $v13, $v23, $v08.h2                          ## L:224  |      ^ | out = mat2 +* vec.zzzzZZZZ;
+   vmadn $v14, $v22, $v30.e7                          ## L:225  |     75 | out = mat3 +* 1;
+   addiu $s6, $s6, 72                                 ## L:457  |      ^ | ptrBuffA += 72;
+-  lbu $k0, 15($s3)                                   ## L:475  |     76 | u8 isPointLight = load(ptrLight, 15);
+   vmadh $v13, $v21, $v30.e7                          ## L:225  |      ^ | out = mat3 +* 1;
+   vmulf $v29, $v20, $v07.h0                          ## L:464  |     77 | VTEMP:sfract = matN0:sfract  * norm.xxxxXXXX;
+   addu $fp, $s6, $s1                                 ## L:460  |      ^ | fogA = ptrBuffA + fogStoreOffset;
+   luv $v11, 0, 0, $t8                                ## L:480  |     78 | lightColor = load_vec_u8(ptrAmbient, 0);
+   vmacf $v29, $v19, $v07.h1                          ## L:465  |      ^ | VTEMP:sfract = matN1:sfract +* norm.yyyyYYYY;
+   vmacf $v07, $v18, $v07.h2                          ## L:466  |     79 | norm         = matN2:sfract +* norm.zzzzZZZZ;
+-  or $t9, $zero, $zero                               ## L:455  |      ^ | u8<$t9> mvMatrixLoaded = 0;
+   and $a2, $a2, $s0                                  ## L:453  |     80 | baseTile &= baseTileMask;
++  or $t9, $zero, $a2                                 ##    by hand: the second vertex's, its own when lit
+   vmudl $v06, $v14, $v10.v                           ## L:482  |      ^ | posClip = orgPosClip * normScaleW:ufract;
+   vmadm $v05, $v13, $v10.v                           ## L:482  |     81 | posClip = orgPosClip * normScaleW:ufract;
+   beq $s3, $s2, LABEL_T3DCmd_VertLoad_0003           ## L:484  |      ^ | if(ptrLight != ptrLightEnd)
+   vmadn $v06, $v00, $v00                             ## L:482  |     82 | posClip = orgPosClip * normScaleW:ufract;
+-  LABEL_T3DCmd_VertLoad_0004:
+-  luv $v04, 0, 0, $s3                                ## L:489  |     83 | color = load_vec_u8(ptrLight);
+-  vmulf $v01, $v07, $v02.v                           ## L:488  |      ^ | vec16<$v01> lightDirScale = norm:sfract * lightDirVec:sfract;
+-  bne $k0, $zero, pointLight                         ## L:491  |     84 | if(isPointLight) {
+-  ori $ra, $zero, LABEL_T3DCmd_VertLoad_0006         ## L:965  |     85 | if(doMultiply) {
+-  LABEL_T3DCmd_VertLoad_0006:
+-  addiu $s3, $s3, 16                                 ## L:503  |     86 | ptrLight += 16;
+-  ori $ra, $zero, LABEL_T3DCmd_VertLoad_0007         ## L:965  |     87 | if(doMultiply) {
+-  vmulu $v29, $v04, $v01.h0                          ## L:499  |      ^ | VTEMP = color:ufract  * lightDirScale:ufract.xxxxXXXX;
+-  lbu $k0, 15($s3)                                   ## L:505  |     88 | isPointLight =  load(ptrLight, 15);
+-  vmacu $v29, $v04, $v01.h1                          ## L:500  |      ^ | VTEMP = color:ufract +* lightDirScale:ufract.yyyyYYYY;
+-  vmacu $v29, $v04, $v01.h2                          ## L:501  |     89 | VTEMP = color:ufract +* lightDirScale:ufract.zzzzZZZZ;
+-  beq $t9, $s3, loadCurrentMVPMat                    ## L:507  |      ^ | if(mvMatrixLoaded == ptrLight) {
+-  lpv $v02, 0, 8, $s3                                ## L:504  |     90 | lightDirVec = load_vec_s8(ptrLight, 8);
+-  LABEL_T3DCmd_VertLoad_0007:
+-  bne $s3, $s2, LABEL_T3DCmd_VertLoad_0004           ## L:511  |     91 | lightColor:sint += VTEMP;
+-  vadd $v11, $v11, $v29.v                            ## L:511  |    *93 | lightColor:sint += VTEMP;
++  ## sloptona64, by hand: the arcade's light on a face, whose corners all hold its normal n (in the view's space):
++  ## G = diffuse * max(0, n.d) + ambient + 2 specular * max(0, 2 (n.d) (-n.z) - axis)^8. The colour is times 2 G; what G has
++  ## past a half chooses the tile (its three top bits), and the colour is spared the part `spare` of it. The number: the
++  ## cycle an instruction starts in.
++  vsub $v08, $v00, $v07.h2                           ##  0 -n.z in every lane of a vertex
++  luv $v04, 0, 0, $s3                                ##    diffuse, ambient, specular
++  vmulf $v01, $v07, $v02.v                           ##  1 n * d, its three parts
++  ldv $v03, 0, 24, $s3                               ##    axis
++  ldv $v03, 8, 24, $s3
++  ldv $v02, 0, 16, $s3                               ##    one, for the alphas
++  vor $v29, $v00, $v04.e0                            ##  4 diffuse in every lane
++  ldv $v02, 8, 16, $s3
++  vmulf $v11, $v08, $v01.h0                          ##  5 (-n.z) (n.d), twice
++  vmacf $v11, $v08, $v01.h1
++  vmacf $v11, $v08, $v01.h2
++  vmacf $v11, $v08, $v01.h0
++  vmacf $v11, $v08, $v01.h1
++  vmacf $v11, $v08, $v01.h2
++  vmacf $v08, $v03, $v31.e0                          ## 11 - axis
++  vmulu $v11, $v29, $v01.h0                          ## 12 diffuse (n.d): the sum's clamp is the max(0, )
++  vmacu $v11, $v29, $v01.h1
++  vmacu $v11, $v29, $v01.h2
++  vge $v08, $v08, $v00                               ## 15
++  vadd $v11, $v11, $v04.e1                           ## 18 + ambient
++  vmulf $v08, $v08, $v08                             ## 19 ^2
++  vadd $v11, $v11, $v02.v                            ## 22 the alphas one
++  vmulf $v08, $v08, $v08                             ## 23 ^4
++  vsub $v11, $v00, $v11.v                            ## 26 minus all that
++  vmulf $v01, $v08, $v04.e2                          ## 27 specular ^4
++  vmulf $v29, $v01, $v08.v                           ## 31 ^4, twice
++  vmacf $v29, $v01, $v08.v
++  vmacf $v29, $v11, $v31.e0                          ## 33 G
++  vsub $v03, $v29, $v31.e1                           ## 37 less a half
++  vge $v03, $v03, $v00                               ## 41
++  mfc2 $a2, $v03.e0                                  ## 45
++  vmulf $v01, $v03, $v04.e3                          ##    what the colours do not get of that
++  mfc2 $t9, $v03.e4                                  ## 46
++  srl $a2, $a2, 6
++  srl $t9, $t9, 6
++  andi $a2, $a2, 0xE0
++  vsub $v11, $v29, $v01.v                            ## 49
++  andi $t9, $t9, 0xE0
+   LABEL_T3DCmd_VertLoad_0003:
+   vch $v29, $v13, $v13.h3                            ## L:524  |     94 | u32 rejCodes = clip(orgPosClip, orgPosClip.wwwwWWWW);
+   sdv $v05, 0, 16, $s6                               ## L:553  |      ^ | store(posClip.xyzw, ptrBuffA, 0x10);
+@@ -371,7 +405,7 @@
+   nor $t6, $t6, $t2                                  ## L:268  |    115 | res = res ~| tmp;
+   vmudm $v04, $v04, $v31.e6                          ## L:550  |      ^ | color >>= 7;
+   srl $t2, $t5, 4                                    ## L:267  |    116 | u32 tmp = res >> 4;
+-  or $t7, $t7, $a2                                   ## L:532  |    117 | clipCodeB |= baseTile;
++  or $t7, $t7, $t9                                   ## L:532  |    117 | clipCodeB |= baseTile;
+   vmudl $v02, $v02, $v29.h2                          ## L:569  |      ^ | invW *= VTEMP:ufract.zzzzZZZZ;
+   vmadm $v11, $v11, $v29.h2                          ## L:569  |    118 | invW *= VTEMP:ufract.zzzzZZZZ;
+   ldv $v14, 0, 8, $sp                                ## L:577  |      ^ | orgPosClip = load(ptrScreenScale).xyzwxyzw;
+@@ -448,10 +482,6 @@
+   slv $v05, 8, 0, $s5                                ## L:688  |      8 | store(posClipInt.XY, ptrBuffB, 0x00);
+   j RSPQ_Loop                                        ## L:609  |      9 | if(prt3d == ptr3dEnd)goto RSPQ_Loop;
+   nop                                                ## L:609  |    *11 | if(prt3d == ptr3dEnd)goto RSPQ_Loop;
+-pointLight:
+-  ## By hand: point lights taken out (sloptona64 has no lights at all), their room for the small triangles' test
+-  jr $ra
+-  nop
+ loadCurrentMVPMat:
+   ori $at, $zero, %lo(MATRIX_MVP)
+   ldv $v28, 8, 8, $at
+diff --git a/src/t3d/t3d.c b/src/t3d/t3d.c
+--- a/src/t3d/t3d.c
++++ b/src/t3d/t3d.c
+@@ -240,6 +240,31 @@
+   t3d_dmem_set_u16((RSP_T3D_ACTIVE_LIGHT_SIZE & 0xFFF), shift & 15);   // both bytes: no lights
+ }
+ 
++#define FACE_LIGHT (RSP_T3D_LIGHT_DIR_COLOR & 0xFFF)
++void t3d_face_light_set_enabled(bool on)
++{
++  t3d_dmem_set_u16(FACE_LIGHT + 32, on ? 16 << 8 : 0);
++}
++
++void t3d_face_light_set_direction(const float dir[3], float axis)
++{
++  uint32_t d = 0;
++  for(int i = 0; i < 3; ++i) {
++    float v = dir[i] < -1.0f ? -127.0f : dir[i] > 1.0f ? 127.0f : dir[i] * 127.0f;
++    d = d << 8 | (uint8_t)(int8_t)(v < 0 ? v - 0.5f : v + 0.5f);
++  }
++  const uint32_t a = (uint16_t)(int16_t)(axis * 32767.0f);
++  t3d_dmem_set_u32(FACE_LIGHT + 8, d << 8);
++  t3d_dmem_set_u32(FACE_LIGHT + 12, d << 8);
++  t3d_dmem_set_u32(FACE_LIGHT + 24, a << 16 | a);
++  t3d_dmem_set_u32(FACE_LIGHT + 28, a << 16 | a);
++}
++
++void t3d_face_light_set_surface(uint8_t diffuse, uint8_t ambient, uint8_t specular, uint8_t spare)
++{
++  t3d_dmem_set_u32(FACE_LIGHT, (uint32_t)diffuse << 24 | (uint32_t)ambient << 16 | (uint32_t)specular << 8 | spare);
++}
++
+ void t3d_light_set_exposure(float exposure)
+ {
+   int16_t exp = (int16_t)(exposure * 0x80);
+diff --git a/src/t3d/t3d.h b/src/t3d/t3d.h
+--- a/src/t3d/t3d.h
++++ b/src/t3d/t3d.h
+@@ -441,6 +441,19 @@
+  * Sets the light count to 0, and t3d_light_set_count sets this to 0: call it after that one.
+  */
+ void t3d_state_set_small_triangles(unsigned shift);
++
++/**
++ * sloptona64: the arcade's light, on the RSP, for faces whose corners all hold the face's normal and that face the eye
++ * (the others culled). With G (0 to 1) = diffuse * max(0, n.d) + ambient + 2 specular * max(0, 2 (n.d) (-n.z) - axis)^8,
++ * d a direction in the view's space, no longer than one, and more = max(0, G - 1/2), a vertex's colour is times 2 (G - spare * more), up to
++ * white (its alpha times 2), and its triangle's tile TILE0 + 16 more: 0 to 7, a texture's palettes for more light than
++ * shade can give. The four of a surface: 0 to 255 for 0 to 1. In place of tiny3d's own
++ * lights, whose functions (t3d_light_set_*) must not be used with it, but the ambient's for what is drawn without.
++ */
++void t3d_face_light_set_enabled(bool on);
++void t3d_face_light_set_direction(const float dir[3], float axis);
++void t3d_face_light_set_surface(uint8_t diffuse, uint8_t ambient, uint8_t specular, uint8_t spare);
++#define T3D_FACE_LIGHT
+ #define T3D_SMALL_TRIANGLES
+ #define T3D_RDP_SEND_MAX (RSPQ_MAX_COMMAND_SIZE - 2)
+ 

@@ -1,5 +1,5 @@
 /* 2D screens: game/screen2d.h. */
-#include <math.h>
+#include "rint.h"
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>

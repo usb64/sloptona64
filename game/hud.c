@@ -11,7 +11,7 @@
  * palette bank of its sheet. Not yet: the CONDITION panel's translucent
  * background. */
 #include <libdragon.h>
-#include <math.h>
+#include "rint.h"
 #include <string.h>
 #include "hud_game.h"
 #include "hud_scene.h"

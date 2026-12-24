@@ -15,11 +15,11 @@
 #include <libdragon.h>
 #include "render.h"
 #include <t3d/t3d.h>
-#ifndef T3D_SMALL_TRIANGLES
+#if !defined T3D_SMALL_TRIANGLES || !defined T3D_FACE_LIGHT
 #error "extern/tiny3d lacks the patches in patches/tiny3d (docs/building.md)"
 #endif
 #include <string.h>
-#include <math.h>
+#include "../platform/rint.h"
 #include <malloc.h>
 #include <rdpq_constants.h>
 #include <rspq_constants.h>
@@ -771,9 +771,13 @@ enum { SURFACE_DECAL = 1, SURFACE_GLASS = 2, SURFACE_NO_DEPTH = 4 };
 static int foggy(void) { return weather == RENDER_RAIN || opt.fog_to > 0; }   /* rain, or the potato picture's (opt.fog_to) */
 static int fogged(unsigned surface) { return foggy() && !opt.rdpq_loads && !(surface & SURFACE_GLASS); }
 #define COMBINER_SETS RDPQ_COMBINER1((TEX0, 0, SHADE, 0), (0, 0, 0, TEX0))   /* alpha: the texture's */
+static int lit_mode;            /* recording a mesh the RSP lights (lit_batch) */
+static uint32_t lit_tint;       /* the weather's colour on those (RGBA; 0: none) */
 static void setup_mode(setup_t *s, int mode, unsigned surface) {
     const int fog = fogged(surface);   /* alpha then the texture's alone: the vertices' is the fog */
-    const uint64_t cc = fog && !mode ? RDPQ_COMBINER1((0, 0, 0, SHADE), (0, 0, 0, 1))
+    const int tinted = lit_mode && !mode && lit_tint;   /* no fog then */
+    const uint64_t cc = tinted ? RDPQ_COMBINER1((SHADE, 0, PRIM, 0), (0, 0, 0, SHADE))
+                      : fog && !mode ? RDPQ_COMBINER1((0, 0, 0, SHADE), (0, 0, 0, 1))
                       : mode == 3 || (fog && mode == 2) ? COMBINER_SETS : mode == 2 ? RDPQ_COMBINER_TEX_SHADE
                       : mode == 1 ? RDPQ_COMBINER_TEX : RDPQ_COMBINER_SHADE;
     const uint64_t som = SOM_CYCLE_1 | SOM_TEXTURE_PERSP | SOM_TF0_RGB | SOM_TF1_RGB | SOM_RGBDITHER_SQUARE |
@@ -786,6 +790,7 @@ static void setup_mode(setup_t *s, int mode, unsigned surface) {
     if (s->pipe) { setup_cmd(s, 0xe7000000, 0); s->pipe = 0; }
     setup_cmd(s, 0xfc000000 | ((uint32_t)(cc >> 32) & 0xffffff), (uint32_t)cc);
     setup_cmd(s, 0xef000000 | ((uint32_t)(som >> 32) & 0xffffff), (uint32_t)som);
+    if (tinted) setup_cmd(s, 0xfa000000, lit_tint);
 }
 
 /* n palettes from pals on, into TLUT slots 0..n-1. */
@@ -1219,6 +1224,7 @@ static struct {
     uint32_t *last_drawn;       /* per mesh: the frame it was last drawn in */
     uint8_t *opaque;            /* per mesh: no glass in it */
     uint8_t *split;             /* per mesh: 0 not yet known, 1 drawn whole, 2 in parts (record_parts) */
+    uint8_t *lit;               /* per mesh: the RSP can light it (lit_find) */
     uint16_t **strips;          /* per mesh with instances: its batches as triangle strips (mesh_strips), or NULL */
     uint32_t max_objects, max_batches;
     uint16_t *pals;             /* ACT_RING x max_batches palettes */
@@ -1326,6 +1332,87 @@ static inline unsigned anim_luma(const aface_t *f, const float Lo[3], const floa
     return l > 255.0f ? 255 : (unsigned)l;
 }
 
+/* ---- Cars lit by the RSP (plan row 133) ------------------------------------- */
+/* face_luma's light on tiny3d's RSP program (t3d_face_light_*, patches/tiny3d/0003). The CPU coloured every face of every
+ * car near anew each time it turned, some 700 faces and 3,000 vertices a frame in the pack, each car from a copy of its
+ * mesh for each of two frames. Now a mesh has one copy, its corners holding their face's normal and its material's
+ * colour, and a frame costs the CPU its matrix alone. What it takes, and what the cars' models give:
+ *   - faces seen from their front only (one-sided): a face's light is then never that of its back;
+ *   - one set of light values a batch (all have);
+ *   - ramps, a material's colours at the light's 64 levels, in a straight line up to white (they are, within 8 of 255).
+ * The arcade cuts a colour off at white after texture and light, the RDP the light before the texture. So the vertices
+ * hold a material's colour with its brightest part full, and the light is scaled to it: at half that part is white
+ * (LIT_WHITE). Up to there shade does it; past it the RSP picks the texture's tile, whose palette is that much brighter
+ * and cut off at white as the arcade's. The colour's other parts go on to white there, by shade: wholly on a surface
+ * without a texture, which is then the arcade's exactly, and half as fast on one with (LIT_SPARE), between what is right
+ * for its brightest texels and its darkest. Three tables of brightness serve all the cars' textures but one (LIT_TABLES):
+ * one bank of palettes for every car, in place of one a batch.
+ * The rest (flags, cones, birds, smoke, and the windows, whose texture moves) is coloured by the CPU as before. */
+#define LIT_WHITE (255.0f / 31.5f)      /* the slope of a ramp white at half the light */
+/* The arcade's light is a little longer than one (1.094), the RSP's at most one: this much shorter, its surfaces' light
+ * that much more (the highlight's eight times over: LIT_GLINT, half of it as the RSP takes it twice). */
+#define LIT_LENGTH 1.1f
+#define LIT_GLINT 1.0718f
+enum { LIT_TABLES = 3, LIT_LEVELS = 8, LIT_PALS = 16, LIT_SPARE = 128 };
+/* The palette of each table (4n; 63 - 4n with the last entry clear; 4n with it clear) at each of the RSP's levels, and
+ * each palette's light, of 255, over the half: the middle of the levels it serves (the first serves all below too). */
+static const uint8_t lit_pal[LIT_TABLES][LIT_LEVELS] = {
+    { 0, 1, 2, 3, 4, 5, 6, 7 }, { 8, 9, 10, 10, 11, 11, 11, 11 }, { 12, 13, 14, 14, 15, 15, 15, 15 } };
+static const uint8_t lit_pal_light[LIT_PALS] = { 131, 152, 168, 184, 200, 216, 232, 248, 131, 152, 174, 210, 131, 152, 174, 240 };
+static uint16_t lit_pals[LIT_PALS * 16] __attribute__((aligned(16)));
+
+static void lit_palettes(void) {    /* in the weather's colour (as tint) */
+    const uint8_t *k = night ? NIGHT : weather == RENDER_AUTUMN ? AUTUMN : NULL;
+    lit_tint = k ? (uint32_t)k[0] << 24 | (uint32_t)k[1] << 16 | (uint32_t)k[2] << 8 | 0xff : 0;
+    for (unsigned i = 0; i < LIT_PALS; ++i)
+        for (unsigned n = 0; n < 16; ++n) {
+            unsigned l = (i >= 8 && i < 12 ? 63 - 4 * n : 4 * n) * lit_pal_light[i] * 255 / (63 * 128);
+            if (l > 255) l = 255;
+            lit_pals[i * 16 + n] = rgba5551((uint8_t)(k ? l * k[0] >> 8 : l), (uint8_t)(k ? l * k[1] >> 8 : l),
+                                            (uint8_t)(k ? l * k[2] >> 8 : l), i < 8 || n < 15);
+        }
+    data_cache_hit_writeback(lit_pals, sizeof lit_pals);
+}
+
+/* A textured material's table, LIT_TABLES if it has none. */
+static unsigned lit_table(const mat_rec_t *m) {
+    const uint8_t *l = m->ramps + 192;
+    const unsigned t = !(m->flags & MAT_CUTOUT) ? 0 : l[0] ? 1 : 2;
+    for (unsigned n = 0; n < 16; ++n) if (l[n] != (t == 1 ? 63 - 4 * n : 4 * n)) return LIT_TABLES;
+    return t;
+}
+
+/* A material's colour, its brightest part full, and that part's slope over LIT_WHITE. */
+static float lit_ramp(const mat_rec_t *m, uint8_t rgb[3]) {
+    unsigned i = 32, top = 0;
+    for (; i > 1; --i) {   /* where the ramps are not white yet */
+        top = m->ramps[i] > m->ramps[64 + i] ? m->ramps[i] : m->ramps[64 + i];
+        if (m->ramps[128 + i] > top) top = m->ramps[128 + i];
+        if (top <= 250) break;
+    }
+    for (int a = 0; a < 3; ++a) rgb[a] = top ? (uint8_t)(m->ramps[64 * a + i] * 255u / top) : 0;
+    const float f = (float)top / ((float)i * LIT_WHITE);
+    return f < 1.0f ? f : 1.0f;
+}
+
+/* Which meshes the RSP can light. */
+static void lit_find(void) {
+    act.lit = malloc(act.nmesh);
+    for (uint32_t m = 0; m < act.nmesh; ++m) {
+        const amesh_t mesh = amesh_at(m);
+        act.lit[m] = mesh.nbatch && !(act.anim_of && act.anim_of[m] != 0xffff);
+        for (unsigned bi = 0; bi < mesh.nbatch && act.lit[m]; ++bi) {
+            const abatch_t b = abatch_at(mesh.first_batch + bi);
+            const mat_rec_t mt = mat_read(act.mats, act.data, b.material & 0x3fff);
+            if (!(b.material & ACT_ONE_SIDED) || (mt.flags & MAT_TEXTURED && lit_table(&mt) == LIT_TABLES)) act.lit[m] = 0;
+            const aface_t *f = &act.faces[b.first_face];
+            for (unsigned i = 1; i < b.nface && act.lit[m]; ++i)
+                if (f[i].diffuse != f->diffuse || f[i].ambient != f->ambient || !f[i].control != !f->control || f[i].scale != f->scale) act.lit[m] = 0;
+        }
+    }
+    lit_palettes();
+}
+
 static void load_actors(const char *mesh_name) {
     act.vertex_rom = vertices_rom(mesh_name);   /* the vertices stay in the ROM (instance_get) */
     int bytes = 0;
@@ -1400,6 +1487,7 @@ static void load_actors(const char *mesh_name) {
     act.matrices = malloc_uncached_aligned(16, ACT_RING * act.max_objects * sizeof(T3DMat4FP) + 16);
     act.lumas = malloc(most_faces + 1);
     load_anims(mesh_name);
+    lit_find();
 }
 
 /* The `draw`th draw of a mesh in a frame (NULL: no memory for it): its own vertex copies and palettes,
@@ -1422,6 +1510,7 @@ struct instance {
      * (centre, radius: the mesh's units) for the frame its vertices hold. */
     rspq_block_t **parts[ACT_VERT_RING];
     float (*spheres[ACT_VERT_RING])[4];
+    uint8_t shared;             /* lit by the RSP: one copy, [0] of each, for every draw and frame (lit_instance) */
 };
 /* The instances' memory: past ACT_BUDGET with the heap not roomy (heap_roomy), those of the meshes drawn longest ago
  * go, two frames idle at least (the attract draws hundreds of meshes, some of hundreds of vertices, in seconds). */
@@ -1607,6 +1696,97 @@ static void record_parts(unsigned mi, const uint8_t *verts, const uint16_t *pals
     extra_drawflags = 0;
 }
 
+/* A mesh for the RSP to light: its vertices' normals and colours, once. The normals point into the cars: turned round,
+ * they are those of the light's side. The player's shadow, the see-through black, is darker under autumn's sun. */
+static void lit_colour(const amesh_t *mesh, uint8_t *verts) {
+    for (unsigned bi = 0; bi < mesh->nbatch; ++bi) {
+        const abatch_t b = abatch_at(mesh->first_batch + bi);
+        const mat_rec_t mt = mat_read(act.mats, act.data, b.material & 0x3fff);
+        uint8_t c[3];
+        lit_ramp(&mt, c);
+        const uint32_t alpha = (!(mt.flags & MAT_GLASS) ? 0x100 : weather == RENDER_AUTUMN && !(mt.flags & MAT_TEXTURED) &&
+                                solid_rgba(&mt, 255) == 0xff ? 0xc8 : 0x80) / 2;   /* the RSP doubles it */
+        const uint32_t rgba = (uint32_t)c[0] << 24 | (uint32_t)c[1] << 16 | (uint32_t)c[2] << 8 | alpha;
+        for (unsigned i = b.first_face; i < (unsigned)b.first_face + b.nface; ++i) {
+            const aface_t *f = &act.faces[i];
+            int n[3];
+            for (int a = 0; a < 3; ++a) {   /* five, six and five bits, signed */
+                const int most = a == 1 ? 32 : 16;
+                n[a] = (int)lrintf((float)f->n[a] * (-1.0f / 127.0f) * (float)most);
+                if (n[a] >= most) n[a] = most - 1;
+            }
+            const uint16_t normal = (uint16_t)((n[0] & 31) << 11 | (n[1] & 63) << 5 | (n[2] & 31));
+            for (unsigned v = f->first_vert; v < (unsigned)f->first_vert + f->nverts; ++v) {
+                *(uint16_t *)(verts + (v >> 1) * 32 + 8 * (v & 1) + 6) = normal;
+                *(uint32_t *)(verts + (v >> 1) * 32 + 16 + 4 * (v & 1)) = rgba;
+            }
+        }
+    }
+}
+
+/* One of its batches, into a block: its surface's light, its material, its triangles. */
+static void lit_batch(draw_state_t *st, unsigned mi, const amesh_t *mesh, unsigned bi, const uint8_t *verts) {
+    const abatch_t b = abatch_at(mesh->first_batch + bi);
+    const mat_rec_t mt = mat_read(act.mats, act.data, b.material & 0x3fff);
+    const aface_t *f = &act.faces[b.first_face];
+    int d = f->diffuse, a = f->ambient, sp = f->control ? f->scale : 0;
+    if (weather == RENDER_AUTUMN) {   /* harsh: a straight line too, over its floor */
+        const int low = harsh[a], high = harsh[a + d > 255 ? 255 : a + d];
+        d = high - low; a = low; sp = sp * 7 / 4 > 255 ? 255 : sp * 7 / 4;
+    }
+    uint8_t c[3];
+    const float scale = lit_ramp(&mt, c);
+    const unsigned light = (unsigned)((float)(d + a + sp * 2) * scale);   /* the most its faces can get: a glint is up to two */
+    d = (int)lrintf((float)d * scale * LIT_LENGTH); a = (int)lrintf((float)a * scale); sp = (int)lrintf((float)sp * scale * LIT_GLINT);
+    if (d > 255) d = 255;
+    if (sp > 255) sp = 255;
+    const int textured = mt.flags & MAT_TEXTURED && !opt.no_textures;
+    t3d_face_light_set_surface((uint8_t)d, (uint8_t)a, (uint8_t)sp, textured ? LIT_SPARE : 0);
+    setup_t setup = SETUP_INIT;
+    use_mode(st, &setup, textured ? 2 : 0, (b.material & 0x8000 ? SURFACE_DECAL : 0) | (mt.flags & MAT_GLASS ? SURFACE_GLASS : 0));
+    if (textured) {
+        /* a tile for each level its light can reach, the same texels */
+        const unsigned table = lit_table(&mt);
+        const unsigned tiles = light < 144 ? 1 : light > 255 ? LIT_LEVELS : (light - 128) / 16 + 1;
+        const int load = st->material != mt.texels && !(ONE_TEX_OBJECTS && one_loaded), palette = (int)(table * 16 + tiles);
+        if (load || st->palette != palette)
+            for (unsigned t = 0; t < tiles; ++t) setup_texture(&setup, TILE0 + t, &mt, 0, lit_pal[table][t], load && !t);
+        if (load) { one_loaded = ONE_TEX_OBJECTS; st->material = mt.texels; }
+        st->palette = palette;
+    }
+    setup_send(&setup);
+    t3d_vert_load((const T3DVertPacked *)(verts + b.first_vert * 16), 0, b.nverts);
+    draw_batch_tris(act.strips[mi], bi, &b);
+    block_cap();
+    t3d_tri_sync();
+}
+
+/* Its block, or one a batch into `parts`. The palettes are in TMEM and the light's direction set by submit_objects. */
+static rspq_block_t *record_lit(unsigned mi, const uint8_t *verts, rspq_block_t **parts) {
+    const amesh_t mesh = amesh_at(mi);
+    draw_state_t st = DRAW_STATE_INIT;
+    rspq_block_t *whole = NULL;
+    extra_drawflags = T3D_FLAG_CULL_FRONT;
+    lit_mode = 1;
+    for (unsigned bi = 0; bi < mesh.nbatch; ++bi) {
+        if (!bi || parts) {
+            st = (draw_state_t)DRAW_STATE_INIT;
+            rspq_block_begin();
+            t3d_face_light_set_enabled(true);
+        }
+        lit_batch(&st, mi, &mesh, bi, verts);
+        if (parts || bi + 1u == mesh.nbatch) {
+            block_end_fog(&st);
+            t3d_face_light_set_enabled(false);
+            whole = rspq_block_end();
+            if (parts) parts[bi] = whole;
+        }
+    }
+    lit_mode = 0;
+    extra_drawflags = 0;
+    return parts ? NULL : whole;
+}
+
 /* Each batch's bounding sphere from the vertices a buffer holds (a box's centre, the farthest corner from it). */
 static void part_spheres(const amesh_t *mesh, const uint8_t *verts, float (*out)[4]) {
     for (unsigned bi = 0; bi < mesh->nbatch; ++bi) {
@@ -1732,6 +1912,43 @@ static struct instance *instance_get(unsigned mi, unsigned draw, uint32_t frame)
     return &act.buffers[mi][draw];
 }
 
+/* The one copy of a mesh the RSP lights, as instance_get. */
+static struct instance *lit_instance(unsigned mi, uint32_t frame) {
+    if (act.instances[mi]) return act.buffers[mi];
+    const amesh_t mesh = amesh_at(mi);
+    const size_t one = (size_t)mesh.nverts * 16;
+    const uint32_t parts = act.split[mi] != 1 ? mesh.nbatch * 1024u : 0;
+    uint32_t need = (uint32_t)one + mesh.nbatch * 200u + parts + 512, strip_bytes = 0;
+    while (act_bytes + need > ACT_BUDGET && !heap_roomy() && instances_evict_oldest(frame)) {}
+    if (!heap_room(frame, need, one)) return NULL;
+    struct instance *in = calloc(1, sizeof *in);
+    uint8_t *verts;
+    while (!(verts = memalign(16, one))) if (!cell_evict_oldest(frame, 0)) { free(in); return NULL; }
+    if (!act.strips[mi] && !opt.tri_list) act.strips[mi] = mesh_strips(&mesh, &strip_bytes);
+    vertices_read(verts, &mesh);
+    if (!act.split[mi]) act.split[mi] = mesh_splits(&mesh, verts) ? 2 : 1;
+    lit_colour(&mesh, verts);
+    data_cache_hit_writeback(verts, one);
+    in->shared = 1;
+    in->verts[0] = verts;
+    if (act.split[mi] == 2) {
+        in->parts[0] = malloc(mesh.nbatch * sizeof *in->parts[0]);
+        in->spheres[0] = malloc(mesh.nbatch * sizeof *in->spheres[0]);
+        record_lit(mi, verts, in->parts[0]);
+        part_spheres(&mesh, verts, in->spheres[0]);
+    } else {
+        in->block[0] = record_lit(mi, verts, NULL);
+        heap_known += (int)parts;
+        need -= parts;
+    }
+    in->bytes = need + strip_bytes;
+    act_bytes += in->bytes;
+    act.buffers[mi] = in;
+    act.instances[mi] = 1;
+    if (idle_fn) idle_fn();
+    return in;
+}
+
 /* The instances of meshes not drawn for a while out of memory (a race goes
  * through many: each car's levels of detail, the wrecks), long after the RSP
  * last read them. */
@@ -1743,7 +1960,7 @@ static int mesh_idle(uint32_t mi, uint32_t frame, uint32_t idle) {
 static void mesh_evict(uint32_t mi) {
     for (unsigned d = 0; d < act.instances[mi]; ++d) {
         struct instance *in = &act.buffers[mi][d];
-        for (unsigned k = 0; k < ACT_VERT_RING; ++k) {
+        for (unsigned k = 0; k < (in->shared ? 1u : ACT_VERT_RING); ++k) {
             if (in->parts[k]) {
                 for (unsigned bi = 0; bi < amesh_at(mi).nbatch; ++bi) rspq_block_free(in->parts[k][bi]);
                 free(in->parts[k]); free(in->spheres[k]);
@@ -1857,6 +2074,8 @@ static uint8_t obj_nparts[RENDER_MAX_OBJECTS];
 static uint64_t obj_mask[RENDER_MAX_OBJECTS];
 static float obj_depth[RENDER_MAX_OBJECTS];
 static uint8_t obj_opaque[RENDER_MAX_OBJECTS];      /* nothing see-through in it (act.opaque) */
+static uint8_t obj_lit[RENDER_MAX_OBJECTS];         /* lit by the RSP: 1 + its light in lit_lights, 0: by the CPU */
+static float lit_lights[3][3];                      /* the race's and the frame's two, in the view: away from the light */
 static int parts_test;   /* the parts tested against the view: not on the screens fitted otherwise, whose objects are small */
 
 /* The batches of an object in parts whose sphere reaches into the view (the arcade's 496 x 384 screen about its
@@ -1938,9 +2157,18 @@ static void prepare_objects(const render_object_t *objects, unsigned count, cons
     float Lv[3];
     for (int a = 0; a < 3; ++a) Lv[a] = m[a] * light[0] + m[3 + a] * light[1] + m[6 + a] * light[2];
 
+    for (int a = 0; a < 3; ++a) { lit_lights[0][a] = Lv[a]; lit_lights[1][a] = lights[0][a]; lit_lights[2][a] = lights[1][a]; }
+    /* A mesh whose texture moves is the CPU's from the first time it does. */
+    for (unsigned k = 0; k < count; ++k)
+        if (objects[k].scroll && objects[k].mesh < act.nmesh && act.lit[objects[k].mesh]) {
+            act.lit[objects[k].mesh] = 0;
+            if (act.instances[objects[k].mesh]) { rspq_wait(); mesh_evict(objects[k].mesh); }
+        }
+
     T3DMat4FP *mats = act.matrices + slot * act.max_objects;
     for (unsigned k = 0; k < count; ++k) {
         const unsigned mi = objects[k].mesh;
+        obj_lit[k] = 0;
         if (mi >= act.nmesh) continue;
         const amesh_t mesh = amesh_at(mi);
         const float *M = objects[k].matrix;
@@ -1952,6 +2180,20 @@ static void prepare_objects(const render_object_t *objects, unsigned count, cons
 
         object_matrix(&mats[k], M, m, eye, inv);
         obj_depth[k] = M[11]; obj_opaque[k] = act.opaque[mi];
+
+        if (act.lit[mi] && !opt.cpu_light && !opt.rdpq_loads) {
+            struct instance *in = lit_instance(mi, frame);
+            if (!in) { ++counts.skipped; continue; }
+            act.last_drawn[mi] = frame;
+            if (in->parts[0]) {
+                const uint64_t mask = parts_in_view(M, inv, (const float (*)[4])in->spheres[0], mesh.nbatch, INFINITY);
+                if (!mask) continue;
+                obj_parts[k] = in->parts[0]; obj_nparts[k] = (uint8_t)mesh.nbatch; obj_mask[k] = mask;
+            }
+            obj_block[k] = in->block[0];
+            obj_lit[k] = objects[k].light == 1 || objects[k].light == 2 ? objects[k].light + 1 : 1;
+            continue;
+        }
 
         /* The light, the view position and the depth axis in object space. */
         const float *L = objects[k].light >= 1 && objects[k].light <= 2 ? lights[objects[k].light - 1] : Lv;
@@ -2025,7 +2267,7 @@ static void prepare_objects(const render_object_t *objects, unsigned count, cons
         in->coloured_at[ring] = frame;
         if (an) for (unsigned fi = 0; fi < mesh.nface; ++fi) act.lumas[fi] = anim_luma(&faces[fi], Lo, To, objects[k].radius > 0);
         else for (unsigned fi = 0; fi < mesh.nface; ++fi) act.lumas[fi] = face_luma(&faces[fi], Lo, To, Z, L[2], spec);
-        if (weather == RENDER_AUTUMN && light == AUTUMN_LIGHT) for (unsigned fi = 0; fi < mesh.nface; ++fi) act.lumas[fi] = harsh[act.lumas[fi]];
+        if (weather == RENDER_AUTUMN) for (unsigned fi = 0; fi < mesh.nface; ++fi) act.lumas[fi] = harsh[act.lumas[fi]];
         STAT_MARK(0);
 
         /* Colours: solid faces exactly; textured batches get the palette of
@@ -2089,12 +2331,25 @@ static void submit_objects(uint32_t frame, int front) {
     for (unsigned k = 0; k < obj_count; ++k) {
         if (!(obj_parts[k] || obj_block[k]) || (front && !obj_opaque[k])) continue;
         unsigned at = n++;
-        if (front) for (; at && obj_depth[order[at - 1]] > obj_depth[k]; --at) order[at] = order[at - 1];
+        /* those the RSP lights first: the others load palettes over theirs */
+        if (front) for (; at && (!obj_lit[k] == !obj_lit[order[at - 1]] ? obj_depth[order[at - 1]] > obj_depth[k] : obj_lit[k]); --at) order[at] = order[at - 1];
         order[at] = (uint16_t)k;
     }
     t3d_state_set_depth_offset(RENDER_OBJECT_DEPTH_OFFSET);
+    unsigned light = 0, palettes = 0;   /* as the RSP and TMEM hold them: the others' blocks load palettes of their own */
     for (unsigned i = 0; i < n; ++i) {
         const unsigned k = order[i];
+        if (obj_lit[k]) {
+            if (light != obj_lit[k]) {
+                light = obj_lit[k];
+                const float *L = lit_lights[light - 1];
+                const float length = sqrtf(L[0] * L[0] + L[1] * L[1] + L[2] * L[2]);   /* the select screen's: 1.3 */
+                const float s = -1.0f / (length > LIT_LENGTH ? length : LIT_LENGTH);
+                t3d_face_light_set_direction((const float[3]){ s * L[0], s * L[1], s * L[2] }, -s * L[2]);
+            }
+            if (!palettes) { setup_t setup = SETUP_INIT; setup_palettes(&setup, lit_pals, LIT_PALS); setup_send(&setup); }
+        }
+        palettes = obj_lit[k];
         t3d_matrix_push(&mats[k]);
         if (obj_parts[k]) { for (unsigned bi = 0; bi < obj_nparts[k]; ++bi) if (obj_mask[k] >> bi & 1) rspq_block_run(obj_parts[k][bi]); }
         else rspq_block_run(obj_block[k]);
@@ -2558,7 +2813,7 @@ static void unload_actors(void) {
     instances_evict(0, 1);
     free(act.file); free((void *)act.data); free(act.faces);
     free(act.buffers); free(act.instances); free(act.drawn); free(act.last_drawn); free(act.split); act.split = NULL; free(act.opaque); act.opaque = NULL;
-    free(act.strips);
+    free(act.strips); free(act.lit);
     free_uncached(act.matrices); free(act.lumas);
     if (act.anim_file) fclose(act.anim_file);
     for (uint32_t i = 0; i < act.nanim; ++i) free(act.anim[i].map);
@@ -2854,7 +3109,7 @@ void render_set_weather(int w) {
     weather = w;
     night = w == RENDER_NIGHT;
     tint_set();
-    if (act.file) instances_evict(0, 1);   /* the objects coloured again, at the new light */
+    if (act.file) { instances_evict(0, 1); lit_palettes(); }   /* the objects coloured again, at the new light */
 }
 
 void render_course(const char *scene, const char *sky_name) {
@@ -2991,6 +3246,14 @@ static void draw_chunks(uint32_t slot, unsigned ordered, unsigned part, unsigned
     t3d_state_set_small_triangles(small_objects);
 }
 
+/* The race's light, in autumn the low sun's in place of the day's (a race names its own light always, for its tunnels). */
+static const float *race_light(const float *light) {
+    if (!light) light = RACE_LIGHT;
+    if (weather != RENDER_AUTUMN) return light;
+    for (int a = 0; a < 3; ++a) if (fabsf(light[a] - RACE_LIGHT[a]) > 0.02f) return light;
+    return AUTUMN_LIGHT;
+}
+
 void render_begin(const render_frame_t *f) {
 #ifdef RENDER_RDPLOG
     if (log_state == 1) { rspq_wait(); rdpq_debug_start(); debugf("RDPLOG BEGIN\n"); rdpq_debug_log(true); log_state = 2; }
@@ -3016,7 +3279,7 @@ void render_begin(const render_frame_t *f) {
     if (f->cells && !f->frustum_cells && !opt.no_scenery) prefetch_plan(SPLIT ? NULL : f->cells, f->ahead_cells);   /* a half reads what shows alone (below) */
     else prefetch_plan(NULL, NULL);
     parts_test = f->fit == 0;
-    if (!opt.no_objects) prepare_objects(f->objects, f->object_count, m, eye, frame_count, f->light ? f->light : weather == RENDER_AUTUMN ? AUTUMN_LIGHT : RACE_LIGHT, f->lights, reflection);
+    if (!opt.no_objects) prepare_objects(f->objects, f->object_count, m, eye, frame_count, race_light(f->light), f->lights, reflection);
     const uint64_t s0 = get_ticks(), prepared = s0 - p0 - counts.wait_ticks;
     /* The scenery to draw, read from the ROM and recorded where it is not in memory. */
     const uint32_t slot = frame_count % RING;
@@ -3247,7 +3510,7 @@ void render_set_options(const render_options_t *o) {
     const int rerecord = o->no_zbuf != opt.no_zbuf || o->point_filter != opt.point_filter ||
                          o->no_textures != opt.no_textures || o->one_texture != opt.one_texture || o->cull != opt.cull ||
                          o->cull_scenery != opt.cull_scenery || o->tri_list != opt.tri_list ||
-                         o->rdpq_loads != opt.rdpq_loads || (o->fog_to > 0) != (opt.fog_to > 0);
+                         o->rdpq_loads != opt.rdpq_loads || o->cpu_light != opt.cpu_light || (o->fog_to > 0) != (opt.fog_to > 0);
     if (o->one_texture != opt.one_texture) one_loaded = 0;
     opt = *o;
     opt_near = o->near > 0 ? o->near : RENDER_NEAR;

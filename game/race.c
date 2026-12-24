@@ -6,7 +6,7 @@
  * Not yet here: the sound commands of a tick, the HUD, the podium and the
  * results after the finish, the pit crew's and the props' draws. */
 #include <libdragon.h>
-#include <math.h>
+#include "rint.h"
 #include <string.h>
 #include "race.h"
 #include "race_scene.h"
@@ -1093,10 +1093,25 @@ int race_tick(const race_input_t *in) {
     return result;
 }
 
-/* The catalogue entry of a model address (the race-car export's instances). */
+/* The catalogue entry of a model address (the race-car export's instances), by a hash table: looking
+ * through the list took up to 700 loads a part, for each part of every car near (plan row 132). */
+enum { CATALOG_SLOTS = 2048 };
+static uint16_t catalog_slots[CATALOG_SLOTS];   /* an entry + 1, at its address's place or the next free ones after it */
+static unsigned catalog_slot(uint32_t address) { return (address * 2654435761u) >> 21; }
 static unsigned catalog_entry(uint32_t address) {
-    for (unsigned i = 0; i < catalog_address_count; ++i) if (catalog_addresses[i] == address) return i;
+    for (unsigned at = catalog_slot(address); catalog_slots[at]; at = (at + 1) % CATALOG_SLOTS)
+        if (catalog_addresses[catalog_slots[at] - 1] == address) return catalog_slots[at] - 1u;
     return UINT32_MAX;
+}
+static void catalog_index(void) {
+    assertf(catalog_address_count <= CATALOG_SLOTS * 3 / 4, "%u models in the catalogue", catalog_address_count);
+    memset(catalog_slots, 0, sizeof catalog_slots);
+    for (unsigned i = 0; i < catalog_address_count; ++i) {
+        if (catalog_entry(catalog_addresses[i]) != UINT32_MAX) continue;   /* the first of two alike */
+        unsigned at = catalog_slot(catalog_addresses[i]);
+        while (catalog_slots[at]) at = (at + 1) % CATALOG_SLOTS;
+        catalog_slots[at] = (uint16_t)(i + 1);
+    }
 }
 /* The intro tables' model numbers count a shorter list than the catalogue's (the same up to 173): each one's entry. */
 enum { INTRO_MODELS = sizeof nm_intro_model_ids / sizeof nm_intro_model_ids[0] };
@@ -1622,6 +1637,7 @@ void race_set_tunnel_twins(const uint16_t *pairs, unsigned count) {
 void race_set_catalog(const uint32_t *addresses, unsigned count) {
     catalog_addresses = addresses;
     catalog_address_count = count;
+    catalog_index();
     for (unsigned i = 0; i < INTRO_MODELS; ++i) intro_entries[i] = (uint16_t)catalog_entry(nm_intro_model_ids[i]);
 }
 

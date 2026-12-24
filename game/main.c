@@ -36,6 +36,7 @@
 #include "audio/music_select.h"
 #include "hud_game.h"
 #include "race_script_data.h"   /* generated: docs/building.md */
+#include "profile_dump.h"
 #ifdef GAME_SAMPLE
 #include "sampler.h"
 #endif
@@ -619,6 +620,9 @@ static void overlap_idle(void) {
 }
 
 static void overlap_tick(void) {
+#ifdef GAME_TRACE
+    overlap_idle(); return;
+#endif
     if (!overlap.on || overlap.pending || overlap.frame_ticks >= 4) { overlap_idle(); return; }
     uint64_t due = (uint64_t)(TIMER_MICROS(get_ticks() - *overlap.start) * TICK_HZ / 1e6);
     if (freeze_at && due > (uint64_t)freeze_at) due = (uint64_t)freeze_at;
@@ -731,6 +735,7 @@ static void run_race(int course, int watch, const unsigned transmission[2], unsi
     overlap = (typeof(overlap)){ .on = RACE_OVERLAP, .watch = watch, .start = &start, .ticks_done = &ticks_done,
                                  .simulated = &simulated };
     for (;; ++frames) {
+        profile_watch(simulated);
         if (finished && (podium || (testopt("course", -1) < 0 && !results && TIMER_MICROS(get_ticks() - finished_at) > RACE_TAIL_US))) break;
 #ifdef GAME_FLOW_TEST
         if (simulated >= 1500) break;   /* the flow test: a short race, then the attract again */
@@ -766,6 +771,9 @@ static void run_race(int course, int watch, const unsigned transmission[2], unsi
         const uint64_t c0 = get_ticks();
         /* The ticks due by now, at most 4 a frame. */
         uint64_t due = (uint64_t)(TIMER_MICROS(get_ticks() - start) * TICK_HZ / 1e6);
+#ifdef GAME_TRACE
+        due = ticks_done + 2;   /* the same frames whatever they take */
+#endif
         if (freeze_at) {
             /* Comparisons: exactly freeze_at ticks simulated (up to 4 a frame, whatever the time), then the
              * frame keeps being drawn. */
@@ -1570,6 +1578,7 @@ int main(void) {
     options.one_texture = (uint8_t)testopt("one_texture", 0);
     options.rdpq_loads = (uint8_t)testopt("rdpq_loads", 0);
     options.objects_last = (uint8_t)testopt("objects_last", 0);
+    options.cpu_light = (uint8_t)testopt("cpu_light", 0);   /* the cars' faces lit by the CPU (plan row 133) */
     options.no_textures = (uint8_t)testopt("no_textures", 0);
     options.no_scenery = (uint8_t)testopt("no_scenery", 0);
     options.no_objects = (uint8_t)testopt("no_objects", 0);

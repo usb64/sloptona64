@@ -29,7 +29,30 @@ all: sloptona64-selftest.z64 sloptona64-audiotest.z64
 # (-fno-fast-math -ffp-contract=off). These flags come last on the command line
 # of every gameplay object, so they override libdragon's.
 STRICT_FP := -fno-fast-math -ffp-contract=off -fno-associative-math -fno-reciprocal-math \
-             -fsigned-zeros -fno-finite-math-only -ftrapping-math
+             -fsigned-zeros -fno-finite-math-only -ftrapping-math -fno-math-errno
+
+# ---------------------------------------------------------------------------
+# Profile-guided optimisation (docs/building.md, "The profile"; plan row 130). The console's instruction cache is 16 KiB
+# and the code a race runs is ten times that: GCC puts the parts of a function that never run in a race out of the way of
+# those that do when it knows which they are. tools/native/profile/NAME.gcda holds the counts of build/.../NAME.o, taken
+# by tools/native/profile.py from races of a PROFILE=make build. PROFILE=none: without.
+PROFILE ?= use
+PROFILE_DIR := tools/native/profile
+ifeq ($(PROFILE),make)
+PROFILE_CFLAGS = -fprofile-arcs -fprofile-update=single -fprofile-info-section=gcov_info
+PROFILE_DEFINE := -DGAME_COUNTS
+N64_LDFLAGS += -lgcov
+else ifneq ($(filter use trace,$(PROFILE)),)
+# Loops are not unrolled nor their tails copied for it: more code. What no race ran is compiled as without a profile. No
+# -freorder-blocks-and-partition: it puts a function's cold half in a section of its own, and the two halves of an address
+# (HI16, LO16) in different ones, which the linker cannot pair: it warns and may get the address wrong.
+PROFILE_CFLAGS = $(if $(wildcard $(PROFILE_DIR)/$(basename $(notdir $@)).gcda),-fprofile-use=$(PROFILE_DIR) \
+    -fprofile-prefix-path=$(CURDIR)/$(patsubst %/,%,$(dir $@)) -fprofile-partial-training -fno-reorder-blocks-and-partition \
+    -fno-unroll-loops -fno-peel-loops -fno-tracer -Wno-coverage-mismatch -Wno-error)
+PROFILE_DEFINE := $(if $(filter trace,$(PROFILE)),-DGAME_TRACE)
+endif
+PROFILE_STAMP := $(BUILD_DIR)/profile.txt
+$(shell mkdir -p $(BUILD_DIR); [ "$$(cat $(PROFILE_STAMP) 2>/dev/null)" = "$(PROFILE)" ] || echo $(PROFILE) > $(PROFILE_STAMP))
 
 # ---------------------------------------------------------------------------
 # Berkeley SoftFloat 3e (8086-SSE specialisation) for src/platform/fpu_ieee.c.
@@ -205,7 +228,8 @@ $(EXPORT)/sky0/panorama.tga:
 	$(M2SEGMENT) $(M2IMAGES) 240 --export-native-sky $(CURDIR)/$(EXPORT)/sky0
 # The renderer (src/render/render.c).
 RENDER_OBJS := $(BUILD_DIR)/src/render/render.o
-$(BUILD_DIR)/src/render/render.o: CFLAGS += $(RENDERFLAGS)
+$(BUILD_DIR)/src/render/render.o: CFLAGS += $(RENDERFLAGS) $(PROFILE_CFLAGS)
+$(BUILD_DIR)/src/render/render.o: $(PROFILE_STAMP)
 
 check: sloptona64-selftest.z64 sloptona64-audiotest.z64
 	tools/check_fpu_object.sh $(BUILD_DIR)/src/platform/fpu_ieee.o
@@ -229,6 +253,8 @@ SIMFLAGS ?= -O3
 NATIVE_CFLAGS := $(GAMEPLAY_CFLAGS) $(NATIVE_HEADERS) -DNM_PACK_LOW_BYTE=0 $(STRICT_FP) $(UPSTREAM_WARNINGS) $(SIMFLAGS)
 RACE_SRCS := drive.c contact.c road.c path.c visibility.c meshpack.c render/scene/damage_bodies.c props.c props_scene.c expert_actors.c
 RACE_OBJS := $(RACE_SRCS:%.c=$(BUILD_DIR)/native/%.o)
+$(RACE_OBJS): NATIVE_CFLAGS += $(PROFILE_CFLAGS)
+$(RACE_OBJS): $(PROFILE_STAMP)
 # The loaders of the data packs, which the game's ROM holds packed (GAME_PACKED).
 PACK_LOADERS := $(patsubst %,$(BUILD_DIR)/native/%.o,drive contact road path visibility)
 $(PACK_LOADERS): NATIVE_CFLAGS += -include src/platform/packed_fopen.h
@@ -617,7 +643,7 @@ $(BUILD_DIR)/game/%.o: CFLAGS += $(GAME_CFLAGS) $(GAMEFLAGS)
 # The HUD small (plan row 73): nearly all of it runs once a frame or a tick, and at -O3 its drawing alone was 16 KiB of
 # code, the whole instruction cache.
 $(BUILD_DIR)/game/hud.o: SIZE_CFLAGS := -Os
-$(BUILD_DIR)/game/%.o: CFLAGS += $(SIZE_CFLAGS)
+$(BUILD_DIR)/game/%.o: CFLAGS += $(SIZE_CFLAGS) $(PROFILE_CFLAGS)
 # The per-tick simulation at -O3 (game/race_sim.c, plan row 54: -Os was 12% slower on the console).
 RACE_SIM_OBJS := $(BUILD_DIR)/game/race_sim_o3.o
 $(RACE_SIM_OBJS): $(BUILD_DIR)/game/race_sim_%.o: game/race_sim.c $(REGION_STAMP)
@@ -630,6 +656,20 @@ GAME_OBJS := $(BUILD_DIR)/game/race.o $(RACE_SIM_OBJS) $(BUILD_DIR)/game/sound.o
     $(BUILD_DIR)/game/name_screen.o $(BUILD_DIR)/native/gameplay/name_scene.o $(BUILD_DIR)/game/save.o $(BUILD_DIR)/game/game_settings.o \
     $(BUILD_DIR)/game/quad3d.o $(BUILD_DIR)/game/attract_layer.o $(BUILD_DIR)/game/rumble.o $(BUILD_DIR)/game/controls.o $(BUILD_DIR)/game/sound_test.o \
     $(BUILD_DIR)/game/sampler.o
+ifneq ($(PROFILE_DEFINE),)
+GAME_OBJS += $(BUILD_DIR)/src/platform/profile_dump.o
+$(BUILD_DIR)/src/platform/profile_dump.o $(BUILD_DIR)/game/main.o: CFLAGS += $(PROFILE_DEFINE)
+endif
+$(GAME_OBJS) $(BUILD_DIR)/game/main.o: $(PROFILE_STAMP)
+# The order of the code in memory (plan row 131): tools/native/layout.txt's pieces first, one after another, in the
+# linker's script. A piece that is not there any more is passed over.
+LAYOUT := tools/native/layout.txt
+ifneq ($(and $(filter use trace,$(PROFILE)),$(wildcard $(LAYOUT))),)
+$(BUILD_DIR)/game.ld: $(LAYOUT) $(N64_LIBDIR)/n64.ld tools/native/profile.py $(PROFILE_STAMP)
+	python3 tools/native/profile.py script $(LAYOUT) $(N64_LIBDIR)/n64.ld > $@
+$(BUILD_DIR)/sloptona64.elf: $(BUILD_DIR)/game.ld
+$(BUILD_DIR)/sloptona64.elf: N64_LDFLAGS := $(subst -Tn64.ld,-T$(BUILD_DIR)/game.ld,$(N64_LDFLAGS))
+endif
 $(BUILD_DIR)/sloptona64.elf: $(BUILD_DIR)/game/main.o $(GAME_OBJS) $(RENDER_OBJS) \
     $(RACE_OBJS) $(BUILD_DIR)/src/platform/fpu_ieee.o $(BUILD_DIR)/libsoftfloat.a
 sloptona64.z64: $(BUILD_DIR)/game.dfs

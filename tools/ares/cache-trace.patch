@@ -1,0 +1,71 @@
+diff --git a/ares/n64/cpu/cpu.cpp b/ares/n64/cpu/cpu.cpp
+index 41964d49c..ca0950120 100644
+--- a/ares/n64/cpu/cpu.cpp
++++ b/ares/n64/cpu/cpu.cpp
+@@ -4,6 +4,26 @@
+ namespace ares::Nintendo64 {
+ 
+ CPU cpu;
++//sloptona64: a trace of what the CPU fetches and misses, for laying out code and data (tools/native/layout.c). With
++//ARES_CACHE_TRACE=FILE in the environment, a homebrew's XPROF start (code 1) and stop (code 2) of slot 1000 switch it on
++//and off; the interpreter runs in between. 32-bit words: an instruction cache line fetched from (physical address >> 5, as
++//it changes); or a data cache miss, 1 << 31 | written back << 30 | address >> 4, and the instruction's address after it.
++struct CacheTrace {
++  FILE* file = nullptr;
++  bool on = false;
++  u32 line = ~0u;
++  u64 instructions = 0;
++  auto word(u32 w) -> void { fwrite(&w, 4, 1, file); }
++  auto start() -> void {
++    if(!file) if(auto name = getenv("ARES_CACHE_TRACE")) file = fopen(name, "wb");
++    if(file) on = true, line = ~0u, instructions = 0, cpu.recompiler.enabled = false;
++  }
++  auto stop() -> void {
++    if(on) { on = false; cpu.recompiler.enabled = true; word(~0u); fflush(file); fprintf(stderr, "CACHETRACE %llu instructions\n", (unsigned long long)instructions); }
++  }
++  auto fetch(u32 paddr) -> void { ++instructions; if(paddr >> 5 != line) word(line = paddr >> 5); }
++  auto miss(u32 paddr, bool wrote, u32 pc) -> void { word(1u << 31 | (u32)wrote << 30 | paddr >> 4), word(pc); }
++} cacheTrace;
+ #include "context.cpp"
+ #include "dcache.cpp"
+ #include "tlb.cpp"
+@@ -157,6 +177,7 @@ auto CPU::instruction() -> bool {
+   auto access = devirtualize<Read, Word>(ipu.pc);
+   if(!access) return true;
+ 
++  if(cacheTrace.on) cacheTrace.fetch(access.paddr);
+   if(Accuracy::CPU::Recompiler && recompiler.enabled && access.cache) {
+     if(vaddrAlignedError<Word>(access.vaddr, false)) return true;
+     auto block = recompiler.block(ipu.pc, access.paddr);
+diff --git a/ares/n64/cpu/dcache.cpp b/ares/n64/cpu/dcache.cpp
+index 4de28e0ad..f7e28497f 100644
+--- a/ares/n64/cpu/dcache.cpp
++++ b/ares/n64/cpu/dcache.cpp
+@@ -51,6 +51,7 @@ template<u32 Size>
+ auto CPU::DataCache::read(u64 vaddr, u32 paddr) -> u64 {
+   auto& line = this->line(vaddr);
+   if(!line.hit(paddr)) {
++    if(cacheTrace.on) cacheTrace.miss(paddr, line.valid() && line.dirty, cpu.ipu.pc);
+     if(line.valid() && line.dirty) {
+       line.writeBack();
+       self.profile.dcacheWritebacks++;
+@@ -80,6 +81,7 @@ template<u32 Size>
+ auto CPU::DataCache::write(u64 vaddr, u32 paddr, u64 data) -> void {
+   auto& line = this->line(vaddr);
+   if(!line.hit(paddr)) {
++    if(cacheTrace.on) cacheTrace.miss(paddr, line.valid() && line.dirty, cpu.ipu.pc);
+     if(line.valid() && line.dirty) {
+       line.writeBack();
+       self.profile.dcacheWritebacks++;
+diff --git a/ares/n64/cpu/emux.cpp b/ares/n64/cpu/emux.cpp
+index e9dc54e4f..d0cd2c923 100644
+--- a/ares/n64/cpu/emux.cpp
++++ b/ares/n64/cpu/emux.cpp
+@@ -93,6 +93,7 @@ auto CPU::XPROF(cr64& rd, u64 code) -> void {
+ 
+     u64 slot = rd.u64;
+     if (slot >= 1024) return;
++    if(slot == 1000) { if(code == 1) cacheTrace.start(); if(code == 2) cacheTrace.stop(); return; }
+     if(profileSlots.size() <= slot) {
+         profileSlots.resize(slot + 1);
+     }
