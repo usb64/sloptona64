@@ -33,7 +33,7 @@ trace of every car) and how many FPU operations were completed in software.
 The game starts at the BOOT MENU: up and down pick START SOLO GAME, START
 MULTIPLAYER GAME (with a pad in controller port 2), START TIME TRIAL GAME, START SPECTATOR
 MODE or OPTIONS MENU, A or START take it. In the OPTIONS MENU (two pages: WEATHER, SUPERSPEED,
-RESOLUTION, FILTERING, MUSIC, SOUND EFFECTS, ENGINE VOL, LANGUAGE; FPS COUNTER, DEBUG MODE, DIRECT BOOT, CHANGE CONTROLS,
+RESOLUTION, FILTERING, MUSIC, SOUNDTRACK (in the version with the Saturn's music), SOUND EFFECTS, ENGINE VOL, LANGUAGE; FPS COUNTER, DEBUG MODE, DIRECT BOOT, CHANGE CONTROLS,
 SOUND TEST, DISABLE CUSTOM CONTENT, CLEAR SAVED DATA) left, right or A change or open a row, START or B save and go back;
 the last two ask first. The resolution holds for every screen after it; the report does not change it.
 Then the attract; START (or A) on it or on the title goes to the

@@ -54,7 +54,7 @@ static const uint32_t resident_keys[] = { 0x9e247f, 0x9e0b7f, 0x9e257f, 0x9e197f
                                           0x9e187f, 0x9e127f, 0x9e1f7f, 0x9e067f };
 #define RESIDENT (sizeof resident_keys / sizeof resident_keys[0])
 static wav64_t *resident[RESIDENT];
-static int music_ulc;   /* sound_music_ulc */
+static int saturn;   /* sound_saturn */
 
 static int cmp_u32(const void *a, const void *b) {
     const uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b;
@@ -235,7 +235,16 @@ void sound_music_echo(int on) {
     if (!on) echo_stop();
 }
 
-static void play_music(unsigned track, int loops) {
+/* The Saturn's soundtrack: its pieces under the numbers of the arcade's they stand for (tools/saturn_assets.py), in the
+ * ROM that has it (Makefile game-saturn). The program is the same in both. */
+int sound_saturn_there(void) {
+    static int there = -1;
+    if (there < 0) { FILE *f = fopen("rom:/saturn/t03.wav64", "rb"); there = f != NULL; if (f) fclose(f); }
+    return there;
+}
+void sound_saturn(int on) { saturn = on && sound_saturn_there(); }
+
+void sound_music_piece(unsigned track, int loops) {
     if (music_off) return;
 #ifdef SOUND_NO_MUSIC
     (void)track; (void)loops; return;
@@ -249,8 +258,13 @@ static void play_music(unsigned track, int loops) {
     mixer_ch_set_limits(MUSIC_CH, 16, SOUND_ASSET_RATE, 8);
     mixer_ch_set_limits(MUSIC_CH, 16, SOUND_ASSET_RATE, 0);
     char path[40];
-    /* The benchmark's ULC copy of its race piece (tools/soundtest_assets.py BENCH_ULC_TRACK: the first minute). */
-    snprintf(path, sizeof path, "rom:/music/%c%02u.wav64", music_ulc && track == 3 ? 'u' : 't', track);
+    FILE *f = NULL;
+    if (saturn) {   /* pieces it does not have: the arcade's */
+        snprintf(path, sizeof path, "rom:/saturn/t%02u.wav64", track);
+        if ((f = fopen(path, "rb"))) fclose(f);
+    }
+    if (!f) snprintf(path, sizeof path, "rom:/music/t%02u.wav64", track);
+    debugf("SOUND %s\n", path);
     music = wav64_load(path, NULL);
     if (!music) return;
     /* A race piece's file has its own loop, after the intro: wav64_set_loop would make it the whole file. */
@@ -259,8 +273,6 @@ static void play_music(unsigned track, int loops) {
     /* in step: both from sample 0 (ULC pieces: none); the music itself softer, further away in the cave */
     if (echo_on && room_reverb_start(path, loops)) mixer_ch_set_vol(MUSIC_CH, 0.7f, 0.7f);
 }
-
-void sound_music_ulc(int on) { music_ulc = on; }
 
 /* The piece just started, silent until sound_music_release starts it again from its first sample: its buffers are
  * allocated already (the attract: its music starts with its first picture). */
@@ -367,7 +379,7 @@ void sound_command(uint32_t command) {
     for (unsigned i = 0; i < sizeof nm_music_map / sizeof nm_music_map[0]; ++i)
         if (nm_music_map[i].command == command) {
             debugf("SOUND %06lx: music t%02u\n", (unsigned long)command, nm_music_map[i].track);
-            play_music(nm_music_map[i].track, nm_music_map[i].loops);
+            sound_music_piece(nm_music_map[i].track, nm_music_map[i].loops);
             return;
         }
     /* Kit notes come as 9exx (velocity 127) or 9exxvv: the index's 9exx7f at vv/127 (the tyre skid's 9e135f). */

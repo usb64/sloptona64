@@ -621,8 +621,36 @@ sloptona64-demo.z64: $(BUILD_DIR)/sloptona64-demo.elf.fns
 sloptona64-demo.z64: N64_TOOLFILES += $(BUILD_DIR)/sloptona64-demo.elf.fns
 sloptona64.z64: N64_ROM_TITLE = "Daytona USA 64"
 sloptona64.z64: N64_ROM_SAVETYPE = eeprom16k
+# No flash cart takes more than 64 MB.
+fits = @test $$(stat -c %s $(1)) -le 67108864 || { echo "$(1) is over 64 MB: ask the user what goes (CLAUDE.md)"; exit 1; }
 game: sloptona64.z64
+	$(call fits,$<)
 .PHONY: game
+# The second version, with the Saturn's soundtrack beside the arcade's: the same program (its ELF is a copy) and the same
+# files, plus saturn/ and its lines in index.txt; the program shows the SOUNDTRACK row when the folder is there. The music
+# comes from a disc image (tools/saturn_disc.py: .cue and .bin, or .iso).
+SATURN_DISC ?= $(HOME)/roms/saturn
+SATURN_WAVS := build/romdata/saturn
+SATURN_FS := $(BUILD_DIR)/saturn/filesystem
+$(SATURN_WAVS)/s22.wav: tools/saturn_disc.py
+	python3 -I tools/saturn_disc.py "$(SATURN_DISC)" $(SATURN_WAVS)
+$(SATURN_FS)/index.txt: tools/saturn_assets.py $(SATURN_WAVS)/s22.wav $(GAME_FS)/index.txt
+	@mkdir -p $(SATURN_FS)
+	python3 -I tools/saturn_assets.py $(SATURN_WAVS) build/romdata/soundtest-work $(GAME_FS)/index.txt $(SATURN_FS)
+$(BUILD_DIR)/game-saturn.dfs: $(BUILD_DIR)/game.dfs $(SATURN_FS)/index.txt
+	rm -rf $(BUILD_DIR)/game/filesystem-saturn
+	cp -al $(GAME_FS) $(BUILD_DIR)/game/filesystem-saturn
+	cp -al --remove-destination $(SATURN_FS)/. $(BUILD_DIR)/game/filesystem-saturn/
+	$(N64_MKDFS) $@ $(BUILD_DIR)/game/filesystem-saturn >/dev/null
+$(BUILD_DIR)/sloptona64-saturn.elf: $(BUILD_DIR)/sloptona64.elf
+	cp $< $@
+sloptona64-saturn.z64: $(BUILD_DIR)/game-saturn.dfs $(BUILD_DIR)/sloptona64.elf.fns
+sloptona64-saturn.z64: N64_TOOLFILES += $(BUILD_DIR)/sloptona64.elf.fns
+sloptona64-saturn.z64: N64_ROM_TITLE = "Daytona USA 64"
+sloptona64-saturn.z64: N64_ROM_SAVETYPE = eeprom16k
+game-saturn: sloptona64-saturn.z64
+	$(call fits,$<)
+.PHONY: game-saturn
 # The same driving itself (throttle held), for emulator runs without input.
 $(BUILD_DIR)/game-demo/main.o: game/main.c
 	@mkdir -p $(dir $@)

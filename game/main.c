@@ -1272,7 +1272,7 @@ static void bench_measure(unsigned stop) {
 enum { BENCH_RACE_TICKS = 2300 };
 /* [0] the game as built; then the sound split, the same race: [1] no music, [2] no effects, [3] no engine; a part's
  * cost is [0]'s sound time less its own (the first 600 ticks alone understated the music by half: ares). [4] the race
- * piece from its ULC copy instead of VADPCM (plan row 41: the codec the console decides). [6] snow, [7] rain (plan row 43:
+ * piece from its ULC copy instead of VADPCM (plan row 41; answered, the copy gone: now as [0]). [6] snow, [7] rain (plan row 43:
  * the flakes, the streaks and rain's fog sheets; their colours are made at load). [5] night (plan row 42:
  * its light pools and the music's echo stream; the colours are darkened at load, free a frame). obj: the objects' CPU ms a
  * frame (lighting, colouring, submission; render_counts). */
@@ -1305,7 +1305,6 @@ static void bench_race(unsigned slot) {
     const uint32_t race_ticks = BENCH_RACE_TICKS;
     sound_music_enable(slot != 1);   /* every stage with its music: the last one's end switched it off */
     sound_mute(slot == 2 ? SOUND_MUTE_EFFECTS : slot == 3 ? SOUND_MUTE_ENGINE : 0);
-    sound_music_ulc(slot == 4);
     render_course(NULL, NULL);
     const int rain = slot == 7 || slot == 13 || slot == 14;
     render_set_weather(slot == 5 ? RENDER_NIGHT : slot == 23 ? RENDER_NIGHT : slot == 6 ? RENDER_SNOW : rain ? RENDER_RAIN : RENDER_CLEAR);   /* before the course loads */
@@ -1419,7 +1418,6 @@ static void bench_race(unsigned slot) {
     sound_engine_off();
     sound_music_enable(0);
     sound_mute(0);
-    sound_music_ulc(0);
     sound_music_echo(0);
     sound_rain(0);
     race_set_lights(0);
@@ -1541,6 +1539,7 @@ static void settings_effects(void) {
     sound_engine_volume(settings.engine);
     sound_effects_enable(!settings.effects_off);
     sound_music_enable(settings.music < 2);
+    sound_saturn(settings.saturn);
     if (!hud_country()) debugf("GAME no HUD art\n");
     apply_options();
     render_sharp(settings.unfiltered);

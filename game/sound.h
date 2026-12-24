@@ -30,8 +30,11 @@ void sound_stop(void);
 /* The benchmark's sound split: SOUND_MUTE_EFFECTS, SOUND_MUTE_ENGINE left silent (not mixed) until set to 0. */
 enum { SOUND_MUTE_EFFECTS = 1, SOUND_MUTE_ENGINE = 2 };
 void sound_mute(unsigned parts);
-/* The benchmark's codec comparison: the race piece t03 from its ULC copy (u03, its first minute) instead of VADPCM. */
-void sound_music_ulc(int on);
+/* The Saturn version's soundtrack (the settings' SOUNDTRACK), from the next piece, where the ROM has it (sound_saturn_there). */
+void sound_saturn(int on);
+int sound_saturn_there(void);
+/* A piece by its track number rather than a command (the sound test's Saturn pieces). */
+void sound_music_piece(unsigned track, int loops);
 /* Night: the music with an echo (a second, delayed stream on the music's free channel), from the next piece. */
 void sound_music_echo(int on);
 /* The pause: every sound held where it is, a drum loop in their place (from sound_top_up), until sound_pause(0). */

@@ -32,6 +32,7 @@ static const row_t rows[] = {
         "RESOLUTION         ARCADE", "RESOLUTION         POTATO" }, 5, 2, &chosen.resolution, 1, 0, "resolution" },
     { { "FILTERING              ON", "FILTERING             OFF" }, 2, 10, &chosen.unfiltered, 0, 0, "unfiltered" },
     { { "MUSIC                  ON", "MUSIC         NOT IN MENU", "MUSIC                 OFF" }, 3, 4, &chosen.music, 1, 0, "music_set" },
+    { { "SOUNDTRACK         ARCADE", "SOUNDTRACK         SATURN" }, 2, 14, &chosen.saturn, 0, 0, "saturn" },   /* not in every ROM */
     { { "SOUND EFFECTS          ON", "SOUND EFFECTS         OFF" }, 2, 11, &chosen.effects_off, 1, 0, "effects_off" },
     { { "ENGINE VOL         NORMAL", "ENGINE VOL            LOW", "ENGINE VOL            OFF" }, 3, 5, &chosen.engine, 1, 0, "engine_vol" },
     { { "LANGUAGE    INTERNATIONAL", "LANGUAGE         JAPANESE" }, 2, 12, &chosen.japanese, 0, 0, "japanese" },
@@ -57,7 +58,7 @@ static void settings_apply(void) {
     settings = chosen;
     settings.time_trial = was.time_trial; settings.spectator = was.spectator; settings.multiplayer = was.multiplayer;
     if (chosen.stock)   /* the hidden rows at their defaults: chosen, and so the save, keeps them */
-        settings.weather = settings.superspeed = settings.unfiltered = settings.japanese = settings.debug = settings.direct_boot = 0;
+        settings.weather = settings.superspeed = settings.unfiltered = settings.japanese = settings.debug = settings.direct_boot = settings.saturn = 0;
 }
 
 /* The settings as saved before 23 December (save.c): a byte of all of them, the engine's volume before it. */
@@ -147,7 +148,8 @@ static void menu_music(void) {
 /* The rows shown: a page of the options menu's, and all it has. */
 static unsigned rows_shown(uint8_t out[ROWS]) {
     unsigned n = 0;
-    for (unsigned r = 0; r < ROWS; ++r) if (!chosen.stock || rows[r].stock) out[n++] = (uint8_t)r;
+    for (unsigned r = 0; r < ROWS; ++r)
+        if ((!chosen.stock || rows[r].stock) && (rows[r].value != &chosen.saturn || sound_saturn_there())) out[n++] = (uint8_t)r;
     return n;
 }
 

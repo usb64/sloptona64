@@ -15,7 +15,8 @@
 
 /* The sounds: the index's lines in its order (music, effects, voices), then what has no line there. */
 enum { EXTRA_ENGINE = 1, EXTRA_RAIN, EXTRA_DRUMS };
-typedef struct { uint32_t command; char name[32]; uint8_t music; } entry_t;   /* command: the sound board's, or an EXTRA */
+#define SATURN UINT32_C(0xcd0000)   /* + the track: a piece of the Saturn's */
+typedef struct { uint32_t command; char name[32]; uint8_t music, loops; } entry_t;   /* command: the sound board's, SATURN or an EXTRA */
 
 static entry_t *entries_load(unsigned *count) {
     unsigned n = 0, room = 0;
@@ -27,10 +28,11 @@ static entry_t *entries_load(unsigned *count) {
         if (!title) continue;
         if (n + 4 > room) e = realloc(e, (room += 64) * sizeof *e);
         entry_t *const x = &e[n];
-        *x = (entry_t){ .music = line[0] == 'M' };
+        *x = (entry_t){ .music = line[0] == 'M', .loops = loops[1] == '1' };
         title[1 + strcspn(title + 1, "\r\n")] = 0;
         snprintf(x->name, sizeof x->name, "%s", title + 1);
-        if (x->music) {   /* music/tNN.wav64: the command that starts that track */
+        if (!strncmp(path + 1, "saturn/t", 8)) x->command = SATURN | (unsigned)strtoul(path + 9, NULL, 10);
+        else if (x->music) {   /* music/tNN.wav64: the command that starts that track */
             const unsigned track = (unsigned)strtoul(path + 8, NULL, 10);
             for (unsigned i = 0; i < sizeof nm_music_map / sizeof nm_music_map[0]; ++i)
                 if (nm_music_map[i].track == track) x->command = nm_music_map[i].command;
@@ -113,7 +115,7 @@ void sound_test_run(const screen2d_t *back) {
     const screen2d_part_t *const picture = screen2d_part(&art, 0);
     /* Heard whatever the settings say, at the full volume. */
     silence();
-    sound_music_enable(1); sound_effects_enable(1); sound_engine_volume(0);
+    sound_music_enable(1); sound_effects_enable(1); sound_engine_volume(0); sound_saturn(0);
     const uint64_t start = get_ticks();
     float yaw = 0, pitch = 0.35f, last = 0, revs = 0;
     unsigned at = (unsigned)testopt("sound", 0) % count;
@@ -137,6 +139,7 @@ void sound_test_run(const screen2d_t *back) {
             if (e->command == EXTRA_ENGINE) { engine = 1; revs = 0; }
             else if (e->command == EXTRA_RAIN) sound_rain(1);
             else if (e->command == EXTRA_DRUMS) sound_pause(1);
+            else if (e->command >> 16 == SATURN >> 16) { sound_saturn(1); sound_music_piece(e->command & 0xff, e->loops); sound_saturn(0); }
             else sound_command(e->command);
             if (e->music || playing < 0 || !entries[playing].music) playing = (int)at;
             debugf("GAME sound test %02X: %s\n", at, e->name);
@@ -168,6 +171,7 @@ void sound_test_run(const screen2d_t *back) {
     silence();
     sound_effects_enable(!settings.effects_off);   /* the music's own setting: the caller's */
     sound_engine_volume(settings.engine);
+    sound_saturn(settings.saturn);
     screen2d_free(&art);
     free(entries); entries = NULL;
 }

@@ -37,7 +37,6 @@ ULC_QUALITY = os.environ.get("ULC_QUALITY", "85")
 # The settings screen's pieces (game/sound.c SOUND_MUSIC_SETTINGS), played once: their recordings stop while the last
 # chord still sounds, so each fades out over its last second.
 SETTINGS_TRACKS = (41, 42, 43, 44)
-BENCH_ULC_TRACK = 3   # the scripted Beginner race's piece (game/main.c bench_race)
 # +3 dB over the board's level, with soft_limit's knee near full scale; render_audio writes 12 dB down (it keeps
 # the peaks the chip's 16-bit clamp cut, up to 7.9 dB over full scale), hence +15 dB from its files.
 GAIN_DB = 3 + 12
@@ -165,11 +164,6 @@ def main():
         # stays ULC: all of it as VADPCM would not fit in 64 MB.
         codec = ["--wav-compress", "1"] if loop_args else ["--wav-compress", "ulc,quality=" + ULC_QUALITY]
         convert(final, os.path.join(out, "music"), codec + ["--wav-mono"] + RESAMPLE + loop_args)
-        if track == BENCH_ULC_TRACK:   # the benchmark's comparison: its race's first minute as ULC, uNN.wav64
-            data, rate = read_wav(final)
-            short = os.path.join(work, "u%02d.wav" % track)
-            write_wav(short, data[:rate * 60], rate)
-            convert(short, os.path.join(out, "music"), ["--wav-compress", "ulc,quality=" + ULC_QUALITY, "--wav-mono"] + RESAMPLE)
         index.append(("M", "music/%s.wav64" % name, 1 if loop_args else 0, titles.get(track, name)))
         print("music", name, titles.get(track, ""), "loop" if loop_args else "")
 
@@ -188,6 +182,11 @@ def main():
         convert(final, os.path.join(out, "sfx"), ["--wav-compress", "1"] + RESAMPLE)
         index.append(("S", "sfx/e%s.wav64" % command, 0, title))
 
+    ours = {path for _, path, _, _ in index}
+    for d in ("music", "sfx"):   # what an older version of this tool made
+        for f in os.listdir(os.path.join(out, d)):
+            if d + "/" + f not in ours:
+                os.remove(os.path.join(out, d, f))
     with open(os.path.join(out, "index.txt"), "w") as f:
         for kind, path, loops, title in index:
             f.write("%s\t%s\t%d\t%s\n" % (kind, path, loops, title))

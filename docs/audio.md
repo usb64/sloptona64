@@ -67,6 +67,13 @@ Dreamcast port takes its music from vgmrips' logs, about 8 cents flat).
   rain and the pause's drums, at full volume whatever the settings say. `tools/sound_names.py` gives the index the names
   of the arcade's own sound test, read from its program at build time.
 - **Two of the race's voices follow the LANGUAGE row** (`nm_race_intent_special`); both countries' are in the ROM.
+- **The Saturn's soundtrack** (24 December; the row SOUNDTRACK, `sound_saturn`, in `sloptona64-saturn.z64`): 18 of the disc's
+  21 tracks, each under the number of the arcade's piece it stands for (`tools/saturn_assets.py` TRACKS, matched by their
+  notes): the attract, the select, the four race songs, the finishes, GAME OVER, the victory lane. What the disc lacks (the
+  name entry's pieces, the options menu's short ones) stays the arcade's. Same format as the arcade's: 32 kHz mono, race
+  songs VADPCM, the rest ULC 85; as loud as their counterparts by a plain change of volume (-3 to +4 dB), nothing limited.
+  The songs are performances: no part repeats to the sample, so none was cut; each plays to its end and starts again.
+  Left out for room (the user's choice): Let's Go Away, Sky High and Pounding Pavement without the voice.
 - **The pause plays a drum loop** (`sound_pause`): the mixer stands still with the race's sound in it, and the output's
   buffers are filled from `pause.raw` (112 KB, one bar) instead; the race's sound goes on from the same sample. The loop
   is one of the MultiPCM's own samples (`pcm1.bin`, bank 2, sample 103: 8-bit, 24,750 Hz), resampled as a loop by
@@ -132,7 +139,7 @@ The music is mono (`--wav-mono`, the user's choice for speed: half the decoding;
 Effects: VADPCM, the cheapest to decode (about 8.5 MB), mono where the
 recording is. Cartridge total for audio: about 35 MB (32 kHz; below).
 
-(These sizes are from before 24 December, when two race pieces lost their second halves: the ROM is now 43.7 MB.)
+(These sizes are from before 24 December, when two race pieces lost their second halves: the ROM is now 43 MB.)
 
 **Since 17 December the four race pieces (t03-t06; since the 23rd the settings' t41-t43 too) are
 VADPCM**, the rest of the music ULC (plan row 41). On the console the race
@@ -140,8 +147,8 @@ spent 11.0 ms a frame on the music (benchmark, ULC): ULC unpacks its bitstream
 on the CPU and runs its transform as a high-priority RSP job the CPU waits
 for, where the mixer decodes VADPCM itself. The race pieces grow from 14.6 to
 23.1 MB (the ROM to 59.9 MB; the user's flash cart takes 64 MB; all the music
-as VADPCM, about 35 MB, would not fit). `u03.wav64`, the first minute of t03 as
-ULC, is the benchmark's comparison.
+as VADPCM, about 35 MB, would not fit). (The benchmark's ULC copy of t03, `u03.wav64`,
+was dropped on 24 December: its question was answered, and the Saturn version needed the 0.6 MB.)
 
 The race's eleven most frequent kit notes (the arcade's sound log of the
 scripted Beginner race: tyre skids, scrapes, bumps; about 210 KB) are loaded

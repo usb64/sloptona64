@@ -586,8 +586,8 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
   user told when to run a benchmark and test it all at once, no ROM sent for each; the near AI tier is deferred (below,
   "What to do next"); the 60 fps mode was removed on 22 December, its results and ideas kept (§0, rows 63 and 77);
   the Saturn-adverts version was halted and undone on 23 December (docs/saturn-revision-notes.md).
-- **Latest work (newest first):** 24 December, last: Sky High and Pounding Pavement loop at half their length, the same music (6.8 MB less ROM, docs/audio.md); 20 MB
-  are free. The user may want the Saturn version's four race songs in them (about 17 MB; they would supply the tracks).
+- **Latest work (newest first):** 24 December, last: Sky High and Pounding Pavement loop at half their length, the same music (6.8 MB less ROM, docs/audio.md), and a
+  second version of the game with the Saturn's soundtrack (row 128).
   Before: the user's list of 13 (rows 119 to 127: two pages of options, Direct
   Boot, Change Controls, the sound test, filtering off, Superspeed eased, autumn's windows, sound effects off, Potato at
   208x156, both languages in one ROM, Disable Custom Content); ROMs of `7a01c95` sent, no console answer yet. Before: scenery without depth (row 117), cheaper ticks for two players and in
@@ -647,9 +647,9 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
   24 December) only once two are fast enough: two more drivers' ticks and views.
 - **Open, small:** Potato on Advanced showed a line one row high across the road at 160x120, a sliver where two chunks meet;
   not seen since it is 208x156 (row 126).
-- **Waiting for the console:** rows 100, 104 to 109, 111 to 127; rows 80 to 84, 86, 89 and 92 to 101 by eye.
+- **Waiting for the console:** rows 100, 104 to 109, 111 to 128; rows 80 to 84, 86, 89 and 92 to 101 by eye.
 - Night's echo costs 1.8 ms. If the user wants it back: the cave made at build time, a second quiet 8 kHz piece beside each
-  race piece, mixed by the RSP (about 6 MB of ROM for the four in mono, 12 in stereo; the ROM is 44 of 64 MB).
+  race piece, mixed by the RSP (about 6 MB of ROM for the four in mono, 12 in stereo; the ROMs are 43 and 63.5 of 64 MB).
 - **The resolution's Low** is the speed option now: 27.2 ms, 37 fps, against 30.8; Potato (row 103) at 18.0, 55 fps.
 - Not worth more work: the cars' levels of detail, the far faces, the cars' textures (rows 61, 67), 2 x 2 chunks for the
   scenery's culling. The near AI tier (row 46) saves CPU, which this race no longer waits for: say so if it is offered.
@@ -717,12 +717,13 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
 ### Building ROMs for the user
 
 The user builds and tests **USA** only (`REGION=USA`) on a console with the Expansion Pak and a flash cart that takes
-the 44 MB ROM. Built ROMs go in `out/` (ignored), are sent with the checklist (`docs/console-checklist.md`, kept up to
+the 43 and 63.5 MB ROMs. Built ROMs go in `out/` (ignored), are sent with the checklist (`docs/console-checklist.md`, kept up to
 date), and are never committed. Commands, with `N64_INST=/opt/libdragon`:
 
 | ROM | How |
 |---|---|
 | `out/sloptona64-usa.z64`, the game | `make game REGION=USA` |
+| `out/sloptona64-saturn-usa.z64`, the same with the Saturn's soundtrack | `make game-saturn REGION=USA` (always both: CLAUDE.md) |
 | `out/sloptona64-bench-usa.z64`, the benchmark | `make game REGION=USA GAMEFLAGS=-DGAME_BENCH` (docs/hardware.md §4) |
 | `out/sloptona64-profile-usa.z64`, the CPU profiler | `make game REGION=USA GAMEFLAGS="-DGAME_SAMPLE=2300 -DGAME_SAMPLE_ALL"` (hardware.md §5) |
 | the race test | `make racetest`; run it in ares (`tools/run-ares.sh sloptona64-racetest.z64 --timeout 300`, about 100 s): `RACETEST hash=8619a63dc931b76e` |
@@ -938,6 +939,7 @@ Each finding goes in this table before any change.
 | 125 | Sound effects off, engines and rain too; the engine volume for every car noise (the user, 24 December) | | **Done** (`sound_effects_enable`, `car_notes` in `game/sound.c`). The Rumble Pak and the music go on |
 | 126 | Potato too coarse (the user, 24 December) | 160x120 | **Done, console to measure** (`potato` in the benchmark, 18.0 ms before): 208x156, 1.7 times the pixels, two thirds of Low's. The line across Advanced's road did not show at tick 1100 any more |
 | 127 | Both countries in one ROM, a language row (the user, 24 December) | `REGION` chose one at build time | **Done** (`game_country`, `docs/building.md`): select screens, HUD, its unit, the attract's text, two voices; 1 MB. The USA warning screen shows for INTERNATIONAL only |
+| 128 | The Saturn's soundtrack, in a second version of the game (the user, 24 December) | | **Done** (`make game-saturn`, `sound_saturn`, docs/audio.md and building.md): one program, the row SOUNDTRACK where the ROM holds `saturn/`. 63.5 of 64 MB: anything new of more than half a megabyte needs the user's decision |
 
 ### Execution order
 

@@ -45,6 +45,7 @@ them on your machine. Built ROMs hold converted game data: never share them.
   Superspeed: every car at twice (X1) or four times (X2) the speed
   and acceleration, where any car you touch flies, or Chaos: X2 with
   your car flipping far more easily; the music (on, not in the menus, off);
+  the soundtrack, arcade or Saturn, in the version of the ROM that has both;
   every car noise's volume (normal, low, off); sound effects on or off; texture filtering and anti-aliasing
   on or off; the language (international or Japanese: signs, HUD, voices); an FPS counter; a debug screen (L in
   a race); Direct Boot, past the boot menu; the controls of both players, on a picture of the controller;
@@ -82,7 +83,9 @@ make -C sloptona64
 
 That builds the two ROM-free test ROMs (below). The game itself,
 `sloptona64.z64`, is `make game REGION=USA` once your ROM sets are converted
-(`building.md`); the ROM is about 44 MB.
+(`building.md`); the ROM is about 43 MB. With a disc image of
+the Saturn's Daytona USA, `make game-saturn` builds a second one with that
+version's music beside the arcade's (63.5 MB).
 
 ## Test ROMs
 

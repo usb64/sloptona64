@@ -1,13 +1,14 @@
 # Console checklist
 
-## This batch (built from `dev`, 24 December, the second): two ROMs
+## This batch (built from `dev`, 24 December, the third): two versions of the game, and the benchmark
 
 They replace the ones before; what was not answered about those is still below.
 
 | ROM | Built at | What |
 |---|---|---|
 | `sloptona64-bench-usa.z64` | `7a01c95` | The benchmark: boots straight into it, about eight minutes, ends on one table (25 lines) |
-| `sloptona64-usa.z64` | `b50b592` | The game: the boot menu and its options menu at power-on |
+| `sloptona64-usa.z64` | `HASH` | The game: the boot menu and its options menu at power-on |
+| `sloptona64-saturn-usa.z64` | `HASH` | The same game with the Saturn's soundtrack beside the arcade's |
 
 ## 1. Benchmark: one photo
 - [ ] **One photo of the final table.** New rows: `all depth`, at the stops and as a race line, is the scenery drawn as before,
@@ -16,6 +17,9 @@ They replace the ones before; what was not answered about those is still below.
 
 ## 2. In the game (`sloptona64-usa.z64`)
 New on 24 December, last (plan rows 119 to 127): nothing here has had a real controller or a real TV yet.
+- [ ] **SATURN SOUNDTRACK** (`sloptona64-saturn-usa.z64`). SOUNDTRACK, SATURN: the attract, the selects, each race and its
+      finish play the disc's music. As loud as the arcade's against the engines? Any crackle? Is the setting kept, and does
+      ARCADE bring the old music back? Is a race as smooth as with the arcade's? Does the 63.5 MB ROM start on your cart?
 - [ ] **CHANGE CONTROLS.** Swap two buttons, drive with the D-pad, for player 1 and for player 2: each their own? Kept over a power
       cycle? RESTORE DEFAULTS? Does the D-pad steer at the right speed? Z+START must always work.
 - [ ] **SOUND TEST.** Left and right, up and down, A plays, B stops, START leaves; the C buttons turn the cube. Any sound that

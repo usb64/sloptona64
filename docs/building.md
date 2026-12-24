@@ -52,16 +52,19 @@ make -C extern/tiny3d
 After pulling a change to those patches: `git -C extern/tiny3d checkout .`, then
 both again.
 
-## The Saturn's CD music (optional, in progress)
+## The second version: the Saturn's soundtrack too
 
 ```bash
-python3 -I tools/saturn_disc.py ~/roms/saturn build/romdata/saturn
+make game game-saturn REGION=USA
 ```
 
-takes the 21 music tracks out of a Saturn disc image of Daytona USA (1995) into `s02.wav` to `s22.wav`, 44.1 kHz stereo: from a
-`.cue` with its `.bin` files (one a track or one in all), a `.cue` with an `.iso` and `.wav` files, or the whole USA
-disc as one `.bin` or `.iso` without a `.cue`. All of these were checked to give the same music (24 December). An `.iso`
-of the data track alone holds none, and the tool says so.
+builds `sloptona64.z64` and `sloptona64-saturn.z64`: the same program and files, the second with the music of the Saturn's
+Daytona USA (1995, the USA disc) and a SOUNDTRACK row in the options menu. The disc image is looked for in `~/roms/saturn`
+(`SATURN_DISC=` says otherwise, a folder or a file). `tools/saturn_disc.py` takes the 21 music tracks out of it, from a
+`.cue` with its `.bin` files (one a track or one in all), a `.cue` with an `.iso` and `.wav` files, or the whole USA disc as
+one `.bin` or `.iso` without a `.cue`; all of these were checked to give the same music. An `.iso` of the data track alone
+holds none, and the tool says so. `tools/saturn_assets.py` converts 18 of them (docs/audio.md). The build stops if a ROM
+is over 64 MB; this one is at 63.5.
 
 ## Upstream's host build
 
