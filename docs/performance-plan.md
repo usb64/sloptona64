@@ -645,8 +645,8 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
 - **Branches.** The work is on `dev` (renamed by the user from `claude/n64-performance-optimization-7z4ozu`, 16
   December). A local session works on `dev` and pushes `dev`. Cloud sessions also pushed to a session branch of their
   own (`claude/...`, the last one `claude/youthful-wright-ke633h`, the same commits as `dev`); the user deletes those
-  on GitHub. `main` is the default branch: fast-forward it to `dev` only when the user asks (last done 24 December, with
-  row 129 and this update of the documentation).
+  on GitHub. `main` is the default branch: fast-forward it to `dev` only when the user asks (last done 24 December, late, with
+  rows 130 to 153 and this update of the documentation).
 - **The user's notes for Claude.** Cloud sessions keep seven notes in their own memory, which a local session may not
   see; all are rules here too: no benchmarks or timing comparisons in ares (CLAUDE.md); small changes are batched, the
   user told when to run a benchmark and test it all at once, no ROM sent for each; the near AI tier is on for two players and
@@ -654,8 +654,8 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
   the Saturn-adverts version was halted and undone on 23 December (docs/saturn-revision-notes.md); the game comes in two
   versions, with and without the Saturn's soundtrack, and every change goes into both (CLAUDE.md); ask for the
   release's name before a GitHub release.
-- **Latest work (newest first):** 24 December, night: the user's list of 20 (rows 144 to 152: a full reset, engine rumble, RESIZE
-  SCREEN, MIRROR MODE, head to head, the time trial's tables, Superspeed in the attract, the tornado, night's and autumn's pictures).
+- **Latest work (newest first):** 24 December, night: the user's list of 20 (rows 144 to 152, the profile made again after it: 153): a full reset, engine rumble, RESIZE
+  SCREEN, MIRROR MODE, head to head, the time trial's tables, Superspeed in the attract, the tornado, night's and autumn's pictures.
   Before: the game's own benchmark on the boot menu's L (row 140), the trees cheaper
   (row 141), and memory in one piece between races (row 143). Before: Potato at Low's size (row 139), a leak of row 133's fixed (row 138), the near AI
   tier for two players, and cars being lapped on the arcade's steps beside you in every mode (row 137). Before: the study of the caches and the microcode (§0, "The study"): the cars lit
@@ -664,8 +664,8 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
   second version of the game with the Saturn's soundtrack (row 128).
   Before: the user's list of 13 (rows 119 to 127: two pages of options, Direct
   Boot, Change Controls, the sound test, filtering off, Superspeed eased, autumn's windows, sound effects off, Potato at
-  208x156, both languages in one ROM, Disable Custom Content). The user has the game, the Saturn version and the benchmark
-  of `8fdd8a0`, sent 24 December; no console answer yet to them, to `da9a4cd` (it leaked, row 138), `13d7cfb` or `7a01c95`. Before: scenery without depth (row 117), cheaper ticks for two players and in
+  208x156, both languages in one ROM, Disable Custom Content). **The user has the game and the Saturn version of `1fb1513`**
+  (24 December, late: the list of 20, rows 144 to 153) and the benchmark ROM of `8fdd8a0`; no console answer yet to them, to `9c5a3e7`, `da9a4cd` (it leaked, row 138), `13d7cfb` or `7a01c95`. Before: scenery without depth (row 117), cheaper ticks for two players and in
   slow frames (row 118), multiplayer (row 116). 23 December, late: autumn, nothing falling under cover (rows 114, 115). Evening: the user's second list (rows 102 to 109: small triangles, Potato, safe
   saves, all music off, night's lines, the attract's and the race's first sounds, Spectator). Before: the list of ten (rows 92 to 101: Beginner's intro camera and trees,
   engine volume, music through the load, the settings' four pieces, Superspeed's contacts, the car select's light, night
@@ -714,13 +714,13 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
 
 ### The user's list of 24 December, third (20 items)
 
-All built: rows 144 to 152 (their words are in git, `git show 1402ca5:docs/performance-plan.md`). Kept from it: "When I am ready to
+All built, sent in `1fb1513`: rows 144 to 152 (their words are in git, `git show 1402ca5:docs/performance-plan.md`). Kept from it: "When I am ready to
 create a release on github, ask me what I would like the name to be" (the label says Prerelease until then).
 
 ### What to do next, in order
 
 **The race runs at 32 fps on the console** (§0, 24 December: 31.6 ms), two players at 12. First the photo with rows 117, 118 and
-129 to 136 (one benchmark for all of them), and **the photo of the game's own benchmark** (L on the boot menu, row 140): whole
+129 to 136 (the benchmark ROM), and before it **the photo of the game's own benchmark** (L on the boot menu, row 140; first line `1fb1513`): whole
 laps on every course, their slowest places by lap and second. It decides what is next: blue bars are the RDP's, orange the CPU's.
 - `race` against `cpu light` is row 133, `all sky` at the stops against `base` row 134. Rows 130, 131, 135 and 136 have no line
   of their own (they are the build itself): they show in every line's `t`, `o` and `s` against the photo of 24 December.
@@ -734,15 +734,15 @@ laps on every course, their slowest places by lap and second. It decides what is
 - **No line should be slower than on the last photo.** If `race`'s `o` (objects) or its worst frames are, suspect the cars'
   vertices, spread out as they are read (`vertices_read`, row 129); if the user finds loading slower, the packed files
   (`PACK` in the Makefile: leave out the large ones, the ROM has room).
-- **The ROMs have room again:** 38 MB in the arcade version, 17.5 in the Saturn one. The Saturn's three songs without the
+- **The ROMs have room again:** 38 MB in the arcade version, 17.4 in the Saturn one. The Saturn's three songs without the
   voice would fit now (about 13 MB), but **stay out: the user's decision**, asked again on 24 December with the room there.
   Do not offer them again.
 - **Open, small:** Potato on Advanced showed a line one row high across the road at 160x120, a sliver where two chunks meet;
   not seen since it is larger (rows 126, 139). The same for one picture in a two-player race (ares, 24 December): Beginner, the lower
   half, just past the start line on lap 2, the ground's colour through a crack one row high.
-- **Waiting for the console:** rows 100, 104 to 109, 111 to 141 and 143 to 152; rows 80 to 84, 86, 89 and 92 to 101 by eye.
+- **Waiting for the console:** rows 100, 104 to 109, 111 to 141 and 143 to 153; rows 80 to 84, 86, 89 and 92 to 101 by eye.
 - Night's echo costs 1.8 ms. If the user wants it back: the cave made at build time, a second quiet 8 kHz piece beside each
-  race piece, mixed by the RSP (about 6 MB of ROM for the four; the ROMs are 26 and 46.5 of 64 MB).
+  race piece, mixed by the RSP (about 6 MB of ROM for the four; the ROMs are 26.2 and 46.6 of 64 MB).
 - **The resolution's Low** is the speed option now: 27.2 ms, 37 fps, against 30.8; Potato (row 103) at 18.0, 55 fps.
 - Not worth more work: the cars' levels of detail, the far faces, the cars' textures (rows 61, 67), 2 x 2 chunks for the
   scenery's culling. The near AI tier (row 46) saves CPU, which a clear day's race no longer waits for; night and two players do.
@@ -825,7 +825,7 @@ laps on every course, their slowest places by lap and second. It decides what is
 ### Building ROMs for the user
 
 The user builds and tests **USA** only (`REGION=USA`) on a console with the Expansion Pak and a flash cart that takes
-the 26 and 46.5 MB ROMs. Built ROMs go in `out/` (ignored), are sent with the checklist (`docs/console-checklist.md`, kept up to
+the 26 and 46.6 MB ROMs. Built ROMs go in `out/` (ignored), are sent with the checklist (`docs/console-checklist.md`, kept up to
 date), and are never committed. Commands, with `N64_INST=/opt/libdragon`:
 
 | ROM | How |

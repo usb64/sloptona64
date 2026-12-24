@@ -65,7 +65,7 @@ Daytona USA (1995, the USA disc) and a SOUNDTRACK row in the options menu. The d
 `.cue` with its `.bin` files (one a track or one in all), a `.cue` with an `.iso` and `.wav` files, or the whole USA disc as
 one `.bin` or `.iso` without a `.cue`; all of these were checked to give the same music. An `.iso` of the data track alone
 holds none, and the tool says so. `tools/saturn_assets.py` converts 18 of them (docs/audio.md). The build stops if a ROM
-is over 64 MB; this one is at 46.5.
+is over 64 MB; this one is at 46.6.
 
 ## The profile
 
@@ -111,7 +111,7 @@ screen loads goes into `PACK`.
 | Courses | 4.0 MB | 3.4: packed but for the vertices |
 | Screens and HUD, both languages | 4.0 MB | 0.5: packed, equal pictures once (less memory too) |
 | Race data, skies, the program, the rest | 5.5 MB | 4.3: packed (the program was) |
-| **The ROM** (in MB of 1,048,576 bytes) | **43.2** | **26.2** (with the Saturn's music 63.5, now 46.5) |
+| **The ROM** (in MB of 1,048,576 bytes) | **43.2** | **26.2** (with the Saturn's music 63.5, now 46.6) |
 
 Left as they are: the vertices of the courses (packing them would cost a race CPU time), the program (libdragon's tighter
 compression would save about 0.3 MB for a slower power-on), the moving scenery (43 KB of repeats in 1.3 MB), the menus'
@@ -327,12 +327,14 @@ lap (the field on the course, the banner over it; START skips it), the podium's
 screen (the staff photo, PRESENTED BY SEGA AM2), then the results on its background; otherwise the results come
 over the race. The results are upstream's (`code/gameplay/results.c`): the
 labels slide in, the rank is announced, then GAME OVER and its flying letters
-(3D quads drawn by the RDP). A time in the course's top six then asks for
-initials: the name entry (upstream's `name_scene.c` and `include/name_entry.h`;
+(3D quads drawn by the RDP). A time trial that takes none of its course's
+16 places shows GAME OVER alone; head to head has neither victory lap nor initials. A time in the course's top six (a time trial's in its
+16) then asks for initials: the name entry (upstream's `name_scene.c` and `include/name_entry.h`;
 its 3D letter ring as flat-shaded models, lit as upstream lights them; the
 art and models from `--export-native-name-models`, converted by
 `tools/scene/convert_name.py`, the layout header by upstream's
-`prepare_models.py`). The records, the settings and both players' controls are saved on the cartridge's 16 kbit EEPROM
+`prepare_models.py`). The records, the time trial's own tables, the settings, both
+players' controls and the picture's size and place (RESIZE SCREEN) are saved on the cartridge's 16 kbit EEPROM
 (`game/save.c`, each block in two copies written in turn, so that a save cut by
 the power leaves the last one whole; tested on the PC by `tools/save_test.c`; the
 ROM header asks for the EEPROM, flash carts provide it). Then the

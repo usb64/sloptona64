@@ -7,7 +7,7 @@
 | `sloptona64-usa.z64` | The game, 26.2 MB: the boot menu and its options menu at power-on |
 | `sloptona64-saturn-usa.z64` | The same game with the Saturn's soundtrack beside the arcade's, 46.6 MB |
 
-They replace those of `9c5a3e7`. If you have a photo of its benchmark, send it too: the two together show what the list costs.
+Built from `1fb1513` (the benchmark's first line shows it). They replace those of `9c5a3e7`. If you have a photo of its benchmark, send it too: the two together show what the list costs.
 
 ## 1. The benchmark: push L, one photo
 - [ ] **Push L at the boot menu and leave the pad alone** for about five minutes: the computer races Beginner (three laps), Advanced
@@ -199,9 +199,6 @@ Before:
       cinematic, the ranking and the V.R. demo should look as before, now computed instead of played back (the ROM
       is 9 MB smaller). Let it loop a few times (Beginner, Advanced, Expert, again), then press START and race: no
       crash, no missing cars or scenery? With the L report open in the race, its numbers as before.
-- [ ] **Z+START restarts (new, 19 December).** Hold Z and press START anywhere (a race, the pause, results, menus,
-      the attract): the game goes back to the settings screen. Try it a few times in a row, then race: no crash, no
-      missing sound or scenery?
 - [ ] **The report is on L now (19 December)**, no longer Z+START. With the free camera on, L stays its zoom.
 - [ ] **Pit stop wheels (new, 19 December).** In a pit stop the crew takes each wheel off (it disappears from the car)
       and puts the new one on. Does it look right?
@@ -211,7 +208,6 @@ Before:
       through a car or its wheels.
 - [ ] **Window reflections (19 December).** Driving straight, they should run down the windows (they ran sideways),
       in races and in the attract's cars (which now reflect too).
-- [ ] **Time trial: no "/40" (18 December)** next to your place on the HUD.
 - [ ] **No engine over the results and GAME OVER (18 December).**
 - [ ] **Snow's Santa voices are gone (18 December):** snow has the normal announcer.
 - [ ] **Time trial (new, 18 December).** START TIME TRIAL GAME: each course with your car alone. With the L report open,

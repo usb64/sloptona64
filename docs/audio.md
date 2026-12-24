@@ -79,8 +79,12 @@ Dreamcast port takes its music from vgmrips' logs, about 8 cents flat).
 - **Engine volume** (the row ENGINE VOL, `sound_engine_volume`): NORMAL, LOW (0.4 of it) and OFF, for every engine sound,
   yours and the other cars'. Since 24 December for every other car noise too: the tyres, squeals and crashes
   (`car_notes`). OFF does not mix the engines at all.
-- **Sound effects off** (the row SOUND EFFECTS, `sound_effects_enable`): effects, voices, engines and rain silent, the music
+- **Sound effects off** (the row SOUND EFFECTS, `sound_effects_enable`): effects, voices, engines, rain and the tornado silent, the music
   goes on.
+- **Rain and its tornado** are noise made at build time by `tools/rain_sound.py`, nothing of the arcade's: two short loops held in
+  memory, each on a channel of its own. The tornado's (a roar and a howl, 11,025 Hz) is loaded when it first comes within hearing
+  and grows with nearness (`sound_tornado`).
+- **Alone on the course** (time trial) the announcer's calls about other cars are left out; head to head only those about a pack are.
 - **The sound test** (OPTIONS MENU, `game/sound_test.c`) plays every piece in the ROM's `index.txt`, then the live engine, the
   rain and the pause's drums, at full volume whatever the settings say. `tools/sound_names.py` gives the index the names
   of the arcade's own sound test, read from its program at build time.

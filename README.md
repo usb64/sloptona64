@@ -27,7 +27,8 @@ them on your machine. Built ROMs hold converted game data: never share them.
   Expert, and Expert's birds, horses and statue.
 - **Screens**: attract mode and its cinematics, title, course and
   transmission select, the race HUD (fitted to a CRT's safe area), the
-  victory lap, results, name entry and high scores (saved to EEPROM), pause.
+  victory lap, results, name entry and high scores (saved to EEPROM, the time
+  trial's in tables of their own), pause.
 - **Sound**: the arcade's music and effects rendered offline from your ROM set
   through the recompiled sound program and MAME's MultiPCM, then compressed
   for the cartridge, all in mono; the engine's ten layers played live from the arcade's
@@ -39,22 +40,29 @@ them on your machine. Built ROMs hold converted game data: never share them.
   Spectator mode (the computer drives, you move the camera and, with the
   D-pad's left and right, go from car to car) or the benchmark (L starts it:
   the computer races all three courses with your settings, then shows how fast they ran).
-- **Options** (from the boot menu): weather (normal, night with floodlights and
-  headlights, snow, rain with its sound and fog and
-  now and then a tornado, autumn at
-  sunset with falling leaves); the resolution of every other screen: Low (256x192, faster), Normal (320x240),
-  High (384x240), Arcade (the arcade's 496x384, interlaced; an experiment,
-  slow) and Potato (Low's 256x192, races with everything cut that can be, for speed);
-  Superspeed: every car at one and a half (X.5), two (X1) or four times (X2) the speed
-  and acceleration, where any car you touch flies, or Chaos: X2 with
-  your car flipping far more easily; Mirror Mode: every course the
-  other way round; the music (on, not in the menus, off);
-  the soundtrack, arcade or Saturn, in the version of the ROM that has both;
-  every car noise's volume (normal, low, off); sound effects on or off; how strong the Rumble Pak is; texture filtering and anti-aliasing
-  on or off; the language (international or Japanese: signs, HUD, voices); an FPS counter; a debug screen (L in
-  a race); Direct Boot, past the boot menu; the controls of both players, on a picture of the controller;
-  the picture's size and place on your TV; a sound test; clearing the saved settings and records; and Disable Custom Content, which leaves the
-  arcade's game and the plain settings.
+- **Options** (from the boot menu):
+  - *Weather*: normal; night with floodlights and headlights that light the
+    cars; snow; rain with its sound, its fog and now and then a tornado that
+    throws the cars it touches; autumn at sunset with falling leaves.
+  - *Superspeed*: every car at one and a half (X.5), two (X1) or four times
+    (X2) the speed and acceleration, where any car you touch flies, or Chaos:
+    X2 with your car flipping far more easily. The intro follows it.
+  - *Mirror Mode*: every course the other way round.
+  - *Resolution* of every other screen: Low (256x192, faster), Normal
+    (320x240), High (384x240), Arcade (the arcade's 496x384, interlaced; an
+    experiment, slow) and Potato (Low's 256x192, races with everything cut
+    that can be, for speed). *Filtering* turns texture filtering and
+    anti-aliasing off.
+  - *Sound*: music on, not in the menus or off; the arcade's soundtrack or the
+    Saturn's (in the version of the ROM that has both); sound effects on or
+    off; the volume of the cars' noises.
+  - *Rumble*: off, low, normal or high.
+  - *Language*: international or Japanese signs, HUD and voices.
+  - *Controls*: both players' buttons, on a picture of the controller.
+  - *Resize Screen*: the picture's size and place on your TV.
+  - An FPS counter, a debug screen (L in a race), Direct Boot (past the boot
+    menu), a sound test, clearing the saved settings and records, and Disable
+    Custom Content, which leaves the arcade's game and the plain settings.
 - **Music**: press or hold any C button between the transmission screen and
   the start of the race to hear Pounding Pavement, on any course.
 - **Extras**: Z+START resets the game from anywhere; a Rumble Pak that follows the engine;
@@ -89,7 +97,7 @@ That builds the two ROM-free test ROMs (below). The game itself,
 `sloptona64.z64`, is `make game REGION=USA` once your ROM sets are converted
 (`building.md`); the ROM is about 26 MB. With a disc image of
 the Saturn's Daytona USA, `make game-saturn` builds a second one with that
-version's music beside the arcade's (46.5 MB).
+version's music beside the arcade's (46.6 MB).
 
 ## Test ROMs
 

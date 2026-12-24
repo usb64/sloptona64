@@ -46,7 +46,7 @@ same (same lines and speeds, lap times within a small margin). The renderer, sou
 - Two versions of the game (the user, 24 December 2026): the arcade soundtrack (`make game`, `sloptona64.z64`) and arcade +
   Saturn soundtracks (`make game-saturn`, `sloptona64-saturn.z64`). Build, check and send both. Every change goes into both:
   they are the same program and files but for `saturn/`, its lines in `index.txt` and the SOUNDTRACK row that the folder
-  brings up. The second is at 46.5 MB: if it would go over 64, pause and ask the user (the build stops there).
+  brings up. The second is at 46.6 MB: if it would go over 64, pause and ask the user (the build stops there).
 - All music and effects are mono (the user, 24 December 2026). Files read whole behind a loading screen are packed (the Makefile's `PACK`) and
   opened with `asset_fopen`; never what a race reads as it goes (`building.md`, "What the ROM holds").
 - `STRICT_FP` (strict IEEE floating point) may be loosened anywhere a console
