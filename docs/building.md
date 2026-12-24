@@ -52,6 +52,17 @@ make -C extern/tiny3d
 After pulling a change to those patches: `git -C extern/tiny3d checkout .`, then
 both again.
 
+## The Saturn's CD music (optional, in progress)
+
+```bash
+python3 -I tools/saturn_disc.py ~/roms/saturn build/romdata/saturn
+```
+
+takes the 21 music tracks out of a Saturn disc image of Daytona USA (1995) into `s02.wav` to `s22.wav`, 44.1 kHz stereo: from a
+`.cue` with its `.bin` files (one a track or one in all), a `.cue` with an `.iso` and `.wav` files, or the whole USA
+disc as one `.bin` or `.iso` without a `.cue`. All of these were checked to give the same music (24 December). An `.iso`
+of the data track alone holds none, and the tool says so.
+
 ## Upstream's host build
 
 In `extern/daytona-arcade-recomp` (its `extern/`, `roms/` and `build/` are

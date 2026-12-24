@@ -40,6 +40,9 @@ same (same lines and speeds, lap times within a small margin). The renderer, sou
 - Work on `dev` (renamed by the user from `claude/n64-performance-optimization-7z4ozu`) and push it. Fast-forward
   `main`, the default branch, only when the user asks.
 - The user builds and tests USA only (`REGION=USA`). 32 kHz audio stays. Built ROMs go in `out/` (ignored).
+- Two versions of the game from now on (the user, 24 December 2026): the arcade soundtrack, and arcade + Saturn soundtracks
+  (in progress). Every change goes into both; they differ only in the extra music and its options row. If the second goes
+  over 64 MB, pause and ask the user.
 - `STRICT_FP` (strict IEEE floating point) may be loosened anywhere a console
   measurement shows a gain. Keep the FPU trap layer, or something that does its
   job: without it the console stops on a NaN or denormal. Its results need not
