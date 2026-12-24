@@ -13,9 +13,10 @@ directory. Writes:
                     the peaks the chip's 16-bit clamp cut); ULC, VBR quality
                     ULC_QUALITY (env, 85)
   sfx/eCCCCCC.wav64 every effect the game sends (upstream recipes/sfx-banks.txt,
-                    without the engine layers): +3 dB as the music, mono when left equals
-                    right; VADPCM
-  index.txt         one line per file: kind (M/S), path, loops (0/1), title
+                    without the engine layers): +3 dB as the music, mono; VADPCM. A sound the arcade
+                    plays on the left and on the right is one file, and the crowd in stereo its two sides
+  index.txt         one line per sound: kind (M/S), path, loops (0/1), title; for an effect whose recording is
+                    another's, its own command after that, and a second recording's if two make it
 
 Titles of the music are the sound program's own sound-test labels, as
 upstream's include/audio/music_map.h records them. Everything written is
@@ -27,6 +28,7 @@ import re
 import subprocess
 import sys
 import wave
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
@@ -128,6 +130,18 @@ def used_effects():
     return out
 
 
+# Two of the kit's notes at once, one a side: the same recordings, to the sample.
+CROWDS = {"ae2010": ("9e117f", "9e237f"), "ae2001": ("9e017f", "9e027f")}
+
+
+def mono(data):
+    """Both sides in one (the user, 24 December 2026: all the game's sound is mono), as loud as the two together."""
+    if np.max(np.abs(data[:, 0] - data[:, 1])) <= 1.0:
+        return data[:, 0]
+    x = data.mean(1)
+    return x * np.sqrt((data ** 2).mean() / max(1e-9, (x ** 2).mean()))
+
+
 def main():
     if len(sys.argv) != 3:
         sys.exit(__doc__)
@@ -141,7 +155,9 @@ def main():
     titles = music_titles()
     rows = list(csv.DictReader(open(os.path.join(music_in, "music.tsv")), delimiter="\t"))
     rows.sort(key=lambda r: int(r["track"]))
-    for r in rows:
+    pool = ThreadPoolExecutor(os.cpu_count())      # the work is audioconv64's and music_loops.py's, processes of their own
+
+    def piece(r):
         track = int(r["track"])
         name = "t%02d" % track
         src = os.path.join(music_in, name + ".wav")
@@ -158,30 +174,40 @@ def main():
             if track in SETTINGS_TRACKS:
                 data[-rate:] *= np.linspace(1, 0, rate)[:, None]
             write_wav(final, data * GAIN, rate)
-        # Mono: half the decoding (the user's choice); effects and the engine keep their stereo placement.
+        # Mono: half the decoding (the user's choice).
         # The looping ones (the race's) are VADPCM: the mixer decodes them on the RSP, where ULC unpacks on the CPU
         # and waits for its RSP transform (the console's race spent 11 ms a frame on the music: plan row 41). The rest
         # stays ULC: all of it as VADPCM would not fit in 64 MB.
         codec = ["--wav-compress", "1"] if loop_args else ["--wav-compress", "ulc,quality=" + ULC_QUALITY]
         convert(final, os.path.join(out, "music"), codec + ["--wav-mono"] + RESAMPLE + loop_args)
-        index.append(("M", "music/%s.wav64" % name, 1 if loop_args else 0, titles.get(track, name)))
         print("music", name, titles.get(track, ""), "loop" if loop_args else "")
+        return "M", "music/%s.wav64" % name, 1 if loop_args else 0, titles.get(track, name)
+    index += pool.map(piece, rows)
 
+    made, jobs = {}, []
     for command, title in used_effects():
+        if command in CROWDS:
+            index.append(("S", "sfx/e%s.wav64" % CROWDS[command][0], 0, "%s\t%s %s" % (title, command, CROWDS[command][1])))
+            continue
         src = os.path.join(romdata, "effects", "e%s.wav" % command)
         if not os.path.exists(src):
             print("effect %s: not rendered (silent)" % command)
             continue
         data, rate = read_wav(src)
         # The announcer's loudest calls would still be 2 to 11 dB over full scale: those come down to fit.
-        data = data * min(GAIN, 32767.0 / max(1.0, np.max(np.abs(data))))
-        if np.max(np.abs(data[:, 0] - data[:, 1])) <= 1.0:
-            data = data[:, 0]
+        data = mono(data * min(GAIN, 32767.0 / max(1.0, np.max(np.abs(data)))))
+        data *= min(1.0, 32767.0 / max(1.0, np.max(np.abs(data))))
+        same = made.setdefault(np.round(data).astype("<i2").tobytes(), command)
+        if same != command:
+            index.append(("S", "sfx/e%s.wav64" % same, 0, "%s\t%s" % (title, command)))
+            continue
         final = os.path.join(work, "e%s.wav" % command)
         write_wav(final, data, rate)
-        convert(final, os.path.join(out, "sfx"), ["--wav-compress", "1"] + RESAMPLE)
+        jobs.append(pool.submit(convert, final, os.path.join(out, "sfx"), ["--wav-compress", "1"] + RESAMPLE))
         index.append(("S", "sfx/e%s.wav64" % command, 0, title))
 
+    for job in jobs:
+        job.result()
     ours = {path for _, path, _, _ in index}
     for d in ("music", "sfx"):   # what an older version of this tool made
         for f in os.listdir(os.path.join(out, d)):

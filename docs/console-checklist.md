@@ -1,25 +1,34 @@
 # Console checklist
 
-## This batch (built from `dev`, 24 December, the third): two versions of the game, and the benchmark
+## This batch (built from `dev`, 24 December, the fourth): two versions of the game, much smaller, and the benchmark
 
 They replace the ones before; what was not answered about those is still below.
 
 | ROM | Built at | What |
 |---|---|---|
-| `sloptona64-bench-usa.z64` | `7a01c95` | The benchmark: boots straight into it, about eight minutes, ends on one table (25 lines) |
-| `sloptona64-usa.z64` | `41fd04f` | The game: the boot menu and its options menu at power-on |
-| `sloptona64-saturn-usa.z64` | `41fd04f` | The same game with the Saturn's soundtrack beside the arcade's |
+| `sloptona64-bench-usa.z64` | `@@HASH@@` | The benchmark, in place of the one of `7a01c95`: boots straight into it, about eight minutes, ends on one table (25 lines) |
+| `sloptona64-usa.z64` | `@@HASH@@` | The game, 26 MB (was 43): the boot menu and its options menu at power-on |
+| `sloptona64-saturn-usa.z64` | `@@HASH@@` | The same game with the Saturn's soundtrack beside the arcade's, 46.5 MB (was 63.5) |
 
 ## 1. Benchmark: one photo
 - [ ] **One photo of the final table.** New rows: `all depth`, at the stops and as a race line, is the scenery drawn as before,
       so `race` against it is what the new drawing saves; `2p near AI` is two players with simpler opponents near them too.
-      Last time `race` was 31.6 ms and `2 players` 81.5. (`no depth` at the stops looks wrong while it runs: meant.)
+      Last time `race` was 31.6 ms, `2 players` 81.5, `night`'s race and `sound` as in the plan's §0: none should be higher now. (`no depth` at the stops looks wrong while it runs: meant.)
 
 ## 2. In the game (`sloptona64-usa.z64`)
-New on 24 December, last (plan rows 119 to 127): nothing here has had a real controller or a real TV yet.
+New on 24 December, the last of all (plan row 129): the smaller ROM, all sound in mono.
+- [ ] **The race songs' joins.** Passages a song plays twice are stored once now, so it jumps about in its file. Listen to a whole
+      round of each (SOUND TEST, 4 to 5 minutes; or a race): a click, a stumble, a wrong note? Which song, and about when?
+- [ ] **Mono.** Every sound from the middle, as loud as before? Squeals, crashes, the crowd, the car beside you, the voices?
+      At night, does the cave still sound right?
+- [ ] **Loading.** Is any screen or course slower to load than before, or faster?
+- [ ] **Smooth as before?** FPS COUNTER on, a race on each course. It should be the same or a little better.
+- [ ] **Pictures.** Anything wrong on a car (a hole, a wrong colour), in the scenery or on a screen?
+
+New on 24 December, before that (plan rows 119 to 127): nothing here has had a real controller or a real TV yet.
 - [ ] **SATURN SOUNDTRACK** (`sloptona64-saturn-usa.z64`). SOUNDTRACK, SATURN: the attract, the selects, each race and its
       finish play the disc's music. As loud as the arcade's against the engines? Any crackle? Is the setting kept, and does
-      ARCADE bring the old music back? Is a race as smooth as with the arcade's? Does the 63.5 MB ROM start on your cart?
+      ARCADE bring the old music back? Is a race as smooth as with the arcade's?
 - [ ] **CHANGE CONTROLS.** Swap two buttons, drive with the D-pad, for player 1 and for player 2: each their own? Kept over a power
       cycle? RESTORE DEFAULTS? Does the D-pad steer at the right speed? Z+START must always work.
 - [ ] **SOUND TEST.** Left and right, up and down, A plays, B stops, START leaves; the C buttons turn the cube. Any sound that

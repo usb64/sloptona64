@@ -6,13 +6,13 @@
  *  - a music start (ae10xx, upstream's include/audio/music_map.h) streams its
  *    recording on channels 0-1, looping when the piece loops;
  *  - an effect, announcer phrase or kit note with a recording plays it on a
- *    free pair of channels 2..15 (the oldest one when all are busy);
+ *    free channel (the oldest one when all are busy);
  *  - the engine controllers (be17 rpm, be19 slip, be37 skid, be34/be35 the
- *    nearest opponents' levels) drive ten looping layers on channels
- *    16..25, as the board's update_engines does (engine.eng:
- *    tools/render_audio/engine_layers.cpp); their samples stream from the
- *    cartridge. */
+ *    nearest opponents' levels) drive ten looping layers, as the board's
+ *    update_engines does (engine.eng: tools/render_audio/engine_layers.cpp).
+ * All of it is mono, the same from both speakers (the user, 24 December 2026). */
 #include <libdragon.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include "sound.h"
@@ -20,15 +20,16 @@
 #include "room_reverb.h"
 
 #define MUSIC_CH 0
-#define FX_PAIRS 7
-#define ENGINE_CH (2 + 2 * FX_PAIRS)
+#define FX_CH 1
+#define FX_VOICES 8
+#define ENGINE_CH (FX_CH + FX_VOICES)
 #define ENGINE_LAYERS 10
 #define RAIN_CH (ENGINE_CH + ENGINE_LAYERS)   /* the rain weather's loop (sound_rain) */
-/* Night's room (sound_music_echo, game/room_reverb.c): the music decoded again on the CPU through a stereo reverb. */
+/* Night's room (sound_music_echo, game/room_reverb.c): the music decoded again on the CPU through a reverb. */
 #define ECHO_CH (RAIN_CH + 1)
 
 /* The engine (engine.eng): per layer its sample in the cartridge and its rows of rate and gains. */
-typedef struct { float hz; uint8_t left, right; uint16_t pad; } engine_row_t;
+typedef struct { float hz, level; } engine_row_t;
 static struct {
     waveform_t wave[ENGINE_LAYERS];
     uint8_t *data;                        /* engine.eng whole (its samples, about 130 KB) */
@@ -41,22 +42,24 @@ static struct {
 
 static wav64_t *music;
 static int echo_on;
-static wav64_t *fx[FX_PAIRS];
-static uint32_t fx_started[FX_PAIRS], fx_command[FX_PAIRS], play_clock;
-static uint32_t *effects;          /* commands with a recording, sorted */
+static wav64_t *fx[FX_VOICES];
+static uint32_t fx_started[FX_VOICES], fx_file[FX_VOICES], play_clock;
+/* The commands with a recording, sorted, and whose it is (sfx/eCCCCCC.wav64): a sound that the arcade plays on the left
+ * and on the right is one file. `also`: a second one with it (the two sides of the crowd). */
+static struct effect { uint32_t command, file, also; } *effects;
 static unsigned effect_count;
 /* The race's most frequent effects, kept in RAM (plan row 41): the arcade's sound log of the scripted Beginner race,
  * kit notes played 3 to 34 times (tyre skids, scrapes, bumps), about 210 KB. Loaded resident (WAV64_STREAMING_NONE:
  * VADPCM stays compressed, the mixer decodes it in place), so playing them streams nothing; the mixer keeps each
  * channel's decoder state, so one file plays on several channels at once. The console's race spent 8.7 ms a frame
- * on the effects, streamed. */
-static const uint32_t resident_keys[] = { 0x9e247f, 0x9e0b7f, 0x9e257f, 0x9e197f, 0x9e077f, 0x9e107f, 0x9e137f,
-                                          0x9e187f, 0x9e127f, 0x9e1f7f, 0x9e067f };
+ * on the effects, streamed. By their files: 0b is 0c too, 10 is 19, 17 is 1f, 18 is 20. */
+static const uint32_t resident_keys[] = { 0x9e247f, 0x9e0b7f, 0x9e257f, 0x9e077f, 0x9e107f, 0x9e137f, 0x9e187f, 0x9e127f,
+                                          0x9e177f, 0x9e067f };
 #define RESIDENT (sizeof resident_keys / sizeof resident_keys[0])
 static wav64_t *resident[RESIDENT];
 static int saturn;   /* sound_saturn */
 
-static int cmp_u32(const void *a, const void *b) {
+static int cmp_u32(const void *a, const void *b) {   /* an effect by its command, its first member */
     const uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b;
     return x < y ? -1 : x > y;
 }
@@ -93,7 +96,7 @@ static void engine_load(void) {
             if (fread(r, 1, 8, f) != 8) { fclose(f); return; }
             const uint32_t bits = be32p(r);
             memcpy(&engine.row[l][i].hz, &bits, 4);
-            engine.row[l][i].left = r[4]; engine.row[l][i].right = r[5];
+            engine.row[l][i].level = sqrtf((r[4] * r[4] + r[5] * r[5]) / 2.0f);   /* its two sides, as loud in one */
             if (engine.row[l][i].hz > top) top = engine.row[l][i].hz;
         }
         engine.wave[l] = (waveform_t){ .name = "engine", .bits = 8, .channels = 1, .frequency = engine.row[l][rows - 1].hz,
@@ -162,17 +165,17 @@ static void engine_update(void) {
         else if (l == 9) row = level_row = skid;
         const int ch = ENGINE_CH + (int)l;
         const float volume = engine_volume * (0.501f / 255.0f);
-        const engine_row_t *level = &engine.row[l][level_row < engine.rows[l] ? level_row : 0];
-        /* Off, or at most 1/255 on both sides (most rpm layers outside their band, the opponents' with none near):
+        const float level = engine.row[l][level_row < engine.rows[l] ? level_row : 0].level;
+        /* Off, or at most 1/255 (most rpm layers outside their band, the opponents' with none near):
          * not mixed at all, as mixing a channel costs the same at any volume. */
-        if (!row || volume == 0.0f || row >= engine.rows[l] || (level->left <= 1 && level->right <= 1)) {
+        if (!row || volume == 0.0f || row >= engine.rows[l] || level <= 1.0f) {
             if (engine.playing[l]) { mixer_ch_stop(ch); engine.playing[l] = 0; }
             continue;
         }
         if (!engine.playing[l] || !mixer_ch_playing(ch)) { mixer_ch_play(ch, &engine.wave[l]); engine.playing[l] = 1; }
         mixer_ch_set_freq(ch, engine.row[l][row].hz);
         /* 6 dB down: 3 for the recordings' 3 dB (tools/soundtest_assets.py, GAIN_DB), 3 more (the user, 18 December). */
-        mixer_ch_set_vol(ch, level->left * volume, level->right * volume);
+        mixer_ch_set_vol(ch, level * volume, level * volume);
     }
 }
 
@@ -188,15 +191,16 @@ void sound_init(void) {
     debugf("SOUND off\n"); return;   /* no audio at all: to measure what sound costs (GAMEFLAGS=-DSOUND_OFF) */
 #endif
     audio_init(SOUND_RATE, 4);
-    mixer_init(ECHO_CH + 2);
+    mixer_init(ECHO_CH + 1);
     wav64_init_compression(2);
     /* The recordings are at this rate (tools/soundtest_assets.py resamples them): played as they are. */
-    for (int ch = 0; ch < 2 + 2 * FX_PAIRS; ++ch) mixer_ch_set_limits(ch, 16, SOUND_ASSET_RATE, 0);
+    for (int ch = 0; ch < ENGINE_CH; ++ch) mixer_ch_set_limits(ch, 16, SOUND_ASSET_RATE, 0);
     mixer_ch_set_limits(RAIN_CH, 16, SOUND_ASSET_RATE, 0);
     room_reverb_init(ECHO_CH);
     mixer_set_vol(0.8f);
     engine_load();
-    /* The effects the index lists: sfx/eCCCCCC.wav64, CCCCCC the command. */
+    /* The effects the index lists: sfx/eCCCCCC.wav64, CCCCCC the command, unless one follows the title, with a second
+     * recording perhaps (tools/soundtest_assets.py). */
     FILE *f = fopen("rom:/index.txt", "r");
     if (!f) { debugf("SOUND no index: silent\n"); return; }
     char line[160];
@@ -205,12 +209,17 @@ void sound_init(void) {
         char *p = strstr(line, "sfx/e");
         if (line[0] != 'S' || !p) continue;
         if (effect_count == room) effects = realloc(effects, (room = room ? room * 2 : 128) * sizeof *effects);
-        effects[effect_count++] = (uint32_t)strtoul(p + 5, NULL, 16);
+        struct effect *const e = &effects[effect_count++];
+        e->command = e->file = (uint32_t)strtoul(p + 5, NULL, 16);
+        e->also = 0;
+        for (int k = 0; k < 3 && p; ++k) p = strchr(p + 1, '\t');   /* past the path, the loops and the title */
+        if (p) { e->command = (uint32_t)strtoul(p + 1, &p, 16); e->also = (uint32_t)strtoul(p, NULL, 16); }
     }
     fclose(f);
     qsort(effects, effect_count, sizeof *effects, cmp_u32);
     for (unsigned i = 0; i < RESIDENT; ++i) {
-        if (!bsearch(&resident_keys[i], effects, effect_count, sizeof *effects, cmp_u32)) continue;
+        const struct effect *const e = bsearch(&resident_keys[i], effects, effect_count, sizeof *effects, cmp_u32);
+        if (!e || e->file != resident_keys[i]) continue;
         char path[40];
         snprintf(path, sizeof path, "rom:/sfx/e%06lx.wav64", (unsigned long)resident_keys[i]);
         resident[i] = wav64_load(path, &(wav64_loadparms_t){ .streaming_mode = WAV64_STREAMING_NONE });
@@ -244,6 +253,40 @@ int sound_saturn_there(void) {
 }
 void sound_saturn(int on) { saturn = on && sound_saturn_there(); }
 
+/* A race piece's repeats are stored once (tools/music_repeats.py, tNN.jmp beside it): the mixer sees the piece as it is
+ * played, and its reads go where the jumps lead, the decoder running on (each jump lands on a skip point, after samples
+ * like those before it). libdragon's reader finds its place by itself but where it is told that it seeks. */
+static struct { WaveformRead read; music_jump_t jump[MUSIC_JUMPS]; unsigned count, next; int at; } cuts;
+static void cut_read(void *ctx, samplebuffer_t *sbuf, int wpos, int wlen, bool seeking) {   /* in frames of 16 samples */
+    if (seeking) { cuts.next = 0; cuts.at = wpos; }   /* the start, or the loop's: before every jump */
+    do {
+        if (cuts.next < cuts.count && cuts.at == cuts.jump[cuts.next].at / 16) {
+            cuts.at = cuts.jump[cuts.next++].to / 16;
+            seeking = true;
+        }
+        int n = wlen;
+        if (cuts.next < cuts.count && n > cuts.jump[cuts.next].at / 16 - cuts.at) n = cuts.jump[cuts.next].at / 16 - cuts.at;
+        cuts.read(ctx, sbuf, cuts.at, n, seeking);
+        cuts.at += n; wlen -= n; seeking = false;
+    } while (wlen > 0);
+}
+static void cuts_load(const char *piece, waveform_t *wave) {
+    char path[40];
+    cuts.count = 0;
+    snprintf(path, sizeof path, "%.*s.jmp", (int)(strrchr(piece, '.') - piece), piece);
+    FILE *f = fopen(path, "rb");
+    if (!f) return;
+    uint32_t head[2];   /* big-endian, as the CPU reads it: the length as played, the jumps */
+    if (fread(head, 4, 2, f) == 2 && head[1] <= MUSIC_JUMPS && fread(cuts.jump, sizeof *cuts.jump, head[1], f) == head[1] && head[1]) {
+        cuts.count = head[1];
+        cuts.read = wave->read;
+        wave->read = cut_read;
+        wave->loop_len = (int)head[0] - (wave->len - wave->loop_len);
+        wave->len = (int)head[0];
+    }
+    fclose(f);
+}
+
 void sound_music_piece(unsigned track, int loops) {
     if (music_off) return;
 #ifdef SOUND_NO_MUSIC
@@ -267,11 +310,12 @@ void sound_music_piece(unsigned track, int loops) {
     debugf("SOUND %s\n", path);
     music = wav64_load(path, NULL);
     if (!music) return;
+    cuts_load(path, &music->wave);
     /* A race piece's file has its own loop, after the intro: wav64_set_loop would make it the whole file. */
     if (!loops || !music->wave.loop_len) wav64_set_loop(music, loops);
     wav64_play(music, MUSIC_CH);
     /* in step: both from sample 0 (ULC pieces: none); the music itself softer, further away in the cave */
-    if (echo_on && room_reverb_start(path, loops)) mixer_ch_set_vol(MUSIC_CH, 0.7f, 0.7f);
+    if (echo_on && room_reverb_start(path, loops, cuts.jump, cuts.count)) mixer_ch_set_vol(MUSIC_CH, 0.7f, 0.7f);
 }
 
 /* The piece just started, silent until sound_music_release starts it again from its first sample: its buffers are
@@ -294,54 +338,47 @@ void sound_rain(int on) {
 #endif
 }
 
-/* An effect on pair slot (channels 2 + 2 * slot and the next). libdragon's mixer stops a channel at its waveform's
- * end, which drops the second channel's stereo flag; replaying the same stereo VADPCM waveform (its uuid unchanged)
- * skips the set-up that would raise the flag again and asserts ("cannot play stereo waveform on channel 4 because
- * channel 5 is active": ares, scripted Beginner, tick 700). A cleared uuid makes the mixer set the pair up afresh. */
 static void fx_play(wav64_t *wave, unsigned slot, float volume) {
-    const int ch = 2 + 2 * (int)slot;
-    if (wave->wave.channels == 2) wave->wave.__uuid = 0;
-    wav64_play(wave, ch);
-    mixer_ch_set_vol(ch, volume, volume);
+    wav64_play(wave, FX_CH + (int)slot);
+    mixer_ch_set_vol(FX_CH + (int)slot, volume, volume);
 }
 
-/* path: the recording to stream for `command` (NULL: the arcade's, sfx/eCCCCCC.wav64). */
-static void play_effect(uint32_t command, float volume, const char *path_for) {
+/* A recording (sfx/eCCCCCC.wav64) on a free channel, else the one that started first. */
+static void play_effect(uint32_t file, float volume) {
     if ((muted & SOUND_MUTE_EFFECTS) || effects_off) return;
-    unsigned slot = FX_PAIRS;
+    unsigned slot = FX_VOICES;
     const wav64_t *res = NULL;
-    for (unsigned i = 0; i < RESIDENT && !res; ++i) if (resident_keys[i] == command) res = resident[i];
-    /* A free pair that last played this effect has it open still: no file opened mid-race. */
-    for (unsigned i = 0; i < FX_PAIRS; ++i)
-        if (fx[i] && fx_command[i] == command && !mixer_ch_playing(2 + 2 * i)) {
+    for (unsigned i = 0; i < RESIDENT && !res; ++i) if (resident_keys[i] == file) res = resident[i];
+    /* A free channel that last played this effect has it open still: no file opened mid-race. */
+    for (unsigned i = 0; i < FX_VOICES; ++i)
+        if (fx[i] && fx_file[i] == file && !mixer_ch_playing(FX_CH + i)) {
             fx_play(fx[i], i, volume);
             fx_started[i] = ++play_clock;
             return;
         }
-    for (unsigned i = 0; i < FX_PAIRS && slot == FX_PAIRS; ++i)
-        if (!fx[i] || !mixer_ch_playing(2 + 2 * i)) slot = i;
-    if (slot == FX_PAIRS) {
+    for (unsigned i = 0; i < FX_VOICES && slot == FX_VOICES; ++i)
+        if (!mixer_ch_playing(FX_CH + i)) slot = i;
+    if (slot == FX_VOICES) {
         slot = 0;
-        for (unsigned i = 1; i < FX_PAIRS; ++i) if (fx_started[i] < fx_started[slot]) slot = i;
+        for (unsigned i = 1; i < FX_VOICES; ++i) if (fx_started[i] < fx_started[slot]) slot = i;
     }
-    if (res) {   /* resident: the pair's channels only; a file it holds open stays for its next play */
+    if (res) {   /* resident: the channel only; a file it holds open stays for its next play */
         fx_play((wav64_t *)res, slot, volume);
         fx_started[slot] = ++play_clock;
         return;
     }
-    if (fx[slot]) { mixer_ch_stop(2 + 2 * slot); wav64_close(fx[slot]); fx[slot] = NULL; }
+    if (fx[slot]) { mixer_ch_stop(FX_CH + slot); wav64_close(fx[slot]); fx[slot] = NULL; }
     char path[40];
-    if (path_for) snprintf(path, sizeof path, "%s", path_for);
-    else snprintf(path, sizeof path, "rom:/sfx/e%06lx.wav64", (unsigned long)command);
+    snprintf(path, sizeof path, "rom:/sfx/e%06lx.wav64", (unsigned long)file);
     fx[slot] = wav64_load(path, NULL);
     if (!fx[slot]) return;
     fx_play(fx[slot], slot, volume);
-    fx_command[slot] = command;
+    fx_file[slot] = file;
     fx_started[slot] = ++play_clock;
 }
 
 static void effects_stop(void) {
-    for (unsigned i = 0; i < FX_PAIRS; ++i) if (mixer_ch_playing(2 + 2 * i)) mixer_ch_stop(2 + 2 * i);
+    for (unsigned i = 0; i < FX_VOICES; ++i) if (mixer_ch_playing(FX_CH + i)) mixer_ch_stop(FX_CH + i);
 }
 
 void sound_effects_enable(int on) {
@@ -390,10 +427,12 @@ void sound_command(uint32_t command) {
         if (car_notes >> (key >> 8 & 63) & 1) volume *= engine_volume;
         if (volume == 0.0f) return;   /* off: no channel taken */
     }
-    if (bsearch(&key, effects, effect_count, sizeof *effects, cmp_u32)) {
+    const struct effect *const e = bsearch(&key, effects, effect_count, sizeof *effects, cmp_u32);
+    if (e) {
         static unsigned logged;
         if (logged++ < 16) debugf("SOUND %06lx: effect\n", (unsigned long)key);
-        play_effect(key, volume, NULL);
+        play_effect(e->file, volume);
+        if (e->also) play_effect(e->also, volume);
     }
 }
 

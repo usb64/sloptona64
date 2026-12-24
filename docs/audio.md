@@ -38,6 +38,26 @@ Dreamcast port takes its music from vgmrips' logs, about 8 cents flat).
   Everything up to the first repeat is the arcade's output exactly (+6 dB:
   the MultiPCM peaks at -6 dBFS after the board's 0.5 mix gain).
 
+- **The race songs' own repeats are stored once** (24 December, `tools/music_repeats.py`, in `make game`): the arcade's
+  sequencer plays some passages twice inside the loop, the same music with the LFOs elsewhere. They are found in the
+  spectrum, and one counts only where, second by second, it is as much like the earlier one (within 0.02) as the song is
+  like itself its next time round, and as loud (0.5 dB). `tNN.jmp` holds where the player jumps; each join is 50 ms of
+  crossfade between two copies of the same music, stored in the file, so a jump is only another place to read from.
+
+  | Piece | Played a round | Stored | Jumps |
+  | --- | --- | --- | --- |
+  | t03 The King of Speed | 293.9 s | 144.3 s, 2.3 MB | 20 |
+  | t04 Let's Go Away | 211.1 s | 112.2 s, 1.8 MB | 12 |
+  | t05 Sky High | 249.3 s | 113.4 s, 1.8 MB | 28 |
+  | t06 Pounding Pavement | 227.9 s | 155.6 s, 2.5 MB | 16 |
+
+  In `game/sound.c` it is a layer over the piece's own reader (`cut_read`), in `game/room_reverb.c` the same jumps for
+  night's echo. Checked in ares, all four a whole round and past the loop, through every jump: what the mixer plays is the
+  song as cut on the PC, to the sample. 7.4 MB less ROM; nothing more to do in a frame.
+- **Everything is mono** (the user, 24 December): music, effects, voices, engines, night's echo; the Saturn's music too. A
+  sound the arcade plays on the left and again on the right is one recording for both commands (the fifth field of
+  `index.txt`), as loud as the two sides together; the crowd in stereo is its two sides, played together. Nothing comes
+  from the left or the right any more; each sound takes one mixer channel where it took two.
 - **Effects and announcer**: every command the game sends (upstream's
   `recipes/sfx-banks.txt`): the countdown, crowd, slot machine and the race
   cues (`ae 20/21 xx`), the percussion kit's 45 notes (`9e xx`) and the
@@ -84,13 +104,16 @@ Dreamcast port takes its music from vgmrips' logs, about 8 cents flat).
   over the repeated drums. At most about 6 MB of 23, each join a possible click and a seek. Compared again by their notes (24
   December): one long passage in each still repeats (62 to 88 s, about 5 MB in all), followed each time by other music, so
   playing it once more means a jump within the piece. The 41 short pieces, 4.8 MB together, have next to nothing to cut.
+  **Done after all the same day**, with the search in half beats and each join a stored blend: above, twice what this
+  guessed.
 - **Night: the music in a giant cave** (`game/room_reverb.c`; a room from 20 December, a cave since the 22nd, both the
   user's wish). The mixer decodes VADPCM on the RSP straight into its mix, so the CPU decodes the race piece a second
   time (libdragon's WAV64 VADPCM with its Huffman layer, the predictor run a sample at a time), in step with the mixer's
-  playback from sample 0 and looping at the same skip point. Brought down to 8 kHz it goes into a line of echoes (the
-  right's after 216 ms, the left's after 424, each round half as loud and duller), heard as they are; the line, 56 ms
-  late, feeds the tail: four damped feedback combs of 65 to 93 ms, each heard at two points, one a side, and two
-  all-passes a side. The result fills a 256 ms ring in memory, which one looping stereo mixer channel plays: the RSP
+  playback from sample 0, jumping and looping at the same skip points. Brought down to 8 kHz it goes into a line of echoes
+  (after 216 ms and 424, each round half as loud and duller), heard as they are; the line, 56 ms
+  late, feeds the tail: four damped feedback combs of 65 to 93 ms and two
+  all-passes. The result fills a 256 ms ring in memory, which one looping mixer channel plays (mono since 24 December,
+  as loud as the two sides were): the RSP
   reads it by itself, resamples and mixes it (`room_reverb_feed` fills it before each refill of the sound's
   buffers, `room_reverb_idle` ahead of that while the race waits for the RDP).
   The music itself plays at 0.7 meanwhile (`play_music`). Only the race pieces (VADPCM) get it; a ULC piece plays dry.
@@ -106,7 +129,7 @@ Dreamcast port takes its music from vgmrips' logs, about 8 cents flat).
   the opponents). `tools/render_audio/engine_layers` (built by `make game`)
   finds each layer's sample with upstream's sound sequencer, cuts it from your
   PCM ROMs and turns the tables into Hz and left/right gains with MAME's
-  MultiPCM curves: `engine.eng`, about 86 KB, held in RAM. Layers played above
+  MultiPCM curves: `engine.eng`, about 86 KB, held in RAM; the game makes one gain of the two (`sound.c`). Layers played above
   22,050 Hz are stored at a fraction of their rate (low-passed), as the
   mixer's cost grows with the rate (the race fell to 3 fps in ares with them
   as they were). `game/sound.c` plays them on channels 16..25, set once a
@@ -135,11 +158,10 @@ RSP):
 Music: **ULC quality 85** (`ULC_QUALITY`; 70 was used until December 2026: the same decoding time in ares,
 25.0 against 25.2 fps on the scripted Beginner race, about twice the size: 19 against 10 MB at 32 kHz).
 The music is mono (`--wav-mono`, the user's choice for speed: half the decoding;
-21 to 10 MB); effects and the engine keep their stereo placement.
-Effects: VADPCM, the cheapest to decode (about 8.5 MB), mono where the
-recording is. Cartridge total for audio: about 35 MB (32 kHz; below).
+21 to 10 MB). Effects: VADPCM, the cheapest to decode.
 
-(These sizes are from before 24 December, when two race pieces lost their second halves: the ROM is now 43 MB.)
+(The sizes in this section are from before 24 December. Now: the race pieces 8.4 MB, all the music 13.6, effects and voices
+4.2, mono and shared as above; the ROM 26 MB.)
 
 **Since 17 December the four race pieces (t03-t06; since the 23rd the settings' t41-t43 too) are
 VADPCM**, the rest of the music ULC (plan row 41). On the console the race

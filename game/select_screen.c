@@ -246,8 +246,8 @@ int select_run(unsigned *course, unsigned transmission[2], int *pounding) {
         if (step > 0 && wanted + 1 < choices) ++wanted;
         if (pressed.a || pressed.start) confirm = 1;
         if (select_autopilot) {   /* the flow test (no pad): Advanced, then manual */
-            if (counter == 30 || counter == 600) wanted = 1;
-            if (counter == 60 || counter == 660) confirm = 1;
+            wanted = 1;
+            if (counter > (s.state < 8 ? 60u : 660u)) confirm = 1;
         }
         const uint64_t due = (uint64_t)(TIMER_MICROS(get_ticks() - start) * TICK_HZ / 1e6);
         for (unsigned k = 0; k < 4 && ticks_done < due; ++k, ++ticks_done) {

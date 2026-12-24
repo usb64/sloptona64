@@ -25,7 +25,7 @@
 #include <rspq_constants.h>
 
 typedef struct { uint16_t w, h, flags; const uint8_t *ramps, *texels; uint8_t sx_shift, sy_shift; } mat_rec_t;
-/* A batch (convert_cells.py, SCNB): `tris` counts its quads, `far` those drawn when its chunk is far away (its
+/* A batch (convert_cells.py, SCNC): `tris` counts its quads, `far` those drawn when its chunk is far away (its
  * larger faces come first). */
 typedef struct { uint8_t kind, luma; uint16_t material, verts, tris; uint32_t vert_off; uint16_t far, flags; } batch_rec_t;
 /* Batch flags (convert_cells.py): one-sided faces, wound so that their normal faces the viewer, culled from behind as
@@ -102,6 +102,16 @@ static void read_fed(void *to, uint32_t size, FILE *f) {   /* fread, the sound f
 static uint32_t be32(const uint8_t *p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
 static float bef(const uint8_t *p) { uint32_t v = be32(p); float f; memcpy(&f, &v, 4); return f; }
 
+/* The vertices of a scene or actor file, beside it (.vtx): their place in the ROM, for DMA. The file itself is packed
+ * (Makefile) and read whole. */
+static pi_addr_t vertices_rom(const char *name) {
+    char path[64];
+    snprintf(path, sizeof path, "%.*s.vtx", (int)(strrchr(name, '.') - name), name);
+    const pi_addr_t rom = dfs_rom_addr(strncmp(path, "rom:/", 5) ? path : path + 5);
+    assertf(rom, "%s: no ROM address", path);
+    return rom;
+}
+
 /* A material record of a table, its ramps and texels in `data`. */
 static mat_rec_t mat_read(const uint8_t *table, const uint8_t *data, uint32_t i) {
     const uint8_t *p = table + i * 16;
@@ -113,34 +123,25 @@ static batch_rec_t batch_at(uint32_t i) {
     return (batch_rec_t){ p[0], p[1], be16(p + 2), be16(p + 4), be16(p + 6), be32(p + 8), be16(p + 12), be16(p + 14) };
 }
 
-/* The scene file's vertex section, in cell order after the materials' data, is read a cell at a time (cell_load): the
- * blob's place in the ROM. */
+/* The scene's vertices, in cell order, are read a cell at a time (cell_load): where the ROM has them, less the offset of
+ * the first (batch_rec_t.vert_off counts from the blob, whose end they were). */
 static pi_addr_t scene_rom;
 
 static void load_scene(const char *name) {
-    FILE *scene_file = fopen(name, "rb");
-    assertf(scene_file, "%s missing", name);
-    scene_rom = dfs_rom_addr(strncmp(name, "rom:/", 5) ? name : name + 5);
-    assertf(scene_rom, "%s: no ROM address", name);
-    uint8_t h[20];
-    fread(h, 1, 20, scene_file);
-    assertf(!memcmp(h, "SCNB", 4), "%s: not a scene file (SCNB: rebuild it)", name);
-    nmat = be32(h + 4); nbatch = be32(h + 8); nchunk = be32(h + 12);
-    uint8_t c[4];
-    fseek(scene_file, 84, SEEK_SET); fread(c, 1, 4, scene_file);
-    nset = be32(c);
-    uint32_t table = 88 + nmat * 16 + nbatch * 16 + 256 * 4 + nchunk * CHUNK_BYTES + nset * 32 + nchunk * 12;
-    table += (16 - table % 16) % 16;
-    /* Everything before the first batch's vertices stays in memory. */
-    uint8_t v[4] = { 0 };
-    if (nbatch) { fseek(scene_file, 88 + nmat * 16 + 8, SEEK_SET); fread(v, 1, 4, scene_file); }
-    const uint32_t size = table + be32(v);
+    int bytes = 0;
+    FILE *const scene_file = asset_fopen(name, &bytes);
+    setvbuf(scene_file, NULL, _IONBF, 0);
+    const uint32_t size = (uint32_t)bytes;
     file = memalign(16, size);
     assertf(file, "%s: out of memory", name);
-    fseek(scene_file, 0, SEEK_SET);
     read_fed(file, size, scene_file);
     fclose(scene_file);
-    scene_rom += table;
+    assertf(!memcmp(file, "SCNC", 4), "%s: not a scene file (SCNC: rebuild it)", name);
+    nmat = be32(file + 4); nbatch = be32(file + 8); nchunk = be32(file + 12);
+    nset = be32(file + 84);
+    uint32_t table = 88 + nmat * 16 + nbatch * 16 + 256 * 4 + nchunk * CHUNK_BYTES + nset * 32 + nchunk * 12;
+    table += (16 - table % 16) % 16;
+    scene_rom = vertices_rom(name) - (size - table);
     inv_scale = bef(file + 16);
     const uint8_t *cam = file + 20;
     focus[0] = bef(cam + 48); focus[1] = bef(cam + 52); center[0] = bef(cam + 56); center[1] = bef(cam + 60);
@@ -1211,9 +1212,7 @@ static struct {
     uint8_t *file;
     const uint8_t *data, *mats, *meshes, *batches;
     uint32_t nmat, nmesh, nbatch, nface;
-    FILE *vertex_file;
-    uint32_t vertex_base;
-    pi_addr_t vertex_rom;       /* the file in the ROM: an instance's vertices are a DMA (fseek and fread: 450 us) */
+    pi_addr_t vertex_rom;       /* the vertices in the ROM: an instance's vertices are a DMA (fseek and fread: 450 us) */
     aface_t *faces;
     struct instance **buffers;  /* per mesh, per draw in a frame (instance_get) */
     uint16_t *instances, *drawn;
@@ -1328,38 +1327,38 @@ static inline unsigned anim_luma(const aface_t *f, const float Lo[3], const floa
 }
 
 static void load_actors(const char *mesh_name) {
-    /* All but the vertex section, which stays in the ROM (instance_get). */
-    act.vertex_file = fopen(mesh_name, "rb");
-    assertf(act.vertex_file, "%s missing", mesh_name);
-    act.vertex_rom = dfs_rom_addr(strncmp(mesh_name, "rom:/", 5) ? mesh_name : mesh_name + 5);
-    assertf(act.vertex_rom, "%s: no ROM address", mesh_name);
+    act.vertex_rom = vertices_rom(mesh_name);   /* the vertices stay in the ROM (instance_get) */
+    int bytes = 0;
+    FILE *const f = asset_fopen(mesh_name, &bytes);
+    setvbuf(f, NULL, _IONBF, 0);
     uint8_t h[24];
-    fread(h, 1, 24, act.vertex_file);
-    assertf(!memcmp(h, "ACT2", 4), "%s: not an actor file", mesh_name);
+    fread(h, 1, 24, f);
+    assertf(!memcmp(h, "ACT3", 4), "%s: not an actor file (ACT3: rebuild it)", mesh_name);
     act.nmat = be32(h + 4); act.nmesh = be32(h + 8); act.nbatch = be32(h + 12); act.nface = be32(h + 16);
-    act.vertex_base = be32(h + 20);
     /* The tables (materials, meshes, batches) and the blob stay in memory; the
      * faces only until they are converted to floats below. */
     const uint32_t tables = 24 + (act.nmat + act.nmesh + act.nbatch) * 16;
     const uint32_t faces_end = tables + act.nface * 16;
-    const uint32_t blob_at = faces_end + (16 - faces_end % 16) % 16;
+    const uint32_t blob_at = faces_end + (16 - faces_end % 16) % 16, blob_size = (uint32_t)bytes - blob_at;
     act.file = memalign(16, tables);
-    fseek(act.vertex_file, 0, SEEK_SET);
-    read_fed(act.file, tables, act.vertex_file);
+    memcpy(act.file, h, 24);
+    read_fed(act.file + 24, tables - 24, f);
     /* The faces, the largest block (537 KB), where they stay, converted below: read apart, the two together found no
      * room after an Expert race in spectator mode (ares, 23 December). */
     _Static_assert(sizeof *act.faces == 16, "a face converts in place");
     act.faces = malloc(act.nface * 16);
     assertf(act.faces, "no memory for the cars' faces");
-    read_fed(act.faces, act.nface * 16, act.vertex_file);
-    uint8_t *blob_data = memalign(16, act.vertex_base - blob_at);
-    fseek(act.vertex_file, blob_at, SEEK_SET);
-    read_fed(blob_data, act.vertex_base - blob_at, act.vertex_file);
+    read_fed(act.faces, act.nface * 16, f);
+    fread(h, 1, blob_at - faces_end, f);
+    uint8_t *blob_data = memalign(16, blob_size);
+    assertf(blob_data, "no memory for the cars' textures");
+    read_fed(blob_data, blob_size, f);
+    fclose(f);
     act.mats = act.file + 24;
     act.meshes = act.mats + act.nmat * 16;
     act.batches = act.meshes + act.nmesh * 16;
     act.data = blob_data;
-    data_cache_hit_writeback(blob_data, act.vertex_base - blob_at);
+    data_cache_hit_writeback(blob_data, blob_size);
 
     /* Faces with n . centre, each in place (a mesh's faces are its own); their bytes as floats by table (face_luma). */
     for (int i = 0; i < 256; ++i) { s8f[i] = (float)(int8_t)i; u8f[i] = (float)i; }
@@ -1638,6 +1637,22 @@ static int mesh_splits(const amesh_t *mesh, const uint8_t *verts) {
     return side > RENDER_SPLIT_SIZE;
 }
 
+/* A mesh's vertices from the ROM, 20 bytes a pair (convert_actors.py), into tiny3d's 32: read into the end of their
+ * room and spread from its start. Less to read than the 32 took, by more than the spreading costs. */
+static void vertices_read(uint8_t *verts, const amesh_t *mesh) {
+    const uint32_t pairs = mesh->nverts / 2u, one = pairs * 32u, packed = (pairs * 20u + 7u) & ~7u;
+    /* dma_read leaves the cache alone: the lines out before, nothing of them read until it is done (16-aligned, x16) */
+    data_cache_hit_writeback_invalidate(verts, one);
+    dma_read(verts + one - packed, act.vertex_rom + mesh->vert_off, packed);
+    const uint32_t *from = (const uint32_t *)(verts + one - packed);
+    uint32_t *to = (uint32_t *)verts;
+    for (uint32_t i = 0; i < pairs; ++i, from += 5, to += 8) {
+        const uint32_t a = from[0], b = from[1], c = from[2], s = from[3], t = from[4];
+        to[0] = a; to[1] = b & 0xffff0000u; to[2] = b << 16 | c >> 16; to[3] = c << 16;
+        to[4] = to[5] = 0xffffffffu; to[6] = s; to[7] = t;
+    }
+}
+
 static int cell_evict_oldest(uint32_t frame, int spare);
 static struct instance *instance_get(unsigned mi, unsigned draw, uint32_t frame) {
     if (draw >= act.instances[mi]) {
@@ -1681,11 +1696,7 @@ static struct instance *instance_get(unsigned mi, unsigned draw, uint32_t frame)
         for (unsigned k = 0; k < ACT_VERT_RING; ++k) {
             in->verts[k] = vb[k];
             if (k) memcpy(in->verts[k], in->verts[0], one);
-            else {   /* dma_read leaves the cache alone: the lines out before, invalidated after (16-aligned, x16) */
-                data_cache_hit_writeback_invalidate(in->verts[0], one);
-                dma_read(in->verts[0], act.vertex_rom + act.vertex_base + mesh.vert_off, one);
-                data_cache_hit_invalidate(in->verts[0], one);
-            }
+            else vertices_read(in->verts[0], &mesh);
             data_cache_hit_writeback(in->verts[k], one);
             in->pals[k] = pb[k];
             in->tops[k] = memset(in->pals[k] + npal * 16, 0, npal);
@@ -2545,7 +2556,6 @@ static void unload_actors(void) {
     if (!act.file) return;
     rspq_wait();
     instances_evict(0, 1);
-    fclose(act.vertex_file);
     free(act.file); free((void *)act.data); free(act.faces);
     free(act.buffers); free(act.instances); free(act.drawn); free(act.last_drawn); free(act.split); act.split = NULL; free(act.opaque); act.opaque = NULL;
     free(act.strips);
@@ -2643,8 +2653,7 @@ void render_init(const char *actors) {
     block_cap_check();
     if (actors) load_actors(actors);
 #ifdef RENDER_MEMORY
-    { heap_stats_t h; sys_get_heap_stats(&h); debugf("RENDER actors: heap %d KiB (faces %lu, blob %lu)\n", h.used / 1024,
-        (unsigned long)act.nface, (unsigned long)act.vertex_base); }
+    { heap_stats_t h; sys_get_heap_stats(&h); debugf("RENDER actors: heap %d KiB (faces %lu)\n", h.used / 1024, (unsigned long)act.nface); }
 #endif
     viewport = t3d_viewport_create_buffered(RING);   /* the RSP reads a frame's matrices after the next is begun */
     /* tiny3d derives the frustum from projection x view whenever either is

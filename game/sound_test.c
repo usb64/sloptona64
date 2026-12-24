@@ -30,13 +30,15 @@ static entry_t *entries_load(unsigned *count) {
         entry_t *const x = &e[n];
         *x = (entry_t){ .music = line[0] == 'M', .loops = loops[1] == '1' };
         title[1 + strcspn(title + 1, "\r\n")] = 0;
+        char *const other = strchr(title + 1, '\t');   /* a command that shares the path's recording (game/sound.c) */
+        if (other) *other = 0;
         snprintf(x->name, sizeof x->name, "%s", title + 1);
         if (!strncmp(path + 1, "saturn/t", 8)) x->command = SATURN | (unsigned)strtoul(path + 9, NULL, 10);
         else if (x->music) {   /* music/tNN.wav64: the command that starts that track */
             const unsigned track = (unsigned)strtoul(path + 8, NULL, 10);
             for (unsigned i = 0; i < sizeof nm_music_map / sizeof nm_music_map[0]; ++i)
                 if (nm_music_map[i].track == track) x->command = nm_music_map[i].command;
-        } else x->command = (uint32_t)strtoul(path + 6, NULL, 16);   /* sfx/eCCCCCC.wav64 */
+        } else x->command = (uint32_t)strtoul(other ? other + 1 : path + 6, NULL, 16);   /* sfx/eCCCCCC.wav64 */
         if (x->command) ++n;
     }
     if (f) fclose(f);

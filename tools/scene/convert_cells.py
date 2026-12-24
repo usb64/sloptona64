@@ -710,6 +710,7 @@ def main():
 
     if not args.order:
         write(args, materials, batches, faces, texture_files, unit_origin, scale, matrix, focus, center, skipped)
+        split(args.output)
         return
     # Which faces need the depth buffer, and the others' order (draw_order.c, on the file made without: --order).
     tool, views = args.order
@@ -730,6 +731,7 @@ def main():
     subprocess.run([tool, args.output, views, others], check=True)
     for name in (others, args.output + ".order"):
         os.remove(name)
+    split(args.output)
 
 
 WITH_DEPTH = 65535   # a quad's "place" (draw_order.c): drawn with the depth buffer; under it, without, in that order in its chunk
@@ -744,6 +746,22 @@ def quads_of(fc):
     if n == 4:
         return [(0, 1, 3, 2)]
     return [(k, k + 1, 0, k + 2) for k in range(1, n - 2, 2)] + ([(0, n - 2, n - 1, n - 1)] if n % 2 else [])
+
+
+def split(path):
+    """The finished file in two: what the game loads whole (packed: Makefile), and in PATH's .vtx the vertices, which it
+    reads from the ROM a cell at a time."""
+    with open(path, "rb") as f:
+        data = f.read()
+    materials, batches, units = struct.unpack(">3I", data[4:16])
+    sets, = struct.unpack(">I", data[84:88])
+    table = 88 + 16 * (materials + batches) + 4 * 256 + 32 * (units + sets) + 12 * units
+    first, = struct.unpack(">I", data[88 + 16 * materials + 8:][:4])
+    at = table + -table % 16 + first
+    with open(os.path.splitext(path)[0] + ".vtx", "wb") as f:
+        f.write(data[at:])
+    with open(path, "wb") as f:
+        f.write(data[:at])
 
 
 def write(args, materials, batches, faces, texture_files, unit_origin, scale, matrix, focus, center, skipped, ahead=None):
@@ -905,7 +923,7 @@ def write(args, materials, batches, faces, texture_files, unit_origin, scale, ma
         assert idx == list(range(idx[0], idx[0] + len(idx)))
         lo, hi = unit_box[u]
         chunk_table += struct.pack(">HH7f", idx[0], len(idx), *lo, *hi, 0 if ahead is None else ahead[n])
-    header = struct.pack(">4sIIIf", b"SCNB", len(materials), len(out_batches), len(units), 1.0 / scale)
+    header = struct.pack(">4sIIIf", b"SCNC", len(materials), len(out_batches), len(units), 1.0 / scale)
     origin_table = b"".join(struct.pack(">3i", *unit_origin[u]) for u in units)
     camera = struct.pack(">12f2f2f", *matrix, *focus, *center)
     set_table = bytearray()

@@ -38,7 +38,7 @@ static void load_index(void) {
     char line[160];
     while (count < MAX_ENTRIES && fgets(line, sizeof line, f)) {
         entry_t *e = &entries[count];
-        char *kind = strtok(line, "\t"), *path = strtok(NULL, "\t"), *loops = strtok(NULL, "\t"), *title = strtok(NULL, "\n");
+        char *kind = strtok(line, "\t"), *path = strtok(NULL, "\t"), *loops = strtok(NULL, "\t"), *title = strtok(NULL, "\t\n");
         if (!kind || !path || !loops || !title) continue;
         e->kind = kind[0];
         snprintf(e->path, sizeof e->path, "rom:/%s", path);

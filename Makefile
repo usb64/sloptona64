@@ -229,6 +229,10 @@ SIMFLAGS ?= -O3
 NATIVE_CFLAGS := $(GAMEPLAY_CFLAGS) $(NATIVE_HEADERS) -DNM_PACK_LOW_BYTE=0 $(STRICT_FP) $(UPSTREAM_WARNINGS) $(SIMFLAGS)
 RACE_SRCS := drive.c contact.c road.c path.c visibility.c meshpack.c render/scene/damage_bodies.c props.c props_scene.c expert_actors.c
 RACE_OBJS := $(RACE_SRCS:%.c=$(BUILD_DIR)/native/%.o)
+# The loaders of the data packs, which the game's ROM holds packed (GAME_PACKED).
+PACK_LOADERS := $(patsubst %,$(BUILD_DIR)/native/%.o,drive contact road path visibility)
+$(PACK_LOADERS): NATIVE_CFLAGS += -include src/platform/packed_fopen.h
+$(PACK_LOADERS): src/platform/packed_fopen.h
 $(BUILD_DIR)/native/%.o: $(DN)/code/%.c
 	@mkdir -p $(dir $@)
 	@echo "    [CC] $<"
@@ -497,7 +501,18 @@ $(GAME_FS)/selcars.act: tools/scene/convert_select_cars.py tools/scene/convert_a
 	    $(EXPORT)/selcars/video $(EXPORT)/selcars/catalog $@ $(GAME_FS)/selcars.scr
 $(BUILD_DIR)/game.dfs: $(GAME_FS)/title.t2d $(GAME_FS)/select.t2d $(GAME_FS)/jp/select.t2d $(GAME_FS)/results.t2d \
     $(GAME_FS)/name.t2d $(GAME_FS)/selcars.act $(GAME_FS)/finish.t2d
-$(BUILD_DIR)/game.dfs: N64_MKDFS_ROOT = $(GAME_FS)
+# The files as the ROM holds them: GAME_FS's, those that are read whole behind a loading screen packed by libdragon's
+# mkasset (level 1, LZ4: as fast to load as plain, or faster). Never what is read during a race (the vertices, .vtx and
+# .anm, the sound) or found by its text in the ROM (test.opt). 16 KB is what unpacking takes in memory, for that time.
+GAME_PACKED := $(BUILD_DIR)/game/packed
+PACK := *.t2d *.act *.cat *.scn *.sky *.ovr *.sig *.obj *.clk *.nms *.scr *.eng *.dnd *.dnc *.dnr *.dnp *.dnv jp/*.t2d hud/* jp/hud/*
+$(BUILD_DIR)/game.dfs:
+	@echo "    [DFS] $@"
+	rm -rf $(GAME_PACKED)
+	cp -al $(GAME_FS) $(GAME_PACKED)
+	cd $(GAME_FS) && for f in $(PACK); do rm $(CURDIR)/$(GAME_PACKED)/$$f && \
+	    $(N64_INST)/bin/mkasset -c 1 -w 16 -o $(CURDIR)/$(GAME_PACKED)/$$(dirname $$f) $$f > /dev/null || exit 1; done
+	$(N64_MKDFS) $@ $(GAME_PACKED) > /dev/null
 # The recordings of the sound test (`make soundtest`), linked in.
 # The engine's ten looping layers and their tables (game/sound.c), through upstream's sound sequencer.
 tools/render_audio/engine_layers: tools/render_audio/engine_layers.cpp
@@ -513,10 +528,16 @@ $(GAME_FS)/pause.raw: tools/pause_loop.py
 	@mkdir -p $(GAME_FS)
 	python3 -I tools/pause_loop.py $(M2IMAGES) $@
 $(BUILD_DIR)/game.dfs: $(GAME_FS)/pause.raw
-$(GAME_FS)/index.txt: tools/sound_names.py $(SOUNDTEST_FS)/index.txt
+# Its race pieces with their repeats stored once (tools/music_repeats.py), four at a time.
+REPEATS := $(BUILD_DIR)/repeats
+REPEAT_PIECES := $(patsubst %,$(REPEATS)/t0%.jmp,3 4 5 6)
+$(REPEAT_PIECES): $(REPEATS)/%.jmp: tools/music_repeats.py $(SOUNDTEST_FS)/index.txt
+	OPENBLAS_NUM_THREADS=1 python3 -I tools/music_repeats.py build/romdata $(SOUNDTEST_FS)/music $(REPEATS) $*
+$(GAME_FS)/index.txt: tools/sound_names.py $(SOUNDTEST_FS)/index.txt $(REPEAT_PIECES)
 	@mkdir -p $(GAME_FS)
 	rm -rf $(GAME_FS)/music $(GAME_FS)/sfx
 	cp -al $(SOUNDTEST_FS)/music $(SOUNDTEST_FS)/sfx $(GAME_FS)/
+	cp -al --remove-destination $(REPEATS)/. $(GAME_FS)/music/
 	python3 -I tools/sound_names.py $(M2IMAGES)/program.bin $(SOUNDTEST_FS)/index.txt $@
 # The options menu's own pictures: the controller, the sound test's cube.
 $(GAME_FS)/pad.t2d: tools/menu_art.py tools/scene/convert_title.py
@@ -639,7 +660,7 @@ $(SATURN_FS)/index.txt: tools/saturn_assets.py $(SATURN_WAVS)/s22.wav $(GAME_FS)
 	python3 -I tools/saturn_assets.py $(SATURN_WAVS) build/romdata/soundtest-work $(GAME_FS)/index.txt $(SATURN_FS)
 $(BUILD_DIR)/game-saturn.dfs: $(BUILD_DIR)/game.dfs $(SATURN_FS)/index.txt
 	rm -rf $(BUILD_DIR)/game/filesystem-saturn
-	cp -al $(GAME_FS) $(BUILD_DIR)/game/filesystem-saturn
+	cp -al $(GAME_PACKED) $(BUILD_DIR)/game/filesystem-saturn
 	cp -al --remove-destination $(SATURN_FS)/. $(BUILD_DIR)/game/filesystem-saturn/
 	$(N64_MKDFS) $@ $(BUILD_DIR)/game/filesystem-saturn >/dev/null
 $(BUILD_DIR)/sloptona64-saturn.elf: $(BUILD_DIR)/sloptona64.elf

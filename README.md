@@ -83,9 +83,9 @@ make -C sloptona64
 
 That builds the two ROM-free test ROMs (below). The game itself,
 `sloptona64.z64`, is `make game REGION=USA` once your ROM sets are converted
-(`building.md`); the ROM is about 43 MB. With a disc image of
+(`building.md`); the ROM is about 26 MB. With a disc image of
 the Saturn's Daytona USA, `make game-saturn` builds a second one with that
-version's music beside the arcade's (63.5 MB).
+version's music beside the arcade's (46.5 MB).
 
 ## Test ROMs
 

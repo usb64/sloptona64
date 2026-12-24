@@ -25,18 +25,18 @@ brightest face and every face a shade (its light over that one), multiplied
 in: exact for that face, close for the others (a batch is one material of one
 mesh, mostly faces turned the same way).
 
-OUT.act, big-endian: "ACT2", counts of materials, meshes, batches, faces,
-the offset of the vertex section; material records (as convert_cells.py), mesh records
+OUT.act, big-endian: "ACT3", counts of materials, meshes, batches, faces,
+the size of the file; material records (as convert_cells.py), mesh records
 (first batch, batches, first face, faces, vertex offset, vertices, scale
 shift), batch records (material, top bit set for decals: faces on an earlier
 face, drawn after the rest in decal depth mode; bit 14 for one-sided faces, culled from behind; first vertex, vertices, triangles,
 triangle offset, first face, faces; material flag 64: glass, the arcade's screen-checker faces, drawn last in
 the mesh at half alpha without writing depth), face records (16 bytes: the normal in
 1/127, the centre in the mesh's units, diffuse, ambient, specular control and
-scale, first vertex, vertices); padding to 16; blob; the vertex section
-(read from the ROM a mesh at a time when first drawn: each draw has its own
-copies). Vertices are tiny3d's packed pairs (each batch starts on a pair),
-positions in 1/2^shift units, the mesh's vertex offset into the section.
+scale, first vertex, vertices); padding to 16; blob. The game loads it whole (packed:
+Makefile). OUT.vtx, beside it: the vertices, read from the ROM a mesh at a time when first drawn (each draw has its own
+copies): pairs (each batch starts on one) of 20 bytes, both positions in 1/2^shift units, then both texture
+coordinates, which the game spreads into tiny3d's packed pairs of 32; padding to 8; the mesh's vertex offset is into it.
 
     convert_actors.py --catalog EXPORT_DIR VIDEO_DIR OUT.act OUT.cat
 
@@ -369,7 +369,8 @@ def main():
                     flags=1 if changing else 0, data=data)
 
     blob = bytearray()
-    vertex_blob = bytearray()   # last in the file: the N64 reads it from the ROM as it needs it
+    vertex_blob = bytearray()   # a file of its own: the N64 reads it from the ROM as it needs it
+    vertex_places = {}          # equal meshes' (the tunnel's twins) once
 
     def align(n=8):
         while len(blob) % n:
@@ -464,10 +465,11 @@ def main():
                 verts.append(verts[-1])
                 if anim is not None:
                     vsrc.append(vsrc[-1])
-            vert_off = len(vertex_blob)
-            for a, b in zip(verts[0::2], verts[1::2]):
-                vertex_blob += struct.pack(">hhhHhhhHII", a[0], a[1], a[2], 0, b[0], b[1], b[2], 0, 0xFFFFFFFF, 0xFFFFFFFF)
-                vertex_blob += struct.pack(">hhhh", a[3], a[4], b[3], b[4])
+            packed = b"".join(struct.pack(">6h4h", *a[:3], *b[:3], a[3], a[4], b[3], b[4]) for a, b in zip(verts[0::2], verts[1::2]))
+            if packed not in vertex_places:
+                vertex_places[packed] = len(vertex_blob)
+                vertex_blob += packed + bytes(-len(packed) % 8)
+            vert_off = vertex_places[packed]
             first_batch = len(batches)
             for is_decal, mi, one, start, nverts, tris, face_first, nfaces, _ in mesh_batches:
                 tri_off = len(blob)
@@ -520,10 +522,12 @@ def main():
     pad = (-table_size) % 16
     align(16)
     vertex_base = table_size + pad + len(blob)
-    header = struct.pack(">4sIIIII", b"ACT2", len(materials), len(meshes), len(batches), len(face_records), vertex_base)
+    header = struct.pack(">4sIIIII", b"ACT3", len(materials), len(meshes), len(batches), len(face_records), vertex_base)
     table = header + b"".join(mat_records) + b"".join(meshes) + b"".join(batches) + b"".join(face_records)
     with open(args.output, "wb") as out:
-        out.write(table + bytes(pad) + blob + vertex_blob)
+        out.write(table + bytes(pad) + blob)
+    with open(os.path.splitext(args.output)[0] + ".vtx", "wb") as out:
+        out.write(vertex_blob)
 
     if not args.trace:
         # The catalogue's index: each instance's mesh number (0xffff: no faces).

@@ -88,7 +88,16 @@ def fit_screen(rgba):
 
 
 def write_t2d(out, records, data, pixels):
-    """records: (role, x, y, w, h, offset into pixels); data: int16 values; pixels: bytes."""
+    """records: (role, x, y, w, h, offset into pixels); data: int16 values; pixels: bytes. Equal pictures are stored once,
+    in the order their first is used (game/screen2d.c shares them)."""
+    once, body, placed = {}, bytearray(), []
+    for r, x, y, w, h, o in records:
+        picture = bytes(pixels[o:o + 2 * w * h])
+        if (w, h, picture) not in once:
+            once[w, h, picture] = len(body)
+            body += picture
+        placed.append((r, x, y, w, h, once[w, h, picture]))
+    records, pixels = placed, body
     head = struct.pack(">4sHHH", b"T2D1", len(records), len(data), 0)
     table = b"".join(struct.pack(">BBhhHHI", r, 0, x, y, w, h, o) for r, x, y, w, h, o in records)
     body = head + table + struct.pack(">%dh" % len(data), *data)

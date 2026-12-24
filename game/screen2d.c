@@ -38,11 +38,18 @@ int screen2d_load(screen2d_t *s, const char *path) {
         const unsigned w = be16(r + 6), h = be16(r + 8);
         const uint32_t offset = be32(r + 10), bytes = 2 * w * h;
         if (body + offset + bytes > (uint32_t)size) { ok = 0; break; }
-        void *pixels = malloc(bytes);
-        if (!pixels) { debugf("SCREEN2D %s: no memory for part %u (%lu bytes)\n", path, i, (unsigned long)bytes); ok = 0; break; }
         p->role = r[0];
         p->x = (int16_t)be16(r + 2);
         p->y = (int16_t)be16(r + 4);
+        if (offset < at) {   /* the picture of a part before it */
+            unsigned j = 0;
+            while (j < i && (be32(s->file + 10 + 14 * j + 10) != offset || s->parts[j].image.width != w || s->parts[j].image.height != h)) ++j;
+            if (j == i) { ok = 0; break; }
+            p->image = s->parts[j].image;
+            continue;
+        }
+        void *pixels = malloc(bytes);
+        if (!pixels) { debugf("SCREEN2D %s: no memory for part %u (%lu bytes)\n", path, i, (unsigned long)bytes); ok = 0; break; }
         p->image = surface_make_linear(pixels, FMT_RGBA16, w, h);
         /* asset_fopen's files read forward only: the converters write the parts back to back, in order. */
         ok = offset == at && fread(pixels, 1, bytes, f) == bytes;
@@ -59,7 +66,13 @@ int screen2d_load(screen2d_t *s, const char *path) {
 void screen2d_free(screen2d_t *s) {
     if (!s->file) return;
     rspq_wait();
-    for (unsigned i = 0; i < s->count; ++i) free(s->parts[i].image.buffer);
+    uint32_t at = 0;
+    for (unsigned i = 0; i < s->count; ++i) {   /* each picture where it was loaded: the parts after share it */
+        const uint32_t offset = be32(s->file + 10 + 14 * i + 10);
+        if (i && offset < at) continue;
+        free(s->parts[i].image.buffer);
+        at = offset + 1;
+    }
     free(s->parts);
     free(s->file);
     memset(s, 0, sizeof *s);

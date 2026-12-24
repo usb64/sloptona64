@@ -41,10 +41,11 @@ def main():
     tracks = {int(t): int(c, 16) for c, t in re.findall(r"\{0x([0-9a-f]{6}), (\d+), \d\}", open(MUSIC_MAP).read())}
     with open(sys.argv[2]) as f, open(sys.argv[3] + ".tmp", "w") as out:
         for line in f:
-            kind, path, loops, title = line.rstrip("\n").split("\t")
-            command = tracks[int(path[7:9])] if kind == "M" else int(path[5:11], 16)
+            kind, path, loops, title, *command = line.rstrip("\n").split("\t")   # command: soundtest_assets.py
+            shared = "\t" + command[0] if command else ""
+            command = tracks[int(path[7:9])] if kind == "M" else int(command[0][:6] if command else path[5:11], 16)
             name = found.get(command) or OWN.get(command) or ("KIT NOTE %02X" % (command >> 8 & 255) if command >> 16 == 0x9e else title.upper())
-            out.write("%s\t%s\t%s\t%s\n" % (kind, path, loops, name))
+            out.write("%s\t%s\t%s\t%s%s\n" % (kind, path, loops, name, shared))
     os.replace(sys.argv[3] + ".tmp", sys.argv[3])
 
 

@@ -64,7 +64,30 @@ Daytona USA (1995, the USA disc) and a SOUNDTRACK row in the options menu. The d
 `.cue` with its `.bin` files (one a track or one in all), a `.cue` with an `.iso` and `.wav` files, or the whole USA disc as
 one `.bin` or `.iso` without a `.cue`; all of these were checked to give the same music. An `.iso` of the data track alone
 holds none, and the tool says so. `tools/saturn_assets.py` converts 18 of them (docs/audio.md). The build stops if a ROM
-is over 64 MB; this one is at 63.5.
+is over 64 MB; this one is at 46.5.
+
+## What the ROM holds
+
+`build/game/filesystem` has the converted files as they are, `build/game/packed` as the ROM holds them: what is read whole
+behind a loading screen (the Makefile's `PACK`: screens, scenery, cars' textures, skies, race data) goes through
+libdragon's `mkasset` (LZ4) and is opened with `asset_fopen` or `asset_load`, which also take a plain file. Upstream's own
+loaders do through `src/platform/packed_fopen.h`. Never packed: what a race reads as it goes (the vertices, `course*.vtx`
+and `cars.vtx`; `cars.anm`; the sound) and `test.opt`, which `tools/test_opts.py` looks for in the ROM. A new file that a
+screen loads goes into `PACK`.
+
+| 24 December | Before | After |
+| --- | --- | --- |
+| Music | 21.1 MB | 13.6: the race songs' repeats stored once |
+| Effects and voices | 7.1 MB | 4.2: mono, a sound for the left and the right stored once |
+| Cars (shapes, textures) | 3.6 MB | 1.4: equal parts once, 20 bytes a pair of vertices (32 in memory), packed |
+| Courses | 4.0 MB | 3.4: packed but for the vertices |
+| Screens and HUD, both languages | 4.0 MB | 0.5: packed, equal pictures once (less memory too) |
+| Race data, skies, the program, the rest | 5.5 MB | 4.3: packed (the program was) |
+| **The ROM** (in MB of 1,048,576 bytes) | **43.2** | **26.2** (with the Saturn's music 63.5, now 46.5) |
+
+Left as they are: the vertices of the courses (packing them would cost a race CPU time), the program (libdragon's tighter
+compression would save about 0.3 MB for a slower power-on), the moving scenery (43 KB of repeats in 1.3 MB), the menus'
+voices (ULC would save half a megabyte and sound worse).
 
 ## Upstream's host build
 
