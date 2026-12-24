@@ -2,7 +2,7 @@
 
 ## This batch (built from `dev`, 24 December, the sixth): speed, and simpler opponents for two players
 
-Built at `BUILD`. They replace the ones before (`da9a4cd`: a photo of that benchmark is as welcome if you have it already); what was not answered about those is still below.
+Built at `7b9c505`. They replace the ones before (`da9a4cd`: a photo of that benchmark is as welcome if you have it already); what was not answered about those is still below.
 
 | ROM | What |
 |---|---|

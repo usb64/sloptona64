@@ -631,7 +631,7 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
   Before: the user's list of 13 (rows 119 to 127: two pages of options, Direct
   Boot, Change Controls, the sound test, filtering off, Superspeed eased, autumn's windows, sound effects off, Potato at
   208x156, both languages in one ROM, Disable Custom Content). The user has the game, the Saturn version and the benchmark
-  of `da9a4cd`, sent 24 December; no console answer yet to them, to `13d7cfb` or to `7a01c95`. Before: scenery without depth (row 117), cheaper ticks for two players and in
+  of `7b9c505`, sent 24 December; no console answer yet to them, to `da9a4cd`, `13d7cfb` or `7a01c95`. Before: scenery without depth (row 117), cheaper ticks for two players and in
   slow frames (row 118), multiplayer (row 116). 23 December, late: autumn, nothing falling under cover (rows 114, 115). Evening: the user's second list (rows 102 to 109: small triangles, Potato, safe
   saves, all music off, night's lines, the attract's and the race's first sounds, Spectator). Before: the list of ten (rows 92 to 101: Beginner's intro camera and trees,
   engine volume, music through the load, the settings' four pieces, Superspeed's contacts, the car select's light, night
