@@ -120,8 +120,13 @@ void render_course(const char *scene, const char *sky);
  * RENDER_AUTUMN (a low sun, leaves falling by the trees). Saved: a new one goes at the end. */
 enum { RENDER_CLEAR, RENDER_NIGHT, RENDER_SNOW, RENDER_RAIN, RENDER_AUTUMN, RENDER_WEATHERS };
 void render_set_weather(int w);
-/* Whether the last frame's camera was in a tunnel or under a bridge (snow, rain and autumn): nothing falls there. */
+/* Whether the last frame's camera was in one of the arcade's tunnels (snow, rain and autumn): nothing falls there. */
 int render_sheltered(void);
+/* What falls (and the cars' spray): RENDER_FALL_HELD draws it standing still (the pause), RENDER_FALL_OFF not at all
+ * (the results). */
+enum { RENDER_FALL, RENDER_FALL_HELD, RENDER_FALL_OFF };
+void render_set_fall(int how);
+int render_fall(void);
 /* 1 in the rain, where it falls: a frame's sprays and ground are drawn. */
 int render_raining(void);
 /* The scenery's 64-texel textures halved along one axis at the next course load (1) or full (0, the default). */

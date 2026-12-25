@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """What stands over a course, for the weather: where rain, snow and leaves cannot fall, and where leaves come from.
 
-    convert_overhead.py CELLS_DIR VIDEO_DIR RACE_TRACE OUT.ovr
+    convert_overhead.py CELLS_DIR VIDEO_DIR RACE_TRACE PACK OUT.ovr
 
-CELLS_DIR, VIDEO_DIR, RACE_TRACE: as convert_cells.py's. World units in tiles of TILE. Two tables, each a tile's height:
-roofs, the highest level surface near the road where another is ROOF_OVER or more under it (a tunnel, a bridge: what
-is under that height is sheltered); trees, the top of those within TREE_REACH tiles, near the road too.
+CELLS_DIR, VIDEO_DIR, RACE_TRACE: as convert_cells.py's. PACK: the course's gameplay packs, less .dnr and -route0.dnp.
+World units in tiles of TILE. Two tables, each a tile's height: roofs, where the arcade itself marks the road as a tunnel
+(bit TUNNEL of its mapping: one stretch of Expert, one of Advanced, none of Beginner), the ground or roof over it: what is
+under that height is sheltered; trees, the top of those within TREE_REACH tiles, near the road too.
 Output, big-endian (read by src/render/render.c overhead_load): "OVR1", the counts of both; per table its tiles' keys,
 sorted (x + 32768 << 16 | z + 32768), then their heights (int16, quarter units; a word's padding). ROM-derived: build/ only.
 """
@@ -20,6 +21,8 @@ import convert_cells as cc
 
 TILE = 4.0             # render.c's
 ROAD_REACH = 28.0      # how far from the cars' way a roof matters: the box what falls is drawn in
+TUNNEL, TUNNEL_WIDE = 256, 14.0   # within it of a tunnel's middle there is a roof, seen by the tile's centre or not
+ROOF = 7.0             # its height then
 ROOF_OVER = 3.5
 TREE_REACH = 2
 
@@ -28,9 +31,18 @@ def key(x, z):
     return (x + 32768) << 16 | (z + 32768)
 
 
+def tunnels(pack):
+    """The course's first driving line, a row about 8 units: positions, and whether the road there is a tunnel's."""
+    road, line = (open(pack + e, "rb").read() for e in (".dnr", "-route0.dnp"))
+    head = struct.unpack("<8I", road[:32])
+    flags = [struct.unpack_from("<2H", road, 32 + 164 * head[3] + 4 * i)[1] for i in range(head[4])]
+    rows = [struct.unpack_from("<4f5hH", line, 32 + 28 * i) for i in range(struct.unpack("<8I", line[:32])[4])]
+    return np.array([r[:3] for r in rows]), np.array([r[9] < len(flags) and bool(flags[r[9]] & TUNNEL) for r in rows])
+
+
 def levels(faces):
-    """Each tile's highest and lowest level surface at its centre."""
-    top, low = {}, {}
+    """Each tile's highest level surface at its centre."""
+    top = {}
     for fc in faces:
         v = np.array([p[:3] for p in fc["v"]])
         for i in range(1, len(v) - 1):
@@ -53,12 +65,11 @@ def levels(faces):
             for tx, tz, ty in zip(x[inside], z[inside], y[inside]):
                 k = (int(tx), int(tz))
                 top[k] = max(top.get(k, -1e9), float(ty))
-                low[k] = min(low.get(k, 1e9), float(ty))
-    return top, low
+    return top
 
 
 def main():
-    cells, video, trace, output = sys.argv[1:5]
+    cells, video, trace, pack, output = sys.argv[1:6]
     tables = cc.Tables(video)
 
     def cutout(fc):
@@ -70,17 +81,22 @@ def main():
 
     faces = cc.load_faces(cells)
     ways = cc.race_eyes(trace, grid=8.0, height=0.0)
-    top, low = levels([fc for fc in faces if not cutout(fc)])
+    top = levels([fc for fc in faces if not cutout(fc)])
     roofs, near = {}, set()
     reach = int(ROAD_REACH / TILE)
     for x, y, z in ways:
         cx, cz = int(x // TILE), int(z // TILE)
-        for tx in range(cx - reach, cx + reach + 1):
-            for tz in range(cz - reach, cz + reach + 1):
-                near.add((tx, tz))
-                h = top.get((tx, tz), -1e9)
-                if h > max(y, low.get((tx, tz), 0)) + ROOF_OVER:
-                    roofs[tx, tz] = h
+        near.update((tx, tz) for tx in range(cx - reach, cx + reach + 1) for tz in range(cz - reach, cz + reach + 1))
+    line, tunnel = tunnels(pack)
+    for tx, tz in near if tunnel.any() else ():
+        far = np.hypot(line[:, 0] - (tx + 0.5) * TILE, line[:, 2] - (tz + 0.5) * TILE)
+        at = int(far.argmin())
+        if tunnel[at] and far[at] <= ROAD_REACH:
+            h = top.get((tx, tz), -1e9)
+            if h > line[at, 1] + ROOF_OVER:
+                roofs[tx, tz] = h
+            elif far[at] < TUNNEL_WIDE:
+                roofs[tx, tz] = line[at, 1] + ROOF
     trees = {}
     for fc in faces:
         if not cutout(fc) or not green(fc):
@@ -99,7 +115,7 @@ def main():
         for table in (roofs, trees):
             order = sorted(table, key=lambda k: key(*k))
             f.write(struct.pack(">%dI" % len(order), *[key(*k) for k in order]))
-            f.write(struct.pack(">%dh" % len(order), *[round(table[k] * 4) for k in order]) + bytes(len(order) % 2 * 2))
+            f.write(struct.pack(">%dh" % len(order), *[int(np.floor(table[k] * 4 + 0.501)) for k in order]) + bytes(len(order) % 2 * 2))
     driven = {(int(x // TILE), int(z // TILE)): y for x, y, z in ways}
     under = sum(1 for k, y in driven.items() if roofs.get(k, -1e9) > y + ROOF_OVER)
     print("%s: %d roof tiles (%d of the %d the cars drove over), %d tree tiles"

@@ -360,12 +360,9 @@ The transmission screen's two turning cars are the arcade's own: every object
 it draws there is traced (`m2segment --trace-objects`, frames 1700..1730 of
 `race_to_end.txt`), with the video tables of that moment for their colours, and
 `tools/scene/convert_select_cars.py` keeps each part's pose in its car's frame;
-the game turns the cars with the select's spin. `DEMOFLAGS="-DGAME_FLOW_TEST -DGAME_RESULTS_TEST=1"`
-fakes a finish (rank from 0: 1 is 2nd, the podium; 39 is 40th) at tick 300,
-with a record (the name entry follows); `-DGAME_RESULTS_HOLD` stops the
+the game turns the cars with the select's spin. The switches `flow=1 finish=2` fake a finish
+(2nd, the podium; `finish=40` is 40th) at tick 300, with a record (the name entry follows); `results_hold=1` stops the
 results with GAME OVER at rest.
 
-`make sloptona64-demo.z64 DEMOFLAGS=-DGAME_FLOW_TEST` runs the flow without a
-pad: START on the title after two seconds, Advanced and manual in the select,
-the race (throttle held) cut after 1500 ticks, and round again. The same macros in `GAMEFLAGS` do it in the game
-itself (`docs/testing.md`, "Every screen in one run").
+`flow=1500` runs the flow without a pad: START on the title after two seconds, a course and manual in the select, the race (throttle
+held) cut after 1500 ticks, and round again with the next course (`docs/testing.md`, "Every screen in one run").

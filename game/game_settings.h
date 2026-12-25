@@ -39,14 +39,14 @@ static inline unsigned game_country(void) { return settings.japanese ? 1u : GAME
 
 /* The saved settings, if the EEPROM holds them. */
 void settings_load(void);
-/* The menus: up and down choose a row, left, right and A step a setting or open its screen; A or START start the chosen
- * mode, START or B go back from the options menu (saving what changed). */
+/* The menus: up and down choose a row, left, right and A step a setting or open its screen; C-left and C-right turn the options
+ * menu's pages, R puts its settings back to the defaults; A or START start the chosen mode, START or B go back from the options menu (saving what changed). */
 void settings_run(void);
 
 /* For the options menu's screens: port 1's D-pad or stick, a step a push (MENU_REPEAT: and while held; MENU_C: C-left
- * and C-right too). Polls the pads (game_poll). */
+ * and C-right too). page: C-left -1, C-right 1. Polls the pads (game_poll). */
 enum { MENU_REPEAT = 1, MENU_C = 2 };
-typedef struct { int down, across; uint8_t a, leave; /* START or B */ } menu_input_t;
+typedef struct { int down, across, page; uint8_t a, r, leave; /* START or B */ } menu_input_t;
 menu_input_t menu_input(unsigned how);
 /* Their back: the course select's art darkened (NULL: black). */
 void menu_back(const screen2d_t *art);

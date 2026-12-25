@@ -398,9 +398,10 @@ $(COURSES:%=$(GAME_FS)/sky%.sky): $(GAME_FS)/sky%.sky: tools/scene/convert_sky.p
 	python3 -I tools/scene/convert_sky.py $(EXPORT)/sky$* $@
 # What stands over each course: where rain, snow and leaves cannot fall, and the trees leaves come from (weather).
 $(COURSES:%=$(GAME_FS)/course%.ovr): $(GAME_FS)/course%.ovr: tools/scene/convert_overhead.py tools/scene/convert_cells.py \
-    $(EXPORT)/$$(CELLS_$$*)/manifest.json $(EXPORT)/$$(VIDEO_$$*)/palram.bin $(EXPORT)/race%.trace
+    $(EXPORT)/$$(CELLS_$$*)/manifest.json $(EXPORT)/$$(VIDEO_$$*)/palram.bin $(EXPORT)/race%.trace $(NATIVE)/packs/course%.dnr
 	@mkdir -p $(GAME_FS)
-	python3 -I tools/scene/convert_overhead.py $(EXPORT)/$(CELLS_$*) $(EXPORT)/$(VIDEO_$*) $(EXPORT)/race$*.trace $@
+	python3 -I tools/scene/convert_overhead.py $(EXPORT)/$(CELLS_$*) $(EXPORT)/$(VIDEO_$*) $(EXPORT)/race$*.trace \
+	    $(NATIVE)/packs/course$* $@
 $(BUILD_DIR)/game.dfs: $(COURSES:%=$(GAME_FS)/course%.scn) $(COURSES:%=$(GAME_FS)/course%.ovr) $(COURSES:%=$(GAME_FS)/sky%.sky) \
     $(GAME_FS)/start1.sig $(GAME_FS)/start2.sig
 # The standing start's signal (Advanced, Expert): each course's countdown traced in its scripted race, cut into a

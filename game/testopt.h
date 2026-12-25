@@ -23,6 +23,7 @@
  *   select=1   the course select, every time
  *   settings=0 no boot menu (an emulator run has no pad to press START)
  *   menu=N     the options menu from the start, at its row N (from 1); menu_push=N: A pushed there so many times;
+ *              menu_page=N: C-right pushed N times first; menu_r=1: then R;
  *              controls_row=N: CHANGE CONTROLS from its row N; sound=N: the sound test at number N, played
  *   fit_w=N    the picture N 640ths larger on every side (the options menu's RESIZE SCREEN)
  *   resolution=N the options menu's resolution: 0 low, 1 normal, 2 high, 3 arcade, 4 potato
@@ -40,6 +41,11 @@
  *   fps=1      the FPS counter; debug=1: L opens the report
  *   engine_vol=N the engines' volume: 0 normal, 1 low, 2 off
  *   music=N    the race's music (race_set_music): 0 The King of Speed, 1 Sky High, 2 Let's Go Away, 3 Pounding Pavement
+ *   flow=N     the whole flow without a pad: START on the title, the select by itself (another course each time), the race
+ *              (N above 1: cut after N ticks)
+ *   finish=N   a finish in place N faked at the race's tick 300, with a record: the victory lap (first three), results, name entry
+ *   pause=N    a pause of 3 s at the race's tick N; view=N: that view button held (5 to 7: VR1 to VR3, 16: VR4)
+ *   results_hold=1 the results stay at GAME OVER
  *   weather=N  the options menu's weather, over what the EEPROM holds: 0 normal, 1 night, 2 snow, 3 rain,
  *                4 autumn
  *              (with course: a race in it) */

@@ -66,9 +66,11 @@ import argparse
 import re
 import sys
 import glob
+import hashlib
 import json
 import itertools
 import os
+import shutil
 import struct
 import subprocess
 
@@ -162,8 +164,9 @@ def world_objects(sources, scenery):
             m = np.array(list(map(float, fields[3].split())))
             rot, t = m[:9].reshape(3, 3).T, m[9:12]
             for fc in faces:
-                fc["n"] = rot @ fc["n"]
-                fc["v"] = [tuple(rot @ np.array(q[:3]) + t) + q[3:] for q in fc["v"]]
+                # (rounded: the last digits are the machine's, and decide which side of a tie a face falls)
+                fc["n"] = np.round(rot @ fc["n"], 9)
+                fc["v"] = [tuple(np.round(rot @ np.array(q[:3]) + t, 6)) + q[3:] for q in fc["v"]]
         out += faces
     return out
 
@@ -289,10 +292,10 @@ def scenery_decals(faces, eyes=None):
         if length < 1e-9:
             planes.append(None)
             continue
-        n = n / length
+        n = np.round(n / length, 9)      # (rounded, and d: planes at one distance keep the faces' order below)
         if n[np.argmax(np.abs(n))] < 0:
             n = -n                       # one orientation per plane
-        d = float(n @ v[0])
+        d = round(float(n @ v[0]), 6)
         planes.append((n, d, v))
         key = (fc["mesh"],) + tuple(int(round(x * 50)) for x in n) + (int(round(d * 20)),)
         buckets.setdefault(key, []).append(idx)
@@ -369,7 +372,7 @@ def scenery_decals(faces, eyes=None):
                     if min(gaps) <= 0 or max(gaps) > NEAR_GAP:
                         continue
                     bases.add(base)
-                    faces[k]["v"] = [tuple(np.array(p[:3]) - (float(n @ np.array(p[:3])) - d) * n) + tuple(p[3:])
+                    faces[k]["v"] = [tuple(np.round(np.array(p[:3]) - (float(n @ np.array(p[:3])) - d) * n, 6)) + tuple(p[3:])
                                      for p in faces[k]["v"]]
                     out[k] = True
     return out
@@ -469,6 +472,11 @@ def _area2(poly):
     return float(np.linalg.norm(sum(np.cross(p[k] - p[0], p[k + 1] - p[0]) for k in range(1, len(p) - 1))))
 
 
+# Limits a sum often lands on exactly stand a little beside it: the last digit of a sum differs between machines (and in
+# the browser's Python), and every build is to make the same ROM.
+UNIT, TIE = 1.001, 1e-6
+
+
 def _uv_affine(poly, others, textured):
     """Whether `others`' texture coordinates lie on the affine map poly's first non-collinear triple defines
     (within an eighth of a texel: the arcade's unit)."""
@@ -486,7 +494,7 @@ def _uv_affine(poly, others, textured):
     for v in others:
         coef, *_ = np.linalg.lstsq(basis, np.array(v[:3]) - p[0], rcond=None)
         want = uv[0] + coef @ duv
-        if abs(want[0] - v[3]) > 1.0 or abs(want[1] - v[4]) > 1.0:
+        if abs(want[0] - v[3]) > UNIT or abs(want[1] - v[4]) > UNIT:
             return False
     return True
 
@@ -748,7 +756,7 @@ def main():
     for fc in faces:
         lo, hi = cell_box[fc["cell"]]
         centre = np.mean([p[:3] for p in fc["v"]], axis=0)
-        ix, iz = (int(min(CHUNKS - 1, max(0, (centre[a] - lo[a]) * CHUNKS / max(hi[a] - lo[a], 1e-6)))) for a in (0, 2))
+        ix, iz = (int(min(CHUNKS - 1, max(0, (centre[a] - lo[a]) * CHUNKS / max(hi[a] - lo[a], 1e-6) + TIE))) for a in (0, 2))
         fc["unit"] = fc["cell"] * CHUNKS * CHUNKS + iz * CHUNKS + ix
 
     for fc, is_decal in zip(faces, scenery_decals(faces, side_eyes)):
@@ -782,7 +790,7 @@ def main():
         base = (abs(dotl) if dotl * side >= 0 else 0.0) * fc["diffuse"] + fc["ambient"]
         if (fc["mode"] & 1) and fc["spec_control"] and fc["spec_scale"]:
             base += baked_specular(fc, dotl, eyes, axes)
-        fc["luma"] = int(max(0, min(255, base)))
+        fc["luma"] = int(max(0, min(255, base + TIE)))
         # One-sided (attribute bit 17 clear): the arcade culls it from behind (upstream geo.cpp check_culling), by
         # its normal; wound here so that the N64's winding test agrees (src/render/render.c BATCH_ONE_SIDED).
         one = 0 if fc["attr"] & 0x20000 else 1
@@ -843,7 +851,7 @@ def main():
                 q = [p[0], p[k + 1], p[min(k + 3, len(p) - 1)], p[k + 2]]
                 out.write(struct.pack("=13f", cell, *(x for v in q for x in v[:3])))
     quads = write(args, materials, batches, faces, texture_files, unit_origin, scale, matrix, focus, center, skipped)
-    subprocess.run([tool, args.output, views, others, args.output + ".order"] + ["strict"] * args.strict_order, check=True)
+    find_order(tool, args.output, views, others, args.output + ".order", ["strict"] * args.strict_order)
     chunks = len(unit_extent)
     with open(args.output + ".order", "rb") as f:
         ahead = np.fromfile(f, np.float32, chunks)
@@ -856,6 +864,24 @@ def main():
     for name in (others, args.output + ".order"):
         os.remove(name)
     split(args.output)
+
+
+def find_order(tool, scene, views, others, out, more):
+    """draw_order.c's answer: minutes on every core, so it is kept (orders/ beside the tool, by what it was asked: the scene's hash,
+    then the rest's) and found there while the scenery stays as it was. The page of builder/ carries these files."""
+    kept = None
+    if os.path.isfile(tool):
+        name = lambda files, n: hashlib.sha256(b"".join(open(f, "rb").read() for f in files)).hexdigest()[:n]
+        kept = os.path.join(os.path.dirname(tool), "orders", "%s-%s-%s.order" % (
+            os.path.splitext(os.path.basename(scene))[0], name([scene], 16), name([tool, views, others], 8)))
+        if os.path.exists(kept):
+            shutil.copyfile(kept, out)
+            return
+    subprocess.run([tool, scene, views, others, out, *more], check=True)
+    if kept:
+        os.makedirs(os.path.dirname(kept), exist_ok=True)
+        shutil.copyfile(out, kept + ".new")
+        os.replace(kept + ".new", kept)
 
 
 WITH_DEPTH = 65535   # a quad's "place" (draw_order.c): drawn with the depth buffer; under it, without, in that order in its chunk

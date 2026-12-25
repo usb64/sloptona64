@@ -2948,6 +2948,9 @@ static void submit_tornado(const render_tornado_t *f, const float m[12], const f
 
 static uint8_t sheltered[2];   /* the camera under a roof, a half's each (draw_precipitation) */
 int render_sheltered(void) { return sheltered[0] && sheltered[1]; }
+static int fall_state = RENDER_FALL;
+void render_set_fall(int how) { fall_state = how; }
+int render_fall(void) { return fall_state; }
 
 /* ---- The cars' spray in the rain -------------------------------------------- */
 /* Three soft clouds behind each fast car, larger and thinner the farther back, never two frames the same size: fans facing the
@@ -2971,6 +2974,7 @@ static void submit_spray(const render_frame_t *f, const float m[12], const float
     if (ul < 0.2f) return;
     const float ux = m[3] / ul, uy = m[4] / ul;
     unsigned n = 0;
+    if (fall_state == RENDER_FALL_HELD) seed = 1;   /* the same picture every frame */
     for (unsigned k = 0; k < f->spray_count && k < SPRAY_CARS; ++k)
         for (unsigned j = 0; j < SPRAY_PUFFS; ++j) {
             const render_spray_t *s = &f->sprays[k];
@@ -3017,7 +3021,7 @@ static void submit_spray(const render_frame_t *f, const float m[12], const float
     t3d_matrix_pop(1);
     rdpq_mode_pop();
 }
-int render_raining(void) { return weather == RENDER_RAIN && !opt.no_fall && !render_sheltered(); }
+int render_raining(void) { return weather == RENDER_RAIN && !opt.no_fall && fall_state != RENDER_FALL_OFF && !render_sheltered(); }
 
 /* ---- Snow, rain and leaves falling ------------------------------------------ */
 /* What stands over the course (tools/scene/convert_overhead.py): tiles of OVER_TILE units, sorted by x then z, with the
@@ -3105,13 +3109,14 @@ static void draw_precipitation(const render_frame_t *f, const float m[12], const
     static struct { uint64_t last; float age, cover, eye[3], speed[3]; int set; } halves[2];
     const unsigned second = window.y != 0, first = second ? FLAKES / 2 : 0, end = SPLIT && !second ? FLAKES / 2 : FLAKES;
     const uint64_t now = get_ticks();
-    float dt = halves[second].last ? TIMER_MICROS(now - halves[second].last) * 1e-6f : 0.0f;
+    const int held = fall_state == RENDER_FALL_HELD;
+    float dt = halves[second].last && !held ? TIMER_MICROS(now - halves[second].last) * 1e-6f : 0.0f;
     halves[second].last = now;
     /* The camera's speed, for the rain's streaks; a cut to another camera is none. */
     for (int a = 0; a < 3; ++a) {
         const float moved = eye[a] - halves[second].eye[a], speed = dt > 0.001f ? moved / dt : 0.0f;
         halves[second].eye[a] = eye[a];
-        if (fabsf(speed) < 400.0f) halves[second].speed[a] += (speed - halves[second].speed[a]) * 0.35f;
+        if (!held && fabsf(speed) < 400.0f) halves[second].speed[a] += (speed - halves[second].speed[a]) * 0.35f;
     }
     if (dt > 0.1f) dt = 0.1f;
     const int snow = weather == RENDER_SNOW, leaves = weather == RENDER_AUTUMN, fill = snow || leaves;
@@ -3935,7 +3940,7 @@ void render_begin(const render_frame_t *f) {
     if (weather == RENDER_RAIN && opt.rain_fog == 1 && f->cells && f->fit == 0 && !opt.no_scenery) submit_fog(m, eye, frame_count);
     if (f->spray_count && f->fit == 0) submit_spray(f, m, eye, frame_count % POOL_RING);
     if (f->tornado && f->fit == 0) submit_tornado(f->tornado, m, eye, frame_count % POOL_RING);
-    if (over.file && f->cells && f->fit == 0 && !opt.no_fall) draw_precipitation(f, m, eye);
+    if (over.file && f->cells && f->fit == 0 && !opt.no_fall && fall_state != RENDER_FALL_OFF) draw_precipitation(f, m, eye);
     PASS_MARK(3);
     SEGMENT(2);
     counts.cpu_ticks[2] += prepared;

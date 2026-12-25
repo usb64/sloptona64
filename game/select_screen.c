@@ -264,8 +264,8 @@ int select_run(unsigned *course, unsigned transmission[2], int *pounding) {
         const int choosing = s.state == 1 || s.state == 9;
         if (choosing && wanted != was) game_rumble_jolt(driver, 6, 60);
         if (pressed.a || pressed.start) { confirm = 1; if (choosing) game_rumble_jolt(driver, 8, 180); }
-        if (select_autopilot) {   /* the flow test (no pad): Advanced, then manual */
-            wanted = 1;
+        if (select_autopilot) {   /* the flow test (no pad): that course (from 1), then manual */
+            wanted = s.state < 8 ? (unsigned)select_autopilot - 1 : 1;
             if (counter > (s.state < 8 ? 60u : 660u)) confirm = 1;
         }
         const uint64_t due = (uint64_t)(TIMER_MICROS(get_ticks() - start) * TICK_HZ / 1e6);

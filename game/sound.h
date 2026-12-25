@@ -50,7 +50,9 @@ void sound_music_release(void);
  * King of Speed (t44), then Pounding Pavement (t42), Let's Go Away (t41) and Sky High (t43). */
 #define SOUND_MUSIC_SETTINGS UINT32_C(0xae102c)
 enum { SETTINGS_PIECES = 4 };
-/* Rain: its loop on a channel of its own, under the music, until sound_rain(0). */
-void sound_rain(int on);
+/* Rain: its loop on a channel of its own, under the music, until SOUND_RAIN_OFF; under cover the same, quietly. Called every
+ * frame, it goes from one to the other in about a third of a second. */
+enum { SOUND_RAIN_OFF, SOUND_RAIN_OPEN, SOUND_RAIN_COVERED };
+void sound_rain(int how);
 void sound_tornado(float near);   /* its tornado's: 0 none, 1 at its foot */
 #endif

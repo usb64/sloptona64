@@ -21,6 +21,10 @@ They replace those of `ecaaec2` and `1fb1513`; the benchmark's first line shows 
       defaults now whatever is set, so it compares with `1fb1513`: 35.5, 41.2, 40.0 fps, and 23.6 in Beginner's avenue.
 - [ ] **The scenery ahead, on all three courses** (plan row 154): does anything pop up, or is a piece missing? Trees, hills, the
       bridge, the stands. Try the edges of the road, driving the wrong way, and a crash.
+- [ ] **Expert's palms** (plan row 160): do all of them stand on their trunks now, near and far?
+- [ ] **WEATHER, RAIN and SNOW:** nothing sheltered on Beginner, one tunnel on Advanced and one on Expert; there the rain gets quiet
+      but does not stop. PAUSE: everything hangs still. The victory lap has the weather; the portrait, results and name entry do not.
+- [ ] **OPTIONS MENU:** C left and C right turn the pages, R puts the rows at their defaults. Is the line at the foot clear?
 - [ ] Did the benchmark look and run as when you drive? Anywhere it was slower or faster than you know the game?
 - [ ] If you still have it: one photo of the final table of `sloptona64-bench-usa.z64` (`8fdd8a0`). `race` was 31.6 ms, `night`
       37.1, `rain` 34.0, `2 players` 81.5 (24 December): all should be lower now.

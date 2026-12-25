@@ -1551,8 +1551,14 @@ static void frame_rain(render_frame_t *f) {
     enum { CARS = sizeof race.cars / sizeof *race.cars, SPRAYS = 8 };
     static struct { uint64_t at; struct { float x, z, speed; } car[CARS]; } seats[2];
     static render_spray_t sprays[2][SPRAYS];
+    static struct { unsigned count; float ground[6]; } was_[2];
     if (!render_raining()) return;
     const unsigned seat = nm_race_duo.second ? 1 : 0;
+    if (render_fall() == RENDER_FALL_HELD) {   /* the pause: as they were */
+        f->sprays = sprays[seat]; f->spray_count = was_[seat].count;
+        memcpy(f->ground, was_[seat].ground, sizeof was_[seat].ground);
+        return;
+    }
     const uint64_t now = get_ticks();
     const float dt = TIMER_MICROS(now - seats[seat].at) * 1e-6f, *view = f->view;
     seats[seat].at = now;
@@ -1573,7 +1579,8 @@ static void frame_rain(render_frame_t *f) {
         if (strength <= 0.05f || l < 0.5f || part[4] < 0.5f || depth < -2.0f || depth > 90.0f) continue;
         sprays[seat][n++] = (render_spray_t){ { part[9], part[10], part[11] }, { part[6] / l, 0, part[8] / l }, i == watched ? strength * 0.6f : strength };
     }
-    f->sprays = sprays[seat]; f->spray_count = n;
+    f->sprays = sprays[seat]; f->spray_count = was_[seat].count = n;
+    memcpy(was_[seat].ground, f->ground, sizeof was_[seat].ground);
 }
 
 /* The scenery cells of the view about a second on (NULL: not known), for the renderer to read before they are drawn: the

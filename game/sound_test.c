@@ -54,6 +54,10 @@ static entry_t *entries_load(unsigned *count) {
 /* The picture in four tiles that fit TMEM (41x41, a texel shared between neighbours), each drawn on every face seen; the
  * cube is convex: the faces turned away left out, no depth needed. */
 enum { SIDE = 81, TILE_SIDE = 41 };
+/* The screen's lines (attract_layer.c's rows of 4 pixels from y 24, a line three of them), and between them the cube's room:
+ * the ball its corners turn in fills it less two pixels, so no turn of it reaches the text. */
+enum { ROW_TITLE = 0, ROW_NUMBER = 4, ROW_NAME = 7, ROW_KEYS = 11, ROW_PORT = 31, ROW_BY = 34, ROW_START = 45 };
+enum { CUBE_TOP = 24 + 4 * (ROW_KEYS + 3), CUBE_BOTTOM = 24 + 4 * ROW_PORT, CUBE_ROOM = (CUBE_BOTTOM - CUBE_TOP) / 2 - 2 };
 static void cube_draw(const surface_t *picture, float spin, float yaw, float pitch) {
     /* the cube's own turn about its upright and a slant, then the view's */
     const float tilt = 0.45f * sinf(spin * 0.37f), cs = cosf(spin), ss = sinf(spin), ct = cosf(tilt), st = sinf(tilt);
@@ -71,8 +75,8 @@ static void cube_draw(const surface_t *picture, float spin, float yaw, float pit
             const float x3 = cy * x2 + sy * z1, z3 = cy * z1 - sy * x2;                 /* the view round it */
             axis[f][k][0] = x3; axis[f][k][1] = cp * y2 - sp * z3; axis[f][k][2] = sp * y2 + cp * z3;
         }
-    enum { X = 160, Y = 128 };
-    const float FAR = 5.0f, FOCUS = 98.0f;   /* the eye FAR half sides from the middle: a face at rest 49 pixels */
+    enum { X = 160, Y = (CUBE_TOP + CUBE_BOTTOM) / 2 };
+    const float FAR = 5.0f, FOCUS = CUBE_ROOM * sqrtf(FAR * FAR - 3) / sqrtf(3);   /* the eye FAR half sides from the middle */
     rdpq_set_mode_standard();
     rdpq_mode_combiner(RDPQ_COMBINER_TEX_FLAT);
     rdpq_mode_persp(true);
@@ -138,7 +142,7 @@ void sound_test_run(const screen2d_t *back) {
             if (e->music || e->command == EXTRA_RAIN || playing < 0 || entries[playing].command <= EXTRA_DRUMS) silence();   /* effects over the music, as in a race */
             engine = 0;
             if (e->command == EXTRA_ENGINE) { engine = 1; revs = 0; }
-            else if (e->command == EXTRA_RAIN) sound_rain(1);
+            else if (e->command == EXTRA_RAIN) sound_rain(SOUND_RAIN_OPEN);
             else if (e->command == EXTRA_DRUMS) sound_pause(1);
             else if (e->command >> 16 == SATURN >> 16) { sound_saturn(1); sound_music_piece(e->command & 0xff, e->loops); sound_saturn(0); }
             else sound_command(e->command);
@@ -162,10 +166,13 @@ void sound_test_run(const screen2d_t *back) {
         if (picture) cube_draw(&picture->image, now * 0.9f, yaw, pitch);
         char number[16];
         snprintf(number, sizeof number, "< %02X >", at);
-        const char *const line[] = { "SOUND TEST", number, e->name, "A:PLAY    B:STOP", "Created by windowWizard", "and Claude Code",
+        const char *const line[] = { "SOUND TEST", number, e->name, "A:PLAY    B:STOP", "N64 port of the recomp by", "windowWizard and Claude Code",
                                      "Press Start to Exit" };
-        static const uint8_t place[] = { 0, 5, 9, 14, 36, 40, 45 };
+        static const uint8_t place[] = { ROW_TITLE, ROW_NUMBER, ROW_NAME, ROW_KEYS, ROW_PORT, ROW_BY, ROW_START };
         attract_layer_lines(line, place, 7);
+        /* Whose game it is, in small letters. */
+        static const char *const owner[] = { "Daytona USA, its music and its sounds are by SEGA.", "This fan port is not made or endorsed by SEGA." };
+        for (int i = 0; i < 2; ++i) rdpq_text_print(&(rdpq_textparms_t){ .width = 320, .align = ALIGN_CENTER }, 1, 0, (float)(184 + 10 * i), owner[i]);
         render_end();
         sound_update();
     }

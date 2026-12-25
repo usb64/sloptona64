@@ -111,14 +111,14 @@ def main():
     out = struct.pack('>4sHH', b'SCR1', len(kept), 0)
     out += struct.pack('>f', parts[0]['focus'])
     for light in lights:
-        out += struct.pack('>3f', *light)
-    out += struct.pack('>3f', angle0, per_unit, args.spin_at_trace)
+        out += struct.pack('>3f', *(round(float(x), 6) + 0.0 for x in light))
+    out += struct.pack('>3f', round(angle0, 7), round(per_unit, 11), args.spin_at_trace)
     for p in positions:
-        out += struct.pack('>3f', *p)
+        out += struct.pack('>3f', *(round(float(x), 5) + 0.0 for x in p))
     for r in kept:
         car = lights.index(r['light'])
         local = np.linalg.inv(frames[car]) @ affine(r['m'])
-        m = [float(local[a, c]) for c in range(4) for a in range(3)]
+        m = [round(float(local[a, c]), 7) + 0.0 for c in range(4) for a in range(3)]   # the last digits are the machine's
         out += struct.pack('>HBx12f', mesh_of[r['addr']], car, *m)
     open(args.scr, 'wb').write(out)
     print('select cars: %d parts, turn %.5f a unit, focus %.0f' % (len(parts), per_unit, parts[0]['focus']))

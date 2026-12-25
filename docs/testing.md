@@ -49,12 +49,11 @@ shoots it as it goes. (The recorded attract's `GAME_ATTRACT_SWEEP` and
 
 ### Every screen in one run
 
-No pad is needed: a game built with
-`GAMEFLAGS="-DGAME_FLOW_TEST -DGAME_RESULTS_TEST=0"` goes from the course select to the race by itself,
-fakes a finish at tick 300 (first place; 4 is 5th, without the victory lap and podium), and plays on through the victory lap, the podium, the
-results and the name entry, then the select again. `--shots "GAME " DIR/x` photographs each (four to six minutes in all; a
-finish without a podium takes half). `japanese=1`, `weather=N` and the other switches work with it. Build the plain game again
-afterwards (`touch game/*.c` first).
+No pad is needed: `tools/test_opts.py sloptona64.z64 t.z64 settings=0 flow=1 finish=1` makes a ROM that goes from the title through
+the course select to the race by itself, fakes a finish at tick 300 (`finish=1` first place; `finish=5` is 5th, without the victory
+lap and podium), plays on through the victory lap, the podium, the results and the name entry, then does the next course.
+`--shots "GAME " DIR/x` photographs each (four to six minutes in all; a finish without a podium takes half). `japanese=1`,
+`weather=N`, `pause=N` and the other switches work with it (`game/testopt.h`).
 
 A change to how something is stored is checked against the last ROM: the same switches and `freeze=T` on both, then the two
 screenshots compared.

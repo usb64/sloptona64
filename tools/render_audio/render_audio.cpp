@@ -8,7 +8,7 @@
 //   render_audio ROM_CACHE OUT_DIR --engine RPM
 //     the engine layers at rpm controller RPM (slip neutral) for 2 s: OUT_DIR/engine.wav, a check of the
 //     game's own engine (tools/render_audio/engine_layers.cpp, game/sound.c).
-//   render_audio ROM_CACHE OUT_DIR --effects
+//   render_audio ROM_CACHE OUT_DIR --effects [--only CMD,CMD...]
 //     every effect command once, from the boot state: the sequences
 //     ae 20..22 xx (effects and announcer phrases) and the 128 notes of the
 //     percussion kit, 9e xx 7f. OUT_DIR/eCCCCCC.wav each, and effects.tsv:
@@ -103,8 +103,12 @@ int main(int argc, char **argv) {
     }
     const std::string cache = argv[1], out_dir = argv[2];
     uint32_t only = 0; double max_seconds = 360;
+    std::vector<uint32_t> wanted;   // --only's, for the effects
     for (int i = 3; i + 1 < argc; ++i) {
-        if (!std::strcmp(argv[i], "--only")) only = uint32_t(std::strtoul(argv[++i], nullptr, 16));
+        if (!std::strcmp(argv[i], "--only")) {
+            for (char *at = argv[++i]; *at; at += *at == ',') wanted.push_back(uint32_t(std::strtoul(at, &at, 16)));
+            only = wanted.empty() ? 0 : wanted[0];
+        }
         else if (!std::strcmp(argv[i], "--seconds")) max_seconds = std::atof(argv[++i]);
     }
     bool effects = false;
@@ -137,6 +141,7 @@ int main(int argc, char **argv) {
         for (uint32_t note = 0; note < 0x80; ++note) commands.push_back(0x9e007fu | note << 8);
         unsigned sounding = 0, held = 0;
         for (uint32_t command : commands) {
+            if (!wanted.empty() && std::find(wanted.begin(), wanted.end(), command) == wanted.end()) continue;
             Board b(program, pcm1, pcm2);
             double fm_peak = 0;
             boot(b, &fm_peak);

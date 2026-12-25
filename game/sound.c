@@ -344,16 +344,21 @@ void sound_tornado(float near) {
 
 /* The rain weather's loop (tools/rain_sound.py: synthesized, about 72 KB), resident: VADPCM decoded in place by the
  * RSP, nothing streamed. Loaded on first use, kept. */
-void sound_rain(int on) {
-    rain_on = on;
+void sound_rain(int how) {
+    rain_on = how;
 #ifndef SOUND_OFF
     static wav64_t *rain;
-    if (!on || effects_off) { mixer_ch_stop(RAIN_CH); return; }
+    static float level;
+    static uint64_t last;
+    if (!how || effects_off) { mixer_ch_stop(RAIN_CH); return; }
     if (!rain && !(rain = wav64_load("rom:/rain.wav64", &(wav64_loadparms_t){ .streaming_mode = WAV64_STREAMING_NONE })))
         return;
     wav64_set_loop(rain, true);
-    if (!mixer_ch_playing(RAIN_CH)) wav64_play(rain, RAIN_CH);
-    mixer_ch_set_vol(RAIN_CH, 0.30f, 0.30f);
+    const float to = how == SOUND_RAIN_COVERED ? 0.08f : 0.30f, step = TIMER_MICROS(get_ticks() - last) * (0.22e-6f / 0.33f);
+    last = get_ticks();
+    if (!mixer_ch_playing(RAIN_CH)) { wav64_play(rain, RAIN_CH); level = to; }
+    level = to > level ? fminf(to, level + step) : fmaxf(to, level - step);
+    mixer_ch_set_vol(RAIN_CH, level, level);
 #endif
 }
 

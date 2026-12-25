@@ -337,7 +337,7 @@ def main():
             unit = np.array(n, float) / 127.0
             lit = abs(float(unit @ cc.RACE_LIGHT)) * fc["diffuse"] + fc["ambient"]
             centre = np.mean([c[:3] for c in corners_k], axis=0)
-            out.append(struct.pack(">3bBf", *n, int(max(0, min(255, lit))), float(unit @ centre)))
+            out.append(struct.pack(">3bBf", *n, int(max(0, min(255, lit + cc.TIE))), round(float(unit @ centre), 4) + 0.0))
         return out
 
     def anim_record(vsrc, tracks, frames, faces):

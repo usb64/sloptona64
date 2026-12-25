@@ -69,7 +69,7 @@ void attract_layer_draw(void) { draw_layer(&layer); }
 
 /* The characters its font lacks (tools/scene/extra_font.py, in this order: in the atlas from tile row 48 on, 16 of 2x3
  * tiles a row): their tiles' words are their own slots, over every word the arcade's hold. */
-static const char extras[] = "abcdefghijklmnopqrstuvwxyz()!&?:/#+<>";
+static const char extras[] = "abcdefghijklmnopqrstuvwxyz()!&?:/#+<>4";
 enum { EXTRA_WORD = 0x7800 };
 static int slot_of(uint16_t word) { return (word & 0x7800) == EXTRA_WORD ? word & 0x7ff : nm_a2d_slot(word); }
 static void put_text(nm_a2d_t *l, const char *text, uint32_t at) {

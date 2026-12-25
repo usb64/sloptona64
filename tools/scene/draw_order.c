@@ -330,6 +330,43 @@ static int chunks_of(const sample_t *c, const float m[12], const chunk_t *chunk,
     return ndrawn;
 }
 
+/* What holds a face up is drawn wherever that face is: a palm's thin trunk adds next to nothing to a picture, but its crown
+ * floats without it; so do boards without their posts. A post: tall for its width, a cutout or thin, its top at the other's foot. */
+static void keep_posts(face_t *faces, int nface, const chunk_t *chunk, int nchunk) {
+    typedef struct { float lo[3], hi[3], wide, tall; } box_t;
+    box_t *box = malloc((size_t)nface * sizeof *box);
+    int back = 0;
+    for (int f = 0; f < nface; ++f) {
+        box_t *b = &box[f];
+        for (int a = 0; a < 3; ++a) {
+            b->lo[a] = b->hi[a] = faces[f].v[0][a];
+            for (int v = 1; v < 4; ++v) { b->lo[a] = fminf(b->lo[a], faces[f].v[v][a]); b->hi[a] = fmaxf(b->hi[a], faces[f].v[v][a]); }
+        }
+        b->wide = hypotf(b->hi[0] - b->lo[0], b->hi[2] - b->lo[2]); b->tall = b->hi[1] - b->lo[1];
+    }
+    for (int more = 1; more;) {      /* from the crown down, a piece of trunk at a time */
+        more = 0;
+        for (int f = 0; f < nface; ++f) {
+            const box_t *b = &box[f];
+            if (faces[f].decal || faces[f].glass || faces[f].steps == ALL_STEPS || b->tall < 1.2f * b->wide || !(faces[f].cutout || b->wide < 1.5f)) continue;
+            int steps = faces[f].steps;
+            for (int k = 0; k < nchunk; ++k) {
+                if (chunk[k].lo[0] > b->hi[0] + 1 || chunk[k].hi[0] < b->lo[0] - 1 || chunk[k].lo[2] > b->hi[2] + 1 || chunk[k].hi[2] < b->lo[2] - 1) continue;
+                for (int i = chunk[k].first; i < chunk[k].first + chunk[k].count; ++i) {
+                    const box_t *a = &box[i];
+                    if (i == f || faces[i].decal || !faces[i].steps || a->tall < 0.5f || a->wide > 12 || fabsf(a->lo[1] - b->hi[1]) > 0.6f || a->lo[0] > b->hi[0] + 0.5f ||
+                        a->hi[0] < b->lo[0] - 0.5f || a->lo[2] > b->hi[2] + 0.5f || a->hi[2] < b->lo[2] - 0.5f) continue;
+                    /* (another chunk may be a step nearer or farther) */
+                    steps |= k == faces[f].chunk ? faces[i].steps : (faces[i].steps | faces[i].steps << 1 | faces[i].steps >> 1) & ALL_STEPS;
+                }
+            }
+            if (steps != faces[f].steps) { faces[f].steps = (uint8_t)steps; more = 1; ++back; }
+        }
+    }
+    printf("posts put back under what they hold: %d\n", back);
+    free(box);
+}
+
 /* Sets every face's `steps`. In turns, as leaving one out uncovers others: what each picture shows of every face still
  * drawn, and what is missing where one left out was, both counting for more where more is missing about them, and for
  * little where a cutout of about the same colour is next behind. The last two turns only put faces back. */
@@ -410,6 +447,7 @@ static void choose_steps(face_t *faces, int nface, const chunk_t *chunk, int nch
             else if (turn < LAST && most[f][s] <= LEAST && (((unsigned)f * 2654435761u >> 20) + (unsigned)(s + turn)) % 2 == 0) faces[f].steps &= (uint8_t)~(1 << s);   /* half of them a turn */
         }
     }
+    keep_posts(faces, nface, chunk, nchunk);
     int left[STEPS] = { 0 };
     for (int f = 0; f < nface; ++f) for (int s = 0; s < STEPS; ++s) left[s] += faces[f].steps >> s & 1;
     printf("quads drawn, of %d: %d up to %.0f units, %d to %.0f, %d to %.0f, %d beyond\n", nface, left[0], STEP_FROM[1], left[1],

@@ -39,6 +39,14 @@ USA = (
 # Every sprite as one quad: upstream's search for the cheapest cut into rectangles (tight_pieces, 20 minutes) is for the
 # Dreamcast. game/hud.c reads only that table's `fixed`, which stays; the sheets and the palette do not depend on it.
 ALL = (("        if fixed:\n", "        if False:\n"),)
+# Its fits to eight decimals: the digits after them are the machine's, and every build is to make the same ROM.
+FIT = 'np.linalg.lstsq('
+ROUNDED = """
+def rounded_lstsq(a, b, rcond=None):
+    solution, *rest = np.linalg.lstsq(a, b, rcond=rcond)
+    return (np.round(solution, 8)+0.0, *rest)
+
+"""
 
 
 def patched(country):
@@ -48,7 +56,10 @@ def patched(country):
         if text.count(old) != 1:
             sys.exit('prepare_hud.py changed: no single "%s"' % old)
         text = text.replace(old, new)
-    return text
+    if text.count('\ndef main(') != 1:
+        sys.exit('prepare_hud.py changed: no single main')
+    head, tail = text.split('\ndef main(')
+    return head.replace(FIT, 'rounded_lstsq(') + ROUNDED + '\ndef main(' + tail.replace(FIT, 'rounded_lstsq(')
 
 
 def main():

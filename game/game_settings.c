@@ -127,10 +127,11 @@ menu_input_t menu_input(unsigned how) {
     game_poll();
     const joypad_buttons_t pressed = joypad_get_buttons_pressed(JOYPAD_PORT_1);
     const joypad_inputs_t pad = joypad_get_inputs(JOYPAD_PORT_1);
-    menu_input_t in = { .a = pressed.a, .leave = pressed.start || pressed.b };
+    menu_input_t in = { .a = pressed.a, .r = pressed.r, .leave = pressed.start || pressed.b };
     in.across = pressed.d_left ? -1 : pressed.d_right ? 1 : 0;
     in.down = pressed.d_up ? -1 : pressed.d_down ? 1 : 0;
-    if (how & MENU_C && (pressed.c_left || pressed.c_right)) in.across = pressed.c_left ? -1 : 1;
+    in.page = pressed.c_left ? -1 : pressed.c_right ? 1 : 0;
+    if (how & MENU_C && in.page) in.across = in.page;
     if (armed && (pad.stick_x <= -40 || pad.stick_x >= 40)) { in.across = pad.stick_x < 0 ? -1 : 1; armed = 0; }
     if (armed && (pad.stick_y <= -40 || pad.stick_y >= 40)) { in.down = pad.stick_y > 0 ? -1 : 1; armed = 0; }
     if (pad.stick_x > -20 && pad.stick_x < 20 && pad.stick_y > -20 && pad.stick_y < 20) armed = 1;
@@ -197,9 +198,9 @@ static void menu_music(void) {
 
 /* The chosen row's blinking: three times a second. */
 #define BLINK(frame) ((frame) % 20 < 12)
-/* A line in small letters across the picture's foot. */
-static void menu_hint(const char *text) {
-    rdpq_text_print(&(rdpq_textparms_t){ .width = 320, .align = ALIGN_CENTER }, 1, 0, 219, text);
+/* A line in small letters across the picture's foot, or the one under it. */
+static void menu_hint(int under, const char *text) {
+    rdpq_text_print(&(rdpq_textparms_t){ .width = 320, .align = ALIGN_CENTER }, 1, 0, 219 + 10 * under, text);
 }
 /* The rows shown, of all the options menu's. */
 static unsigned rows_shown(uint8_t out[ROWS]) {
@@ -214,18 +215,34 @@ static int options_run(const screen2d_t *art) {
     const game_settings_t before = chosen;
     unsigned at = (unsigned)testopt("menu", 1) - 1, ask = ASK_IDLE;
     int benchmark = 0;
-    int pushes = testopt("menu_push", 0);   /* a check without a pad: A pushed on that row so many times */
+    /* Checks without a pad: A pushed on that row so many times, C-right, R. */
+    int pushes = testopt("menu_push", 0), pages_on = testopt("menu_page", 0), r_push = testopt("menu_r", 0);
+    int restored = 0;
     debugf("GAME options menu\n");
     for (uint32_t frame = 0;; ++frame) {
         uint8_t shown[ROWS];
         unsigned count = rows_shown(shown);
-        const menu_input_t in = menu_input(MENU_C);
+        const menu_input_t in = menu_input(0);
         if (in.leave) break;
-        if (in.down) { at = (at + count + (unsigned)in.down) % count; ask = ASK_IDLE; frame = 0; }
+        if (in.down) at = (at + count + (unsigned)in.down) % count;
         if (at >= count) at = 0;
+        const int page_by = pages_on ? (--pages_on, 1) : in.page;
+        if (page_by) {   /* the next or the last section's first row */
+            enum { SECTIONS = sizeof sections / sizeof sections[0] };
+            const unsigned to = (rows[shown[at]].section + SECTIONS + (unsigned)page_by) % SECTIONS;   /* each has rows, whatever is hidden */
+            for (at = 0; at + 1 < count && rows[shown[at]].section != to; ++at) { }
+        }
+        if (in.down || page_by) { ask = ASK_IDLE; restored = 0; frame = 0; }
         const row_t *const row = &rows[shown[at]];
         const int across = in.a || (pushes && pushes--) ? 1 : in.across, music = chosen.music == 0;
-        if (across && row->run == RUN_SETTING) *row->value = (uint8_t)((*row->value + row->count + across) % row->count);
+        if (across) restored = 0;
+        if (in.r || (r_push && !pushes && r_push--)) {   /* the rows' settings; the buttons, the screen's size and the records stay */
+            chosen = DEFAULTS;
+            ask = ASK_IDLE;
+            restored = 1;
+            count = rows_shown(shown);
+            for (at = 0; at + 1 < count && &rows[shown[at]] != row; ++at) { }
+        } else if (across && row->run == RUN_SETTING) *row->value = (uint8_t)((*row->value + row->count + across) % row->count);
         else if (across > 0 && row->run == RUN_CONTROLS) controls_run(art);
         else if (across > 0 && row->run == RUN_RESIZE) resize_run(art);
         else if (across > 0 && row->run == RUN_BENCHMARK) { benchmark = 1; break; }
@@ -269,7 +286,8 @@ static int options_run(const screen2d_t *art) {
         }
         line[n] = "PUSH START"; place[n++] = 42;
         attract_layer_lines(line, place, n);
-        menu_hint("Left, Right: change     B: back");
+        menu_hint(0, restored ? "Defaults restored" : "Left, Right: change     B: back");
+        menu_hint(1, "C Left, C Right: page     R: restore defaults");
         render_end();
         sound_update();
     }
@@ -314,7 +332,7 @@ void settings_run(void) {
         }
         line[n] = no_pad ? "CONNECT CONTROLLER 2" : "PUSH START"; place[n++] = 42;
         attract_layer_lines(line, place, n);
-        menu_hint("Hold Z and press START: this menu, at any time");
+        menu_hint(0, "Hold Z and press START: this menu, at any time");
         rdpq_text_print(&(rdpq_textparms_t){ .width = 288, .align = ALIGN_RIGHT }, 1, 16, 230, GAME_VERSION);
         render_end();
         sound_update();

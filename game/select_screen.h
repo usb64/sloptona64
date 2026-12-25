@@ -7,7 +7,7 @@
  * the transmission (0 automatic, 1 manual; [1]: the second driver's, multiplayer only); *pounding: 1 if a C button was pressed from the transmission screen on (the race's
  * music then Pounding Pavement), else left as it is; 0 when the art is missing. */
 int select_run(unsigned *course, unsigned transmission[2], int *pounding);
-/* Nonzero: the choices made without a pad (the flow test: Advanced, manual). */
+/* Nonzero: the choices made without a pad (the flow test: that course, from 1, and manual). */
 extern int select_autopilot;
 /* 0..65535: the transmission screen's cars drawn at this spin (comparisons with the arcade's pictures). */
 extern int select_spin_override;
