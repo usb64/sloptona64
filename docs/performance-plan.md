@@ -708,7 +708,7 @@ what they gave.** Two players: 12 fps (an older build).
 - **Open, small:** Potato on Advanced showed a line one row high across the road at 160x120, a sliver where two chunks meet;
   not seen since it is larger (rows 126, 139). The same for one picture in a two-player race (ares, 24 December): Beginner, the lower
   half, just past the start line on lap 2, the ground's colour through a crack one row high.
-- **Waiting for the console:** rows 100, 104 to 109, 111 to 141 and 143 to 175; rows 80 to 84, 86, 89 and 92 to 101 by eye.
+- **Waiting for the console:** rows 100, 104 to 109, 111 to 141 and 143 to 176; rows 80 to 84, 86, 89 and 92 to 101 by eye.
 - Night's echo costs 1.8 ms. If it is wanted back: the cave made at build time, a second quiet 8 kHz piece beside each race
   piece, mixed by the RSP (about 6 MB of ROM for the four).
 - Not worth more work: the cars' levels of detail, the far faces, the cars' textures (rows 61, 67), smaller scenery textures (47),
@@ -1025,6 +1025,7 @@ Each finding goes in this table before any change.
 | 173 | Two drivers: the race could stop | A car pushed back until it rolls backwards had speed -1, which the tunnels' light table has no row for, and a refused camera pass ended the race: 2 of 700 random races | **Done**: what only the picture needs no longer ends a race; the speedometer shows 0 there, and at most 999. Also `race_stop` lets go of the car a Spectator race was watching: the intro after it read past the end of its own list of cars |
 | 174 | A save cut off by Z+START | The EEPROM is written in the background, up to 2 s for all of it, and the reset did not wait: a new record or CLEAR could be lost (the older copy stayed) | **Done** (`game_reset`): the save first |
 | 175 | No Expansion Pak | libdragon's error screen | **Done**: three lines that say what is missing |
+| 176 | The cursor jumped in the options menu | CLEAR SAVED DATA with CUSTOM CONTENT off brings the hidden rows back: the same number was then another row, on another page, and that one said "SAVED DATA CLEARED" | **Done** (`options_run`): it stays on its row |
 
 ### Execution order
 

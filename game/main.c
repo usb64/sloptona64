@@ -1759,6 +1759,9 @@ int main(void) {
     resolution_room();
 #endif
     render_init(NULL);
+#ifdef GAME_VALIDATE
+    rdpq_debug_start();   /* libdragon checks every command to the RDP, and says what a console would choke on (docs/testing.md) */
+#endif
     render_set_idle(load_pause);
     rdpq_text_register_font(1, rdpq_font_load_builtin(FONT_BUILTIN_DEBUG_MONO));
     load_catalog("rom:/cars.cat");

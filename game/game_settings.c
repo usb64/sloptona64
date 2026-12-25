@@ -240,8 +240,6 @@ static int options_run(const screen2d_t *art) {
             chosen = DEFAULTS;
             ask = ASK_IDLE;
             restored = 1;
-            count = rows_shown(shown);
-            for (at = 0; at + 1 < count && &rows[shown[at]] != row; ++at) { }
         } else if (across && row->run == RUN_SETTING) *row->value = (uint8_t)((*row->value + row->count + across) % row->count);
         else if (across > 0 && row->run == RUN_CONTROLS) controls_run(art);
         else if (across > 0 && row->run == RUN_RESIZE) resize_run(art);
@@ -251,13 +249,13 @@ static int options_run(const screen2d_t *art) {
             if (chosen.stock || (ask == ASK_SURE && across > 0)) {
                 chosen.stock ^= 1;
                 ask = ASK_IDLE;
-                count = rows_shown(shown);
-                for (at = 0; rows[shown[at]].run != RUN_CUSTOM; ++at) { }
             } else ask = across > 0 ? ASK_SURE : ASK_IDLE;
         } else if (across && row->run == RUN_CLEAR) {
             if (ask == ASK_SURE && across > 0) { clear_all(); ask = ASK_DONE; }
             else ask = across > 0 ? ASK_SURE : ASK_IDLE;
         }
+        count = rows_shown(shown);   /* CUSTOM CONTENT, off or back on, brings or hides rows: still on the same one */
+        for (at = 0; at + 1 < count && &rows[shown[at]] != row; ++at) { }
         if (music != (chosen.music == 0)) menu_music();
         settings_apply();
         if (across && row->value == &chosen.rumble) game_rumble_jolt(0, 5, 400);   /* felt at once */
@@ -268,7 +266,6 @@ static int options_run(const screen2d_t *art) {
         const char *line[LINES];
         uint8_t place[LINES];
         unsigned n = 0;
-        count = rows_shown(shown);
         const unsigned section = rows[shown[at]].section;
         unsigned first = at, page = 0, pages = 0;
         while (first && rows[shown[first - 1]].section == section) --first;

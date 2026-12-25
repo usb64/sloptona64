@@ -117,6 +117,14 @@ press many at once by turns, in the menus as in a race. The log says what each d
 changed for 1200 reads of the pads: a hang, or a screen that waits. `ARES_NO_RDP=1` draws nothing, for more races in the same time (no
 screenshots). To begin at the course select each time: `settings=0 select=1`, with any mode's and weather's switch.
 
+### What a console's RDP would choke on
+
+ares draws much that a console's RDP hangs on or draws wrong. `touch game/main.c && make game REGION=USA GAMEFLAGS=-DGAME_VALIDATE`
+has libdragon check every command sent to it, `[RDPQ_VALIDATION]` in the log (a flag, not a switch: the checker takes memory in every
+build that has it). Two warnings are known and harmless: SYNC_PIPE missing before a SET_TEX_IMAGE (the HUD's own commands: only the
+load after it reads that register), and texels outside the tile in COPY mode of rectangles one pixel high. Touch `game/main.c` again
+before the next normal build.
+
 ### Estimating RDP time
 
 **Cache misses.** `tools/ares/cache-trace.patch` writes down every line of code fetched and every data miss between two marks
