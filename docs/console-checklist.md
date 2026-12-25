@@ -7,10 +7,10 @@ drive are no longer drawn, and far textures are loaded smaller (plan row 154). A
 
 | ROM | What |
 |---|---|
-| `sloptona64-usa.z64` | The game, 26.2 MB: the boot menu and its options menu at power-on |
-| `sloptona64-saturn-usa.z64` | The same game with the Saturn's soundtrack beside the arcade's, 46.6 MB |
+| `sloptona64-usa.z64` | The game, 26.3 MB: the boot menu and its options menu at power-on |
+| `sloptona64-saturn-usa.z64` | The same game with the Saturn's soundtrack beside the arcade's, 46.7 MB |
 
-They replace those of `1fb1513`; the benchmark's first line shows the commit.
+They replace those of `1fb1513`; the benchmark's first line shows `ecaaec2`.
 
 ## 1. The benchmark: push L, one photo
 - [ ] **Push L at the boot menu, leave the pad alone for about five minutes, one photo of the last screen**, with the same settings as
