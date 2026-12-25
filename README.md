@@ -19,6 +19,39 @@ Do not share the ROM that comes out: it holds the game's data.
 | ![Night](docs/images/night.png) | ![Rain](docs/images/rain.png) | ![Autumn](docs/images/autumn.png) |
 | ![Two players](docs/images/two-players.png) | ![Snow](docs/images/snow.png) | ![The boot menu](docs/images/menu.png) |
 
+## Features
+
+**The arcade game**
+- All three courses: Beginner with 40 cars, Advanced with 20 and Expert with 30
+- The arcade program's own handling, opponents and rules, by way of
+  [daytona-arcade-recomp](https://github.com/alphanu1/daytona-arcade-recomp): the same lines, speeds and lap times
+- Automatic and manual transmission, the four views, damage and pit stops
+- The arcade's music, voices and sound effects
+- The attract mode with its films, the victory lap, results, name entry and records
+- The things beside the road: the slot machine, the flags, Expert's birds, horses and statue
+
+**More ways to play**
+- **Two players** on a split screen, against the field or **head to head**
+- **Time Trial** with its own records
+- **Spectator:** the computer drives, and you go from car to car
+- **Free camera** around your car, at any time in a one-player race
+
+**New looks and twists**
+- **Night** with headlights and floodlights, **snow**, **rain** with a tornado now and then, and **autumn** at sunset
+- **Superspeed:** every car up to four times as fast, where a touch sends them flying
+- **Mirror Mode:** every course the other way round
+- The Sega Saturn soundtrack, in the *Arcade + Saturn* version
+
+**Made for the Nintendo 64**
+- Five resolutions, from *Potato* to the arcade's own 496x384
+- Rumble Pak support, in three strengths
+- Every button can be changed, for each player, and the D-pad can steer
+- Screen size and place, filtering, an FPS counter, separate settings for music, effects and engines
+- Japanese or international signs and voices
+- A sound test with every song and effect, and a benchmark of all three courses
+- Settings and records are saved to the cartridge
+- *Custom Content* off leaves only the arcade's game
+
 ## Get the ROM: the builder
 
 No tools to install. The builder is one HTML file that makes the ROM in your browser, from your own files.
@@ -61,23 +94,9 @@ Saturn soundtrack that starts some hundredths of a second earlier or later.
 Every button can be changed in the options, for each player, and the D-pad can steer. Hold a C button between the transmission screen
 and the start to race to Pounding Pavement.
 
-## What is in it
+## How fast it runs
 
-- **The race.** Beginner, Advanced and Expert, automatic and manual. The cars, the opponents and the rules are the arcade program's,
-  by way of [daytona-arcade-recomp](https://github.com/alphanu1/daytona-arcade-recomp): the same lines, speeds and lap times.
-- **Around it.** The attract mode with its films, the course and transmission screens, the victory lap, results, name entry and
-  records, the pit crew, the slot machine, the flags, and Expert's birds, horses and statue.
-- **More ways to play.** Two players on a split screen, against the field or head to head; a time trial with its own records; and
-  Spectator, where the computer drives and you go from car to car.
-- **Weather.** Night with headlights and floodlights, snow, rain with a tornado now and then, and autumn at sunset.
-- **Superspeed and Mirror Mode.** Every car up to four times as fast, where a touch sends them flying; every course the other
-  way round.
-- **Options.** Five resolutions, filtering, screen size and place, the soundtrack, the volume of the engines, rumble, Japanese or
-  international signs and voices, a sound test, an FPS counter. C left and C right turn the pages, R restores the defaults. With
-  *Custom Content* off, only the arcade's game is left.
-- **A benchmark** that races all three courses and shows how fast they ran.
-
-**How fast it runs.** On a console, over whole laps with all opponents (24 December 2026): 35 frames a second on Beginner, 41 on Advanced
+On a console, over whole laps with all opponents (24 December 2026): 35 frames a second on Beginner, 41 on Advanced
 and 40 on Expert, 24 to 29 in their slowest places. Night, rain and two players are slower. More speed is what is being worked on.
 
 ## Build it from source
