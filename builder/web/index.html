@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="@CSP@">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Sloptona 64 ROM builder</title>
+<style>
+[hidden] { display: none !important; }
+.simple .art { display: none !important; }
+.set.ok { color: #007818; }
+</style>
+<style id="look">
+/* The arcade's Circuit Select and the game's own menus: checkered bands, orange and navy stripes, colour plates, pixel lettering.
+   heavy: ours (font.py), 12 pixels to the em; small: At01 by GrafxKid (CC0), 16 to the em. */
+@font-face { font-family: heavy; src: url(@HEAVY@); }
+@font-face { font-family: small; src: url(@SMALL@); }
+:root { color-scheme: light; --stripe: linear-gradient(#17178c 0 5px, #4a1f3c 5px 9px, #b23c00 9px 13px, #f07800 13px 18px, #ffb000 18px 22px); --edge: 3px 0 #000, -3px 0 #000, 0 3px #000, 0 -3px #000, 3px 3px #000, -3px 3px #000, 3px -3px #000, -3px -3px #000; }
+* { box-sizing: border-box; }
+/* The bar at the foot has a strip of its own: the page scrolls above it, never under it. */
+body { margin: 0; height: 100vh; height: 100dvh; display: flex; flex-direction: column; background: #fff; color: #000; font: 32px/32px small, monospace; -webkit-font-smoothing: none; }
+#page { flex: 1; overflow: hidden auto; position: relative; container-type: inline-size; }
+.band { height: 88px; position: relative; background: var(--stripe) 0 100% / 100% 22px no-repeat,
+  repeating-linear-gradient(90deg, #4b4b4b 0 64px, #141414 0 128px) 0 0 / 128px 22px repeat-x, repeating-linear-gradient(90deg, #141414 0 64px, #4b4b4b 0 128px) 0 22px / 128px 16px repeat-x,
+  repeating-linear-gradient(90deg, #4b4b4b 0 64px, #141414 0 128px) 0 38px / 128px 12px repeat-x, repeating-linear-gradient(90deg, #141414 0 64px, #4b4b4b 0 128px) 0 50px / 128px 9px repeat-x,
+  repeating-linear-gradient(90deg, #4b4b4b 0 64px, #141414 0 128px) 0 59px / 128px 7px repeat-x #141414; }
+h1 { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); margin: 0; white-space: nowrap; font: 48px/48px heavy; color: #ffe9a0; background: #d80000; padding: 12px 24px 8px 28px; border: 4px solid #6b4a00; outline: 4px solid #000;
+  box-shadow: inset 0 0 0 4px #e8b400; text-shadow: 4px 4px #6d0000; }
+.logo { display: block; width: auto; height: auto; max-width: 100%; max-height: max(110px, 27vh); margin: 22px auto 0; }
+main { max-width: 800px; margin: 0 auto; padding: 0 20px 40px; }
+p { margin: 0 0 16px; }
+h2 { font: 36px/36px heavy; margin: 0 0 14px; text-transform: uppercase; }
+code, pre, select, button { font: inherit; }
+b { font-weight: normal; }
+.plain { display: none; }
+/* The plates. */
+button, .button { cursor: pointer; color: #fff; font: 36px/36px heavy; text-shadow: 3px 3px #000; text-decoration: none; display: inline-block; border: 0; padding: 14px 20px 10px; margin: 8px;
+  background: #0a9018; box-shadow: inset 0 0 0 5px #28d838, 0 0 0 4px #000, 0 0 0 7px #c8c8c8, 0 0 0 9px #000; }
+button:disabled { background: #6e6e6e; box-shadow: inset 0 0 0 5px #9a9a9a, 0 0 0 4px #000, 0 0 0 7px #c8c8c8, 0 0 0 9px #000; color: #c4c4c4; cursor: default; }
+button:hover:enabled, .button:hover, button:focus-visible, .button:focus-visible { color: #ffe000; outline: 0; }
+.versions { display: flex; flex-wrap: wrap; gap: 44px; justify-content: center; margin: 40px 0 44px; }
+.version { display: flex; flex-direction: column; flex: 1 1 300px; max-width: 350px; margin: 0; padding: 0 0 8px; position: relative; text-align: center; background: #000060; box-shadow: 0 0 0 4px #000, 0 0 0 7px #c8c8c8, 0 0 0 9px #000; }
+.version b { display: block; font: 36px/36px heavy; background: #1010b8; box-shadow: inset 0 0 0 5px #1898ff; padding: 22px 6px 16px; transform-origin: 0 0; }
+.version span { display: block; font: 32px/28px small; padding: 8px 10px 4px; color: #fff; text-shadow: 2px 2px #000; }
+.version code { color: #ffb000; }
+#saturn { background: #7a0800; } #saturn b { background: #f03800; box-shadow: inset 0 0 0 5px #ff8c1c; }
+.version[aria-pressed=true]::after { content: ""; position: absolute; inset: -26px; border: 13px solid #f00000; pointer-events: none; }
+/* The options: what it is on the left, how it is set on the right. */
+.option { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 24px; align-items: baseline; font: 36px/36px heavy; padding: 12px 10px 6px; margin: 0; border-top: 4px solid #000; }
+label.option { cursor: pointer; }
+.option .set { color: #e04800; text-align: right; }
+label.option:hover, label.option.over, label.option:focus-within { background: #000; color: #fff; } label.option:hover .set, label.option.over .set, label.option:focus-within .set { color: #ffd000; } label.option .set.ok { color: #007818; } label.option:hover .set.ok, label.option.over .set.ok, label.option:focus-within .set.ok { color: #40e060; }
+.option input[type=file] { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.option select, .option input[type=checkbox] { appearance: none; border: 0; background: none; color: inherit; font: inherit; margin: 0; padding: 0; text-align: right; cursor: pointer; outline: 0; }
+.option select:disabled { opacity: .4; } .option option { color: #000; background: #fff; }
+.option input[type=checkbox]::before { content: "off"; } .option input[type=checkbox]:checked::before { content: "on"; }
+.hint { margin: 0; padding: 2px 10px 18px; }
+.result { margin: 0; padding: 0 10px 18px; } .result:empty { display: none; }
+.good { color: #007818; } .bad { color: #d00000; } .soft { color: #000; }
+.go { border-top: 4px solid #000; padding-top: 34px; text-align: center; }
+#build:enabled { animation: start 1.2s steps(1) infinite; }
+@keyframes start { 60% { background: #046010; box-shadow: inset 0 0 0 5px #149020, 0 0 0 4px #000, 0 0 0 7px #c8c8c8, 0 0 0 9px #000; } }
+/* The race. */
+#stage { position: relative; height: min(420px, 60vh); width: 100cqw; margin: 0 0 22px calc(50% - 50cqw); overflow: hidden; border-block: 4px solid #000; background: linear-gradient(#0a3c9c, #2a78d8 40%, #b8e0fa 56%); }
+#work:has(#stage:not([hidden])) #work-title, #work:has(#stage:not([hidden])) #bar { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+#road { width: 100%; height: 100%; display: block; }
+.board { position: absolute; text-transform: uppercase; }
+#big { left: 0; right: 0; top: 16px; text-align: center; font: 72px/72px heavy; color: #ffc400; text-shadow: var(--edge), 6px 6px #000; }
+#call { left: 8px; right: 8px; top: 100px; text-align: center; font: clamp(36px, 7vw, 72px)/1 heavy; color: #fff; text-shadow: var(--edge), 6px 6px #101070; }
+#getting { inset: 0; display: grid; place-content: center; text-align: center; font: clamp(36px, 7vw, 60px)/1.1 heavy; color: #ffc400; text-shadow: 4px 4px #000; background: repeating-conic-gradient(#141414 0 25%, #333 0 50%) 0 0 / 96px 96px; animation: wait 1s steps(1) infinite; }
+@keyframes wait { 60% { color: #7a5c00; } }
+progress { width: 100%; height: 36px; appearance: none; border: 4px solid #000; background: #fff; }
+progress::-webkit-progress-bar { background: #fff; } progress::-webkit-progress-value { background: repeating-conic-gradient(#000 0 25%, #fff 0 50%) 0 0 / 28px 28px; } progress::-moz-progress-bar { background: #000; }
+.row { display: flex; justify-content: space-between; gap: 0 24px; flex-wrap: wrap; border-bottom: 4px solid #000; padding-bottom: 8px; }
+#now { list-style: none; padding: 0; margin: 0 0 16px; min-height: 128px; }
+#now li::before { content: "▶"; font: 18px/32px heavy; color: #f00000; padding-right: 12px; }
+#stop, #again { font-size: 24px; line-height: 24px; background: #c00000; box-shadow: inset 0 0 0 4px #ff5030, 0 0 0 4px #000; }
+#done, #failed { text-align: center; }
+pre { max-height: 320px; overflow: auto; border: 4px solid #000; padding: 10px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 10px 0 0; text-align: left; }
+summary { cursor: pointer; } summary:hover, summary:focus-visible { color: #d00000; outline: 0; }
+code { overflow-wrap: anywhere; color: #d04000; }
+section, details { margin-bottom: 32px; }
+.last { border-top: 4px solid #000; padding-top: 14px; }
+footer { flex: none; height: 66px; display: flex; gap: 10px 48px; align-items: end; justify-content: center; padding-bottom: 8px; background: var(--stripe) 0 0 / 100% 22px no-repeat,
+  repeating-linear-gradient(90deg, #333 0 64px, #0c0c0c 0 128px) 0 22px / 128px 9px repeat-x, repeating-linear-gradient(90deg, #0c0c0c 0 64px, #333 0 128px) 0 31px / 128px 14px repeat-x, repeating-linear-gradient(90deg, #333 0 64px, #0c0c0c 0 128px) 0 45px / 128px 21px repeat-x #0c0c0c; }
+footer button { background: none; box-shadow: none; font-size: 24px; line-height: 24px; text-shadow: var(--edge); margin: 0; padding: 6px 4px 2px; }
+@media (max-width: 560px) { .versions { gap: 54px; } .version[aria-pressed=true]::after { inset: -18px; border-width: 8px; } body { font-size: 24px; line-height: 26px; } h1 { font-size: 36px; line-height: 36px; top: 18px; } .option, h2, button, .button, .version b { font-size: 24px; line-height: 28px; } .version span { font-size: 24px; } footer button { font-size: 18px; } }
+@media (prefers-reduced-motion: reduce) { #build:enabled, #getting { animation: none; } }
+</style>
+</head>
+<body>
+<div id="page">
+<div class="band"><h1>ROM Builder</h1></div>
+<main>
+<img class="logo art" src="@LOGO@" alt="Sloptona 64, a drawing: GO!, a smile, a car and the word slop with a question mark" width="884" height="325">
+<noscript><p class="bad">This page needs JavaScript.</p></noscript>
+<p id="unfit" class="bad" hidden></p>
+
+<div class="versions" role="group" aria-label="Which version">
+  <button class="version" id="arcade" aria-pressed="false"><b>Arcade</b><br class="plain"><span>Arcade soundtrack<br>Needs <code>daytona93.zip</code></span></button>
+  <button class="version" id="saturn" aria-pressed="false"><b>Arcade + Saturn</b><br class="plain"><span>Both soundtracks<br>Needs <code>daytona93.zip</code><br>and the Saturn disc image</span></button>
+</div>
+
+<div id="words">
+<p>Makes the Sloptona 64 ROM from your own copy of the arcade game. Nothing is uploaded: this page has no access to the internet.</p>
+<p>Minimum computer: dual-core processor, 4 GB of memory. Use a current Chrome, Edge or Firefox.</p>
+</div>
+
+<section id="files" hidden>
+  <label class="option" id="rom-drop"><span>Arcade ROMs</span> <span class="set">Choose file</span> <input type="file" id="rom" multiple accept=".zip,.7z,.rar,.cue,.bin,.iso,.img,.wav"></label>
+  <p class="hint">MAME's <code>daytona93.zip</code> (Daytona USA Deluxe '93). With a split set, choose <code>daytona.zip</code> too. <code>.7z</code> and <code>.rar</code> work too. You can also drop files here, in any order.</p>
+  <p class="result" id="rom-result" role="status"></p>
+  <div id="disc-part">
+    <label class="option" id="disc-drop"><span>Saturn disc image</span> <span class="set">Choose files</span> <input type="file" id="disc" multiple accept=".zip,.7z,.rar,.cue,.bin,.iso,.img,.wav"></label>
+    <p class="hint">An image of Daytona USA for the Saturn (USA or Europe, 1995) with its music: the <code>.cue</code> and all its <code>.bin</code> files, one <code>.iso</code> or <code>.bin</code> of the whole disc, or a <code>.zip</code>, <code>.7z</code> or <code>.rar</code> of these.</p>
+    <p class="result" id="disc-result" role="status"></p>
+  </div>
+  <label class="option"><span>Steps at a time</span> <select id="cores"></select></label>
+  <p class="hint">This computer: <span id="computer"></span> <span id="needs"></span></p>
+  <label class="option"><span>Low-memory mode</span> <input type="checkbox" id="low"></label>
+  <p class="hint">For 4 GB computers. Slower; the ROM is the same.</p>
+  <p class="go"><button id="build" disabled>Build the ROM</button></p>
+</section>
+
+<section id="work" hidden>
+  <h2 id="work-title">Building</h2>
+  <div id="stage" class="art"><canvas id="road" aria-hidden="true"></canvas><div id="big" class="board" aria-hidden="true"></div><div id="call" class="board" role="status"></div><div id="getting" class="board">Initializing Builder</div></div>
+  <progress id="bar" max="1" value="0" aria-label="Progress"></progress>
+  <p class="row during"><span id="percent" role="status"></span> <span id="time"></span></p>
+  <ul id="now" class="during" aria-label="Working on"></ul>
+  <p class="during">Keep this tab open. You can use other windows meanwhile.</p>
+  <p class="during"><button id="stop">Stop</button></p>
+</section>
+
+<section id="failed" hidden>
+  <h2 class="bad">The build stopped</h2>
+  <p id="failed-text"></p>
+  <p><button id="again">Try again</button></p>
+</section>
+
+<section id="done" hidden>
+  <h2>Your ROM is ready</h2>
+  <p><a class="button" id="download">Download</a></p>
+  <p id="check"></p>
+  <p>Plays on a console with an Expansion Pak and a flash cart (EverDrive 64, SummerCart64), or in the ares emulator.</p>
+</section>
+
+<details id="log-part" hidden><summary>What the builder did</summary><pre id="log"></pre></details>
+
+<div class="last">
+<p>Build @COMMIT@. A fan project, not made or endorsed by SEGA. Daytona USA is SEGA's game, and none of it is in this page: the car, the music and the voices you get here come out of your own files.</p>
+<details><summary>Licences</summary><pre>@NOTICES@</pre></details>
+</div>
+</main>
+</div>
+<footer>
+<button id="mute" class="art" aria-pressed="false">Mute</button>
+<button id="simple" aria-pressed="false">Simple Builder</button>
+</footer>
+<script type="text/plain" id="kit">@KIT@</script>
+<script>@SCRIPT@</script>
+</body>
+</html>

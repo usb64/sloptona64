@@ -17,6 +17,7 @@ same (same lines and speeds, lap times within a small margin). The renderer, sou
 - `docs/testing.md` covers ares, headless.
 - `docs/hardware.md` covers the console checks, the benchmark (§4) and the L
   report.
+- `builder/README.md` covers the HTML builder, which makes the same ROMs in a browser.
 
 ## Commands (with `N64_INST` set)
 
@@ -54,6 +55,9 @@ same (same lines and speeds, lap times within a small margin). The renderer, sou
   Saturn soundtracks (`make game-saturn`, `sloptona64-saturn.z64`). Build, check and send both. Every change goes into both:
   they are the same program and files but for `saturn/`, its lines in `index.txt` and the SOUNDTRACK row that the folder
   brings up. The second is at 45.8 MB: if it would go over 64, pause and ask the user (the build stops there).
+- The HTML builder is made again only when the user says so, and goes out as a new release (the user, 25 December 2026): `builder/release.sh`
+  from a clean commit (`docs/performance-plan.md` §6, "A release, in order"). It must hold nothing of the ROM set or the disc and ask the network for
+  nothing.
 - All music and effects are mono (the user, 24 December 2026). Files read whole behind a loading screen are packed (the Makefile's `PACK`) and
   opened with `asset_fopen`; never what a race reads as it goes (`building.md`, "What the ROM holds").
 - `STRICT_FP` (strict IEEE floating point) may be loosened anywhere a console
