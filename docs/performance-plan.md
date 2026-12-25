@@ -722,11 +722,12 @@ what they gave.** Two players: 12 fps (an older build).
 
 ### A release, in order
 
-The user approves the push to `main`, says whether `builder/` joins the repository, and names the release. Then:
+The user names the release ("Pre-release 1", 25 December 2026), tests the ROMs on the console, then approves the push to `main`. Then:
 
-1. `GAME_VERSION` in `game/game_settings.c` gets the name (the menus show it, so both ROMs change); commit, push `dev`.
+1. `GAME_VERSION` in `game/game_settings.c` has the name (the menus show it, so both ROMs change); so has `docs/images/menu.png`. Commit, push `dev`.
 2. `builder/release.sh` from that commit: both ROMs, the page, all checks (about 40 minutes); read its `check-contents.txt`.
-3. Fast-forward `main` to that commit. The release's tag goes on it too: only there does the source give the page's exact ROMs.
+3. Fast-forward `main` to that commit. The release's tag goes on it too: only there does the source give the page's exact ROMs. `builder/`'s
+   source joins the repository with the first push to `main` (the user, 25 December): commit it before step 2, so that the tag has it.
 4. The release holds `sloptona64-builder.html` and nothing else: no ROM. Not marked "pre-release" on GitHub, or the README's link to the newest
    release finds nothing.
 

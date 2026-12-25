@@ -293,7 +293,7 @@ static int options_run(const screen2d_t *art) {
 }
 
 /* The game's version, small, in the bottom right corner. A release's name is the author's to choose. */
-#define GAME_VERSION "Prerelease"
+#define GAME_VERSION "Pre-release 1"
 
 void settings_run(void) {
     static screen2d_t art;

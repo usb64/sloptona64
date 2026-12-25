@@ -1,6 +1,6 @@
 # Console checklist
 
-## This batch (built from `dev`, 25 December, the eleventh): made ready for a first release
+## This batch (built from `dev`, 25 December, the eleventh): "Pre-release 1"
 
 | ROM | What |
 |---|---|
