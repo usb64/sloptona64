@@ -896,7 +896,8 @@ date), and are never committed. Commands, with `N64_INST=/opt/libdragon`:
 Read `building.md` and `testing.md` first.
 - **Toolchain.** Build libdragon preview `39d0d60`'s toolchain into `N64_INST` (cloud sessions used `/opt/libdragon`),
   then libdragon and `extern/tiny3d`. `git submodule update --init --recursive`, then apply
-  `patches/upstream/*.patch` inside `extern/daytona-arcade-recomp` (`git apply ../../patches/upstream/*.patch`).
+  `patches/upstream/*.patch` inside `extern/daytona-arcade-recomp` in two parts, with `m2segment` built between them
+  (`building.md`, "Upstream's host build": it does not compile with all of them).
 - **ROM set.** It is not in the repo: the user's `daytona93.zip` (since 23 December one that holds everything:
   `building.md`), and for the second version their image of the Saturn disc, in `~/roms/saturn`. Never
   committed, nor anything converted from it (`build/`, `assets/`, `*.z64` are ignored).

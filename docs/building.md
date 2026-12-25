@@ -120,10 +120,12 @@ voices (ULC would save half a megabyte and sound worse).
 ## Upstream's host build
 
 In `extern/daytona-arcade-recomp` (its `extern/`, `roms/` and `build/` are
-git-ignored upstream):
+git-ignored upstream). The patches go in two parts, **with `m2segment` built between them**: patch 0017 moves the cars'
+records, and the checks compiled into `m2segment` hold the arcade's layout, so after it `m2segment` does not compile.
+The first five are those its exports need:
 
 ```bash
-cd extern/daytona-arcade-recomp && git apply ../../patches/upstream/*.patch
+cd extern/daytona-arcade-recomp && git apply ../../patches/upstream/000[1-5]-*.patch
 ```
 
 The second patch adds the camera's focus to `m2segment --trace-race` rows
@@ -144,6 +146,21 @@ cmake -S . -B build -DM2_ROMSET=daytona93 -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX
 This imports the set into `build/rom_cache/daytona93` and recompiles the
 game, geometry and sound programs (SDL3 is not needed: only upstream's
 windowed game uses it).
+
+Then `m2segment`, which plays the arcade's program and exports what the scenes
+need, built with clang and upstream's native port enabled (GCC rejects part of it):
+
+```bash
+cmake -S . -B build-clang -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DM2_ROMSET=daytona93 -DCMAKE_BUILD_TYPE=Release -DM2_DREAMCAST_NATIVE=ON -DCMAKE_CXX_FLAGS=-DM2_DAYTONA93_REVA_SOUND -DM2_GEN_ROOT=$PWD/build/gen && cmake --build build-clang --target m2segment
+```
+
+And the other patches, the game's own:
+
+```bash
+git apply ../../patches/upstream/{000[6-9],00[1-9]}*.patch
+```
+
+To build `m2segment` again later, do it in another clone of upstream with the first five patches only.
 
 ## Audio
 
@@ -176,14 +193,8 @@ environment sets the short pieces' quality. To convert again, delete
 
 ## Scene
 
-The renderer's data come from upstream's `m2segment`, built with clang and
-upstream's native port enabled (GCC rejects part of it):
-
-```bash
-cd extern/daytona-arcade-recomp && cmake -S . -B build-clang -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DM2_ROMSET=daytona93 -DCMAKE_BUILD_TYPE=Release -DM2_DREAMCAST_NATIVE=ON -DCMAKE_CXX_FLAGS=-DM2_DAYTONA93_REVA_SOUND -DM2_GEN_ROOT=$PWD/build/gen && cmake --build build-clang --target m2segment
-```
-
-Then `make game` runs it for what the game's scenes need (each course's cells
+The renderer's data come from upstream's `m2segment` (above, "Upstream's host
+build"). `make game` runs it for what the game's scenes need (each course's cells
 and video tables, the sky panoramas, the attract loop's trace, objects and
 tile RAM, all under `build/romdata/export`) and converts the result into
 `build/game/filesystem`. The arcade draws a frame with the view of the frame
