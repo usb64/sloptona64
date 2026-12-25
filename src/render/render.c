@@ -1742,6 +1742,18 @@ static void record_parts(unsigned mi, const uint8_t *verts, const uint16_t *pals
     extra_drawflags = 0;
 }
 
+/* A face's normal as its corners hold it, five, six and five bits, signed; its length squared, up to 1.1. */
+static float lit_normal(const aface_t *f, int n[3]) {
+    float length = 0;
+    for (int a = 0; a < 3; ++a) {
+        const int most = a == 1 ? 32 : 16;
+        n[a] = (int)lrintf((float)f->n[a] * (-1.0f / 127.0f) * (float)most);
+        if (n[a] >= most) n[a] = most - 1;
+        length += (float)(n[a] * n[a]) / (float)(most * most);
+    }
+    return length;
+}
+
 /* A mesh for the RSP to light: its vertices' normals and colours, once. The normals point into the cars: turned round,
  * they are those of the light's side. The player's shadow, the see-through black, is darker under autumn's sun. */
 static void lit_colour(const amesh_t *mesh, uint8_t *verts) {
@@ -1756,11 +1768,7 @@ static void lit_colour(const amesh_t *mesh, uint8_t *verts) {
         for (unsigned i = b.first_face; i < (unsigned)b.first_face + b.nface; ++i) {
             const aface_t *f = &act.faces[i];
             int n[3];
-            for (int a = 0; a < 3; ++a) {   /* five, six and five bits, signed */
-                const int most = a == 1 ? 32 : 16;
-                n[a] = (int)lrintf((float)f->n[a] * (-1.0f / 127.0f) * (float)most);
-                if (n[a] >= most) n[a] = most - 1;
-            }
+            lit_normal(f, n);
             const uint16_t normal = (uint16_t)((n[0] & 31) << 11 | (n[1] & 63) << 5 | (n[2] & 31));
             for (unsigned v = f->first_vert; v < (unsigned)f->first_vert + f->nverts; ++v) {
                 *(uint16_t *)(verts + (v >> 1) * 32 + 8 * (v & 1) + 6) = normal;
@@ -1782,7 +1790,6 @@ static void lit_batch(draw_state_t *st, unsigned mi, const amesh_t *mesh, unsign
     }
     uint8_t c[3];
     const float scale = lit_ramp(&mt, c);
-    const unsigned light = (unsigned)((float)(d + a + sp * 2) * scale);   /* the most its faces can get: a glint is up to two */
     d = (int)lrintf((float)d * scale * LIT_LENGTH); a = (int)lrintf((float)a * scale); sp = (int)lrintf((float)sp * scale * LIT_GLINT);
     if (d > 255) d = 255;
     if (sp > 255) sp = 255;
@@ -1794,6 +1801,15 @@ static void lit_batch(draw_state_t *st, unsigned mi, const amesh_t *mesh, unsign
     if (textured) {
         /* a tile for each level its light can reach, the same texels */
         const unsigned table = lit_table(&mt);
+        float longest = 0;
+        for (unsigned i = 0; i < b.nface; ++i) {
+            int n[3];
+            const float length = lit_normal(&f[i], n);
+            if (length > longest) longest = length;
+        }
+        /* The most its faces can get, from what the RSP was given: a normal is not quite of length one, a glint up to
+         * two. One tile too few, and the face turned right at the light has another texture's. */
+        const unsigned light = (unsigned)((float)d * sqrtf(longest)) + (unsigned)(a + 2 * sp) + 2;
         const unsigned tiles = light < 144 ? 1 : light > 255 ? LIT_LEVELS : (light - 128) / 16 + 1;
         const int load = st->material != mt.texels && !(ONE_TEX_OBJECTS && one_loaded), palette = (int)(table * 16 + tiles);
         if (load || st->palette != palette)

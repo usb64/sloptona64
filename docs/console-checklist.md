@@ -34,6 +34,7 @@ They replace every earlier one; the benchmark's first line shows the commit.
 - [ ] **SOUND TEST:** the credit now names the recompilation this is a port of; the cube stays clear of the text.
 - [ ] **The course map** (plan row 171): in a race hold the D-pad left, C left and C up: the map grows (C right: as it was, C down: smaller).
       Before, this stopped the game.
+- [ ] **The cars' brightest faces** (row 177): in the intro and close up, does a door or a roof still flash in a wrong plain colour?
 - [ ] **A long session** (row 172): after the console has been on for more than 35 minutes, a rain race: is the rain as loud as always?
 
 ## 2. In the game (`sloptona64-usa.z64`)
@@ -127,8 +128,7 @@ New on 23 December, late (plan rows 114 and 115):
 - [ ] **WEATHER, AUTUMN.** Trees and grass orange and brown, leaves falling by the trees, a sunset with lit clouds and a low
       sun, more contrast on the cars, a darker shadow under yours. Colours too strong anywhere? Enough leaves? Frame rate
       against NORMAL (FPS COUNTER)?
-- [ ] **Snow and rain under cover.** Nothing falls in Advanced's tunnel, Expert's tunnels and bridges, Beginner's tunnel; the
-      rain's sound stops there and comes back outside.
+- [ ] **Snow and rain under cover:** changed since, see section 1.
 
 New on 23 December, night (plan rows 111 to 113):
 - [ ] **Boot menu.** Each button starts its mode. OPTIONS MENU: a change is kept on going back (START or

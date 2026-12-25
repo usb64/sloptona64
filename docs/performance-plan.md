@@ -708,7 +708,7 @@ what they gave.** Two players: 12 fps (an older build).
 - **Open, small:** Potato on Advanced showed a line one row high across the road at 160x120, a sliver where two chunks meet;
   not seen since it is larger (rows 126, 139). The same for one picture in a two-player race (ares, 24 December): Beginner, the lower
   half, just past the start line on lap 2, the ground's colour through a crack one row high.
-- **Waiting for the console:** rows 100, 104 to 109, 111 to 141 and 143 to 176; rows 80 to 84, 86, 89 and 92 to 101 by eye.
+- **Waiting for the console:** rows 100, 104 to 109, 111 to 141 and 143 to 177; rows 80 to 84, 86, 89 and 92 to 101 by eye.
 - Night's echo costs 1.8 ms. If it is wanted back: the cave made at build time, a second quiet 8 kHz piece beside each race
   piece, mixed by the RSP (about 6 MB of ROM for the four).
 - Not worth more work: the cars' levels of detail, the far faces, the cars' textures (rows 61, 67), smaller scenery textures (47),
@@ -1026,6 +1026,7 @@ Each finding goes in this table before any change.
 | 174 | A save cut off by Z+START | The EEPROM is written in the background, up to 2 s for all of it, and the reset did not wait: a new record or CLEAR could be lost (the older copy stayed) | **Done** (`game_reset`): the save first |
 | 175 | No Expansion Pak | libdragon's error screen | **Done**: three lines that say what is missing |
 | 176 | The cursor jumped in the options menu | CLEAR SAVED DATA with CUSTOM CONTENT off brings the hidden rows back: the same number was then another row, on another page, and that one said "SAVED DATA CLEARED" | **Done** (`options_run`): it stays on its row |
+| 177 | A car's face could flash in a wrong flat colour | Row 133's light picks one of up to eight tiles by its brightness, and the most a group of faces can get was worked out about 9% low: 37 of the 1,965 groups recorded for the intro and Beginner were one tile short, and the face turned right at the light took what the last load had left in tile 7. libdragon's checker found it (`GAME_VALIDATE`, docs/testing.md) | **Done** (`lit_batch`): worked out from what the RSP is given. 37 more tiles set in 15,436; the checker is silent through the whole intro |
 
 ### Execution order
 

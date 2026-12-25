@@ -113,9 +113,10 @@ screen loads goes into `PACK`.
 | Courses | 4.0 MB | 3.4: packed but for the vertices |
 | Screens and HUD, both languages | 4.0 MB | 0.5: packed, equal pictures once (less memory too) |
 | Race data, skies, the program, the rest | 5.5 MB | 4.3: packed (the program was) |
-| **The ROM** (in MB of 1,048,576 bytes) | **43.2** | **26.2** (with the Saturn's music 63.5, now 46.6) |
+| **The ROM** (in MB of 1,048,576 bytes) | **43.2** | **26.2** (with the Saturn's music 63.5, then 46.6) |
 
 On 25 December the courses' vertices went from 3.0 to 2.1 MB: a quad in 44 bytes, 64 in memory (`convert_cells.py`, `split`).
+The ROMs are 25.4 and 45.8 MB since.
 
 Left as they are: the program (libdragon's tighter compression would save about 0.3 MB for a slower power-on), the moving
 scenery (43 KB of repeats in 1.3 MB), the menus' voices (ULC would save half a megabyte and sound worse), the music (packed
