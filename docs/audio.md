@@ -109,7 +109,7 @@ Dreamcast port takes its music from vgmrips' logs, about 8 cents flat).
   **Done after all the same day**, with the search in half beats and each join a stored blend: above, twice what this
   guessed.
 - **Night: the music in a giant cave** (`game/room_reverb.c`; a room from 20 December, a cave since the 22nd, both the
-  user's wish). The mixer decodes VADPCM on the RSP straight into its mix, so the CPU decodes the race piece a second
+  author's wish). The mixer decodes VADPCM on the RSP straight into its mix, so the CPU decodes the race piece a second
   time (libdragon's WAV64 VADPCM with its Huffman layer, the predictor run a sample at a time), in step with the mixer's
   playback from sample 0, jumping and looping at the same skip points. Brought down to 8 kHz it goes into a line of echoes
   (after 216 ms and 424, each round half as loud and duller), heard as they are; the line, 56 ms
@@ -207,7 +207,7 @@ alternative.
   build time (audioconv64's `--wav-resample`: the mixer does not resample each
   frame). 22,050 Hz was
   tried for speed (scripted Beginner race in ares: 25.2 to 28.8 fps) and the
-  user heard it as dull and crackly on the console; the crackle was the clamp
+  author heard it as dull and crackly on the console; the crackle was the clamp
   below. 32 kHz stays (the author); a build at another rate (`SOUND_RATE`) would need `tools/music_repeats.py`
   changed too, which works at 32 kHz only.
   The engine's fast layers keep their 22,050 Hz cut-off
