@@ -87,6 +87,7 @@ SMALL_FROM = 80.0, 150.0   # draw_order.c's last two steps, where a texture may 
 SMALL_LEAST = 1.5   # texels a pixel, at the step's nearest, from which it is halved along an axis
 MAX_SCALE = 2   # the vertices' units at most: half an arcade unit (see unit_origin in main)
 NEAR_GAP = 0.6   # scenery_decals: units between a face and the parallel one it lies on, at most
+LEAST_GAP = 1e-4   # and at least: nearer, a corner is the other's own and rounding alone put it in front
 TUNNEL_HALF, TUNNEL_REACH, TUNNEL_LIT = 14.0, 34.0, 13.0   # tunnel_light: its half width, a lamp's stretch, how far it lights
 BOTH_SIDES_NEAR = 60.0   # a camera this near a two-sided face on its other side: a light for each side
 PIXELS = 280.0 * 320.0 / 496.0   # of the N64's, that a unit is across at a distance of 1
@@ -271,6 +272,11 @@ class Tables:
         return bytes(self.lumaram[(lb + n * 8) * 4] for n in range(16))
 
 
+def back_to_back(a, b):
+    """A panel's two sides, each a one-sided face: only one is ever drawn, so neither is a decal on the other."""
+    return not (a["attr"] | b["attr"]) & 0x20000 and float(np.dot(a["n"], b["n"])) < 0
+
+
 def scenery_decals(faces, eyes=None):
     """Which faces lie on part of an earlier face of the same mesh, in its
     plane (painted lines, the start line's checks, signs' panels): the arcade
@@ -311,7 +317,7 @@ def scenery_decals(faces, eyes=None):
             if area2(pj) < 0:
                 pj = pj[::-1]
             for i in members[:jj]:
-                if out[i]:
+                if out[i] or back_to_back(faces[i], faces[j]):
                     continue             # a decal on a decal: both after the base
                 ni, di, vi = planes[i]
                 if abs(float(ni @ nj)) < 0.995 or abs(di - dj) > 0.05:
@@ -343,7 +349,7 @@ def scenery_decals(faces, eyes=None):
             for ii, i in enumerate(members[jj + 1:], jj + 1):
                 if planes[i][1] - planes[j][1] > NEAR_GAP:
                     break
-                if out[i] or out[j] or abs(float(planes[i][0] @ planes[j][0])) < 0.999:
+                if out[i] or out[j] or abs(float(planes[i][0] @ planes[j][0])) < 0.999 or back_to_back(faces[i], faces[j]):
                     continue
                 nb, db, vb = planes[j]
                 e1 = vb[1] - vb[0]
@@ -369,7 +375,7 @@ def scenery_decals(faces, eyes=None):
                     # every corner in front of the base, as the cameras see it, and near: faces that cross it
                     # or tilt away from it are not overlays
                     gaps = [(float(n @ np.array(p[:3])) - d) * np.sign(float(toward_eye @ n)) for p in faces[k]["v"]]
-                    if min(gaps) <= 0 or max(gaps) > NEAR_GAP:
+                    if min(gaps) < LEAST_GAP or max(gaps) > NEAR_GAP:
                         continue
                     bases.add(base)
                     faces[k]["v"] = [tuple(np.round(np.array(p[:3]) - (float(n @ np.array(p[:3])) - d) * n, 6)) + tuple(p[3:])

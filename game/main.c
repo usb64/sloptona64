@@ -1218,14 +1218,12 @@ static int start_pressed(void) {
  * cinematic, its ranking over the cinematic's last shot and its V.R. demo race, run live (race_attract_start), with the
  * 2D layer over them (game/attract_layer.c), in real time (the arcade's 57.5 Hz frames). The title follows (run_title).
  * After a game the loop goes on from the course raced, as the arcade's does. 1 when START ends it. */
-#ifdef GAME_ATTRACT_COURSE
-static unsigned attract_course = GAME_ATTRACT_COURSE;   /* screenshots: the loop from this course */
-#else
 static unsigned attract_course;
-#endif
 static const unsigned attract_next[3] = { 2, 0, 1 };   /* 0 -> 2 -> 1 -> 0 */
 
 static int run_attract(void) {
+    static int begun;
+    if (!begun++) attract_course = (unsigned)testopt("attract", (int)attract_course) % 3;
     const unsigned course = attract_course;
     char scene[24], sky[24];
     snprintf(scene, sizeof scene, "rom:/course%u.scn", course);

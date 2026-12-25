@@ -815,10 +815,24 @@ int race_victory_start(void) {
 }
 
 /* An intro scene's tick (the attract's cinematic, the victory lap), with its props and its windows' tunnel texture. */
+/* The cinematic's cameras at a car's wheel skim the road, down to 0.1 over it (Advanced, Expert). The drawn road's points
+ * are whole half units (convert_cells.py MAX_SCALE), up to 0.25 off: from under it, nothing of it is drawn. So never lower
+ * than this over it (one under the road itself is let through: smoothly less, the deeper). */
+#define LOWEST_CAMERA 0.35f
+static void raise_camera(void) {
+    float *V = presentation.view, eye[3];
+    for (int c = 0; c < 3; ++c) eye[c] = -(V[3 * c] * V[9] + V[3 * c + 1] * V[10] + V[3 * c + 2] * V[11]);
+    nm_contact_result_t at = { .height = eye[1] };
+    if (!nm_contact_query(&contact, math, eye[0], eye[2], &at) || at.mask == 1) return;
+    const float over = eye[1] - at.height, up = LOWEST_CAMERA - (over > 0 ? over : -3.0f * over);
+    if (up > 0) for (int a = 0; a < 3; ++a) V[9 + a] -= up * V[3 + a];
+}
+
 static int cinematic_tick(void) {
     if (!nm_intro_scene_step(&presentation, math, &contact, &road, paths) ||
         !nm_intro_scene_detail(&presentation, math, &scenery)) return 0;
     nm_props_intro_step(&presentation, math, &contact);
+    raise_camera();
     if (presentation.window_action) {   /* 6fe0 / 7008 in a tunnel of Advanced, as the race's */
         if (presentation.window_action == NM_REFLECTION_TUNNEL) tunnel_windows[0] = tunnel_windows[1] = 1;
         else { tunnel_windows[0] = 0; if (!presentation.window_others) tunnel_windows[1] = 0; }

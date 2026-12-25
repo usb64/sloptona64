@@ -33,7 +33,8 @@ same (same lines and speeds, lap times within a small margin). The renderer, sou
   make it again: `docs/building.md`, "The profile".
 - After changes to the race, the HUD or the menus: `sh tools/native/fuzz_race.sh` (random races on a PC, with memory checks) and the
   random players in ares (`tools/ares/monkey.patch`): `docs/testing.md`, "Random players". They found what scripted runs had not. Before a
-  release `tools/ares/sweep.py` too: every pair of settings on every course.
+  release `tools/ares/sweep.py` too: every pair of settings on every course. After changes to the scenery's converters: `tools/ares/attract_check.py`
+  (the whole intro beside the arcade's own frames).
 - `make racetest`, then `tools/run-ares.sh sloptona64-racetest.z64 --timeout 300 --until "RACETEST END"`: replays a recorded arcade race. Its hash
   (`8619a63dc931b76e` until gameplay first changes) only flags that gameplay
   changed: when a change is meant, update the expected hash in the same commit

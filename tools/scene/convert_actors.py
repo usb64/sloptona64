@@ -176,7 +176,7 @@ def decals(faces):
         for i in range(j):
             ni, di, vi = planes[i]
             dot = float(ni @ nj)
-            if abs(dot) < 0.995 or abs(di - dj * (1 if dot > 0 else -1)) > 0.01:
+            if abs(dot) < 0.995 or abs(di - dj * (1 if dot > 0 else -1)) > 0.01 or cc.back_to_back(faces[i], faces[j]):
                 continue
             # Both in the plane's 2D coordinates, counter-clockwise.
             e1 = vj[1] - vj[0]; e1 = e1 / (np.linalg.norm(e1) or 1); e2 = np.cross(nj, e1)

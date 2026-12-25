@@ -123,6 +123,28 @@ screenshots). To begin at the course select each time: `settings=0 select=1`, wi
 smaller settings, in which every pair of values occurs, and says what went wrong and how much memory was left (the renderer keeps 256 KiB
 free). About half an hour, two emulators at once.
 
+### The intro beside the arcade's
+
+After a change to the scenery's converters or how scenery is drawn: the intro of each course in ares, a picture about every two
+seconds, and the arcade's own frames of it (every 20th), then `tools/ares/attract_check.py` puts each picture beside the frame most like it:
+
+```bash
+for c in 0 1 2; do python3 tools/test_opts.py sloptona64.z64 t$c.z64 settings=0 attract=$c; mkdir -p shots/$c
+ARES_DISPLAY=:$((97 + c)) tools/run-ares.sh t$c.z64 --timeout 420 --until "attract tick 27" --shots "GAME attract tick" shots/$c/a & done; wait
+```
+
+```bash
+(cd extern/daytona-arcade-recomp && build-clang/m2segment build/rom_cache/daytona93 9000 --nvram ../../build/romdata/USA/nvram \
+    --dump-frames "$FRAMES" 200 9000 20)
+```
+
+```bash
+for c in 0 1 2; do python3 -I tools/ares/attract_check.py shots/$c "$FRAMES" pairs$c.png; done
+```
+
+`ARES_DISPLAY`: runs side by side need a screen each. Missing scenery shows as sky the arcade does not have: 5% and more on Beginner when a wall of rock
+was gone (plan row 178), under 5% elsewhere. One picture of each course says 14 to 19% and is right: the view over the car's own blue roof.
+
 ### What a console's RDP would choke on
 
 ares draws much that a console's RDP hangs on or draws wrong. `touch game/main.c && make game REGION=USA GAMEFLAGS=-DGAME_VALIDATE`

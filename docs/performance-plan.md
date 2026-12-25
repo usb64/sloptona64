@@ -711,7 +711,7 @@ what they gave.** Two players: 12 fps (an older build).
 - **Open, small:** Potato on Advanced showed a line one row high across the road at 160x120, a sliver where two chunks meet;
   not seen since it is larger (rows 126, 139). The same for one picture in a two-player race (ares, 24 December): Beginner, the lower
   half, just past the start line on lap 2, the ground's colour through a crack one row high.
-- **Waiting for the console:** rows 100, 104 to 109, 111 to 141 and 143 to 177; rows 80 to 84, 86, 89 and 92 to 101 by eye.
+- **Waiting for the console:** rows 100, 104 to 109, 111 to 141 and 143 to 179; rows 80 to 84, 86, 89 and 92 to 101 by eye.
 - Night's echo costs 1.8 ms. If it is wanted back: the cave made at build time, a second quiet 8 kHz piece beside each race
   piece, mixed by the RSP (about 6 MB of ROM for the four).
 - Not worth more work: the cars' levels of detail, the far faces, the cars' textures (rows 61, 67), smaller scenery textures (47),
@@ -1041,6 +1041,8 @@ Each finding goes in this table before any change.
 | 175 | No Expansion Pak | libdragon's error screen | **Done**: three lines that say what is missing |
 | 176 | The cursor jumped in the options menu | CLEAR SAVED DATA with CUSTOM CONTENT off brings the hidden rows back: the same number was then another row, on another page, and that one said "SAVED DATA CLEARED" | **Done** (`options_run`): it stays on its row |
 | 177 | A car's face could flash in a wrong flat colour | Row 133's light picks one of up to eight tiles by its brightness, and the most a group of faces can get was worked out about 9% low: 37 of the 1,965 groups recorded for the intro and Beginner were one tile short, and the face turned right at the light took what the last load had left in tile 7. libdragon's checker found it (`GAME_VALIDATE`, docs/testing.md) | **Done** (`lit_batch`): worked out from what the RSP is given. 37 more tiles set in 15,436; the checker is silent through the whole intro |
+| 178 | A wall of rock missing by Beginner's 777 arch, in the intro and in races (the author's picture, 25 December) | The wall and the bushes on it are two faces on the same four points. Row 163's rounding put the gap between them at 1e-7 instead of 0, so `scenery_decals` made the *wall* a decal of the *bushes*: in decal depth it is drawn only where they are not see-through. Looking for others of the kind found thin panels whose front and back lie in one plane, each a one-sided face: one was a decal on the other, which is never drawn from that side | **Done**: a gap under 1e-4 is none (`LEAST_GAP`); a panel's two sides are never decals of each other (`back_to_back`): 8 faces on Beginner, 48 on Expert (its long fences among them), 38 on Advanced, 202 on cars and objects. `tools/ares/attract_check.py` compares the whole intro with the arcade's own frames (`testing.md`) |
+| 179 | Advanced's road missing for three seconds of its intro (found by the check that row 178 brought, 25 December) | The arcade's camera rides beside a wheel, 0.1 above the road (Expert's at 0.2), and a drawn point of ours may lie 0.25 off the arcade's: the camera was under the road, which is drawn from above only | **Done**: no camera of the intro or the victory lap goes lower than 0.35 above the ground (`raise_camera`, `game/race.c`). The road is there in every picture; the intro of all three courses was compared with the arcade's frames |
 
 ### Execution order
 

@@ -1,6 +1,6 @@
 # Console checklist
 
-## This batch (built from `dev`, 25 December, the eleventh): "Pre-release 1"
+## This batch (built from `dev`, 25 December, the twelfth): "Pre-release 1"
 
 | ROM | What |
 |---|---|
@@ -24,6 +24,9 @@ They replace every earlier one; the benchmark's first line shows the commit.
 - [ ] **The menus:** the back going to the left, smoothly? Everything easy to read on your TV, the small line at the foot too?
 - The benchmark runs at the defaults now whatever is set, so it compares with your last photo (`1fb1513` on it): 35.5, 41.2, 40.0 fps, and 23.6 in
       Beginner's avenue.
+- [ ] **The rock by Beginner's 777 arch** (plan row 178, your picture): whole again, in the intro and in races? Expert's long fences and thin
+      signs on all courses now show from both sides: does any of them flicker?
+- [ ] **Advanced's intro**, the camera beside a wheel (plan row 179): the road is there now. Is the view still the arcade's?
 - [ ] **The scenery ahead, on all three courses** (plan row 154): does anything pop up, or is a piece missing? Trees, hills, the
       bridge, the stands. Try the edges of the road, driving the wrong way, and a crash.
 - [ ] **Expert's palms** (plan row 160): do all of them stand on their trunks now, near and far?

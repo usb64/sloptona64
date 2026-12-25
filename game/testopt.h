@@ -6,6 +6,7 @@
  *   script=1   with course: the recorded Beginner race drives (else the throttle is held)
  *   freeze=T   simulate exactly T ticks, then keep drawing that frame ("GAME FROZEN" in the log)
  *              (without course: the attract's, "GAME attract FROZEN")
+ *   attract=N  the attract from course N on
  *   report=1   the L report up from the start
  *   usb=1      the log to a computer through the flash cartridge's USB port
  *   cull=N     the report's car culling at boot

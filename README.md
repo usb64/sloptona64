@@ -24,15 +24,17 @@ No tools to install. The builder is one HTML file that makes the ROM in your bro
 2. **Choose a version.** *Arcade* has the arcade's soundtrack. *Arcade + Saturn* has the Sega Saturn version's music as well, to
    switch between in the options.
 3. **Give it your files.** Both versions need MAME's `daytona93.zip` (Daytona USA Deluxe '93); with a split set, add `daytona.zip`.
-   *Arcade + Saturn* also needs an image of the USA Saturn disc: the `.cue` with its `.bin` files, one `.iso` or `.bin`, or a
-   `.zip` of them. The builder checks both and says what is wrong if something is.
+   *Arcade + Saturn* also needs an image of the Saturn disc (USA or Europe): the `.cue` with its `.bin` files, or one `.iso` or `.bin`
+   of the whole disc. A `.zip`, `.7z` or `.rar` of any of these works too, also one inside another, and the order does not matter. The
+   builder checks everything and says what is wrong if something is.
 4. **Press BUILD THE ROM** and keep the tab open. Your car drives down the road as the build goes on.
 5. **Download the ROM** and copy it to your flash cartridge.
 
 **Minimum computer: a dual-core processor and 4 GB of memory**, with a current Chrome, Edge or Firefox. A faster computer builds
 faster; the builder looks at what yours has. *Low-memory mode* is there for 4 GB computers, *Mute* for the music, and *Simple Builder*
 at the bottom of the page turns the show off. The ROM is the same every way, and the same as one built from source at the release's tag
-(the game shows the commit it was built from).
+(the game shows the commit it was built from). Only the disc image can make a difference: another edition or another dump of it gives a
+Saturn soundtrack that starts some hundredths of a second earlier or later.
 
 ## Play it
 

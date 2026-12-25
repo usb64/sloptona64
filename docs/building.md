@@ -320,7 +320,8 @@ upstream's port of the arcade's writers (`include/attract_2d.h`: the
 footer, the ranking's lines, the demo's text), set to free play (PUSH START
 BUTTON), its characters from upstream's `prepare_attract_2d.py`
 (`tools/scene/convert_attract_2d.py`). After a game the loop goes on from
-the course raced. `DEMOFLAGS=-DGAME_ATTRACT_COURSE=N` starts it on course N.
+the course raced. The test switch `attract=N` starts it on course N (0 Beginner,
+1 Expert, 2 Advanced).
 START or A in the attract or the title goes to the arcade's course select,
 transmission select and GENTLEMEN START YOUR ENGINES screens (upstream's
 select logic, `include/select.h`, with its timers and announcer calls), then the
