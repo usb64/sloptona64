@@ -9,6 +9,10 @@ with AI ([below](#credits-and-licence)).
 **There is no game in here.** You need your own copy of the arcade ROM set, and your own computer turns it into a Nintendo 64 ROM.
 Do not share the ROM that comes out: it holds the game's data.
 
+> **This is a pre-release, not the final version.** Expect some bugs and unfinished edges. If you find one, please report it on the
+> [Issues page](https://github.com/usb64/sloptona64/issues): which version you built (Arcade or Arcade + Saturn), console or emulator, and
+> what happened. A photo helps. Please don't attach ROMs or disc images.
+
 | | | |
 |---|---|---|
 | ![Beginner](docs/images/beginner.png) | ![Advanced](docs/images/advanced.png) | ![Expert](docs/images/expert.png) |
