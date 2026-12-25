@@ -31,10 +31,10 @@ trace of every car) and how many FPU operations were completed in software.
 ## 3. sloptona64.z64, the game
 
 The game starts at the BOOT MENU: up and down pick START SOLO GAME, START
-MULTIPLAYER GAME or START HEAD TO HEAD GAME (with a pad in controller port 2), START TIME TRIAL GAME, START SPECTATOR
-MODE, START BENCHMARK (L starts that one from any row: §4) or OPTIONS MENU, A or START take it. In the OPTIONS MENU (its pages: WEATHER, SUPERSPEED,
+TIME TRIAL GAME, START MULTIPLAYER GAME or START HEAD TO HEAD GAME (with a pad in controller port 2), START SPECTATOR
+MODE or OPTIONS MENU, A or START take it. In the OPTIONS MENU (its pages: WEATHER, SUPERSPEED,
 MIRROR MODE, RESOLUTION, FILTERING, MUSIC, SOUNDTRACK (in the version with the Saturn's music), SOUND EFFECTS, ENGINE VOL, RUMBLE, LANGUAGE; FPS COUNTER, DEBUG MODE, DIRECT BOOT, CHANGE CONTROLS,
-RESIZE SCREEN, SOUND TEST, DISABLE CUSTOM CONTENT, CLEAR SAVED DATA) left, right or A change or open a row, START or B save and go back;
+RESIZE SCREEN, SOUND TEST, START BENCHMARK (§4), CUSTOM CONTENT, CLEAR SAVED DATA) left, right or A change or open a row, START or B save and go back;
 the last two ask first. The resolution holds for every screen after it; the report does not change it.
 Then the attract; START (or A) on it or on the title goes to the
 course select (left/right, A or START to confirm), the transmission select

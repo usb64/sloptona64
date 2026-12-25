@@ -54,9 +54,10 @@ static const row_t rows[] = {
     { SYSTEM, { "CLEAR SAVED DATA        >" }, .stock = 1, .run = RUN_CLEAR },
 };
 enum { ROWS = sizeof rows / sizeof rows[0], LINES = 10 };   /* a section: six rows at most */
-static const char *const boot_rows[] = { "START SOLO GAME", "START MULTIPLAYER GAME", "START HEAD TO HEAD GAME", "START TIME TRIAL GAME",
-                                         "START SPECTATOR MODE", "OPTIONS MENU" };
-enum { BOOT_SOLO, BOOT_MULTIPLAYER, BOOT_VERSUS, BOOT_TIME_TRIAL, BOOT_SPECTATOR, BOOT_OPTIONS, BOOT_ROWS, BOOT_BENCHMARK };
+enum { BOOT_SOLO, BOOT_TIME_TRIAL, BOOT_MULTIPLAYER, BOOT_VERSUS, BOOT_SPECTATOR, BOOT_OPTIONS, BOOT_ROWS, BOOT_BENCHMARK };
+static const char *const boot_rows[BOOT_ROWS] = {
+    [BOOT_SOLO] = "START SOLO GAME", [BOOT_TIME_TRIAL] = "START TIME TRIAL GAME", [BOOT_MULTIPLAYER] = "START MULTIPLAYER GAME",
+    [BOOT_VERSUS] = "START HEAD TO HEAD GAME", [BOOT_SPECTATOR] = "START SPECTATOR MODE", [BOOT_OPTIONS] = "OPTIONS MENU" };
 enum { ASK_IDLE, ASK_SURE, ASK_DONE };   /* CLEAR and DISABLE: asked, then done by a second push */
 
 enum { SAVED_BYTES = 20, WAS_BYTES = 16 };   /* before 25 December: 16, SUPERSPEED without its X.5 */
