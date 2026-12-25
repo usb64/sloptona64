@@ -143,7 +143,7 @@ docs/audio.md); `rain`; `freecam`, the free camera turned 60 degrees (row 78); `
 and `high 384`, 256x192 (the settings' Low) and 384x240 (High) (row 81);
 `potato`, that setting's race (row 103); `2 players`, multiplayer with both cars
 driven by the computer (row 116; its `o` is both halves' since the benchmark of row 136, before the second's alone), and `2p old AI`, the same with one
-player's opponents, the near ones on every step (row 137; in ROMs up to `fcba355` `2 players` was that, and `2p near AI` the
+player's opponents, the near ones on every step (row 137; in ROMs up to `a5720fa` `2 players` was that, and `2p near AI` the
 simpler one).
 The stages answered on the console before are no longer run: 27 lines, all that fit.
 **One photo of the table** is all it needs.

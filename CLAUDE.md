@@ -45,8 +45,9 @@ same (same lines and speeds, lap times within a small margin). The renderer, sou
   `.gitignore` covers `build/`, `*.z64`, `roms/` and `assets/`.
 - Work on `dev` (renamed by the user from `claude/n64-performance-optimization-7z4ozu`) and push it. Fast-forward
   `main`, the default branch, only when the user asks.
-- Commit messages carry no link to a Claude session (the user, 25 December 2026: they were taken out of the whole history that day, which gave
-  every commit a new ID; photos and ROMs from before show the old ones).
+- Commits name both contributors (the user, 25 December 2026): author and committer `windowWizard <328840329+usb64@users.noreply.github.com>`
+  (`git config user.name`, `user.email`; never the user's own address), Claude in a `Co-Authored-By` line. No link to a Claude session. The
+  whole history was brought to this that day, which gave every commit a new ID: photos and ROMs from before show the old ones.
 - The user builds and tests USA only (`REGION=USA`). 32 kHz audio stays. Built ROMs go in `out/` (ignored).
 - Two versions of the game (the user, 24 December 2026): the arcade soundtrack (`make game`, `sloptona64.z64`) and arcade +
   Saturn soundtracks (`make game-saturn`, `sloptona64-saturn.z64`). Build, check and send both. Every change goes into both:
