@@ -3044,7 +3044,7 @@ static void draw_precipitation(const render_frame_t *f, const float m[12], const
     const unsigned second = window.y != 0, first = second ? FLAKES / 2 : 0, end = SPLIT && !second ? FLAKES / 2 : FLAKES;
     const uint64_t now = get_ticks();
     const int held = fall_state == RENDER_FALL_HELD;
-    float dt = halves[second].last && !held ? TIMER_MICROS(now - halves[second].last) * 1e-6f : 0.0f;
+    float dt = halves[second].last && !held ? TIMER_MICROS_LL(now - halves[second].last) * 1e-6f : 0.0f;
     halves[second].last = now;
     /* The camera's speed, for the rain's streaks; a cut to another camera is none. */
     for (int a = 0; a < 3; ++a) {

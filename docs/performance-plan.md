@@ -703,12 +703,12 @@ what they gave.** Two players: 12 fps (an older build).
   second go first in the next tick. Four players only once two are fast enough: two more drivers' ticks and views.
 - **No line should be slower than on the last photo.** If the objects' time is, suspect the cars' vertices, spread out as they are
   read (`vertices_read`, row 129); if loading is, the packed files (`PACK` in the Makefile: leave out the large ones).
-- **The ROMs have room:** 38 MB in the arcade version, 17 in the Saturn one. The Saturn's three songs without the voice stay out
+- **The ROMs have room:** 38 MB in the arcade version, 18 in the Saturn one. The Saturn's three songs without the voice stay out
   all the same (a decision, not a lack of room).
 - **Open, small:** Potato on Advanced showed a line one row high across the road at 160x120, a sliver where two chunks meet;
   not seen since it is larger (rows 126, 139). The same for one picture in a two-player race (ares, 24 December): Beginner, the lower
   half, just past the start line on lap 2, the ground's colour through a crack one row high.
-- **Waiting for the console:** rows 100, 104 to 109, 111 to 141 and 143 to 169; rows 80 to 84, 86, 89 and 92 to 101 by eye.
+- **Waiting for the console:** rows 100, 104 to 109, 111 to 141 and 143 to 175; rows 80 to 84, 86, 89 and 92 to 101 by eye.
 - Night's echo costs 1.8 ms. If it is wanted back: the cave made at build time, a second quiet 8 kHz piece beside each race
   piece, mixed by the RSP (about 6 MB of ROM for the four).
 - Not worth more work: the cars' levels of detail, the far faces, the cars' textures (rows 61, 67), smaller scenery textures (47),
@@ -725,11 +725,9 @@ what they gave.** Two players: 12 fps (an older build).
 - **A loop that waits must not touch memory much**: the RDP waits for the same bus (row 136, `wait_step`).
 - **`race_frame` always names its light** (`f->light`), so the renderer's own default never applies in a race: what a weather
   changes about the light goes into `race_light` (render.c).
-
 - **A tick upstream refuses stops the race** (`GAME simulation stopped at tick N` in the log, the picture goes on without
-  ticks). A negative speed index is one way (`nm_tunnel_light_step`, "scene light"): seen only in a test build that
-  copied an opponent's speed into the player's car, never in a race. Expert's animals are apart: their refusal only
-  hides them until the next race.
+  ticks). The camera pass's refusals no longer do (row 173); the other ways never came up in `tools/native/fuzz_race.sh`'s
+  thousands of random races. Expert's animals are apart: their refusal only hides them until the next race.
 - **2D drawing goes through `screen2d_mode`, `screen2d_blit` and `screen2d_darken`** (`game/screen2d.h`), in 320x240
   coordinates: copy mode and fixed sizes are right at Normal only (row 86).
 - **The audio test reads `pass=12 fail=4`** in ares (22 December): windows up to 1.75 dB from MAME, its limit 1.5. It
@@ -1022,6 +1020,11 @@ Each finding goes in this table before any change.
 | 168 | Memory nothing used in a race | Buffers the attract, the recorder and the select screen use were static, 94 KB of them | **Done**: made when needed, given back after. The recorded race Watch mode replays is a file (`watch.scr`), read only then |
 | 169 | The log over USB | On a flash cartridge libdragon's driver can wait up to 100 ms for a computer that is not reading, at any line of the log: some of the dips no counter explained may be that | **Done**: the log goes to USB only with `usb=1`; the heap's walk every two seconds only when something shows it |
 | 170 | The courses' vertices held every quad's colour four times | tiny3d's vertices take 64 bytes a quad, of which 20 say nothing new | **Done** (`split` in `convert_cells.py`, `quads_spread` in `render.c`): 44 bytes a quad in the ROM, 0.9 MB less, spread as a cell is loaded. A third less to read from the cartridge while racing; the weather's colours are worked out once a quad, not four times |
+| 171 | The arcade's START held with VR1 and another VR button stopped the game with an error screen (25 December, found by random pads, docs/testing.md) | The arcade's own chord for the course map's size: at another size the map was sent to the RDP as one sprite of 56 x 100, more than half of TMEM. With the default buttons: the D-pad's left or right with C left and another C button | **Done** (`hud_draw`): in bands. The map and the leader's "1" were also not mirrored as they should be in MIRROR MODE, and the map's size was wrong in a half of the picture |
+| 172 | A console on for more than 35 minutes | `TIMER_MICROS` is an int: the time since a moment 36 to 72 minutes ago came out negative. The first rain race then had its loop at full volume (0.30 meant, 1261 worked out, cut to 1), a second one no rain, and steering with the D-pad ran away | **Done**: `TIMER_MICROS_LL` wherever the moment may be long past |
+| 173 | Two drivers: the race could stop | A car pushed back until it rolls backwards had speed -1, which the tunnels' light table has no row for, and a refused camera pass ended the race: 2 of 700 random races | **Done**: what only the picture needs no longer ends a race; the speedometer shows 0 there, and at most 999 |
+| 174 | A save cut off by Z+START | The EEPROM is written in the background, up to 2 s for all of it, and the reset did not wait: a new record or CLEAR could be lost (the older copy stayed) | **Done** (`game_reset`): the save first |
+| 175 | No Expansion Pak | libdragon's error screen | **Done**: three lines that say what is missing |
 
 ### Execution order
 

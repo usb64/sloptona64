@@ -45,7 +45,8 @@
  *   flow=N     the whole flow without a pad: START on the title, the select by itself (another course each time), the race
  *              (N above 1: cut after N ticks)
  *   finish=N   a finish in place N faked at the race's tick 300, with a record: the victory lap (first three), results, name entry
- *   pause=N    a pause of 3 s at the race's tick N; view=N: that view button held (5 to 7: VR1 to VR3, 16: VR4)
+ *   pause=N    a pause of 3 s at the race's tick N; view=N: that view button held (5 to 7: VR1 to VR3, 16: VR4;
+ *              from 32 a mask of those bits and 16, the arcade's START: 112 the course map larger, 65584 smaller)
  *   results_hold=1 the results stay at GAME OVER
  *   weather=N  the options menu's weather, over what the EEPROM holds: 0 normal, 1 night, 2 snow, 3 rain,
  *                4 autumn

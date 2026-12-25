@@ -1135,7 +1135,9 @@ static int driver_tick(const race_input_t *in) {
     view_held = in->views;
     nm_race_unseen = in->unseen;
     const char *why = nm_race_camera_pass(&race, &presentation, math, &scenery, &cameras, view_held);
-    if (why) { debugf("RACE camera pass: %s\n", why); return 0; }
+    /* Only the picture's, which keeps what the last tick gave it: no reason to end a race. (Two drivers in a knot can have one rolling
+     * back, a speed the scene light's table has no row for: 2 races in 700 of tools/native/fuzz_race.c stopped there.) */
+    if (why) debugf("RACE camera pass: %s\n", why);
     crash_camera();
     watch_tick();
 #ifdef RACE_DEBUG_START_CAMERA
@@ -1559,7 +1561,7 @@ static void frame_rain(render_frame_t *f) {
         return;
     }
     const uint64_t now = get_ticks();
-    const float dt = TIMER_MICROS(now - seats[seat].at) * 1e-6f, *view = f->view;
+    const float dt = TIMER_MICROS_LL(now - seats[seat].at) * 1e-6f, *view = f->view;
     seats[seat].at = now;
     unsigned n = 0;
     const unsigned count = attract == 1 ? presentation.count : race.count;

@@ -357,7 +357,7 @@ void sound_rain(int how) {
     if (!rain && !(rain = wav64_load("rom:/rain.wav64", &(wav64_loadparms_t){ .streaming_mode = WAV64_STREAMING_NONE })))
         return;
     wav64_set_loop(rain, true);
-    const float to = how == SOUND_RAIN_COVERED ? 0.08f : 0.30f, step = TIMER_MICROS(get_ticks() - last) * (0.22e-6f / 0.33f);
+    const float to = how == SOUND_RAIN_COVERED ? 0.08f : 0.30f, step = TIMER_MICROS_LL(get_ticks() - last) * (0.22e-6f / 0.33f);
     last = get_ticks();
     if (!mixer_ch_playing(RAIN_CH)) { wav64_play(rain, RAIN_CH); level = to; }
     level = to > level ? fminf(to, level + step) : fmaxf(to, level - step);

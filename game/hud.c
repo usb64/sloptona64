@@ -114,16 +114,19 @@ void hud_race_start(const nm_race_scene_t *race, const nm_drive_params_t *math, 
     following = 0;
 }
 
+/* b1e4: the car's speed (+34) x 230.4 (28b5740), km/h, and in the USA (53e59a == 0) / 1.6, mph, rounded; its unit is the SPEED_UNIT
+ * art (tools/native/prepare_hud_region.py). Three digits: a car pushed back shows 0, Superspeed's 1260 km/h 999. */
+static void speed_digits(float speed, uint8_t cells[3]) {
+    const float shown = speed * (game_country() == 0 ? 230.4f / 1.6f : 230.4f);
+    nm_hud_number(shown < 0 ? 0 : shown > 999 ? 999 : (uint32_t)lrintf(shown), cells, 3);
+}
+
 void hud_race_tick(const nm_race_scene_t *race, uint32_t views_held, unsigned watched) {
     nm_hud_observe(race, &hud_race, &hud_cars);
     hud_race.held = views_held;
     nm_hud_tick(&hud, &hud_race, &hud_cars);
     if (nm_race_solo && !settings.multiplayer) hud.rank_drawn = 0;   /* time trial: no place */
-    /* b1e4, USA (53e59a == 0): mph, the car's speed (+34) x 230.4 (28b5740) / 1.6, rounded; its unit is the
-     * SPEED_UNIT art (tools/native/prepare_hud_region.py). Upstream's hud.h has the others' km/h. */
-    const float unit = game_country() == 0 ? 230.4f / 1.6f : 230.4f;
-    if (hud.speed_drawn && game_country() == 0)
-        nm_hud_number((uint32_t)lrintf(race->cars[0].car.boundary.speed * nm_race_pace.player * unit), hud.speed, 3);
+    if (hud.speed_drawn) speed_digits(race->cars[0].car.boundary.speed * nm_race_pace.player, hud.speed);
     following = watched != 0;
     if (!following) return;
     /* Its place and speed; no lap times, nor what else is the player's own: the lap's and pit's messages, the tachometer. */
@@ -133,7 +136,7 @@ void hud_race_tick(const nm_race_scene_t *race, uint32_t views_held, unsigned wa
     other.gear_lever = NM_HUD_BLANK; other.gear_digit = 0;
     nm_hud_number(car->rank + 1u, other.rank, 2);
     other.suffix = nm_hud_suffix(car->rank + 1u);
-    nm_hud_number((uint32_t)lrintf(car->car.boundary.speed * nm_race_pace.field * unit), other.speed, 3);
+    speed_digits(car->car.boundary.speed * nm_race_pace.field, other.speed);
 }
 
 static void hud_sincos(uint16_t angle, float *sine, float *cosine) {
@@ -359,10 +362,10 @@ static int mirrored_in(unsigned sprite) {
     }
     return -1;
 }
-/* The middle of a sprite at x, in arcade pixels. */
-static float middle(unsigned sprite, float x) {
+/* The middle of a sprite at x, k times its size, in arcade pixels. */
+static float middle(unsigned sprite, float x, float k) {
     const nm_hud_sprite_t *p = nm_hud_sprites + sprite;
-    return x + split_size(sprite) * (p->origin_x + p->width * 0.5f) / (float)p->scale;
+    return x + k * split_size(sprite) * (p->origin_x + p->width * 0.5f) / (float)p->scale;
 }
 
 void hud_draw(unsigned half) {
@@ -383,7 +386,7 @@ void hud_draw(unsigned half) {
         const unsigned s = quads[i].sprite;
         float at[2] = { quads[i].at[0], quads[i].at[1] };
         if ((course_map(s) || s == NM_HUD_CONDITION_FRAME) && (!half || split_place(s, hud.rows, &at[0], &at[1])))
-            axis[s == NM_HUD_CONDITION_FRAME] = middle(s, at[0]);
+            axis[s == NM_HUD_CONDITION_FRAME] = middle(s, at[0], quads[i].turn[0]);
     }
     int tlut_mode = 0;   /* 1: the sheets' palettes are in */
     for (unsigned i = 0; i < count; ++i) {
@@ -394,14 +397,16 @@ void hud_draw(unsigned half) {
         if (half && !split_place(q->sprite, hud.rows, &at[0], &at[1])) continue;
         const int panel = settings.mirror ? mirrored_in(q->sprite) : -1;
         if (q->turn[0] == 1.0f && q->turn[1] == 0.0f) {
-            if (panel >= 0) at[0] += 2 * (axis[panel] - middle(q->sprite, at[0]));
+            if (panel >= 0) at[0] += 2 * (axis[panel] - middle(q->sprite, at[0], 1));
             if (tlut_mode) { rdpq_mode_tlut(TLUT_NONE); tlut_mode = 0; }
             const small_t *sm = small_sprite(q->sprite);
             sprite_rects(sm, (int)floorf((SAFE_X0 + (at[0] + sm->ox - HUD_X0) * HUD_K) * kx + 0.5f),
                              (int)floorf((top + (at[1] + sm->oy - HUD_Y0) * HUD_K) * ky + 0.5f));
             continue;
         }
-        /* Turned sprites (the map's markers, the needle): two triangles from the sheet, point sampled. */
+        /* Turned sprites (the map's markers, the needle) and those at another size (the traffic panel's cars; the map, which the
+         * arcade's START held with VR1 and another VR button makes larger or smaller): two triangles from the sheet, point
+         * sampled, in bands of the rows that half of TMEM holds (the map is too high for one). */
         bands_done();
         if (!tlut_mode) {
             rdpq_mode_tlut(TLUT_RGBA16);
@@ -409,21 +414,29 @@ void hud_draw(unsigned half) {
             tlut_mode = 1;
         }
         const nm_hud_sprite_t *p = nm_hud_sprites + q->sprite;
-        const float sw = (float)nm_hud_sheets[q->sheet][0], sh = (float)nm_hud_sheets[q->sheet][1];
-        rdpq_texparms_t parms = { .palette = (int)NM_HUD_SHEET_BANK(q->sheet) };
-        rdpq_tex_upload_sub(TILE0, &sheets[q->sheet], &parms, p->u, p->v, p->u + p->width, p->v + p->height);
-        float v[4][5];
-        for (int c = 0; c < 4; ++c) {
-            float xy[2] = { q->xy[c][0], q->xy[c][1] };
-            if (half && q->sprite == NM_HUD_NEEDLE) split_place(NM_HUD_NEEDLE, 0, &xy[0], &xy[1]);
-            else { xy[0] += at[0] - q->at[0]; xy[1] += at[1] - q->at[1]; }   /* a marker keeps its size */
-            if (panel >= 0) xy[0] = 2 * axis[panel] - xy[0];
-            v[c][0] = (SAFE_X0 + (xy[0] - HUD_X0) * HUD_K) * kx; v[c][1] = (top + (xy[1] - HUD_Y0) * HUD_K) * ky;
-            v[c][2] = q->uv[panel >= 0 ? c ^ 1 : c][0] * sw; v[c][3] = q->uv[c][1] * sh;   /* the marker itself is not mirrored */
-             v[c][4] = 1.0f;
+        const float sw = (float)nm_hud_sheets[q->sheet][0];
+        const rdpq_texparms_t parms = { .palette = (int)NM_HUD_SHEET_BANK(q->sheet) };
+        const float size = split_size(q->sprite);   /* a marker keeps its */
+        /* A marker mirrored in its place is not in itself; the map stays in its place and is. */
+        const int flip = settings.mirror && (panel >= 0 || course_map(q->sprite)) ? 2 : 0;
+        const unsigned rows = 2048 / ((p->width / 2 + 8) & ~7u);
+        for (unsigned r = 0; r < p->height; r += rows) {
+            const unsigned end = r + rows < p->height ? r + rows : p->height;
+            rdpq_tex_upload_sub(TILE0, &sheets[q->sheet], &parms, p->u, p->v + (int)r, p->u + p->width, p->v + (int)end);
+            float v[4][5];
+            for (int c = 0; c < 4; ++c) {   /* its corners: bit 0 the foot, bit 1 the right side */
+                const unsigned row = c & 1 ? end : r;
+                const float *const a = q->xy[c & 2], *const b = q->xy[c | 1], down = (float)row / p->height;
+                float xy[2] = { a[0] + (b[0] - a[0]) * down, a[1] + (b[1] - a[1]) * down };
+                if (half && q->sprite == NM_HUD_NEEDLE) split_place(NM_HUD_NEEDLE, 0, &xy[0], &xy[1]);
+                else for (int k = 0; k < 2; ++k) xy[k] = at[k] + (xy[k] - q->at[k]) * size;
+                if (panel >= 0) xy[0] = 2 * axis[panel] - xy[0];
+                v[c][0] = (SAFE_X0 + (xy[0] - HUD_X0) * HUD_K) * kx; v[c][1] = (top + (xy[1] - HUD_Y0) * HUD_K) * ky;
+                v[c][2] = q->uv[c ^ flip][0] * sw; v[c][3] = (float)(p->v + row); v[c][4] = 1.0f;
+            }
+            rdpq_triangle(&TRIFMT_TEX, v[0], v[1], v[3]);
+            rdpq_triangle(&TRIFMT_TEX, v[0], v[3], v[2]);
         }
-        rdpq_triangle(&TRIFMT_TEX, v[0], v[1], v[3]);
-        rdpq_triangle(&TRIFMT_TEX, v[0], v[3], v[2]);
     }
     bands_done();
     hud_seat(0);

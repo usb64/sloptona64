@@ -1,0 +1,127 @@
+diff --git a/ares/n64/controller/gamepad/gamepad.cpp b/ares/n64/controller/gamepad/gamepad.cpp
+index 2da6bdeb8..ddc7aa68a 100644
+--- a/ares/n64/controller/gamepad/gamepad.cpp
++++ b/ares/n64/controller/gamepad/gamepad.cpp
+@@ -1,8 +1,11 @@
+ #include "transfer-pak.cpp"
+ #include "bio-sensor.cpp"
+ 
++auto Monkey::shown() -> u32 { return vi.io.dramAddress; }
++
+ Gamepad::Gamepad(Node::Port parent) {
+   node = parent->append<Node::Peripheral>("Gamepad");
++  monkey.port = parent->name()[parent->name().size() - 1] - '0';
+ 
+   port = node->append<Node::Port>("Pak");
+   port->setFamily("Nintendo 64");
+@@ -168,6 +171,7 @@ auto Gamepad::rumble(bool enable) -> void {
+ auto Gamepad::comm(n8 send, n8 recv, n8 input[], n8 output[]) -> n2 {
+   b1 valid = 0;
+   b1 over = 0;
++  if(Monkey::option(0) && monkey.gone()) return 0;
+ 
+   //status
+   if(input[0] == 0x00 || input[0] == 0xff) {
+@@ -352,6 +356,7 @@ write_pak_data_crc:
+ }
+ 
+ auto Gamepad::read() -> n32 {
++  if(Monkey::option(0)) return monkey.read();
+   platform->input(x);
+   platform->input(y);
+   platform->input(up);
+diff --git a/ares/n64/controller/gamepad/gamepad.hpp b/ares/n64/controller/gamepad/gamepad.hpp
+index 5a4f9e8e2..3ca7ac5a6 100644
+--- a/ares/n64/controller/gamepad/gamepad.hpp
++++ b/ares/n64/controller/gamepad/gamepad.hpp
+@@ -1,3 +1,5 @@
++#include "monkey.hpp"
++
+ struct Gamepad : Controller {
+   Node::Port port;
+   Node::Peripheral slot;
+@@ -6,6 +8,7 @@ struct Gamepad : Controller {
+   u8 bank;
+   Memory::Writable ram;  //Toshiba TC55257DFL-85V
+   Node::Input::Rumble motor;
++  Monkey monkey;
+   Node::Input::Axis axis;
+ 
+   Node::Input::Axis x;
+diff --git a/ares/n64/controller/gamepad/monkey.hpp b/ares/n64/controller/gamepad/monkey.hpp
+new file mode 100644
+index 000000000..3ce8fe27f
+--- /dev/null
++++ b/ares/n64/controller/gamepad/monkey.hpp
+@@ -0,0 +1,58 @@
++//sloptona64: random pads. ARES_MONKEY="SEED [EVENTS]": every pad reads as a hand that mashes, drives, holds, waits or presses many
++//buttons at once, by a random number from SEED and its port. EVENTS adds: 1 Z+START now and then, 2 the pad pulled out now and then.
++//It says what it does ("MONKEY ..."), and when the picture has not changed for 20 seconds ("MONKEY STILL": a hang, or a still screen).
++struct Monkey {
++  static auto option(u32 which) -> u32 {
++    static u32 seed = 0, events = 0; static bool read = false;
++    if(!read) { read = true; if(auto e = getenv("ARES_MONKEY")) sscanf(e, "%u %u", &seed, &events); }
++    return which ? events : seed;
++  }
++  u32 port = 0, state = 0, reads = 0, mode = 0, modeLeft = 0, held = 0, heldLeft = 0, out = 0, picture = 0, still = 0;
++  s32 x = 0, y = 0, tx = 0, stickLeft = 0;
++  auto random(u32 n) -> u32 { state ^= state << 13; state ^= state >> 17; state ^= state << 5; return (state >> 4) % n; }
++  //the word's upper half: A B Z START up down left right, reset, -, L R C-up C-down C-left C-right
++  enum : u32 { A = 0x8000, B = 0x4000, Z = 0x2000, Start = 0x1000, Up = 0x800, Down = 0x400, Left = 0x200, Right = 0x100, L = 0x20, R = 0x10, CU = 8, CD = 4, CL = 2, CR = 1 };
++  auto button() -> u32 {
++    static const u32 weighted[] = {A, A, A, A, A, Start, Start, Start, B, B, Up, Up, Down, Down, Down, Left, Left, Right, Right, CU, CD, CL, CR, CR, L, R, Z};
++    return weighted[random(27)];
++  }
++  auto shown() -> u32;     //where the picture shown is (gamepad.cpp)
++  auto gone() -> bool {
++    if(!(option(1) & 2)) return false;
++    if(out) return --out > 0;
++    if(state && random(9000) == 0) { out = 30 + random(900); printf("MONKEY pad %u out for %u reads\n", port, out); fflush(stdout); return true; }
++    return false;
++  }
++  auto read() -> u32 {
++    if(!state) state = option(0) * 2654435761u + port * 40503u + 1;
++    if(port == 1) {
++      u32 now = shown();
++      if(now != picture) picture = now, still = 0;
++      else if(++still == 1200) printf("MONKEY STILL at read %u\n", reads), fflush(stdout);
++    }
++    ++reads;
++    if(!modeLeft) {
++      mode = random(8); modeLeft = 200 + random(1300); held = heldLeft = 0; stickLeft = 0; x = y = 0;
++      printf("MONKEY pad %u read %u mode %u\n", port, reads, mode); fflush(stdout);
++    }
++    --modeLeft;
++    if(heldLeft) --heldLeft;
++    if(mode <= 2) {          //mash
++      if(!heldLeft) { held = random(3) ? button() : 0; heldLeft = 2 + random(10); if(!random(4)) x = (s32)random(3) * 80 - 80, y = (s32)random(3) * 80 - 80; }
++    } else if(mode <= 4) {   //drive
++      if(!stickLeft) { tx = (s32)random(171) - 85; if(random(3) == 0) tx = 0; stickLeft = 5 + random(60); }
++      --stickLeft; x += tx > x ? min(tx - x, 6) : max(tx - x, -6); y = 0;
++      if(!heldLeft) { held = random(10) ? A : 0; if(!random(5)) held |= button(); if(!random(8)) held = B; heldLeft = 3 + random(40); }
++    } else if(mode == 5) {   //one held long
++      if(!heldLeft) { held = button(); heldLeft = 30 + random(300); }
++    } else if(mode == 6) {   //nothing
++      held = 0; x = y = 0;
++    } else {                 //many at once
++      if(!heldLeft) { held = random(0x10000) & random(0x10000) & 0xff3f; heldLeft = 1 + random(4); x = (s32)random(171) - 85; y = (s32)random(171) - 85; }
++    }
++    u32 word = held;
++    if((word & Z) && (word & Start)) word &= ~Z;
++    if((option(1) & 1) && !random(5000)) { word = Z | Start; printf("MONKEY pad %u Z+START\n", port); fflush(stdout); }
++    return word << 16 | (u32)(x & 255) << 8 | (u32)(y & 255);
++  }
++};
+diff --git a/ares/n64/rdp/render.cpp b/ares/n64/rdp/render.cpp
+--- a/ares/n64/rdp/render.cpp
++++ b/ares/n64/rdp/render.cpp
+@@ -46,7 +46,8 @@
+ 
+ auto RDP::render() -> void {
+   #if defined(VULKAN)
+-  if(vulkan.enable && vulkan.render()) {
++  static const bool drawn = !getenv("ARES_NO_RDP");  //sloptona64: nothing drawn, faster
++  if(drawn && vulkan.enable && vulkan.render()) {
+     const char *msg = vulkan.crashed();
+     if(msg) crash(msg);
+     return;

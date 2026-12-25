@@ -161,7 +161,7 @@ void menu_back(const screen2d_t *art) {
     static uint64_t last;
     const uint64_t now = get_ticks();
     /* By whole frames: the time between two is never even to the last bit. */
-    float frames = last ? roundf(TIMER_MICROS(now - last) * 60e-6f) : 0;
+    float frames = last ? roundf(TIMER_MICROS_LL(now - last) * 60e-6f) : 0;
     last = now;
     if (frames < 1) frames = 1;
     if (frames > 6) frames = 6;

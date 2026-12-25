@@ -33,6 +33,9 @@ int game_was_reset(unsigned *kept) {
 
 void game_reset(unsigned keep) {
     debugf("GAME reset\n");
+    /* A save under way first: its blocks (15 ms each, all of them about 2 s) wait in memory. */
+    const uint32_t t0 = TICKS_READ();
+    while (eeprom_is_busy() && TICKS_SINCE(t0) < TICKS_FROM_MS(4000)) { }
     rspq_wait();                         /* the RSP and the RDP done: neither writes to memory while it is cleared */
     game_rumble_stop();
     wait_ms(50);                         /* the motors' last message is sent at a vertical blank */

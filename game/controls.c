@@ -64,7 +64,7 @@ controls_read_t controls_read(unsigned driver, int no_dpad) {
     uint32_t held = buttons_of(in.btn), pressed = buttons_of(joypad_get_buttons_pressed(port));
     controls_read_t r = { 0 };
     const uint64_t now = get_ticks();
-    const float dt = TIMER_MICROS(now - s->at) / 1e6f;
+    const float dt = TIMER_MICROS_LL(now - s->at) / 1e6f;   /* since the last race, maybe: TIMER_MICROS turns negative after 35 minutes */
     s->at = now;
     if (!c->dpad || no_dpad) {
         const int x = in.stick_x * 127 / 80;   /* the N64 stick reaches about +-80: full lock there */

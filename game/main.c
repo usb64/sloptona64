@@ -199,7 +199,7 @@ static race_input_t read_pad(int *start_latch, int racing, int *pause) {
     /* The free camera on or off. While on, the view buttons (the C ones) are its own: VIEW1 and VIEW3 turn it about the car,
      * VIEW2 and VIEW4 tilt it, and with DEBUG held zoom. */
     const uint64_t now = get_ticks();
-    const float dt = freecam.last ? fminf(TIMER_MICROS(now - freecam.last) / 1e6f, 0.1f) : 0.0f;
+    const float dt = freecam.last ? fminf(TIMER_MICROS_LL(now - freecam.last) / 1e6f, 0.1f) : 0.0f;
     freecam.last = now;
     if (c.pressed & ACT(ACT_FREECAM) && !two) freecam = (typeof(freecam)){ .on = !freecam.on, .last = now, .note = now };   /* note: shown 1.5 s */
     if (freecam.on) {
@@ -225,7 +225,7 @@ static race_input_t read_pad(int *start_latch, int racing, int *pause) {
         r.views &= ~(1u << 4);
         *start_latch = 0;
     }
-    if (test_view) r.views |= 1u << test_view;   /* checks without a pad: that view button held (5..7: VR1..VR3, 16: VR4) */
+    if (test_view) r.views |= test_view < 32 ? 1u << test_view : (unsigned)test_view;   /* checks without a pad: that view button held (5..7: VR1..VR3, 16: VR4), or a mask */
     return r;
 }
 /* The second driver's: the pause and the arcade's START are the first's or theirs. */
@@ -253,7 +253,7 @@ static void hud_overlay(void *arg) {
             if (letter) quad3d_draw(&letter->image, poses[part], 248.0f, 512.0f - f->centre_y, 255, f->half);
         }
     }
-    if (freecam.note && TIMER_MICROS(get_ticks() - freecam.note) < 1500000)
+    if (freecam.note && TIMER_MICROS_LL(get_ticks() - freecam.note) < 1500000)
         attract_layer_text(freecam.on ? "FREE CAMERA ON" : "FREE CAMERA OFF", 16);   /* under the HUD, clear of the car */
 }
 
@@ -1693,9 +1693,22 @@ static void settings_effects(void) {
     render_sharp(settings.unfiltered);
 }
 
+/* Without the Expansion Pak: say so, in place of the error screen the renderer would stop at. */
+static void need_expansion_pak(void) {
+    static const char *const text[] = { "sloptona64 needs the Expansion Pak.", "Turn the console off, put it in", "and start the game again." };
+    display_init(RESOLUTION_320x240, DEPTH_16_BPP, 2, GAMMA_NONE, FILTERS_DISABLED);
+    rdpq_init();
+    rdpq_text_register_font(1, rdpq_font_load_builtin(FONT_BUILTIN_DEBUG_MONO));
+    rdpq_attach_clear(display_get(), NULL);
+    for (int i = 0; i < 3; ++i) rdpq_text_print(&(rdpq_textparms_t){ .width = 320, .align = ALIGN_CENTER }, 1, 0, 108 + 16 * i, text[i]);
+    rdpq_detach_show();
+    for (;;) { }
+}
+
 int main(void) {
     stack_paint();
     logging = debug_init_isviewer();
+    if (!is_memory_expanded()) need_expansion_pak();
     dfs_init(DFS_DEFAULT_LOCATION);
     testopt_load();
     /* Not unasked: on a flash cartridge without a computer at its USB port a line may take its driver's whole 100 ms to give up. */

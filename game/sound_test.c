@@ -149,7 +149,7 @@ void sound_test_run(const screen2d_t *back) {
             if (e->music || playing < 0 || !entries[playing].music) playing = (int)at;
             debugf("GAME sound test %02X: %s\n", at, e->name);
         }
-        const float now = TIMER_MICROS(get_ticks() - start) / 1e6f, dt = now - last;
+        const float now = TIMER_MICROS_LL(get_ticks() - start) / 1e6f, dt = now - last;
         last = now;
         if (engine) {   /* from idling up to the red line and down again */
             revs += dt;
