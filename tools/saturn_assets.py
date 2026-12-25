@@ -25,7 +25,7 @@ from soundtest_assets import RESAMPLE, ULC_QUALITY, convert, read_wav  # noqa: E
 RACE = (3, 4, 5, 6)
 # The disc's track: the arcade's (extern's include/audio/music_map.h). Found by comparing their notes, and they come in the
 # arcade's order. 2, the makers' logo, has none: 46, for the sound test only. 20 to 22 are 7 to 9 without the voice, left
-# out for want of room (the user, 24 December 2026).
+# out for want of room (the author, 24 December 2026).
 TRACKS = {3: 1, 5: 2, 6: 3, 7: 4, 8: 5, 9: 6, 10: 7, 11: 8, 12: 9, 13: 10, 14: 11, 15: 12, 16: 13, 17: 14, 18: 15, 19: 16, 4: 45, 2: 46}
 
 

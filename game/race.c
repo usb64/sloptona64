@@ -410,7 +410,7 @@ void race_set_superspeed(unsigned level) {
     superspeed = PACES[level];
     nm_race_pace = PACE_ARCADE;
     chaos = level == 4;
-    nm_race_pace.knocks = level > 0;   /* any touch crashes an opponent (the user, 23 December) */
+    nm_race_pace.knocks = level > 0;   /* any touch crashes an opponent (the author, 23 December) */
     race_set_coasting(coasting);
 }
 static void crash_pace(void) {
@@ -420,7 +420,7 @@ static void crash_pace(void) {
 }
 /* Before a tick: the pace taken up over about a second once the rolling start is over. The pit runs at the arcade's (its
  * stop is a set path), the field on. A crash flies higher and turns two or three times as often, and starts more easily:
- * at 1/1.3 of the arcade's speeds (the user, 24 December: a little easier than the arcade's), in Chaos by the whole pace. */
+ * at 1/1.3 of the arcade's speeds (the author, 24 December: a little easier than the arcade's), in Chaos by the whole pace. */
 static void pace_tick(void) {
     if (superspeed == 1) return;
     const float step = (superspeed - 1) / 64.0f;
@@ -438,7 +438,6 @@ static float ground_height(float x, float z, float expect, float reach);
 /* After a driver's step; the field with the first's. Whoever it touches crashes as in Superspeed's X2: the opponents by the
  * flag a collision sets, the player's car as one starts (15cc8, 15d18). */
 static void tornado_tick(void) {
-    if (tornado.due < 0) return;
     if (!nm_race_duo.second) {
         for (unsigned i = 0; i < race.count; ++i) {
             const nm_damage_state_t *d = &race.cars[i].car.boundary.damage;
@@ -662,7 +661,7 @@ static void duo_tick(void) {
     if (race.phase == 24 && race.finish.timer < 64) race.finish.timer = 64;
 }
 
-/* Beginner's rolling-start camera about the player's car, as the user's recording of the arcade shows it: this ROM set's
+/* Beginner's rolling-start camera about the player's car, as the author's recording of the arcade shows it: this ROM set's
  * keys hang the same moves on cars 3, 7, 4 and 2, which race far ahead: the picture went through the rocks and trees. */
 static const nm_race_keyed_track_t *start_track_on_player(const nm_race_keyed_track_t from[3]) {
     static nm_race_keyed_track_t tracks[3];
@@ -1049,7 +1048,7 @@ static int driver_tick(const race_input_t *in) {
     if (spectator) autopilot_settle(&autopilot, &race);
     else if (wild()) superspeed_face_forward(&race.cars[0].car, &contact);
     if (result != 1) { debugf("RACE step rejected at tick %lu\n", (unsigned long)race.ticks); return 0; }
-    tornado_tick();
+    if (tornado.due >= 0) tornado_tick();
     /* The tick's sound commands, in code/practice.c's order. */
     sound(countdown);
     if (race.course && race.active_phase == 20) {
@@ -1302,7 +1301,7 @@ static unsigned player_parts(const float view[12], float focus, unsigned other, 
 /* What render/scene/practice.c draws of the cars (nm_practice_render_parts, the
  * race's case): in the detail pass's order, each car at its level of detail:
  * body (and a crash attachment), window and wheels; a shadow under the player's
- * only (the user, 23 December). `catalog` maps
+ * only (the author, 23 December). `catalog` maps
  * upstream's model numbers (the race-car export's instances) to actor meshes. */
 static unsigned near_cars = 6;  /* how many of them (race_set_near_cars): the start's grid stays cheap */
 void race_set_near_cars(unsigned count) { near_cars = count; }
@@ -1335,7 +1334,7 @@ static unsigned car_parts(const float view[12], float focus, const uint16_t *cat
         /* The level drawn: the arcade's, lowered by the body's height on screen (rows at the arcade's 384,
          * the body meshes being 1.28 tall at every level). Upstream draws an opponent under 12 rows with the
          * level-1 body (practice_drawn_level). Here an opponent 30 rows tall or more (GAME_LOD_MID, about 19 N64
-         * pixels) keeps the arcade's level, the intro's models (the user's request); under that it is at most
+         * pixels) keeps the arcade's level, the intro's models (the author's request); under that it is at most
          * level 2, level 1 under GAME_LOD_LOW, its level-1 body alone under GAME_LOD_TINY (a few pixels: the
          * low-poly stand-in) and left out under GAME_LOD_SKIP (under 2 pixels, so the pop is barely seen).
          * The nearest few (near_cars; the list runs from near to far) escape all that down to GAME_LOD_NEAR: they
@@ -1447,7 +1446,7 @@ static int world_pool(const float view[12], const float w[3], float scale, float
 }
 
 static unsigned flood_pools(const float view[12], unsigned n) {
-    if (!lights_on || race.course != 0) return n;
+    if (race.course != 0) return n;
     float eye[3];
     for (int a = 0; a < 3; ++a) eye[a] = -(view[3 * a] * view[9] + view[3 * a + 1] * view[10] + view[3 * a + 2] * view[11]);
     for (unsigned i = 0; i < 4 && n + 3 <= RACE_POOLS; ++i) {
@@ -1511,7 +1510,7 @@ static unsigned light_pools(const float view[12], float focus) {
     ++turn;
     unsigned n = flood_pools(view, 0);
     const unsigned count = attract == 1 ? presentation.count : race.count;
-    for (unsigned i = 0; lights_on && i < count && n < RACE_POOLS; ++i) {
+    for (unsigned i = 0; i < count && n < RACE_POOLS; ++i) {
         if (i && ((nm_race_solo && !attract && i != nm_race_duo.car) || (i != nm_race_duo.car && !(watched ? watch.level : presentation.detail_level)[i]))) continue;
         const nm_player_t *car = attract == 1 ? &presentation.cars[i] : &race.cars[i].car;
         float part[12];
@@ -1542,7 +1541,7 @@ static unsigned light_pools(const float view[12], float focus) {
 
 void race_frame_lights(render_frame_t *f) {
     f->pools = pools;
-    f->pool_count = light_pools(f->view, nm_race_duo.car ? f->focus * RENDER_SPLIT_X : f->focus);
+    f->pool_count = !lights_on ? 0 : light_pools(f->view, nm_race_duo.car ? f->focus * RENDER_SPLIT_X : f->focus);
 }
 
 /* Rain: the road under the player's car, for the drops' splashes, and the spray behind each fast car near the camera. A
@@ -1636,7 +1635,7 @@ static void frame_list(render_frame_t *f, const uint16_t *catalog, unsigned cata
     f->sky_scroll = presentation.sky_scroll & 1023;
     f->light = attract == 1 ? presentation.scene_light.light : race.scene_light.light;
     /* The speed's phase (reflection.h u_offset) moves the export's first texture coordinate, the heading's offset
-     * (v_offset) the second: driving straight, the windows' reflection runs down (the user, 18 December; the other
+     * (v_offset) the second: driving straight, the windows' reflection runs down (the author, 18 December; the other
      * way round it ran sideways). */
     f->glazing = road.slot == 0 ? glazing() : 0;
     f->reflection_s = presentation.reflection_u; f->reflection_t = presentation.reflection_v;
@@ -1646,7 +1645,7 @@ static void frame_list(render_frame_t *f, const uint16_t *catalog, unsigned cata
         f->object_count = world_parts(f->cells, catalog, catalog_count, objects, f->object_count, room);
         f->object_count = clock_parts(catalog, catalog_count, objects, f->object_count, room);
         race_frame_lights(f);   /* none in the attract (race_set_lights 0): the victory lap's at night */
-        frame_rain(f);
+        if (render_weather == RENDER_RAIN) frame_rain(f);
         return;
     }
     f->object_count = signal_parts(f->focus, catalog, catalog_count, objects, f->object_count, room);
@@ -1654,7 +1653,7 @@ static void frame_list(render_frame_t *f, const uint16_t *catalog, unsigned cata
     f->object_count = crew_parts(catalog, catalog_count, objects, f->object_count, room);
     f->object_count = clock_parts(catalog, catalog_count, objects, f->object_count, room);
     race_frame_lights(f);
-    frame_rain(f);
+    if (render_weather == RENDER_RAIN) frame_rain(f);
     if (!tornado.due && tornado.strength > 0) {
         static render_tornado_t funnel;
         memcpy(funnel.at, tornado.at, sizeof funnel.at);

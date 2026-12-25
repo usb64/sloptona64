@@ -1,5 +1,5 @@
 diff --git a/src/t3d/rsp/rsp_tiny3d.S b/src/t3d/rsp/rsp_tiny3d.S
-index 10666e5..57a0097 100644
+index 76a0780..fb2bb47 100644
 --- a/src/t3d/rsp/rsp_tiny3d.S
 +++ b/src/t3d/rsp/rsp_tiny3d.S
 @@ -174,7 +174,7 @@
@@ -149,7 +149,7 @@ index 2a56d11..13890b3 100644
    beq $t0, $t1, JrRa                                 ## L:265  |     45 | if(nzSign == cullFlip)goto JrRa;
    vrcph $v20.e0, $v24.e1                             ## L:263  |     46 | vslope.x = invert_half(vhml).y;
 diff --git a/src/t3d/t3d.c b/src/t3d/t3d.c
-index ba2b46a..353c151 100644
+index aa53541..4196299 100644
 --- a/src/t3d/t3d.c
 +++ b/src/t3d/t3d.c
 @@ -232,7 +232,12 @@ void t3d_light_set_count(int count)
@@ -167,7 +167,7 @@ index ba2b46a..353c151 100644
  
  void t3d_light_set_exposure(float exposure)
 diff --git a/src/t3d/t3d.h b/src/t3d/t3d.h
-index d6c8656..292f59a 100644
+index 9604a13..fccbacd 100644
 --- a/src/t3d/t3d.h
 +++ b/src/t3d/t3d.h
 @@ -435,6 +435,13 @@ inline static void t3d_tri_sync() {
@@ -182,5 +182,5 @@ index d6c8656..292f59a 100644
 +void t3d_state_set_small_triangles(unsigned shift);
 +#define T3D_SMALL_TRIANGLES
  #define T3D_RDP_SEND_MAX (RSPQ_MAX_COMMAND_SIZE - 2)
- 
  /**
+  * The same for commands that stay where they are: in RDRAM on 8 bytes, written back from the cache, and there until the

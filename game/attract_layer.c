@@ -94,19 +94,20 @@ void attract_layer_text(const char *word, unsigned row) {
     draw_layer(&text);
 }
 
+static nm_a2d_t text_now;   /* written anew by each of the two below */
 void attract_layer_lines(const char *const *words, const uint8_t *rows, unsigned count) {
-    static nm_a2d_t text;
-    memset(&text, 0, sizeof text);
+    nm_a2d_t *const text = &text_now;
+    memset(text, 0, sizeof *text);
     for (unsigned i = 0; i < count; ++i)
-        if (words[i]) put_text(&text, words[i], 0x1000000u + 2u * (31u - (unsigned)strlen(words[i])) + 128u * rows[i]);
-    draw_layer(&text);
+        if (words[i]) put_text(text, words[i], 0x1000000u + 2u * (31u - (unsigned)strlen(words[i])) + 128u * rows[i]);
+    draw_layer(text);
 }
 
 void attract_layer_corner(const char *word, int right) {
-    static nm_a2d_t text;
-    memset(&text, 0, sizeof text);
-    put_text(&text, word, 0x1000000u + 128u * 45 + (right ? 2u * (62u - 2u * (unsigned)strlen(word)) : 0));
-    draw_layer(&text);
+    nm_a2d_t *const text = &text_now;
+    memset(text, 0, sizeof *text);
+    put_text(text, word, 0x1000000u + 128u * 45 + (right ? 2u * (62u - 2u * (unsigned)strlen(word)) : 0));
+    draw_layer(text);
 }
 
 static void draw_layer(const nm_a2d_t *l) {
@@ -114,7 +115,9 @@ static void draw_layer(const nm_a2d_t *l) {
     if (!p) return;
     /* The ranking is hundreds of runs: each atlas row of 32 tiles (128x4 RGBA16) is loaded once and
      * all its runs drawn from it, not one load per run (a blit each: the high scores' lag). */
-    static run_t runs[48 * 62 + 62];   /* one tile a run at worst; two pieces only in the row the hidden lines sit inside */
+    enum { RUNS = 48 * 62 + 62 };      /* one tile a run at worst; two pieces only in the row the hidden lines sit inside */
+    run_t *const runs = malloc(RUNS * sizeof *runs);   /* for this call: no screen but the attract's and the ranking's holds them */
+    assert(runs);
     static uint8_t used[256];
     unsigned count = 0;
     const unsigned hidden_first = l->hidden_first, hidden_end = l->hidden_end;
@@ -136,7 +139,7 @@ static void draw_layer(const nm_a2d_t *l) {
             unsigned n = 1;
             while (col + n < 62 && (unsigned)slot % 32u + n < 32u &&
                    slot_of(l->tiles[row * 64 + col + n]) == slot + (int)n) ++n;
-            for (unsigned k = 0; k < npieces && count < sizeof runs / sizeof runs[0]; ++k) {
+            for (unsigned k = 0; k < npieces && count < RUNS; ++k) {
                 runs[count++] = (run_t){ (uint16_t)slot, (uint8_t)n, (uint8_t)col, (uint8_t)row,
                                          (uint8_t)pieces[k][0], (uint8_t)pieces[k][1] };
                 used[(unsigned)slot / 32u] = 1;
@@ -144,7 +147,7 @@ static void draw_layer(const nm_a2d_t *l) {
             col += n;
         }
     }
-    if (!count) return;
+    if (!count) { free(runs); return; }
     screen2d_mode(1);
     const int whole_size = display_get_width() == 320 && display_get_height() == 240;
     const unsigned strips = (unsigned)p->image.height / CELL, pitch = (unsigned)p->image.width * 2;
@@ -167,4 +170,5 @@ static void draw_layer(const nm_a2d_t *l) {
             else rdpq_texture_rectangle_scaled(tile, screen2d_x(x), screen2d_y(y), screen2d_x(x + w), screen2d_y(y + h), 0, 0, w, h);
         }
     }
+    free(runs);
 }

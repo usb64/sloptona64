@@ -10,7 +10,7 @@
  *  - the engine controllers (be17 rpm, be19 slip, be37 skid, be34/be35 the
  *    nearest opponents' levels) drive ten looping layers, as the board's
  *    update_engines does (engine.eng: tools/render_audio/engine_layers.cpp).
- * All of it is mono, the same from both speakers (the user, 24 December 2026). */
+ * All of it is mono, the same from both speakers (the author, 24 December 2026). */
 #include <libdragon.h>
 #include <math.h>
 #include <stdlib.h>
@@ -175,7 +175,7 @@ static void engine_update(void) {
         }
         if (!engine.playing[l] || !mixer_ch_playing(ch)) { mixer_ch_play(ch, &engine.wave[l]); engine.playing[l] = 1; }
         mixer_ch_set_freq(ch, engine.row[l][row].hz);
-        /* 6 dB down: 3 for the recordings' 3 dB (tools/soundtest_assets.py, GAIN_DB), 3 more (the user, 18 December). */
+        /* 6 dB down: 3 for the recordings' 3 dB (tools/soundtest_assets.py, GAIN_DB), 3 more (the author, 18 December). */
         mixer_ch_set_vol(ch, level * volume, level * volume);
     }
 }
@@ -343,14 +343,17 @@ void sound_tornado(float near) {
 }
 
 /* The rain weather's loop (tools/rain_sound.py: synthesized, about 72 KB), resident: VADPCM decoded in place by the
- * RSP, nothing streamed. Loaded on first use, kept. */
+ * RSP, nothing streamed. Loaded as the rain is first heard; let go when it stops, so a dry race holds none of it. */
 void sound_rain(int how) {
     rain_on = how;
 #ifndef SOUND_OFF
     static wav64_t *rain;
     static float level;
     static uint64_t last;
-    if (!how || effects_off) { mixer_ch_stop(RAIN_CH); return; }
+    if (!how || effects_off) {
+        if (rain) { mixer_ch_stop(RAIN_CH); wav64_close(rain); rain = NULL; }
+        return;
+    }
     if (!rain && !(rain = wav64_load("rom:/rain.wav64", &(wav64_loadparms_t){ .streaming_mode = WAV64_STREAMING_NONE })))
         return;
     wav64_set_loop(rain, true);
@@ -520,7 +523,7 @@ void sound_top_up(void) {
     }
     started = 1;
     last = now;
-    room_reverb_feed();
+    if (echo_on) room_reverb_feed();
     do mixer_try_play();
     while (audio_get_queued_buffers() < SOUND_LOW && TIMER_MICROS(get_ticks() - now) < SOUND_WAIT_US);
 #endif
@@ -528,7 +531,7 @@ void sound_top_up(void) {
 
 void sound_idle(void) {
 #ifndef SOUND_OFF
-    if (!paused) room_reverb_idle();
+    if (echo_on && !paused) room_reverb_idle();
 #endif
 }
 

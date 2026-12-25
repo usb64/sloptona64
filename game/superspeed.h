@@ -1,6 +1,6 @@
 #ifndef SLOPTONA64_SUPERSPEED_H
 #define SLOPTONA64_SUPERSPEED_H
-/* Superspeed: a crash never leaves the player's car facing back down the course (the user, 24 December). Its spins turn
+/* Superspeed: a crash never leaves the player's car facing back down the course (the author, 24 December). Its spins turn
  * two or four times as far as the arcade's, and the wheel turns it that much faster in the air: about one flip in six
  * landed it the wrong way round, under the wrong-way message. Plain C on upstream's types: checked on the PC. */
 #include "race_scene.h"

@@ -7,11 +7,12 @@
  *   freeze=T   simulate exactly T ticks, then keep drawing that frame ("GAME FROZEN" in the log)
  *              (without course: the attract's, "GAME attract FROZEN")
  *   report=1   the L report up from the start
+ *   usb=1      the log to a computer through the flash cartridge's USB port
  *   cull=N     the report's car culling at boot
  *   no_sky=1, no_zbuf=1, no_hud=1, no_textures=1, no_scenery=1, no_objects=1, half_screen=1
  *              the report's toggles, at boot
  *   one_texture=N  no texels loaded after the first: 1 everywhere, 2 the scenery only, 3 the objects only
- *   rdpq_loads=1   the batches' modes, textures and palettes set by rdpq's commands in the blocks (before plan row 71)
+ *   whole_chunks=1 every face of a scenery chunk that is seen, not only the groups in view (before plan row 167)
  *   tornado=N  rain's tornado: 1 rarely, as built, 0 never, 2 and on in every race, two seconds after GO, 200 units ahead,
  *              each number another way
  *   rain_fog=N rain's fog: 0 the RDP's own, 1 the two sheets it was (before plan row 87), 2 none

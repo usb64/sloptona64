@@ -53,7 +53,7 @@ Dreamcast port takes its music from vgmrips' logs, about 8 cents flat).
   In `game/sound.c` it is a layer over the piece's own reader (`cut_read`), in `game/room_reverb.c` the same jumps for
   night's echo. Checked in ares, all four a whole round and past the loop, through every jump: what the mixer plays is the
   song as cut on the PC, to the sample. 7.4 MB less ROM; nothing more to do in a frame.
-- **Everything is mono** (the user, 24 December): music, effects, voices, engines, night's echo; the Saturn's music too. A
+- **Everything is mono** (the author, 24 December): music, effects, voices, engines, night's echo; the Saturn's music too. A
   sound the arcade plays on the left and again on the right is one recording for both commands (the fifth field of
   `index.txt`), as loud as the two sides together; the crowd in stereo is its two sides, played together. Nothing comes
   from the left or the right any more; each sound takes one mixer channel where it took two.
@@ -65,15 +65,15 @@ Dreamcast port takes its music from vgmrips' logs, about 8 cents flat).
 
 - **The race's music is the course's own; any C button pressed or held between the transmission screen and the
   race's start makes it Pounding Pavement** on any course
-  (the user, 22 December; the arcade picks among its four by the view buttons held at 30c0, upstream's
+  (the author, 22 December; the arcade picks among its four by the view buttons held at 30c0, upstream's
   `include/audio/music_select.h`). The finish's and the podium's pieces follow the choice.
-- **The settings screen plays one of four "hidden" short versions, once, another one each time** (the user, 23 December):
+- **The settings screen plays one of four "hidden" short versions, once, another one each time** (the author, 23 December):
   The King of Speed (`ae102c`, t44), Pounding Pavement (`ae102d`, t42), Let's Go Away (`ae102e`, t41) and Sky High
   (`ae102f`, t43), which the arcade's program holds but never plays. Chosen at random, never the one of the time before
   (the soft reset, Z+START, remembers it; a power cycle does not). Rendered from the ROM set like all the music, in the
   race pieces' format (VADPCM, 32 kHz mono), with a one-second fade at the end (`SETTINGS_TRACKS`); then silence. The
   row MUSIC turns it off: NOT IN MENU there only, OFF everywhere (effects and voices stay).
-- **The transmission screen's music plays on while the course loads** (the user, 23 December): nothing stopped it, the
+- **The transmission screen's music plays on while the course loads** (the author, 23 December): nothing stopped it, the
   output ran dry. The loads now refill the sound's buffers every few pieces (`render_idle`; the longest wait seen is
   75 ms, the buffers hold 160), until the race's own music starts.
 - **Engine volume** (the row ENGINE VOL, `sound_engine_volume`): NORMAL, LOW (0.4 of it) and OFF, for every engine sound,
@@ -95,12 +95,12 @@ Dreamcast port takes its music from vgmrips' logs, about 8 cents flat).
   name entry's pieces, the options menu's short ones) stays the arcade's. Same format as the arcade's: 32 kHz mono, race
   songs VADPCM, the rest ULC 85; as loud as their counterparts by a plain change of volume (-3 to +4 dB), nothing limited.
   The songs are performances: no part repeats to the sample, so none was cut; each plays to its end and starts again.
-  Left out (the user's choice, also since there is room): Let's Go Away, Sky High and Pounding Pavement without the voice.
+  Left out (the author's choice, also since there is room): Let's Go Away, Sky High and Pounding Pavement without the voice.
 - **The pause plays a drum loop** (`sound_pause`): the mixer stands still with the race's sound in it, and the output's
   buffers are filled from `pause.raw` (112 KB, one bar) instead; the race's sound goes on from the same sample. The loop
   is one of the MultiPCM's own samples (`pcm1.bin`, bank 2, sample 103: 8-bit, 24,750 Hz), resampled as a loop by
-  `tools/pause_loop.py` in `make game`; until 23 December it was the user's MP3 of the same sample.
-- **Splitting the race pieces into repeated chunks would not pay** (the user's question, 22 December): compared in two-second
+  `tools/pause_loop.py` in `make game`; until 23 December it was the author's MP3 of the same sample.
+- **Splitting the race pieces into repeated chunks would not pay** (the author's question, 22 December): compared in two-second
   windows, 20 to 38% of The King of Speed, Sky High and Pounding Pavement sound nearly the same as an earlier place
   (7% of Let's Go Away), but 5% or less is close to identical, as the melody, the voices and the free-running LFOs differ
   over the repeated drums. At most about 6 MB of 23, each join a possible click and a seek. Compared again by their notes (24
@@ -159,7 +159,7 @@ RSP):
 
 Music: **ULC quality 85** (`ULC_QUALITY`; 70 was used until December 2026: the same decoding time in ares,
 25.0 against 25.2 fps on the scripted Beginner race, about twice the size: 19 against 10 MB at 32 kHz).
-The music is mono (`--wav-mono`, the user's choice for speed: half the decoding;
+The music is mono (`--wav-mono`, the author's choice for speed: half the decoding;
 21 to 10 MB). Effects: VADPCM, the cheapest to decode.
 
 (The sizes in this section are from before 24 December. Now: the race pieces 8.4 MB, all the music 13.6, effects and voices
@@ -170,7 +170,7 @@ VADPCM**, the rest of the music ULC (plan row 41). On the console the race
 spent 11.0 ms a frame on the music (benchmark, ULC): ULC unpacks its bitstream
 on the CPU and runs its transform as a high-priority RSP job the CPU waits
 for, where the mixer decodes VADPCM itself. The race pieces grow from 14.6 to
-23.1 MB (the ROM to 59.9 MB; the user's flash cart takes 64 MB; all the music
+23.1 MB (the ROM to 59.9 MB; the author's flash cart takes 64 MB; all the music
 as VADPCM, about 35 MB, would not fit). (The benchmark's ULC copy of t03, `u03.wav64`,
 was dropped on 24 December: its question was answered, and the Saturn version needed the 0.6 MB.)
 
@@ -197,7 +197,7 @@ alternative.
 
 ## Known differences
 
-- Mono: the arcade's board pans its voices, the port does not (the user's choice, above).
+- Mono: the arcade's board pans its voices, the port does not (the author's choice, above).
 - Effects are recorded one at a time, from the boot state. In the arcade they
   share the 56 voices with the music and can steal voices from it (cutting a
   music note); here the music is untouched.
@@ -208,7 +208,7 @@ alternative.
   frame). 22,050 Hz was
   tried for speed (scripted Beginner race in ares: 25.2 to 28.8 fps) and the
   user heard it as dull and crackly on the console; the crackle was the clamp
-  below. 32 kHz stays (the user); a build at another rate (`SOUND_RATE`) would need `tools/music_repeats.py`
+  below. 32 kHz stays (the author); a build at another rate (`SOUND_RATE`) would need `tools/music_repeats.py`
   changed too, which works at 32 kHz only.
   The engine's fast layers keep their 22,050 Hz cut-off
   (tools/render_audio/engine_layers.cpp).
@@ -223,4 +223,4 @@ alternative.
   `tools/soundtest_assets.py` raises everything 3 dB (was 6, with a hard clip)
   and bends the rare peaks under full scale with a soft knee above 80%; the
   calls that would still go over come down to fit. The engine is 6 dB down in
-  `game/sound.c`: 3 to keep the balance, 3 more at the user's request.
+  `game/sound.c`: 3 to keep the balance, 3 more at the author's request.

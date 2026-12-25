@@ -1,5 +1,5 @@
 diff --git a/src/t3d/rsp/rsp_tiny3d.S b/src/t3d/rsp/rsp_tiny3d.S
-index 11ee729..10666e5 100644
+index 11ee729..76a0780 100644
 --- a/src/t3d/rsp/rsp_tiny3d.S
 +++ b/src/t3d/rsp/rsp_tiny3d.S
 @@ -121,6 +121,7 @@
@@ -43,9 +43,9 @@ index 11ee729..10666e5 100644
    j DMAOut                                           ## L:1187 |      5 | DMAOut(size, rdramAddr, dmemAddr); ## Args: $t0, $s0, $s4
    addiu $t0, $zero, 7                                ## L:1180 |     *7 | u16<$t0> size = 8 - 1;
 +## By hand (not in rsp_tiny3d.rspl). $a0 low half: size - 1 in bytes (at most the clip buffers' 508), $a1: RDRAM address
-+## of the RDP commands that follow this command in the queue. They are appended to the dynamic buffer the triangles go
-+## to, so that a texture load between two draws needs neither a switch of the RDP's buffer (which waits for the RDP)
-+## nor rdpq's overlay; then the queue goes on after them.
++## of RDP commands, $a0 second byte: their size again if they follow this command in the queue, 0 if they are elsewhere.
++## They are appended to the dynamic buffer the triangles go to, so that a texture load between two draws needs neither a
++## switch of the RDP's buffer (which waits for the RDP) nor rdpq's overlay; then the queue goes on after them.
 +T3DCmd_RdpSend:
 +  ori $s4, $zero, %lo(CLIP_BUFFER_TMP)
 +  andi $t0, $a0, 65535
@@ -58,8 +58,8 @@ index 11ee729..10666e5 100644
 +  sltu $at, $a0, $a2                                 ## the last byte before the sentinel?
 +  beq $at, $zero, RDPQ_NextDynamicBuffer
 +  addiu $a0, $a0, 1
-+  addu $gp, $gp, $t0                                 ## the queue's read position, past the commands
-+  addiu $gp, $gp, 1
++  lbu $at, %lo(RSPQ_DMEM_BUFFER  -7)($gp)            ## the queue's read position, past the commands if they are in it
++  addu $gp, $gp, $at
 +  jal DMAOutAsync
 +  sw $a0, %lo(RDPQ_CURRENT)($zero)
 +  j RDPQ_Triangle_Send_End
@@ -152,7 +152,7 @@ index 2cc46ae..2a56d11 100644
    ## hot-path cycles: 11
    LABEL_RDPQ_Triangle_Send_End_000B:
 diff --git a/src/t3d/t3d.c b/src/t3d/t3d.c
-index 9ada7e1..ba2b46a 100644
+index 9ada7e1..aa53541 100644
 --- a/src/t3d/t3d.c
 +++ b/src/t3d/t3d.c
 @@ -33,6 +33,9 @@ static_assert(RSP_T3D_BSS_CLIP_BUFFER_TMP + 2 * 176 <= RSP_T3D_BSS_CLIP_BUFFER_R
@@ -165,7 +165,7 @@ index 9ada7e1..ba2b46a 100644
  // the cull-flip patches sit inside the triangle code, which must never be swapped out by the clipping overlay
  static_assert(RSP_T3D_CODE_TAG_CullFlipA < RSP_T3D_CODE_CLIPPING_CODE_TARGET, "Cull-Flip-A must come before the clipping code!");
  static_assert(RSP_T3D_CODE_TAG_CullFlipB < RSP_T3D_CODE_CLIPPING_CODE_TARGET, "Cull-Flip-B must come before the clipping code!");
-@@ -523,6 +526,24 @@ void t3d_quad_draw_unindexed(uint32_t baseIndex, uint32_t quadCount) {
+@@ -523,6 +526,33 @@ void t3d_quad_draw_unindexed(uint32_t baseIndex, uint32_t quadCount) {
    t3d_tri_draw_sequence(baseIndex, quadCount, true);
  }
  
@@ -181,17 +181,26 @@ index 9ada7e1..ba2b46a 100644
 +
 +  rspq_write_t w = rspq_write_begin(T3D_RSP_ID, T3D_CMD_RDP_SEND, count + 2);
 +  assertf(((uint32_t)w.first & 7) == 0, "t3d_rdp_send: queue not aligned");
-+  rspq_write_arg(&w, count * 4 - 1);
++  rspq_write_arg(&w, count * 4 << 16 | (count * 4 - 1));
 +  rspq_write_arg(&w, PhysicalAddr(w.first + 2));
 +  for(uint32_t i=0; i<count; ++i)rspq_write_arg(&w, cmds[i]);
 +  rspq_write_end(&w);
++}
++
++void t3d_rdp_send_list(const uint32_t *cmds, uint32_t count)
++{
++  assertf(count > 0 && count <= T3D_RDP_LIST_MAX && count % 2 == 0, "t3d_rdp_send_list: bad count %lu", count);
++  assertf(((uint32_t)cmds & 7) == 0, "t3d_rdp_send_list: not aligned");
++  __rdpq_autosync_use(AUTOSYNC_PIPE | AUTOSYNC_TILES | AUTOSYNC_TMEM(0));
++  if(rspq_block)__rdpq_block_reserve(RDPQ_WRITE_COUNT_UNKNOWN);
++  rspq_write(T3D_RSP_ID, T3D_CMD_RDP_SEND, count * 4 - 1, PhysicalAddr(cmds));
 +}
 +
  inline static void t3d_tri_draw_strip_generic(int16_t* indexBuff, int count, bool doSync)
  {
    uint32_t loadAddr = (uint32_t)PhysicalAddr(indexBuff);
 diff --git a/src/t3d/t3d.h b/src/t3d/t3d.h
-index 49473a3..d6c8656 100644
+index 49473a3..9604a13 100644
 --- a/src/t3d/t3d.h
 +++ b/src/t3d/t3d.h
 @@ -37,7 +37,7 @@ enum T3DCmd {
@@ -203,7 +212,7 @@ index 49473a3..d6c8656 100644
    //                   = 0xE,
    //                   = 0xF,
  };
-@@ -425,6 +425,18 @@ inline static void t3d_tri_sync() {
+@@ -425,6 +425,24 @@ inline static void t3d_tri_sync() {
    rspq_write(T3D_RSP_ID, T3D_CMD_TRI_SYNC, 0);
  }
  
@@ -218,6 +227,12 @@ index 49473a3..d6c8656 100644
 + */
 +void t3d_rdp_send(const uint32_t *cmds, uint32_t count);
 +#define T3D_RDP_SEND_MAX (RSPQ_MAX_COMMAND_SIZE - 2)
++/**
++ * The same for commands that stay where they are: in RDRAM on 8 bytes, written back from the cache, and there until the
++ * RSP has read them. At most T3D_RDP_LIST_MAX words.
++ */
++void t3d_rdp_send_list(const uint32_t *cmds, uint32_t count);
++#define T3D_RDP_LIST_MAX 126   // the clip buffers it goes through: 508 bytes
 +
  /**
   * Directly loads a matrix, overwriting the current stack position.

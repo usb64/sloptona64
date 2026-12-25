@@ -295,7 +295,7 @@ static int options_run(const screen2d_t *art) {
     return benchmark;
 }
 
-/* The game's version, small, in the bottom right corner. A release's name is the user's to choose. */
+/* The game's version, small, in the bottom right corner. A release's name is the author's to choose. */
 #define GAME_VERSION "Prerelease"
 
 void settings_run(void) {

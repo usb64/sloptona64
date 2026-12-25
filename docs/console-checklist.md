@@ -257,7 +257,7 @@ Before:
 - [ ] Your impression of the frame rate at night against day.
 
 ## 2b. From the last batch, not yet answered
-- [x] **Start smoke: works (the user, 17 December).** On Advanced and Expert, hold the accelerator through the countdown: at GO
+- [x] **Start smoke: works (the author, 17 December).** On Advanced and Expert, hold the accelerator through the countdown: at GO
       the rear wheels should smoke for about a second. Does it look right (amount, how long, see-through)?
 - [ ] **Start screech.** At the same moment: do you hear the tyres screech? The arcade sends the same
       skid sound every third of a second while the wheels spin, and the port now sends it as the arcade

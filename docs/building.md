@@ -26,7 +26,7 @@ reads one):
 mkdir -p ~/roms/merged && python3 tools/merge_romset.py ~/roms/daytona93.zip ~/roms/daytona.zip ~/roms/merged/daytona93.zip
 ```
 
-A full `daytona93.zip` (40 files, the user's of 23 December 2026) holds everything already: link it as it is, no merging.
+A full `daytona93.zip` (40 files, the author's of 23 December 2026) holds everything already: link it as it is, no merging.
 
 Older MAME `daytona93` sets carry Revision A's sound program
 (`epr-16720`/`16721`) instead of `epr-16489`/`16490`. Upstream's importer
@@ -37,9 +37,11 @@ upstream's native port based its sound work on).
 ## tiny3d
 
 The renderer needs three changes to tiny3d's RSP program: a command for its
-texture loads (`patches/tiny3d/0001-rdp-send.patch`, plan row 71), the
+texture loads (`patches/tiny3d/0001-rdp-send.patch`, plan rows 71 and 167), the
 triangles too small to see left out (`0002-small-triangles.patch`, row 102) and
 the arcade's light on the cars' faces (`0003-face-light.patch`, row 133).
+`0004-no-particles.patch` leaves its particle program, which the game never
+uses, out of the library.
 Apply them once, then build the library:
 
 ```bash
@@ -113,9 +115,11 @@ screen loads goes into `PACK`.
 | Race data, skies, the program, the rest | 5.5 MB | 4.3: packed (the program was) |
 | **The ROM** (in MB of 1,048,576 bytes) | **43.2** | **26.2** (with the Saturn's music 63.5, now 46.6) |
 
-Left as they are: the vertices of the courses (packing them would cost a race CPU time), the program (libdragon's tighter
-compression would save about 0.3 MB for a slower power-on), the moving scenery (43 KB of repeats in 1.3 MB), the menus'
-voices (ULC would save half a megabyte and sound worse).
+On 25 December the courses' vertices went from 3.0 to 2.1 MB: a quad in 44 bytes, 64 in memory (`convert_cells.py`, `split`).
+
+Left as they are: the program (libdragon's tighter compression would save about 0.3 MB for a slower power-on), the moving
+scenery (43 KB of repeats in 1.3 MB), the menus' voices (ULC would save half a megabyte and sound worse), the music (packed
+once more, by Huffman codes, 2% smaller, for the CPU to unpack while it races).
 
 ## Upstream's host build
 
@@ -215,6 +219,12 @@ cd extern/daytona-arcade-recomp/platform/dreamcast-native && R=../../build/rom_c
 and the headers as `rom_headers` makes them, into `build/romdata/native/headers/`
 (intro, podium-data, race-start-data, record-data, intent-data, result-data,
 name). Every pack and header matches upstream's `recipes/expected.sha256`.
+
+The headers hold tables of the arcade's numbers. No source is compiled with them:
+`tools/native/arcade_tables.py` writes each header with its tables only declared
+(`build/tables/`), and the tables themselves into one file for the race's and one
+for the game's (`race_tables.c`, `game_tables.c`), compiled apart. So everything
+in the program that comes from the ROM set is in those two objects.
 
 The packs are little-endian structs read straight into memory;
 `tools/native/convert_packs.py` swaps every scalar for the N64, taking the

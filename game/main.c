@@ -35,7 +35,6 @@
 #include "quad3d.h"
 #include "audio/music_select.h"
 #include "hud_game.h"
-#include "race_script_data.h"   /* generated: docs/building.md */
 #include "profile_dump.h"
 #ifdef GAME_SAMPLE
 #include "sampler.h"
@@ -66,6 +65,7 @@ static void load_catalog(const char *name) {
  * the toggles and up or down change it: each leaves out or simplifies one
  * cost, so its effect on the frame time shows. */
 static int report_on;
+static int logging;   /* somebody reads the log: an emulator, or a computer by USB (the test switch usb=1) */
 static int no_hud, toggle_at, report_dirty = 1;
 static render_options_t options;
 /* The picture by settings.resolution, stretched over the whole screen by the video hardware (plan row 81): every screen
@@ -73,7 +73,7 @@ static render_options_t options;
  * 120%, the arcade's own 248% (an experiment: its speed does not matter). Potato is low, its races with the cuts below. */
 static const uint16_t RESOLUTIONS[5][2] = { { 256, 192 }, { 320, 240 }, { 384, 240 }, { 496, 384 }, { 256, 192 } };
 enum { POTATO = 4 };
-static int potato;   /* this race is drawn as potato: with every cut the picture can take (the user, 23 December) */
+static int potato;   /* this race is drawn as potato: with every cut the picture can take (the author, 23 December) */
 static void resolution_room(void) {
     const uint16_t *r = RESOLUTIONS[settings.resolution];
     if (r[0] > 320) render_room(r[0], r[1]); else render_room(320, 240);
@@ -362,7 +362,7 @@ static struct {
     unsigned course, count[3], skipped;
     uint32_t lap_at, heap_low;
     race_status_t now;
-    struct { float frame, rdp, cpu, sim, sound, dropped; uint16_t objects; uint8_t lap, second; } w[3][RECORDER_WINDOWS];
+    struct { float frame, rdp, cpu, sim, sound, dropped; uint16_t objects; uint8_t lap, second; } (*w)[RECORDER_WINDOWS];   /* a course each */
 } recorder;
 static int recorder_done(void) {
     const race_status_t *s = &recorder.now;
@@ -580,7 +580,7 @@ static void rigid_apply(render_frame_t *f, const float R[3][3], const float t[3]
     }
     if (f->pool_count) race_frame_lights(f);   /* night's lights, from the new view */
     f->sky_heading5 = (uint16_t)((f->sky_heading5 + (int)(yaw * 2048.0f / 6.2831853f)) & 2047);
-    f->far_cells = f->cells;    /* the race's own view, as far as ever; the rest near (it lagged: the user, 21 December) */
+    f->far_cells = f->cells;    /* the race's own view, as far as ever; the rest near (it lagged: the author, 21 December) */
     f->cells = all_cells;
     f->ahead_cells = NULL;
     f->frustum_cells = f->all_depth = 1;
@@ -664,12 +664,23 @@ static struct {
     uint64_t work;             /* the waits' time spent ticking, this frame */
 } overlap;
 
+/* Watching: the recorded Beginner race (tools/native/watch_race.txt), read when it is asked for. edges: the accelerator's and the
+ * brake's first tick down (nm_controls_t), 4 START. */
+typedef struct { int8_t steer; uint8_t accel, brake, edges; } script_tick_t;
+static script_tick_t *script;
+static uint32_t script_ticks;
+static void script_load(void) {
+    int size;
+    if (script) return;
+    script = asset_load("rom:/watch.scr", &size);
+    script_ticks = (uint32_t)size / sizeof *script;
+}
+
 /* One race tick (the loop's and the waits'): watching, the arcade's own inputs for it. */
 static uint64_t tick_sound, idle_sound;   /* the sound's part of the ticks and of the waits (the benchmark's) */
 static int race_loop_tick(race_input_t *input, int watch, uint32_t *simulated) {
-    /* Watching: the recorded Beginner race (tools/native/watch_race.txt), tick by tick. */
-    if (watch && *simulated < NM_RACE_SCRIPT_TICKS) {
-        const nm_race_script_tick_t *t = &nm_race_script[*simulated];
+    if (watch && *simulated < script_ticks) {
+        const script_tick_t *t = &script[*simulated];
         input->scripted = 1; input->decoded_steer = t->steer; input->accel = t->accel; input->brake = t->brake;
         input->edges = t->edges; input->start = (uint8_t)(t->edges >> 2 & 1);
     }
@@ -768,6 +779,7 @@ static void run_race(int course, int watch, const unsigned transmission[2], unsi
      * in one, had no room after a race on Advanced). */
     sound_trim();
     two = !watch && settings.multiplayer;
+    if (watch) script_load();
     hud_resolution(display_get_width(), display_get_height(), two);
     render_set_weather(weather);   /* before the cars and the course load: their colours are made then */
     render_set_mirror(settings.mirror);
@@ -788,7 +800,7 @@ static void run_race(int course, int watch, const unsigned transmission[2], unsi
     race_set_near_cars(two ? 3 : (unsigned)testopt("near_cars", 6));   /* a half's cars are smaller, and drawn twice */
     const int trial = !watch && settings.time_trial && !two;
     race_set_solo(!watch && settings.time_trial);   /* the arcade's own run (watch) keeps its field */
-    /* 0 the arcade's steps, 1 the far cars coasting, 2 the near tier too (two players: the user, 24 December); the
+    /* 0 the arcade's steps, 1 the far cars coasting, 2 the near tier too (two players: the author, 24 December); the
      * recorded race's inputs need the first */
     race_set_coasting(watch ? -1 : potato ? 1 : testopt("coast", two ? 2 : 1) - 1);
     race_set_superspeed(watch ? 0 : settings.superspeed);
@@ -812,7 +824,7 @@ static void run_race(int course, int watch, const unsigned transmission[2], unsi
     sampler_start();
 #endif
     /* The start's picture before its first tick: reading its scenery and cars takes a good part of a second, and the
-     * announcer's "Rolling start" and the race's music were heard over the screen before it (the user, 23 December). */
+     * announcer's "Rolling start" and the race's music were heard over the screen before it (the author, 23 December). */
     {
         draw_race(NULL);
         render_end();
@@ -1110,27 +1122,29 @@ static void run_race(int course, int watch, const unsigned transmission[2], unsi
                 render_stat_time[0] = render_stat_time[1] = render_stat_time[2] = render_stat_time[3] = 0;
             }
 #endif
-            heap_stats_t heap;
-            sys_get_heap_stats(&heap);
-            report.heap_free = (uint32_t)(heap.total - heap.used);
-            if (!report.heap_low || report.heap_free < report.heap_low) report.heap_low = report.heap_free;
-            report.heap_block = 0;
-            for (uint32_t size = 4u << 20; size >= 16384 && !report.heap_block; size >>= 1) {
-                void *volatile probe = malloc(size);   /* volatile: GCC drops a malloc only freed (heap_has) */
-                if (probe) { free(probe); report.heap_block = size; }
-            }
             report.skipped = sum_skipped; sum_skipped = 0;
-            debugf("GAME heap low %lu KiB, block %lu KiB, stack %u, skipped %u\n", (unsigned long)(report.heap_low / 1024),
-                   (unsigned long)(report.heap_block / 1024), stack_used(), report.skipped);
             report_dirty = 1;
-            debugf("GAME heap %d KiB used of %d\n", heap.used / 1024, heap.total / 1024);
-            debugf("GAME parts ms: sim %.1f draw %.1f sound %.1f; list %.1f sky %.1f scn %.1f car %.1f HUD %.1f\n",
-                   report.sim_ms, report.draw_ms, report.sound_ms, report.list_ms, report.part_ms[0], report.part_ms[1],
-                   report.part_ms[2], report.part_ms[3]);
-            debugf("GAME tick %lu: %.1f fps, phase %u, lap %u, rank %u, speed %ld, %u objects, %u cells, %u tris, %u read "
-                   "(%u ahead), %u skipped\n", (unsigned long)s.ticks, fps, s.phase, s.lap, s.rank + 1,
-                   (long)s.speed_index, report.objects, render_cells_drawn(), report.static_tris, render_cell_loads(), render_ahead_loads(),
-                   sum_skipped);
+            if (logging || report_on || recorder.on) {   /* a walk through the heap and four lines written */
+                heap_stats_t heap;
+                sys_get_heap_stats(&heap);
+                report.heap_free = (uint32_t)(heap.total - heap.used);
+                if (!report.heap_low || report.heap_free < report.heap_low) report.heap_low = report.heap_free;
+                report.heap_block = 0;
+                for (uint32_t size = 4u << 20; size >= 16384 && !report.heap_block; size >>= 1) {
+                    void *volatile probe = malloc(size);   /* volatile: GCC drops a malloc only freed (heap_has) */
+                    if (probe) { free(probe); report.heap_block = size; }
+                }
+                debugf("GAME heap low %lu KiB, block %lu KiB, stack %u, skipped %u\n", (unsigned long)(report.heap_low / 1024),
+                       (unsigned long)(report.heap_block / 1024), stack_used(), report.skipped);
+                debugf("GAME heap %d KiB used of %d\n", heap.used / 1024, heap.total / 1024);
+                debugf("GAME parts ms: sim %.1f draw %.1f sound %.1f; list %.1f sky %.1f scn %.1f car %.1f HUD %.1f\n",
+                       report.sim_ms, report.draw_ms, report.sound_ms, report.list_ms, report.part_ms[0], report.part_ms[1],
+                       report.part_ms[2], report.part_ms[3]);
+                debugf("GAME tick %lu: %.1f fps, phase %u, lap %u, rank %u, speed %ld, %u objects, %u cells, %u tris, %u read "
+                       "(%u ahead), %u skipped\n", (unsigned long)s.ticks, fps, s.phase, s.lap, s.rank + 1,
+                       (long)s.speed_index, report.objects, render_cells_drawn(), report.static_tris, render_cell_loads(), render_ahead_loads(),
+                       report.skipped);
+            }
             if (recorder.on) recorder_note(&report);
             window_frames = 0; window_start = get_ticks();
         }
@@ -1160,12 +1174,14 @@ static void run_race(int course, int watch, const unsigned transmission[2], unsi
 static void settings_effects(void);
 static void run_benchmark(void) {
     static const uint8_t order[3] = { 0, 2, 1 };
-    settings_benchmark();   /* the same whatever is chosen: clear weather, the normal resolution (the user, 25 December) */
+    settings_benchmark();   /* the same whatever is chosen: clear weather, the normal resolution (the author, 25 December) */
     settings_effects();
     resolution_set();
     report_on = 0;
     memset(&recorder, 0, sizeof recorder);
     recorder.on = 1;
+    recorder.w = calloc(3, sizeof *recorder.w);
+    assert(recorder.w);
     const unsigned dry = sound_underruns;
     for (unsigned i = 0; i < 3; ++i) {
         sound_effects_enable(0);   /* the last race's */
@@ -1186,6 +1202,7 @@ static void run_benchmark(void) {
         render_end();
         sound_update();
     }
+    free(recorder.w);
 }
 
 /* ---- The arcade's flow ------------------------------------------------------ */
@@ -1223,7 +1240,7 @@ static int run_attract(void) {
     sound_rain(weather == RENDER_RAIN);
     /* The music first: its stream's buffers then come low in the heap, not between the course's blocks (left there,
      * they outlived the attract and broke up the heap for the next course: ares, 19 December). Heard from the first
-     * picture on (the user, 23 December). */
+     * picture on (the author, 23 December). */
     sound_command(NM_MUSIC_ADVERTISE);
     sound_music_hold();
     render_actors("rom:/cars.act");
@@ -1576,6 +1593,7 @@ static void bench_race(unsigned slot) {
 
 static void run_bench(void) {
     debugf("BENCH start\n");
+    script_load();
     render_course(NULL, NULL);
     render_actors("rom:/cars.act");
     int course = -1;
@@ -1592,8 +1610,8 @@ static void run_bench(void) {
         }
         for (; ticked < bench_stops[s].tick; ++ticked) {
             race_input_t in = { .scripted = 1, .accel = bench_stops[s].accel ? 255 : 0 };
-            if (bench_stops[s].script && ticked < NM_RACE_SCRIPT_TICKS) {
-                const nm_race_script_tick_t *t = &nm_race_script[ticked];
+            if (bench_stops[s].script && ticked < script_ticks) {
+                const script_tick_t *t = &script[ticked];
                 in.decoded_steer = t->steer; in.accel = t->accel; in.brake = t->brake;
                 in.edges = t->edges; in.start = (uint8_t)(t->edges >> 2 & 1);
             }
@@ -1677,10 +1695,11 @@ static void settings_effects(void) {
 
 int main(void) {
     stack_paint();
-    debug_init_isviewer();
-    debug_init_usblog();
+    logging = debug_init_isviewer();
     dfs_init(DFS_DEFAULT_LOCATION);
     testopt_load();
+    /* Not unasked: on a flash cartridge without a computer at its USB port a line may take its driver's whole 100 ms to give up. */
+    if (testopt("usb", 0)) logging |= debug_init_usblog();
 #ifdef GAME_DEMO
     throttle = testopt("throttle", 1);
 #else
@@ -1702,8 +1721,8 @@ int main(void) {
     options.old_sky = (uint8_t)testopt("old_sky", 0);   /* the sky as before plan row 50 (checking the new path) */
     options.no_zbuf = (uint8_t)testopt("no_zbuf", 0);
     options.one_texture = (uint8_t)testopt("one_texture", 0);
-    options.rdpq_loads = (uint8_t)testopt("rdpq_loads", 0);
     options.objects_last = (uint8_t)testopt("objects_last", 0);
+    options.whole_chunks = (uint8_t)testopt("whole_chunks", 0);
     options.whole_ground = (uint8_t)testopt("whole_ground", 0);   /* the panorama's ground all the way down (row 134) */
     options.cpu_light = (uint8_t)testopt("cpu_light", 0);   /* the cars' faces lit by the CPU (plan row 133) */
     options.no_textures = (uint8_t)testopt("no_textures", 0);

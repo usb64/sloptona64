@@ -1,4 +1,5 @@
 diff --git a/src/t3d/rsp/rsp_tiny3d.S b/src/t3d/rsp/rsp_tiny3d.S
+index fb2bb47..4702067 100644
 --- a/src/t3d/rsp/rsp_tiny3d.S
 +++ b/src/t3d/rsp/rsp_tiny3d.S
 @@ -160,12 +160,17 @@
@@ -22,7 +23,7 @@ diff --git a/src/t3d/rsp/rsp_tiny3d.S b/src/t3d/rsp/rsp_tiny3d.S
      #endif
      .align 2
      TRI_COMMAND: .word 0
-@@ -239,7 +244,7 @@
+@@ -239,7 +244,7 @@ T3DCmd_VertLoad:
    ldv $v17, 0, 0, $at                                ## L:363  |     22 | vec16 normMask = load(NORMAL_MASK_SHIFT, 0x00).xyzwxyzw;
    ldv $v16, 8, 8, $at                                ## L:364  |     23 | vec16 normShift = load(NORMAL_MASK_SHIFT, 0x08).xyzwxyzw;
    ori $at, $zero, %lo(SCREEN_SCALE)                  ## L:367  |     24 | normMask.w = load(SCREEN_SCALE, 6).x;
@@ -31,7 +32,7 @@ diff --git a/src/t3d/rsp/rsp_tiny3d.S b/src/t3d/rsp/rsp_tiny3d.S
    lsv $v17, 6, 6, $at                                ## L:367  |     26 | normMask.w = load(SCREEN_SCALE, 6).x;
    ori $t8, $zero, %lo(COLOR_AMBIENT)                 ## L:404  |     27 | u32 ptrAmbient = COLOR_AMBIENT;
    lsv $v17, 14, 6, $at                               ## L:368  |     28 | normMask.W = load(SCREEN_SCALE, 6).x;
-@@ -267,6 +272,11 @@
+@@ -267,6 +272,11 @@ T3DCmd_VertLoad:
    lsv $v09, 14, 0, $at                               ## L:391  |     50 | uvGenArgs.W = load(SCREEN_UVGEN_SCALE).x;
    ori $at, $zero, %lo(UV_GEN_PARAMS)                 ## L:392  |     51 | uvGenArgs.xy = load(UV_GEN_PARAMS).xy;
    llv $v09, 0, 0, $at                                ## L:392  |     52 | uvGenArgs.xy = load(UV_GEN_PARAMS).xy;
@@ -43,7 +44,7 @@ diff --git a/src/t3d/rsp/rsp_tiny3d.S b/src/t3d/rsp/rsp_tiny3d.S
    beq $k0, $zero, LABEL_T3DCmd_VertLoad_0001         ## L:410  |     53 | if(isUnlit) {
    llv $v09, 4, 0, $at                                ## L:393  |     54 | uvGenArgs.zw = load(UV_GEN_PARAMS).xy;
    ori $s2, $zero, %lo(LIGHT_DIR_COLOR)               ## L:411  |     55 | ptrLightEnd = LIGHT_DIR_COLOR;
-@@ -296,36 +306,60 @@
+@@ -296,36 +306,60 @@ T3DCmd_VertLoad:
    vmadh $v13, $v23, $v08.h2                          ## L:224  |      ^ | out = mat2 +* vec.zzzzZZZZ;
    vmadn $v14, $v22, $v30.e7                          ## L:225  |     75 | out = mat3 +* 1;
    addiu $s6, $s6, 72                                 ## L:457  |      ^ | ptrBuffA += 72;
@@ -123,7 +124,7 @@ diff --git a/src/t3d/rsp/rsp_tiny3d.S b/src/t3d/rsp/rsp_tiny3d.S
    LABEL_T3DCmd_VertLoad_0003:
    vch $v29, $v13, $v13.h3                            ## L:524  |     94 | u32 rejCodes = clip(orgPosClip, orgPosClip.wwwwWWWW);
    sdv $v05, 0, 16, $s6                               ## L:553  |      ^ | store(posClip.xyzw, ptrBuffA, 0x10);
-@@ -371,7 +405,7 @@
+@@ -371,7 +405,7 @@ T3DCmd_VertLoad:
    nor $t6, $t6, $t2                                  ## L:268  |    115 | res = res ~| tmp;
    vmudm $v04, $v04, $v31.e6                          ## L:550  |      ^ | color >>= 7;
    srl $t2, $t5, 4                                    ## L:267  |    116 | u32 tmp = res >> 4;
@@ -132,7 +133,7 @@ diff --git a/src/t3d/rsp/rsp_tiny3d.S b/src/t3d/rsp/rsp_tiny3d.S
    vmudl $v02, $v02, $v29.h2                          ## L:569  |      ^ | invW *= VTEMP:ufract.zzzzZZZZ;
    vmadm $v11, $v11, $v29.h2                          ## L:569  |    118 | invW *= VTEMP:ufract.zzzzZZZZ;
    ldv $v14, 0, 8, $sp                                ## L:577  |      ^ | orgPosClip = load(ptrScreenScale).xyzwxyzw;
-@@ -448,10 +482,6 @@
+@@ -448,10 +482,6 @@ VertexFX_Outline:
    slv $v05, 8, 0, $s5                                ## L:688  |      8 | store(posClipInt.XY, ptrBuffB, 0x00);
    j RSPQ_Loop                                        ## L:609  |      9 | if(prt3d == ptr3dEnd)goto RSPQ_Loop;
    nop                                                ## L:609  |    *11 | if(prt3d == ptr3dEnd)goto RSPQ_Loop;
@@ -144,9 +145,10 @@ diff --git a/src/t3d/rsp/rsp_tiny3d.S b/src/t3d/rsp/rsp_tiny3d.S
    ori $at, $zero, %lo(MATRIX_MVP)
    ldv $v28, 8, 8, $at
 diff --git a/src/t3d/t3d.c b/src/t3d/t3d.c
+index 4196299..3ec4d2d 100644
 --- a/src/t3d/t3d.c
 +++ b/src/t3d/t3d.c
-@@ -240,6 +240,31 @@
+@@ -240,6 +240,31 @@ void t3d_state_set_small_triangles(unsigned shift)
    t3d_dmem_set_u16((RSP_T3D_ACTIVE_LIGHT_SIZE & 0xFFF), shift & 15);   // both bytes: no lights
  }
  
@@ -179,9 +181,10 @@ diff --git a/src/t3d/t3d.c b/src/t3d/t3d.c
  {
    int16_t exp = (int16_t)(exposure * 0x80);
 diff --git a/src/t3d/t3d.h b/src/t3d/t3d.h
+index fccbacd..215036e 100644
 --- a/src/t3d/t3d.h
 +++ b/src/t3d/t3d.h
-@@ -441,6 +441,19 @@
+@@ -441,6 +441,19 @@ void t3d_rdp_send(const uint32_t *cmds, uint32_t count);
   * Sets the light count to 0, and t3d_light_set_count sets this to 0: call it after that one.
   */
  void t3d_state_set_small_triangles(unsigned shift);
@@ -200,4 +203,4 @@ diff --git a/src/t3d/t3d.h b/src/t3d/t3d.h
 +#define T3D_FACE_LIGHT
  #define T3D_SMALL_TRIANGLES
  #define T3D_RDP_SEND_MAX (RSPQ_MAX_COMMAND_SIZE - 2)
- 
+ /**

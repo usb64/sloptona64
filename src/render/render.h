@@ -120,6 +120,7 @@ void render_course(const char *scene, const char *sky);
  * RENDER_AUTUMN (a low sun, leaves falling by the trees). Saved: a new one goes at the end. */
 enum { RENDER_CLEAR, RENDER_NIGHT, RENDER_SNOW, RENDER_RAIN, RENDER_AUTUMN, RENDER_WEATHERS };
 void render_set_weather(int w);
+extern int render_weather;   /* what it was set to; read only */
 /* Whether the last frame's camera was in one of the arcade's tunnels (snow, rain and autumn): nothing falls there. */
 int render_sheltered(void);
 /* What falls (and the cars' spray): RENDER_FALL_HELD draws it standing still (the pause), RENDER_FALL_OFF not at all
@@ -162,10 +163,9 @@ typedef struct {
                                  * the CPU's own work on them */
     uint8_t direct;             /* a frame's commands written straight to the RSP's queue, as before plan row 70: the
                                  * CPU held to the RSP's pace (the benchmark's comparison) */
-    uint8_t rdpq_loads;         /* the batches' modes, palettes and textures set by rdpq's commands in the recorded blocks,
-                                 * as before plan row 71 (the benchmark's comparison) */
     uint8_t objects_last;       /* every object after the scenery, as before plan row 76 (the benchmark's comparison) */
     uint8_t all_depth;          /* the scenery all with the depth buffer, as before plan row 117 (the benchmark's comparison) */
+    uint8_t whole_chunks;       /* a chunk's faces beside the picture sent to the RSP as well, as before plan row 167 */
     uint8_t whole_ground;       /* the panorama's ground drawn all the way down, as before plan row 134 (the benchmark's comparison) */
     uint8_t cpu_light;          /* the cars' faces lit by the CPU, as before plan row 133 (the benchmark's comparison) */
     uint8_t cull;               /* objects: the faces turned away are not drawn */

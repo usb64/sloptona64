@@ -1,0 +1,15 @@
+diff --git a/Makefile b/Makefile
+index 36f25e5..a34cef3 100644
+--- a/Makefile
++++ b/Makefile
+@@ -33,9 +33,7 @@ N64_CFLAGS += -std=gnu2x -Os -Isrc \
+ 
+ OBJ = $(BUILD_DIR)/t3dmath.o $(BUILD_DIR)/t3d.o \
+ 	$(BUILD_DIR)/t3dmodel.o $(BUILD_DIR)/t3ddebug.o $(BUILD_DIR)/t3dskeleton.o $(BUILD_DIR)/t3danim.o \
+-	$(BUILD_DIR)/tpx.o \
+-	$(BUILD_DIR)/rsp/rsp_tiny3d.o $(BUILD_DIR)/rsp/rsp_tiny3d_clipping.o \
+-	$(BUILD_DIR)/rsp/rsp_tinypx.o
++	$(BUILD_DIR)/rsp/rsp_tiny3d.o $(BUILD_DIR)/rsp/rsp_tiny3d_clipping.o
+ 
+ all: $(BUILD_DIR)/libt3d.a
+ 

@@ -171,4 +171,5 @@ A phone photo of each test's final screen, and for the game:
 - the console's region (NTSC/PAL) and cartridge model.
 
 With [UNFLoader](https://github.com/buu342/N64-UNFLoader) the logs arrive over
-USB as well (`UNFLoader -r ROM -d`).
+USB as well (`UNFLoader -r ROM -d`); the game's only with the test switch `usb=1`
+(`tools/test_opts.py`).

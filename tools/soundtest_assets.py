@@ -135,7 +135,7 @@ CROWDS = {"ae2010": ("9e117f", "9e237f"), "ae2001": ("9e017f", "9e027f")}
 
 
 def mono(data):
-    """Both sides in one (the user, 24 December 2026: all the game's sound is mono), as loud as the two together."""
+    """Both sides in one (the author, 24 December 2026: all the game's sound is mono), as loud as the two together."""
     if np.max(np.abs(data[:, 0] - data[:, 1])) <= 1.0:
         return data[:, 0]
     x = data.mean(1)
@@ -174,7 +174,7 @@ def main():
             if track in SETTINGS_TRACKS:
                 data[-rate:] *= np.linspace(1, 0, rate)[:, None]
             write_wav(final, data * GAIN, rate)
-        # Mono: half the decoding (the user's choice).
+        # Mono: half the decoding (the author's choice).
         # The looping ones (the race's) are VADPCM: the mixer decodes them on the RSP, where ULC unpacks on the CPU
         # and waits for its RSP transform (the console's race spent 11 ms a frame on the music: plan row 41). The rest
         # stays ULC: all of it as VADPCM would not fit in 64 MB.

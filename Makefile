@@ -230,7 +230,7 @@ $(EXPORT)/sky0/panorama.tga:
 # The renderer (src/render/render.c).
 RENDER_OBJS := $(BUILD_DIR)/src/render/render.o
 $(BUILD_DIR)/src/render/render.o: CFLAGS += $(RENDERFLAGS) $(PROFILE_CFLAGS)
-$(BUILD_DIR)/src/render/render.o: $(PROFILE_STAMP)
+$(BUILD_DIR)/src/render/render.o: $(PROFILE_STAMP) extern/tiny3d/build/libt3d.a   # so a new library links the ROM again
 
 check: sloptona64-selftest.z64 sloptona64-audiotest.z64
 	tools/check_fpu_object.sh $(BUILD_DIR)/src/platform/fpu_ieee.o
@@ -247,15 +247,26 @@ clean:
 # trace hashed. Needs the gameplay packs and headers of upstream's asset
 # recipe in build/romdata/native (docs/building.md, "Native gameplay").
 NATIVE := build/romdata/native
-NATIVE_HEADERS := $(addprefix -I$(NATIVE)/headers/,intro podium-data race-start-data record-data intent-data result-data name)
+# Its headers of tables come from the ROM set. The code includes them with the tables only declared; the tables are an object
+# of their own (tools/native/arcade_tables.py): race_tables.o, and the game's game_tables.o.
+TABLES := $(BUILD_DIR)/tables
+RACE_TABLES := $(addprefix $(NATIVE)/headers/,intro/intro_drive_data.h podium-data/podium_data.h race-start-data/race_start_data.h \
+    record-data/race_record_data.h name/name_entry_data.h intent-data/race_intent_data.h result-data/result_actor_data.h)
+RACE_DECLARED := $(addprefix $(TABLES)/,$(notdir $(RACE_TABLES)))
+NATIVE_HEADERS := $(addprefix -I,$(dir $(RACE_TABLES)))   # with the tables in them: this machine's own programs
+$(RACE_DECLARED) $(TABLES)/race_tables.c &: tools/native/arcade_tables.py $(RACE_TABLES)
+	python3 -I tools/native/arcade_tables.py $(TABLES) race_tables $(RACE_TABLES)
 # SIMFLAGS: extra flags for the simulation's objects. -O3 is 8% faster a tick
 # than libdragon's -O2 and still bit-exact (the race test's hash).
 SIMFLAGS ?= -O3
-NATIVE_CFLAGS := $(GAMEPLAY_CFLAGS) $(NATIVE_HEADERS) -DNM_PACK_LOW_BYTE=0 $(STRICT_FP) $(UPSTREAM_WARNINGS) $(SIMFLAGS)
+NATIVE_CFLAGS := $(GAMEPLAY_CFLAGS) -I$(TABLES) -DNM_PACK_LOW_BYTE=0 $(STRICT_FP) $(UPSTREAM_WARNINGS) $(SIMFLAGS)
 RACE_SRCS := drive.c contact.c road.c path.c visibility.c meshpack.c render/scene/damage_bodies.c props.c props_scene.c expert_actors.c
 RACE_OBJS := $(RACE_SRCS:%.c=$(BUILD_DIR)/native/%.o)
 $(RACE_OBJS): NATIVE_CFLAGS += $(PROFILE_CFLAGS)
-$(RACE_OBJS): $(PROFILE_STAMP)
+$(RACE_OBJS): $(PROFILE_STAMP) $(RACE_DECLARED)
+$(TABLES)/%.o: $(TABLES)/%.c
+	@echo "    [CC] $<"
+	$(CC) -c $(CFLAGS) $(GAME_CFLAGS) -fdata-sections -o $@ $<
 # The loaders of the data packs, which the game's ROM holds packed (GAME_PACKED).
 PACK_LOADERS := $(patsubst %,$(BUILD_DIR)/native/%.o,drive contact road path visibility)
 $(PACK_LOADERS): NATIVE_CFLAGS += -include src/platform/packed_fopen.h
@@ -264,7 +275,7 @@ $(BUILD_DIR)/native/%.o: $(DN)/code/%.c
 	@mkdir -p $(dir $@)
 	@echo "    [CC] $<"
 	$(CC) -c $(CFLAGS) $(NATIVE_CFLAGS) -o $@ $<
-$(BUILD_DIR)/racetest/trace_race_native.o: $(DN)/tests/trace_race_native.c racetest/shim.h
+$(BUILD_DIR)/racetest/trace_race_native.o: $(DN)/tests/trace_race_native.c racetest/shim.h $(RACE_DECLARED)
 	@mkdir -p $(dir $@)
 	@echo "    [CC] $<"
 	$(CC) -c $(CFLAGS) $(NATIVE_CFLAGS) -include racetest/shim.h -Dmain=trace_race_main -o $@ $<
@@ -275,7 +286,7 @@ $(RACETEST_FS)/drive.dnd: tools/native/convert_packs.py tools/native/pack_types.
 $(BUILD_DIR)/racetest.dfs: N64_MKDFS_ROOT = $(RACETEST_FS)
 $(BUILD_DIR)/racetest.dfs: $(RACETEST_FS)/drive.dnd
 $(BUILD_DIR)/sloptona64-racetest.elf: $(BUILD_DIR)/racetest/main.o $(BUILD_DIR)/racetest/trace_race_native.o \
-    $(RACE_OBJS) $(BUILD_DIR)/src/platform/fpu_ieee.o $(BUILD_DIR)/libsoftfloat.a
+    $(RACE_OBJS) $(TABLES)/race_tables.o $(BUILD_DIR)/src/platform/fpu_ieee.o $(BUILD_DIR)/libsoftfloat.a
 sloptona64-racetest.z64: $(BUILD_DIR)/racetest.dfs
 sloptona64-racetest.z64: N64_ROM_TITLE = "Daytona race test"
 racetest: sloptona64-racetest.z64
@@ -488,7 +499,6 @@ $(NATIVE)/headers/attract-2d/attract_2d_data.h $(GAME_FS)/attract2d.t2d &: tools
 	python3 -I tools/scene/convert_attract_2d.py $(M2IMAGES) $(ATTRACT)/c0/tiles/pens_00180.bin $(ATTRACT)/a2d \
 	    $(NATIVE)/headers/attract-2d/attract_2d_data.h \
 	    $(GAME_FS)/attract2d.t2d
-$(BUILD_DIR)/game/attract_layer.o: $(NATIVE)/headers/attract-2d/attract_2d_data.h
 $(BUILD_DIR)/game.dfs: $(GAME_FS)/attract2d.t2d
 # The finish's GOAL: its four letters (upstream's export_ui step).
 $(POST)/finish-models/instances.txt:
@@ -507,7 +517,6 @@ $(NATIVE)/headers/name-layout/name_data.h: $(POST)/name-models/instances.txt
 	cd $(UPSTREAM)/platform/dreamcast-native && python3 tools/prepare_models.py $(CURDIR)/$(POST)/name-models \
 	    $(CURDIR)/$(NATIVE)/name-layout/name.dnm --name-models $(M2IMAGES) \
 	    --name-header $(CURDIR)/$(NATIVE)/headers/name-layout/name_data.h --share-positions > /dev/null
-$(BUILD_DIR)/game/name_screen.o: $(NATIVE)/headers/name-layout/name_data.h
 $(GAME_FS)/name.t2d: tools/scene/convert_name.py tools/scene/convert_results.py $(POST)/name-colours.txt \
     $(POST)/name-models/instances.txt
 	@mkdir -p $(GAME_FS)
@@ -602,13 +611,11 @@ $(COUNTRIES:%=$(EXPORT)/%/hud/hud/hud.dp): $(EXPORT)/%/hud/hud/hud.dp: $(EXPORT)
 	    --first-bank 60 --max-banks 4 > $(EXPORT)/$*/hud.log
 HUD_ART := $(EXPORT)/$(REGION)/hud
 $(HUD_ART)/hud_data.h: $(HUD_ART)/hud/hud.dp
-$(BUILD_DIR)/game/hud.o $(BUILD_DIR)/game/race.o: $(HUD_ART)/hud_data.h
 # The Japanese HUD's tables beside the other's (game/hud.c): its sprites, its sheets' sizes and palettes, where REVERSE
 # goes. The rest of the header is the same.
 $(BUILD_DIR)/game/gen/hud_data_jp.h: tools/native/hud_tables_jp.sed $(EXPORT)/JPN/hud/hud/hud.dp
 	@mkdir -p $(dir $@)
 	sed -n -f $< $(EXPORT)/JPN/hud/hud_data.h > $@
-$(BUILD_DIR)/game/hud.o: $(BUILD_DIR)/game/gen/hud_data_jp.h
 $(GAME_FS)/hud/hud.dp: $(HUD_ART)/hud/hud.dp $(REGION_STAMP)
 	@mkdir -p $(GAME_FS)/hud
 	cp $(HUD_ART)/hud/* $(GAME_FS)/hud/
@@ -617,10 +624,10 @@ $(GAME_FS)/jp/hud/hud.dp: $(EXPORT)/JPN/hud/hud/hud.dp
 	cp $(EXPORT)/JPN/hud/hud/* $(GAME_FS)/jp/hud/
 $(BUILD_DIR)/game.dfs: $(GAME_FS)/jp/hud/hud.dp
 # The controls of a scripted race for the test switch script=1 (docs/building.md, Watch mode).
-$(NATIVE)/headers/script-fast/race_script_data.h: tools/native/race_script.py tools/native/watch_race.txt
+$(GAME_FS)/watch.scr: tools/native/race_script.py tools/native/watch_race.txt
 	@mkdir -p $(dir $@)
 	python3 -I $< tools/native/watch_race.txt 2584 $@
-$(BUILD_DIR)/game/main.o: $(NATIVE)/headers/script-fast/race_script_data.h
+$(BUILD_DIR)/game.dfs: $(GAME_FS)/watch.scr
 # The runtime test switches (game/testopt.h): every one off; tools/test_opts.py sets them in a built ROM.
 $(GAME_FS)/test.opt:
 	@mkdir -p $(GAME_FS)
@@ -631,7 +638,11 @@ GAME_GEN := $(BUILD_DIR)/game/gen
 $(GAME_GEN)/player_wheels.h: tools/native/player_wheels.py
 	@mkdir -p $(dir $@)
 	python3 -I tools/native/player_wheels.py $(M2IMAGES)/program.bin $@
-$(BUILD_DIR)/game/race.o: $(GAME_GEN)/player_wheels.h
+GAME_TABLES := $(NATIVE)/headers/name-layout/name_data.h $(NATIVE)/headers/attract-2d/attract_2d_data.h $(HUD_ART)/hud_data.h \
+    $(GAME_GEN)/hud_data_jp.h $(GAME_GEN)/player_wheels.h
+GAME_DECLARED := $(addprefix $(TABLES)/,$(notdir $(GAME_TABLES)))
+$(GAME_DECLARED) $(TABLES)/game_tables.c &: tools/native/arcade_tables.py $(GAME_TABLES)
+	python3 -I tools/native/arcade_tables.py $(TABLES) game_tables $(GAME_TABLES)
 # Opponents far from the player (15 road profiles ahead, 5 behind) step fully one tick in 4 and coast between
 # (patches/upstream/0006): a close approximation of the arcade, not bit-exact, so the race test (NATIVE_CFLAGS alone)
 # keeps the exact path. FAR_OPPONENTS= restores the arcade's steps in the game.
@@ -639,9 +650,7 @@ FAR_OPPONENTS ?= -DNM_FAR_OPPONENT_PERIOD=4 -DNM_FAR_OPPONENT_BEHIND=5 -DNM_OPPO
 # The FPU's divide, square root and an interpolated sine instead of the arcade's 64 KiB tables (patch 0008): the game
 # only, switched at run time (race_set_native_math); the race test keeps the tables.
 NATIVE_MATH ?= -DNM_NATIVE_MATH
-GAME_CFLAGS := -Isrc/render -Isrc/platform -I$(GAME_GEN) -I$(HUD_ART) -I$(NATIVE)/headers/script-fast \
-    -I$(NATIVE)/headers/result-data -I$(NATIVE)/headers/name -I$(NATIVE)/headers/name-layout \
-    -I$(NATIVE)/headers/attract-2d $(NATIVE_CFLAGS) -DGAME_COUNTRY=$(COUNTRY) $(FAR_OPPONENTS) $(NATIVE_MATH)
+GAME_CFLAGS = -Isrc/render -Isrc/platform $(NATIVE_CFLAGS) -DGAME_COUNTRY=$(COUNTRY) $(FAR_OPPONENTS) $(NATIVE_MATH)
 $(patsubst %,$(BUILD_DIR)/game/%.o,attract_layer race hud main select_screen): $(REGION_STAMP)
 # The commit built, on the benchmark's screen (game/main.c recorder_draw): a photo says which ROM it is of.
 BUILD_STAMP := $(BUILD_DIR)/commit.txt
@@ -670,7 +679,7 @@ ifneq ($(PROFILE_DEFINE),)
 GAME_OBJS += $(BUILD_DIR)/src/platform/profile_dump.o
 $(BUILD_DIR)/src/platform/profile_dump.o $(BUILD_DIR)/game/main.o: CFLAGS += $(PROFILE_DEFINE)
 endif
-$(GAME_OBJS) $(BUILD_DIR)/game/main.o: $(PROFILE_STAMP)
+$(GAME_OBJS) $(BUILD_DIR)/game/main.o: $(PROFILE_STAMP) $(RACE_DECLARED) $(GAME_DECLARED)
 # The order of the code in memory (plan row 131): tools/native/layout.txt's pieces first, one after another, in the
 # linker's script. A piece that is not there any more is passed over.
 LAYOUT := tools/native/layout.txt
@@ -680,8 +689,9 @@ $(BUILD_DIR)/game.ld: $(LAYOUT) $(N64_LIBDIR)/n64.ld tools/native/profile.py $(P
 $(BUILD_DIR)/sloptona64.elf: $(BUILD_DIR)/game.ld
 $(BUILD_DIR)/sloptona64.elf: N64_LDFLAGS := $(subst -Tn64.ld,-T$(BUILD_DIR)/game.ld,$(N64_LDFLAGS))
 endif
+GAME_TABLE_OBJS := $(TABLES)/race_tables.o $(TABLES)/game_tables.o
 $(BUILD_DIR)/sloptona64.elf: $(BUILD_DIR)/game/main.o $(GAME_OBJS) $(RENDER_OBJS) \
-    $(RACE_OBJS) $(BUILD_DIR)/src/platform/fpu_ieee.o $(BUILD_DIR)/libsoftfloat.a
+    $(RACE_OBJS) $(GAME_TABLE_OBJS) $(BUILD_DIR)/src/platform/fpu_ieee.o $(BUILD_DIR)/libsoftfloat.a
 sloptona64.z64: $(BUILD_DIR)/game.dfs
 # The sampling profiler's function table (game/sampler.c): the ELF's functions by address, packed into the ROM.
 $(BUILD_DIR)/%.elf.fns: $(BUILD_DIR)/%.elf
@@ -693,7 +703,7 @@ sloptona64-demo.z64: N64_TOOLFILES += $(BUILD_DIR)/sloptona64-demo.elf.fns
 sloptona64.z64: N64_ROM_TITLE = "Daytona USA 64"
 sloptona64.z64: N64_ROM_SAVETYPE = eeprom16k
 # No flash cart takes more than 64 MB.
-fits = @test $$(stat -c %s $(1)) -le 67108864 || { echo "$(1) is over 64 MB: ask the user what goes (CLAUDE.md)"; exit 1; }
+fits = @test $$(stat -c %s $(1)) -le 67108864 || { echo "$(1) is over 64 MB: ask the author what goes (CLAUDE.md)"; exit 1; }
 game: sloptona64.z64
 	$(call fits,$<)
 .PHONY: game
@@ -727,7 +737,7 @@ $(BUILD_DIR)/game-demo/main.o: game/main.c
 	@mkdir -p $(dir $@)
 	$(CC) -c $(CFLAGS) $(GAME_CFLAGS) -DGAME_DEMO $(DEMOFLAGS) -o $@ $<
 $(BUILD_DIR)/sloptona64-demo.elf: $(BUILD_DIR)/game-demo/main.o $(GAME_OBJS) $(RENDER_OBJS) \
-    $(RACE_OBJS) $(BUILD_DIR)/src/platform/fpu_ieee.o $(BUILD_DIR)/libsoftfloat.a
+    $(RACE_OBJS) $(GAME_TABLE_OBJS) $(BUILD_DIR)/src/platform/fpu_ieee.o $(BUILD_DIR)/libsoftfloat.a
 sloptona64-demo.z64: $(BUILD_DIR)/game.dfs
 sloptona64-demo.z64: N64_ROM_TITLE = "Daytona USA 64"
 sloptona64-demo.z64: N64_ROM_SAVETYPE = eeprom16k

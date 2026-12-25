@@ -876,6 +876,7 @@ def find_order(tool, scene, views, others, out, more):
             os.path.splitext(os.path.basename(scene))[0], name([scene], 16), name([tool, views, others], 8)))
         if os.path.exists(kept):
             shutil.copyfile(kept, out)
+            os.utime(kept)       # (the newest of a course is the one in use)
             return
     subprocess.run([tool, scene, views, others, out, *more], check=True)
     if kept:
@@ -900,7 +901,8 @@ def quads_of(fc):
 
 def split(path):
     """The finished file in two: what the game loads whole (packed: Makefile), and in PATH's .vtx the vertices, which it
-    reads from the ROM a cell at a time."""
+    reads from the ROM a cell at a time: a quad's 64 bytes as 44, its four corners' points, their texels, and once the
+    colour they share (render.c, quads_spread)."""
     with open(path, "rb") as f:
         data = f.read()
     materials, batches, units = struct.unpack(">3I", data[4:16])
@@ -910,7 +912,11 @@ def split(path):
     first, = struct.unpack(">I", data[88 + 16 * materials + 8:][:4])
     at = table + -table % 16 + first
     with open(os.path.splitext(path)[0] + ".vtx", "wb") as f:
-        f.write(data[at:])
+        quad = np.frombuffer(data[at:], np.uint8).reshape(-1, 64)
+        colour = quad[:, [16, 17, 18, 19, 20, 21, 22, 23, 48, 49, 50, 51, 52, 53, 54, 55]].reshape(-1, 4, 4)
+        assert (colour == colour[:, :1]).all() and not quad[:, [6, 7, 14, 15, 38, 39, 46, 47]].any()
+        f.write(np.concatenate([quad[:, a:b] for a, b in ((0, 6), (8, 14), (32, 38), (40, 46), (24, 32), (56, 64), (16, 20))],
+                               axis=1).tobytes())
     with open(path, "wb") as f:
         f.write(data[:at])
 

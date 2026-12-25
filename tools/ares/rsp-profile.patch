@@ -1,0 +1,54 @@
+diff --git a/ares/n64/rsp/rsp.cpp b/ares/n64/rsp/rsp.cpp
+index b74368884..c0ca4e402 100644
+--- a/ares/n64/rsp/rsp.cpp
++++ b/ares/n64/rsp/rsp.cpp
+@@ -30,7 +30,37 @@ auto RSP::unload() -> void {
+   node.reset();
+ }
+ 
++//sloptona64: where the RSP's program spends its cycles. ARES_RSP_PROFILE="FROM LENGTH" (seconds since power on): the
++//interpreter runs for that time and every instruction's cycles, its stalls and transfers' waits in them, are added up by the
++//program in IMEM (told apart by two of its words) and the address; then printed. (ares' RDP takes no time: no waits for it.)
++struct RspTrace {
++  bool init = false, on = false;
++  double from = 0, length = 0;
++  struct Tally { u64 key = 0, cycles[1024] = {}, runs[1024] = {}; } programs[24];
++  u64 halted = 0;
++  auto step(u64 now) -> void {
++    if(!init) { init = true; if(auto e = getenv("ARES_RSP_PROFILE")) sscanf(e, "%lf %lf", &from, &length); }
++    if(length <= 0) return;
++    double s = now / 187.5e6;
++    if(!on && s >= from) on = true, rsp.recompiler.enabled = false;
++    if(on && s >= from + length) {
++      on = false; rsp.recompiler.enabled = true; length = 0;
++      fprintf(stderr, "RSPPROFILE halted %llu\n", (unsigned long long)halted / 3);
++      for(auto& p : programs) for(u32 pc = 0; pc < 1024; pc++) if(p.runs[pc])
++        fprintf(stderr, "RSPPROFILE %016llx %03x %llu %llu\n", (unsigned long long)p.key, pc * 4, (unsigned long long)p.runs[pc], (unsigned long long)p.cycles[pc] / 3);
++      fprintf(stderr, "RSPPROFILE END\n"); fflush(stderr);
++    }
++  }
++  auto add(u32 pc, u64 cycles) -> void {
++    u64 key = (u64)rsp.imem.read<Word>(0x400) << 32 | rsp.imem.read<Word>(0x800);
++    u32 n = 0;
++    while(n < 23 && programs[n].key && programs[n].key != key) n++;
++    auto& p = programs[n]; p.key = key; ++p.runs[pc >> 2 & 1023]; p.cycles[pc >> 2 & 1023] += cycles;
++  }
++} rspTrace;
++
+ auto RSP::main() -> void {
++  rspTrace.step(profile.cycles);
+   while(Thread::clock < 0) {
+     auto clock = Thread::clock;
+ 
+@@ -38,6 +68,11 @@ auto RSP::main() -> void {
+       step(128);
+       profile.cycles += 128;
+       profile.haltedCycles += 128;
++      if(rspTrace.on) rspTrace.halted += 128;
++    } else if(rspTrace.on) {
++      u32 pc = ipu.pc; auto c = Thread::clock;
++      instruction();
++      rspTrace.add(pc, Thread::clock - c);
+     } else {
+       instruction();
+     }

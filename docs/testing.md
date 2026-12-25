@@ -8,7 +8,7 @@ see `src/platform/fpu_ieee.h`) and runs libdragon's RSP microcode at low level.
 
 ### Test switches: set at run time, no rebuild
 
-Test settings are runtime switches, not compile flags (the user's rule, 16
+Test settings are runtime switches, not compile flags (the author's rule, 16
 December 2026): add a new one the same way. The ROM's filesystem holds
 `test.opt` (all switches off); `tools/test_opts.py ROM OUT name=value ...`
 copies a built ROM with the switches set, in a second. The game reads them at
@@ -106,6 +106,11 @@ of a `PROFILE=trace` build (`trace=N`: 40 ticks from tick N) into `ARES_CACHE_TR
 ARES_ACCESS_RANGE=ADDRESS,BYTES` every access to one structure (plan rows 131, 135). These are counts, not times: good for
 comparing two builds over the same ticks (docs/building.md, "The profile").
 
+**The RSP's program.** `tools/ares/rsp-profile.patch` adds up every instruction's cycles for a while:
+`ARES_RSP_PROFILE="75 3"` counts from 75 to 78 emulated seconds after power on and prints `RSPPROFILE` lines up to
+`RSPPROFILE END`; `tools/ares/rsp_profile.py LOG FPS 3 rsp_tiny3d` sums them by program and label. Hold one frame meanwhile
+(`freeze=TICK`). Counts again: ares' RDP takes no time, so what the RSP waits for it is missing.
+
 ares draws instantly, so the RDP counters read 0. `tools/ares/rdp-cost.patch`
 (applied after the SDL3 patch: `git apply`, then rebuild) counts each
 command list's work: pixels by cycle mode, triangles, rectangles, texture
@@ -116,7 +121,7 @@ and palette loads. Two environment variables use it:
 - `ARES_RDP_COEF="w0 … w9"` makes the busy counter read the weighted sum, in
   RDP cycles, so the game's "RDP" figures become estimates.
 
-Not used any more: the user (17 December 2026) asked for no benchmarks in ares,
+Not used any more: the author (17 December 2026) asked for no benchmarks in ares,
 whose timings do not reflect the console's. Kept for reference only.
 
 The weights came from the console benchmark (`make` the bench ROM, as in

@@ -87,7 +87,7 @@ MAX_BATCH_VERTICES = 64
 WINDOW = (0x4409, 0, 0x1b98, 0x4680)
 TUNNEL = (0x47c9, 0, 0x0c0c, 0x4680)
 # The player's car's window frame with its three bars, on the front and the rear window alike; the front's faces get
-# a copy without the bars (the user, 21 December), told apart by a bit the arcade's header does not use here.
+# a copy without the bars (the author, 21 December), told apart by a bit the arcade's header does not use here.
 BARS = (0x6411, 0, 0x1810, 0xb00)
 NO_BARS = (0x6411, 0x10000, 0x1810, 0xb00)
 # The opponents' shadow, solid black on the arcade; here under the player's car, whose own (a screen checker) the export
