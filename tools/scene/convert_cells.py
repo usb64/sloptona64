@@ -51,11 +51,13 @@ Output, big-endian (read by src/render/render.c): header ("SCN9", counts of
 materials, batches and chunks, 1/scale), camera, the count of texture sets,
 materials, batches, a 256-entry cell table (first chunk, chunks), the chunks
 (first batch, batches, box min and max), the texture sets (32 bytes each:
-count, then 7 x (material, top luma)), each chunk's origin (3 int32, in the file's
+count, then 7 x (material, top luma, its texture's size far away: small_axes)), each chunk's origin (3 int32, in the file's
 units: its vertices are stored relative to it). A batch's kind: 0 static (1, once
 the specular faces lit per frame, is no longer made), 2 static decal, 3 static texture set, 4 decal texture set (material field:
 the set), 5 glass (the arcade's half-coverage faces: drawn last in their chunk, half blended, depth not written). A chunk's
-batches drawn without the depth buffer come first, their flags' bit 1 set (--order: tools/scene/draw_order.c). A batch record's triangle field counts its quads: its vertices are
+batches drawn without the depth buffer come first, their flags' bit 1 set (--order: tools/scene/draw_order.c). After the
+origins a byte a quad (padded to 16), in the vertices' order: a bit for each distance step it is drawn at in a race
+(draw_order.c choose_steps), FAR_BIT, NEAR_BIT; a batch record's last but one halfword has those of all its quads. A batch record's triangle field counts its quads: its vertices are
 four per quad (tiny3d's unindexed quads, one command per vertex load); its last halfword is 1 for one-sided faces
 (the arcade's attribute bit 17 clear: culled from behind, wound so that their normal faces the viewer).
 Every output is ROM-derived: build/ only.
@@ -74,15 +76,19 @@ import numpy as np
 
 RACE_LIGHT = np.array([-0.45, -0.89, -0.45])
 MAX_BATCH_VERTICES = 64
-# Far detail: a face smaller than this (its longest edge, world units) is under about 2 N64 pixels beyond
-# FAR_DISTANCE (the arcade's focus of about 280 at the N64's scale); a chunk whose nearest point is farther
-# is drawn without them (src/render/render.c, each batch's first `far` quads).
+# Far detail where the cameras are not a race's (the attract, the pit stop, the free camera: a race's steps are draw_order.c's):
+# a face smaller than FAR_SIZE (its longest edge, world units) is under about 2 N64 pixels beyond FAR_DISTANCE (the arcade's
+# focus of about 280 at the N64's scale); a chunk whose nearest point is farther is drawn without them.
 FAR_DISTANCE = 200.0
+RACE_STEPS, FAR_BIT, NEAR_BIT = 15, 16, 32   # a quad's byte: render.c record_cell
+SMALL_FROM = 80.0, 150.0   # draw_order.c's last two steps, where a texture may be loaded at half its size (smaller)
+SMALL_LEAST = 1.5   # texels a pixel, at the step's nearest, from which it is halved along an axis
 MAX_SCALE = 2   # the vertices' units at most: half an arcade unit (see unit_origin in main)
 NEAR_GAP = 0.6   # scenery_decals: units between a face and the parallel one it lies on, at most
 TUNNEL_HALF, TUNNEL_REACH, TUNNEL_LIT = 14.0, 34.0, 13.0   # tunnel_light: its half width, a lamp's stretch, how far it lights
 BOTH_SIDES_NEAR = 60.0   # a camera this near a two-sided face on its other side: a light for each side
-FAR_SIZE = FAR_DISTANCE * 2.0 / (280.0 * 320.0 / 496.0)
+PIXELS = 280.0 * 320.0 / 496.0   # of the N64's, that a unit is across at a distance of 1
+FAR_SIZE = FAR_DISTANCE * 2.0 / PIXELS
 CHUNKS = 1   # chunks per cell along x and z (1: per-batch RDP cost outweighs finer culling)
 GAMMA = [int(max((i - 64) * 255 / 191, 0)) for i in range(256)]
 
@@ -655,6 +661,27 @@ def crop_plan(m, uv, e, f, na, nb):
     return best
 
 
+def texel_density(fc, m):
+    """A textured face's texels a unit of the world, along s and t."""
+    v = np.array(fc["v"], float)
+    v -= v[0]
+    across = np.linalg.lstsq(v[:, :3], v[:, 3:] / 8 / (m["sx"], m["sy"]), rcond=None)[0]   # the least one: in the face's plane
+    return np.linalg.norm(across, axis=0)
+
+
+def smaller(m, axes):
+    """A material's texels halved along s (axes 1), t (2) or both (3): each the index whose light is nearest the mean of the
+    opaque ones it stands for; clear where most are."""
+    small, step = m["small"], (2 if axes & 2 else 1, 2 if axes & 1 else 1)
+    lumas = np.frombuffer(m["lumas"], np.uint8).astype(float)
+    block = small.reshape(small.shape[0] // step[0], step[0], small.shape[1] // step[1], step[1]).swapaxes(1, 2)
+    block = block.reshape(*block.shape[:2], -1)
+    clear = block == 15 if m["cutout"] else np.zeros(block.shape, bool)
+    mean = np.where(clear, 0, lumas[block]).sum(axis=2) / np.maximum(1, (~clear).sum(axis=2))
+    index = np.abs(lumas[:15 if m["cutout"] else 16] - mean[..., None]).argmin(axis=2)
+    return np.where(clear.sum(axis=2) * 2 > block.shape[2], 15, index).astype(np.uint8)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("cells")
@@ -820,8 +847,10 @@ def main():
     chunks = len(unit_extent)
     with open(args.output + ".order", "rb") as f:
         ahead = np.fromfile(f, np.float32, chunks)
-        for (fc, quad), place in zip(quads, np.fromfile(f, np.uint16), strict=True):
+        places, steps = np.fromfile(f, np.uint16, len(quads)), np.fromfile(f, np.uint8)
+        for (fc, quad), place, step in zip(quads, places, steps, strict=True):
             fc.setdefault("place", {})[quad] = int(place)
+            fc.setdefault("steps", {})[quad] = int(step)
     write(args, materials, batches, faces, texture_files, unit_origin, scale, matrix, focus, center, skipped, ahead)
     subprocess.run([tool, args.output, views, others], check=True)
     for name in (others, args.output + ".order"):
@@ -850,7 +879,8 @@ def split(path):
         data = f.read()
     materials, batches, units = struct.unpack(">3I", data[4:16])
     sets, = struct.unpack(">I", data[84:88])
-    table = 88 + 16 * (materials + batches) + 4 * 256 + 32 * (units + sets) + 12 * units
+    quads = sum(struct.unpack(">H", data[88 + 16 * (materials + b) + 6:][:2])[0] for b in range(batches))
+    table = 88 + 16 * (materials + batches) + 4 * 256 + 32 * (units + sets) + 12 * units + quads
     first, = struct.unpack(">I", data[88 + 16 * materials + 8:][:4])
     at = table + -table % 16 + first
     with open(os.path.splitext(path)[0] + ".vtx", "wb") as f:
@@ -865,20 +895,20 @@ def write(args, materials, batches, faces, texture_files, unit_origin, scale, ma
     out_batches = []
     texture_sets = []     # per set: [(material, top luma)], its tile = the member's index
 
+    def steps_of(fc, quad):
+        return NEAR_BIT | (FAR_BIT if fc["size"] >= FAR_SIZE else 0) | fc.get("steps", {}).get(quad, RACE_STEPS)
+
     def emit(cell, kind, mi, light, faces_of, one):
         """faces_of: (face, material, top, tile, quad) in drawing order; batches of
-        up to MAX_BATCH_VERTICES vertices (quads of 4). The faces at least
-        FAR_SIZE long come first, so a batch's first `far` quads are what is
-        drawn far away."""
+        up to MAX_BATCH_VERTICES vertices (quads of 4)."""
         chunk_v = []
-        far = [0]
+        steps = []
 
         def flush():
             if chunk_v:
-                out_batches.append((cell, kind, mi, light, list(chunk_v), len(chunk_v) // 4, far[0], one))
+                out_batches.append((cell, kind, mi, light, list(chunk_v), bytes(steps), one))
             chunk_v.clear()
-            far[0] = 0
-        faces_of = [e for e in faces_of if e[0]["size"] >= FAR_SIZE] + [e for e in faces_of if e[0]["size"] < FAR_SIZE]
+            steps.clear()
         for fc, fmi, top, tile, quad in faces_of:
             m = materials[fmi]
             if len(chunk_v) + 4 > MAX_BATCH_VERTICES:
@@ -906,13 +936,32 @@ def write(args, materials, batches, faces, texture_files, unit_origin, scale, ma
                       for (x, y, z, _, _), u, v in zip(fc["v"], us, vs)]
             quad_faces.append((fc, quad))
             chunk_v.extend(points[i] for i in quad)
-            if fc["size"] >= FAR_SIZE:
-                far[0] += 1
+            steps.append(steps_of(fc, quad))
         flush()
 
     def tmem_bytes(m):
         w, hh = m["small"].shape[1], m["small"].shape[0]
         return ((w // 2 + 7) & ~7) * hh
+
+    texels_of = lambda m, small: bytes((int(a) << 4) | int(b) for row in small for a, b in zip(row[0::2], row[1::2]))
+    halves = {}   # texels -> the ways they are halved (smaller's axes)
+
+    def small_axes(m, members):
+        """Material m's texture at the last two steps, in a set of those members (which share it, if they have the same):
+        2 bits each, smaller's axes. Along one axis alone only the trees: the others' would take more memory than they save."""
+        hh, w = m["small"].shape
+        out, texels = 0, m["small"].tobytes()
+        for k, near in enumerate(SMALL_FROM):
+            seen = [(fc, materials[mi]) for mi, flist in members if materials[mi]["small"].tobytes() == texels
+                    for fc in flist if any(steps_of(fc, q) >> k + 2 & 1 for q in quads_of(fc))]
+            if not seen:
+                continue
+            s, t = np.min([texel_density(*fc_m) for fc_m in seen], axis=0) * near / PIXELS >= SMALL_LEAST
+            axes = int(s and w > 16) | int(t and hh > 4) << 1
+            if axes == 3 or axes and m["cutout"]:
+                halves.setdefault(texels_of(m, m["small"]), set()).add(axes)
+                out |= axes << 2 * k
+        return out
 
     # Per chunk and kind (static, decal): solid materials first, each its own
     # batches; then the textured ones in texture sets: up to 7 textures
@@ -950,7 +999,7 @@ def write(args, materials, batches, faces, texture_files, unit_origin, scale, ma
             entries, faces_of = [], []
             for tile, (mi, flist) in enumerate(st):
                 top = max(1, max(fc["luma"] for fc in flist))
-                entries.append((mi, top))
+                entries.append((mi, top, small_axes(materials[mi], st)))
                 faces_of += [(fc, mi, top, tile, q) for fc in flist for q in quads_of(fc)]
             texture_sets.append(entries)
             units.append((cell, 3 if kind == 0 else 4, si, (0, 0.0, 0.0, 0.0, 0, 0, 0, 0, 0.0, 0.0, 0.0), faces_of, one))
@@ -963,7 +1012,7 @@ def write(args, materials, batches, faces, texture_files, unit_origin, scale, ma
             u = mine[k]
             emit(*u[:4], [u[4][i] for _, _, i in run], u[5] | 2)
         for u in mine:
-            emit(*u[:4], [e for e in u[4] if place(e) == WITH_DEPTH], u[5])
+            emit(*u[:4], sorted((e for e in u[4] if place(e) == WITH_DEPTH), key=lambda e: -steps_of(e[0], e[4])), u[5])   # like by like: fewer vertex loads
 
     blob = bytearray()
 
@@ -981,27 +1030,36 @@ def write(args, materials, batches, faces, texture_files, unit_origin, scale, ma
             blob += m["lumas"]
             small = m["small"]
             w, hh = small.shape[1], small.shape[0]
-            texels = bytes((int(small[y, x]) << 4) | int(small[y, x + 1]) for y in range(hh) for x in range(0, w, 2))
+            texels = texels_of(m, small)
             if texels not in texel_cache:  # materials often share a texture, with other colours
                 align(8)
                 texel_cache[texels] = len(blob)
                 blob += texels
+                for axes in sorted(halves.get(texels, ())):   # render.c mat_smaller finds them
+                    blob += texels_of(m, smaller(m, axes))
+                    assert len(blob) % 8 == 0
             texel_off = texel_cache[texels]
             h0 = m["h"][0]
             flags = 1 | (2 if m["cutout"] else 0) | (4 if h0 & 0x40 else 0) | (8 if h0 & 0x80 else 0) \
-                | (16 if h0 & 0x100 else 0) | (32 if h0 & 0x200 else 0) | (512 if m["glaze"] else 0)
+                | (16 if h0 & 0x100 else 0) | (32 if h0 & 0x200 else 0) | (512 if m["glaze"] else 0) \
+                | sum(512 << axes for axes in halves.get(texels, ()))
         halved = (m["sx"].bit_length() - 1, m["sy"].bit_length() - 1) if m["textured"] else (0, 0)
         mat_records.append(struct.pack(">HHHBBII", w, hh, flags, *halved, ramp_off, texel_off))
     batch_records = []
-    for cell, kind, mi, light, verts, quads, far, one in out_batches:
+    all_steps = b""
+    first_vertex = len(blob) + -len(blob) % 16
+    for cell, kind, mi, light, verts, steps, one in out_batches:
         align(16)
         vert_off = len(blob)
+        assert vert_off == first_vertex + 64 * len(all_steps)   # render.c finds a quad's steps by its vertices' place
+        all_steps += steps
         if len(verts) % 2:
             verts = verts + [verts[-1]]
         for a, b in zip(verts[0::2], verts[1::2]):
             blob += struct.pack(">hhhHhhhHII", a[0], a[1], a[2], 0, b[0], b[1], b[2], 0, a[5], b[5])
             blob += struct.pack(">hhhh", a[3], a[4], b[3], b[4])
-        batch_records.append(struct.pack(">BBHHHIHH", kind, light[0], mi, len(verts), quads, vert_off, far, one))
+        batch_records.append(struct.pack(">BBHHHIHH", kind, light[0], mi, len(verts), len(steps), vert_off,
+                                         int(np.bitwise_or.reduce(np.frombuffer(steps, np.uint8))), one))
     # Chunks in unit order; per chunk its batches and the box of their faces.
     units = sorted({b[0] for b in out_batches})
     unit_box = {}
@@ -1019,16 +1077,16 @@ def write(args, materials, batches, faces, texture_files, unit_origin, scale, ma
         assert idx == list(range(idx[0], idx[0] + len(idx)))
         lo, hi = unit_box[u]
         chunk_table += struct.pack(">HH7f", idx[0], len(idx), *lo, *hi, 0 if ahead is None else ahead[n])
-    header = struct.pack(">4sIIIf", b"SCNC", len(materials), len(out_batches), len(units), 1.0 / scale)
+    header = struct.pack(">4sIIIf", b"SCND", len(materials), len(out_batches), len(units), 1.0 / scale)
     origin_table = b"".join(struct.pack(">3i", *unit_origin[u]) for u in units)
     camera = struct.pack(">12f2f2f", *matrix, *focus, *center)
     set_table = bytearray()
     for entries in texture_sets:
         set_table += struct.pack(">BBH", len(entries), 0, 0)
-        for mi, top in entries + [(0, 0)] * (7 - len(entries)):
-            set_table += struct.pack(">HBB", mi, min(255, top), 0)
+        for mi, top, axes in entries + [(0, 0, 0)] * (7 - len(entries)):
+            set_table += struct.pack(">HBB", mi, min(255, top), axes)
     table = header + camera + struct.pack(">I", len(texture_sets)) + b"".join(mat_records) + \
-        b"".join(batch_records) + bytes(cell_table) + bytes(chunk_table) + bytes(set_table) + origin_table
+        b"".join(batch_records) + bytes(cell_table) + bytes(chunk_table) + bytes(set_table) + origin_table + all_steps
     pad = (-len(table)) % 16
     with open(args.output, "wb") as out:
         out.write(table + bytes(pad) + blob)
@@ -1036,7 +1094,7 @@ def write(args, materials, batches, faces, texture_files, unit_origin, scale, ma
           "scale %d, %d KiB"
           % (len(faces), skipped, len(materials), len(out_batches), len(texture_sets),
              sum(len(b[4]) for b in out_batches),
-             2 * sum(b[5] for b in out_batches), scale, (len(table) + pad + len(blob)) // 1024))
+             2 * len(all_steps), scale, (len(table) + pad + len(blob)) // 1024))
     return quad_faces
 
 

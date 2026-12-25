@@ -25,9 +25,9 @@
 #include <rspq_constants.h>
 
 typedef struct { uint16_t w, h, flags; const uint8_t *ramps, *texels; uint8_t sx_shift, sy_shift; } mat_rec_t;
-/* A batch (convert_cells.py, SCNC): `tris` counts its quads, `far` those drawn when its chunk is far away (its
- * larger faces come first). */
-typedef struct { uint8_t kind, luma; uint16_t material, verts, tris; uint32_t vert_off; uint16_t far, flags; } batch_rec_t;
+/* A batch (convert_cells.py, SCND): `tris` counts its quads, `steps` has a bit for each step any of them is drawn at
+ * (record_cell). */
+typedef struct { uint8_t kind, luma; uint16_t material, verts, tris; uint32_t vert_off; uint16_t steps, flags; } batch_rec_t;
 /* Batch flags (convert_cells.py): one-sided faces, wound so that their normal faces the viewer, culled from behind as
  * the arcade's geometry board culls a face without attribute bit 17 (upstream src/runtime/geo.cpp check_culling). */
 enum { BATCH_ONE_SIDED = 1, BATCH_NO_DEPTH = 2 };
@@ -44,7 +44,8 @@ enum { MAT_TEXTURED = 1, MAT_CUTOUT = 2, MAT_WRAP_S = 4, MAT_WRAP_T = 8, MAT_MIR
        MAT_GLASS = 64 /* the actors' screen-checker faces: half alpha, depth not written */,
        MAT_HALF_S = 128, MAT_HALF_T = 256 /* the scenery's texels halved along s or t at load (render_set_small_textures):
                                              that coordinate shifted down 1 */,
-       MAT_GLAZING = 512 /* the stands' glass, whose texture follows the camera (render_frame_t.glazing) */ };
+       MAT_GLAZING = 512 /* the stands' glass, whose texture follows the camera (render_frame_t.glazing) */,
+       MAT_SMALLER = 1024 /* and the two bits above: after the texels, the same halved along s, t, both (mat_smaller) */ };
 /* Batch kinds (convert_cells.py): static, and static decals (faces on other
  * faces: drawn after their chunk's other batches, in decal depth mode); 1 was
  * the specular faces lit per frame, now baked; glass (the arcade's half-coverage
@@ -78,13 +79,14 @@ static float opt_near = RENDER_NEAR, opt_far = 800.0f;
 #define RENDER_FREE_FAR 200.0f
 #endif
 static render_counts_t counts;
-static uint16_t *chunk_tris;            /* per chunk: its static batches' triangles */
+static uint16_t (*chunk_tris)[4];       /* per chunk: its triangles at each step (record_cell) */
 
 static uint8_t *file;
 static const uint8_t *blob;
 static uint32_t nmat, nbatch, nchunk;
 static float inv_scale, focus[2], center[2];
 static const uint8_t *mat_table, *batch_table, *cell_table, *chunk_table, *set_table, *origin_table;
+static const uint8_t *quad_steps;       /* a byte a quad, in the vertices' order: at which steps it is drawn (record_cell) */
 static uint32_t nset;
 static uint16_t *set_place;             /* per texture set: its first palette in static_palettes */
 
@@ -122,6 +124,14 @@ static mat_rec_t mat_read(const uint8_t *table, const uint8_t *data, uint32_t i)
     return (mat_rec_t){ be16(p), be16(p + 2), be16(p + 4), data + be32(p + 8), data + be32(p + 12), p[6], p[7] };
 }
 static mat_rec_t mat_at(uint32_t i) { return mat_read(mat_table, blob, i); }
+/* m with its texels halved along s (axes 1), t (2) or both (3), as convert_cells.py stored them. */
+static mat_rec_t mat_smaller(mat_rec_t m, unsigned axes) {
+    const unsigned size = m.w * m.h / 2u;
+    m.texels += size + (axes > 1 && m.flags & MAT_SMALLER ? size / 2 : 0) + (axes > 2 && m.flags & MAT_SMALLER << 1 ? size / 2 : 0);
+    if (axes & 1) { m.w /= 2; m.flags |= MAT_HALF_S; }
+    if (axes & 2) { m.h /= 2; m.flags |= MAT_HALF_T; }
+    return m;
+}
 static batch_rec_t batch_at(uint32_t i) {
     const uint8_t *p = batch_table + i * 16;
     return (batch_rec_t){ p[0], p[1], be16(p + 2), be16(p + 4), be16(p + 6), be32(p + 8), be16(p + 12), be16(p + 14) };
@@ -140,10 +150,12 @@ static void load_scene(const char *name) {
     assertf(file, "%s: out of memory", name);
     read_fed(file, size, scene_file);
     fclose(scene_file);
-    assertf(!memcmp(file, "SCNC", 4), "%s: not a scene file (SCNC: rebuild it)", name);
+    assertf(!memcmp(file, "SCND", 4), "%s: not a scene file (SCND: rebuild it)", name);
     nmat = be32(file + 4); nbatch = be32(file + 8); nchunk = be32(file + 12);
     nset = be32(file + 84);
     uint32_t table = 88 + nmat * 16 + nbatch * 16 + 256 * 4 + nchunk * CHUNK_BYTES + nset * 32 + nchunk * 12;
+    quad_steps = file + table;
+    for (uint32_t i = 0; i < nbatch; ++i) table += be16(file + 88 + nmat * 16 + 16 * i + 6);
     table += (16 - table % 16) % 16;
     scene_rom = vertices_rom(name) - (size - table);
     inv_scale = bef(file + 16);
@@ -1018,8 +1030,9 @@ static void use_material(draw_state_t *st, const mat_rec_t *mp, int modulate, co
  * 0..n-1, its textures into TMEM one after another (one shared copy for
  * materials with the same texels), tile i the i-th material's (palette i),
  * and the vertices' alpha choosing the tile. One pipeline stall for the set
- * instead of one a material. */
-static void use_set(draw_state_t *st, unsigned s, const uint16_t *pals, unsigned surface) {
+ * instead of one a material. `smaller`: which of its entries' bits say how far the textures are halved (record_cell; 0:
+ * whole). */
+static void use_set(draw_state_t *st, unsigned s, const uint16_t *pals, unsigned surface, unsigned smaller) {
     const uint8_t *p = set_table + 32 * s;
     const unsigned n = p[0];
     setup_t setup = SETUP_INIT;
@@ -1032,7 +1045,9 @@ static void use_set(draw_state_t *st, unsigned s, const uint16_t *pals, unsigned
     const uint8_t *loaded[7];
     int addr[7], tmem = 0;
     for (unsigned i = 0; i < n; ++i) {
-        const mat_rec_t m = mat_read(mat_table, blob, be16(p + 4 + 4 * i));
+        mat_rec_t m = mat_read(mat_table, blob, be16(p + 4 + 4 * i));
+        const unsigned axes = (p[4 + 4 * i + 3] & smaller) >> (smaller == 12 ? 2 : 0);
+        if (axes) m = mat_smaller(m, axes);
         const int pitch = ((m.w / 2) + 7) & ~7;
         int at = -1;
         for (unsigned j = 0; j < i; ++j) if (loaded[j] == m.texels) at = addr[j];
@@ -1150,30 +1165,53 @@ static const uint16_t *static_palettes_end;
 static uint8_t *solid_vertices;         /* recoloured copies of solid batches' vertices, uncached */
 static uint32_t *place;                 /* each batch's place in its buffer */
 
-static void draw_batch(draw_state_t *st, uint32_t i, const uint16_t *pal, const uint16_t *pal_end, const void *verts,
-                       int modulate, unsigned quads, unsigned surface) {
+/* Of batch b's quads those drawn at `step` (a bit), four vertices each (convert_cells.py): two commands for each run. */
+static void draw_quads(const batch_rec_t *b, unsigned step, const uint8_t *verts) {
+    const uint8_t *steps = quad_steps + (b->vert_off - batch_at(0).vert_off) / 64;
+    for (unsigned q = 0, n; q < b->tris; q += n) {
+        for (n = 1; q + n < b->tris && !(steps[q + n] & step) == !(steps[q] & step); ++n) {}
+        if (!(steps[q] & step)) continue;
+        t3d_vert_load((const T3DVertPacked *)(verts + q * 64), 0, n * 4);
+        t3d_quad_draw_unindexed(0, n);
+    }
+    t3d_tri_sync();
+    block_cap();
+}
+
+static void draw_batch(draw_state_t *st, uint32_t i, const uint16_t *pal, const uint16_t *pal_end, const uint8_t *verts,
+                       int modulate, unsigned step, unsigned surface) {
     const batch_rec_t b = batch_at(i);
 #ifdef RENDER_STATS
     ++render_stat_batches; render_stat_tris += b.tris;
 #endif
     const mat_rec_t m = mat_at(b.material);
     use_material(st, &m, modulate, pal, pal_end, surface);
-    /* Four vertices a quad (convert_cells.py): one command for the batch. */
-    t3d_vert_load((const T3DVertPacked *)verts, 0, quads * 4);
-    t3d_quad_draw_unindexed(0, quads);
-    t3d_tri_sync();
-    block_cap();
+    draw_quads(&b, step, verts);
 }
 
 /* A chunk's static batches, those without depth or the others (FREE; all_depth: every one is drawn with it), NULL if
- * it has none; `verts`: its cell's vertices, from blob offset `lo`. FAR: only each batch's first `far` quads (the chunk
- * seen from beyond FAR_DISTANCE). */
-enum { PART_FAR = 1, PART_FREE = 2, PARTS = 4 };
+ * it has none; `verts`: its cell's vertices, from blob offset `lo`. A part is that and a distance step: a race's (from
+ * STEP_FROM units on, by the chunk's nearest point), which leave out what no race's camera would miss from there
+ * (tools/scene/draw_order.c choose_steps, plan row 154), or with all_depth, whose cameras are others, the first two: every
+ * quad, or from FAR_DISTANCE on without the small ones. */
+enum { STEPS = 4, PART_FREE = 1, PARTS = STEPS * 2, FAR_DISTANCE = 200, FAR_BIT = 16, NEAR_BIT = 32 };   /* convert_cells.py's bits */
+static const float STEP_FROM[STEPS] = { -INFINITY, 30, 80, 150 };   /* draw_order.c's */
 static int all_depth;   /* as the chunks in memory were recorded */
+static unsigned part_at(float nearest) {
+    if (all_depth) return nearest > (opt.far_from ? opt.far_from : FAR_DISTANCE) ? 2 : 0;
+    if (opt.far_from && nearest > opt.far_from) return (STEPS - 1) * 2;
+    unsigned s = STEPS - 1;
+    while (nearest <= STEP_FROM[s]) --s;
+    return s * 2;
+}
+static unsigned step_bit(unsigned s) { return !all_depth ? 1u << s : s == 0 ? NEAR_BIT : s == 1 ? FAR_BIT : 0; }
 static rspq_block_t *record_cell(uint32_t first, uint32_t count, const uint8_t *verts, uint32_t lo, unsigned part) {
-    const int far = part & PART_FAR;
+    const unsigned step = step_bit(part / 2);
     const unsigned free_surface = part & PART_FREE ? SURFACE_NO_DEPTH : 0;
-#define IN_PART(b) (!((b).flags & BATCH_NO_DEPTH && !all_depth) == !free_surface && (far ? (b).far : (b).tris))
+    /* Far away the textures have more texels than the picture has pixels: at the last two steps they are loaded at half
+     * their size (convert_cells.py small_axes), but not for a picture finer than 320 pixels across. */
+    const unsigned smaller = small_tex || kx > 1 ? 0 : step == 1u << (STEPS - 2) ? 3 : step == 1u << (STEPS - 1) || step == FAR_BIT ? 12 : 0;
+#define IN_PART(b) (!((b).flags & BATCH_NO_DEPTH && !all_depth) == !free_surface && (b).steps & step)
     while (count) { const batch_rec_t b = batch_at(first); if (IN_PART(b)) break; ++first; --count; }
     if (!count) return NULL;
     rspq_block_begin();
@@ -1183,7 +1221,6 @@ static rspq_block_t *record_cell(uint32_t first, uint32_t count, const uint8_t *
     for (uint32_t i = first; i < first + count; ++i) {
         const batch_rec_t b = batch_at(i);
         if (!IN_PART(b)) continue;
-        const unsigned quads = far ? b.far : b.tris;
 #ifdef RENDER_DEBUG_HIDE   /* a material's batches left out (finding a course's surfaces in screenshots) */
         if ((b.material & 0x3fff) == RENDER_DEBUG_HIDE) continue;
 #endif
@@ -1197,19 +1234,16 @@ static rspq_block_t *record_cell(uint32_t first, uint32_t count, const uint8_t *
          * after all the cells if that shows on the console. */
         const unsigned surface = (KIND_IS_DECAL(b.kind) ? SURFACE_DECAL : 0) | (b.kind == KIND_GLASS ? SURFACE_GLASS : 0) | free_surface;
         if (KIND_IS_SET(b.kind)) {
-            use_set(&st, b.material, static_palettes + set_place[b.material] * 16, surface);
-            t3d_vert_load((const T3DVertPacked *)(verts + (b.vert_off - lo)), 0, quads * 4);
-            t3d_quad_draw_unindexed(0, quads);
-            t3d_tri_sync();
-            block_cap();
+            use_set(&st, b.material, static_palettes + set_place[b.material] * 16, surface, smaller);
+            draw_quads(&b, step, verts + (b.vert_off - lo));
             continue;
         }
         const mat_rec_t m = mat_at(b.material);
         /* Static batches carry their faces' colours in their vertices (convert_cells.py): solid ones
          * exactly, textured ones as each face's light over the palette's. */
         if (m.flags & MAT_TEXTURED)
-            draw_batch(&st, i, static_palettes + place[i] * 16, static_palettes_end, verts + (b.vert_off - lo), 1, quads, surface);
-        else draw_batch(&st, i, NULL, NULL, verts + (b.vert_off - lo), 0, quads, surface);
+            draw_batch(&st, i, static_palettes + place[i] * 16, static_palettes_end, verts + (b.vert_off - lo), 1, step, surface);
+        else draw_batch(&st, i, NULL, NULL, verts + (b.vert_off - lo), 0, step, surface);
     }
     if (opt.rdpq_loads && st.surface) rdpq_surface(0);
     block_end_fog(&st);
@@ -3071,7 +3105,6 @@ static T3DViewport viewport;
 static T3DMat4FP *chunk_mats;
 static rspq_block_t *(*chunks)[PARTS];   /* per chunk: record_cell's parts */
 static struct chunk_order { float nearest, key; uint32_t chunk; } *chunk_order;   /* the frame's chunks, nearest first */
-enum { FAR_DISTANCE = 200 };                    /* convert_cells.py's FAR_DISTANCE */
 static rspq_block_t *frame_blocks[RING];
 
 /* A frame's commands go to memory of their own first (one queue per frame in flight), then to the RSP as one call.
@@ -3338,10 +3371,12 @@ static int cell_load_mode(unsigned c, uint32_t frame, int ahead) {
     for (unsigned k = first; k < first + count; ++k) {
         const uint8_t *ch = chunk_table + CHUNK_BYTES * k;
         for (unsigned part = 0; part < PARTS; ++part) chunks[k][part] = record_cell(be16(ch), be16(ch + 2), verts, lo, part);
-        unsigned tris = 0;
-        for (unsigned i = be16(ch); i < be16(ch) + be16(ch + 2); ++i)
-            tris += batch_at(i).tris * 2u;   /* quads (convert_cells.py) */
-        chunk_tris[k] = (uint16_t)(tris > 65535 ? 65535 : tris);
+        const batch_rec_t from = batch_at(be16(ch)), to = batch_at(be16(ch) + be16(ch + 2) - 1);
+        const unsigned q0 = (from.vert_off - batch_at(0).vert_off) / 64, q1 = (to.vert_off - batch_at(0).vert_off) / 64 + to.tris;
+        for (unsigned s = 0; s < STEPS; ++s) {
+            chunk_tris[k][s] = 0;
+            for (unsigned q = q0; q < q1; ++q) chunk_tris[k][s] += quad_steps[q] & step_bit(s) ? 2 : 0;
+        }
     }
     dma_wait();
     if (weather) {
@@ -3539,14 +3574,11 @@ static void frame_drawn(void *arg) {
 }
 
 /* The frame's chunks, one part of each: blocks run directly, one command each. */
-static void draw_chunks(uint32_t slot, unsigned ordered, unsigned part, unsigned small_scenery, unsigned small_objects) {
+static void draw_chunks(uint32_t slot, unsigned ordered, unsigned free_part, unsigned small_scenery, unsigned small_objects) {
     t3d_state_set_small_triangles(small_scenery);
     for (unsigned i = 0; i < ordered; ++i) {
-        const struct chunk_order *c = &chunk_order[part & PART_FREE ? ordered - 1 - i : i];
-        const int far = c->nearest > (opt.far_from ? opt.far_from : FAR_DISTANCE);
-#ifndef RENDER_NO_FAR_CUT   /* checks: every chunk with all its faces, at any distance */
-        if (far) part |= PART_FAR; else part &= ~PART_FAR;
-#endif
+        const struct chunk_order *c = &chunk_order[free_part ? ordered - 1 - i : i];
+        const unsigned part = part_at(c->nearest) | free_part;
         if (!chunks[c->chunk][part]) continue;
         t3d_matrix_push(&chunk_mats[slot * nchunk + c->chunk]);
         rspq_block_run(chunks[c->chunk][part]);
@@ -3621,7 +3653,7 @@ void render_begin(const render_frame_t *f) {
                 unsigned at = ordered++;
                 for (; at && chunk_order[at - 1].key > key; --at) chunk_order[at] = chunk_order[at - 1];
                 chunk_order[at] = (struct chunk_order){ nearest, key, k };
-                ++counts.chunks; counts.static_tris += chunk_tris[k];
+                ++counts.chunks; counts.static_tris += chunk_tris[k][part_at(nearest) / 2];
 #ifdef RENDER_STATS
                 for (unsigned i = be16(ch); i < be16(ch) + be16(ch + 2); ++i) {
                     const batch_rec_t b = batch_at(i);

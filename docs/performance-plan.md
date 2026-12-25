@@ -32,8 +32,9 @@ Slowest places (fps, RDP, CPU): Beginner lap 3 at 10 s 23.6, 37.9, 26.5 and lap 
 skipped, the sound never dry, 2 ticks dropped in the five laps.
 
 - **Beginner is the RDP's, and one place is far the worst: the avenue of trees**, 10 s into every lap. Its frame counted in ares (tick
-  2310, exact counts): 254,000 pixels, 3.3 screens' worth, 155,000 with the depth buffer, 893 KB of textures (510 on average), 2,350
-  triangles. Of those the scenery is 167,000 pixels and 380 KB, the cars the rest: a full pack in the avenue is both at once.
+  2310, the mean of eight frames; first given here from one uneven line of the log, too high): 211,000 pixels, 2.7 screens' worth,
+  112,000 with the depth buffer, 685 KB of textures (510 on average), 2,040 triangles. Of those the scenery is 167,000 pixels and
+  380 KB, the cars the rest: a full pack in the avenue is both at once. **Built since: row 154.**
 - **Advanced and Expert dip where neither processor is busy for the whole frame** (Advanced at 39 s: 38 ms a frame, RDP 23.9, CPU 22.8):
   the two wait for each other there. Orange bars, the CPU the longer, at Advanced's start and end and in some of Expert.
 - **Next by this photo:** the avenue (trees' pixels and depth, the pack's texture loads), then the waits at those dips.
@@ -660,7 +661,7 @@ Order: measure, then z-fighting and memory (correctness), then speed.
 Each step: ares against the frozen start-line frame (test switch `freeze`) and the
 race test (its hash only flags a gameplay change; see §6), then the console report.
 
-## 6. Hand-off for a new session (updated 24 December 2026)
+## 6. Hand-off for a new session (updated 25 December 2026)
 
 ### Where things stand
 
@@ -676,7 +677,7 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
   the Saturn-adverts version was halted and undone on 23 December (docs/saturn-revision-notes.md); the game comes in two
   versions, with and without the Saturn's soundtrack, and every change goes into both (CLAUDE.md); ask for the
   release's name before a GitHub release.
-- **Latest work (newest first):** 24 December, night: the user's list of 20 (rows 144 to 152, the profile made again after it: 153): a full reset, engine rumble, RESIZE
+- **Latest work (newest first):** 25 December: the scenery by distance, for Beginner's avenue of trees (row 154). 24 December, night: the user's list of 20 (rows 144 to 152, the profile made again after it: 153): a full reset, engine rumble, RESIZE
   SCREEN, MIRROR MODE, head to head, the time trial's tables, Superspeed in the attract, the tornado, night's and autumn's pictures.
   Before: the game's own benchmark on the boot menu's L (row 140), the trees cheaper
   (row 141), and memory in one piece between races (row 143). Before: Potato at Low's size (row 139), a leak of row 133's fixed (row 138), the near AI
@@ -742,8 +743,8 @@ create a release on github, ask me what I would like the name to be" (the label 
 ### What to do next, in order
 
 **The game's own benchmark on the console** (§0, 24 December, night, build `1fb1513`): 35.5, 41.2 and 40.0 fps over whole laps of
-Beginner, Advanced and Expert, 24 to 29 in the slowest two seconds. **Next: Beginner's avenue of trees** (24 fps, the RDP 38 ms), then the
-dips on the other two where RDP and CPU wait for each other. Two players: 12 (older build). Still wanted: the photo with rows 117, 118 and
+Beginner, Advanced and Expert, 24 to 29 in the slowest two seconds. Beginner's avenue of trees (24 fps, the RDP 38 ms) has row 154, built
+on 25 December: its photo against `1fb1513`'s says what it gave. **Next: the dips on the other two where RDP and CPU wait for each other.** Two players: 12 (older build). Still wanted: the photo with rows 117, 118 and
 129 to 136 (the benchmark ROM of `8fdd8a0`):
 - `race` against `cpu light` is row 133, `all sky` at the stops against `base` row 134. Rows 130, 131, 135 and 136 have no line
   of their own (they are the build itself): they show in every line's `t`, `o` and `s` against the photo of 24 December.
@@ -763,7 +764,7 @@ dips on the other two where RDP and CPU wait for each other. Two players: 12 (ol
 - **Open, small:** Potato on Advanced showed a line one row high across the road at 160x120, a sliver where two chunks meet;
   not seen since it is larger (rows 126, 139). The same for one picture in a two-player race (ares, 24 December): Beginner, the lower
   half, just past the start line on lap 2, the ground's colour through a crack one row high.
-- **Waiting for the console:** rows 100, 104 to 109, 111 to 141 and 143 to 153; rows 80 to 84, 86, 89 and 92 to 101 by eye.
+- **Waiting for the console:** rows 100, 104 to 109, 111 to 141 and 143 to 154; rows 80 to 84, 86, 89 and 92 to 101 by eye.
 - Night's echo costs 1.8 ms. If the user wants it back: the cave made at build time, a second quiet 8 kHz piece beside each
   race piece, mixed by the RSP (about 6 MB of ROM for the four; the ROMs are 26.2 and 46.6 of 64 MB).
 - **The resolution's Low** is the speed option now: 27.2 ms, 37 fps, against 30.8; Potato (row 103) at 18.0, 55 fps.
@@ -1098,6 +1099,7 @@ Each finding goes in this table before any change.
 | 151 | Superspeed in the attract, its cars crashing into each other (5) | | **Done** (patch 0021): the cinematic and the demo at the setting's pace from the first tick, any two cars that touch crash; the victory lap stays at the arcade's |
 | 152 | Rain's tornado (4) | | **Done** (`game/tornado.h`, `submit_tornado`, patch 0021): one race in 5 in the rain, 10 to 45 s after GO, for 75 to 120 s; it wanders along the course from side to side, lifts and hurries through tunnels, throws every car it touches and is heard within 170 units. `tornado=2` for one at once. Its cost only while it is seen: some 140 triangles, close up a lot of see-through pixels; no benchmark line |
 | 153 | The profile made again after the list (rows 130, 131) | A race runs new code: rumble, night's lights, the tornado | **Done**: seven races' counts and three traces anew; the new order misses the instruction cache 8% less often in them than the old one (counted, not a speed) |
+| 154 | The trees again: Beginner's avenue, the slowest place in the game (§0: 23.6 fps, the RDP 38 ms) | Seen from down the road most trees stand behind others: in the dearest pictures half the scenery faces drawn show nothing at all, and most of the textures loaded are for trees with more texels than pixels | **Built; the console to measure** (the game's benchmark against `1fb1513`'s). (1) *What is drawn from how far*: `draw_order.c` `choose_steps` draws whole races' pictures (row 117's cameras, moved 4 units to either side too, and turned round as in a crash) and for each of four distance steps of a chunk (its nearest point up to 30 units, 80, 150, beyond) leaves out every face no picture would change by more than 10 pixels without; a tree with a like tree behind counts a 20th. Nor may a square of 16 by 16 pixels miss more than about 15 in all: without that limit a far hillside went missing on Advanced and parts of a bridge on Expert, each face small, all of them gone. Drawn past 30 units: Beginner 2,583 of 5,920 quads, Expert 8,859 of 26,067, Advanced 8,160 of 15,547. Changed in a picture: 70 of its 76,800 pixels on average, 250 to 490 at most. (2) *Far textures at half size* (`convert_cells.py` `small_axes`, `render.c` `mat_smaller`): at the last two steps, along the axes where a texture has at least 1.5 texels a pixel; 20 to 40 KB a course; not at a resolution over 320 across. The chunks' blocks hold a step each (`record_cell`), chosen by distance as they were near and far before. Counted in ares, whole frames of the same stretches, cars and HUD included (before, after): triangles the scenery sends 3,370 to 2,062 Beginner, 4,726 to 2,625 Expert, 3,196 to 1,727 Advanced; textures 497 to 422 KB, 390 to 306, 384 to 341; the RDP's work by row 88's model 9, 11 and 6% less, by the trees 12 to 14%. The attract, the pit stop and the free camera draw everything, as before |
 
 ### Execution order
 

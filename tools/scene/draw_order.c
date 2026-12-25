@@ -1,4 +1,5 @@
-/* Which of a course's scenery faces need the depth buffer, and in what order the others are drawn (plan row 117).
+/* Which of a course's scenery faces are drawn from how far away (plan row 154), which of them need the depth buffer, and
+ * in what order the others are drawn (row 117).
  *
  *   gcc -O3 -fopenmp tools/scene/draw_order.c -o build/draw_order -lm
  *   build/draw_order COURSE.scn COURSE.view OTHERS ORDER.out    (make game does: convert_cells.py --order)
@@ -14,10 +15,12 @@
  * order that leaves least of the last, a texture set's together (or in parts, where that is worth another load); then the split that
  * costs least is a minimum cut of the graph of those pairs: 1 for a pixel drawn with depth, WRONG_COST for a wrong one,
  * LOAD_COST a picture for a texture set loaded twice, with depth and without.
+ * Before all that, choose_steps: a face that adds next to nothing to any picture from a chunk's distance (STEP_FROM) is not
+ * drawn at that distance: most of a wood's trees, seen from down the road, are behind others.
  * OTHERS: what the race places itself (convert_cells.py race_objects): quads, a cell number (-1: whatever the cells) and
  * 12 floats each, hidden as cars are.
  * ORDER.out: a float a chunk of the .scn (this machine's order), how much nearer than its middle it is drawn; then two
- * bytes a quad, its place in its chunk's order, or 65535 with depth. */
+ * bytes a quad, its place in its chunk's order, or 65535 with depth; then a byte a quad, a bit for each step it is drawn at. */
 #include <math.h>
 #include <omp.h>
 #include <stdint.h>
@@ -35,13 +38,18 @@ enum { WIDTH = 320, HEIGHT = 240, PIXELS = WIDTH * HEIGHT, DEEP = 24, WITH_DEPTH
  * for cars everywhere at once) and another object. "strict": Beginner, whose fixed objects showed as white shapes
  * through the trees, in every picture from there. */
 static float CAR = 0.1f, OBJECT = 0.3f;
-#define NEAREST 1.0f       /* render.c RENDER_NEAR, FAR_DISTANCE and its far plane */
-#define FAR_DISTANCE 200.0f
+#define NEAREST 1.0f       /* render.c RENDER_NEAR and its far plane */
 #define FARTHEST 800.0f
 #define K (320.0f / 496.0f)
+enum { STEPS = 4, ALL_STEPS = (1 << STEPS) - 1 };
+static const float STEP_FROM[STEPS] = { -1e30f, 30, 80, 150 };   /* render.c's: a chunk's nearest point */
+#define LEAST 10.0f        /* a face is left out of a step where no picture would change by more pixels than this, */
+enum { TILE = 16 };        /* nor any square of this many a side, by all those left out together */
+#define SAME 0.05f         /* what a pixel counts whose colour stays about the same: a tree behind a tree */
+#define SIDE 4.0f          /* the pictures of choose_steps are taken this far to either side too: not every line is the autopilot's */
 
 typedef struct { float view[12], focus, centre_y; uint32_t cells[8]; float slack; } sample_t;
-typedef struct { float v[4][3]; uint16_t chunk; int unit; uint8_t decal, set, glass, cutout, small, one_sided;
+typedef struct { float v[4][3]; uint16_t chunk; int unit; uint8_t decal, set, glass, cutout, steps, one_sided, rgb[3];
                  float uv[4][2]; const uint8_t *texels; uint16_t w, h, flags; } face_t;   /* texels: a cutout's, 4 bits each, 15 clear */
 typedef struct { float lo[3], hi[3], ahead; int first, count; float drawn; } chunk_t;   /* drawn: in how many of the pictures */
 typedef struct { float z; int face; short order, clear; } hit_t;   /* face: a quad, or -1 where a car may be, -2 another object of the
@@ -296,6 +304,119 @@ static float push(int a, int to, float most) {
     return sent;
 }
 
+static int step_of(float nearest) { int s = STEPS - 1; while (nearest <= STEP_FROM[s]) --s; return s; }
+
+/* The chunks a camera shows, farthest first. */
+typedef struct { float nearest, key; int k; } drawn_t;
+static int chunks_of(const sample_t *c, const float m[12], const chunk_t *chunk, const uint8_t *cells, drawn_t drawn[256]) {
+    int ndrawn = 0;
+    for (int cell = 0; cell < 256; ++cell) {
+        if (!(c->cells[cell >> 5] >> (cell & 31) & 1)) continue;
+        for (int k = be16(cells + 4 * cell), end = k + be16(cells + 4 * cell + 2); k < end && ndrawn < 256; ++k) {
+            float nearest;
+            if (!chunk_visible(&chunk[k], m, c->focus, c->centre_y, &nearest)) continue;
+            float middle = 0;
+            for (int a = 0; a < 3; ++a) {
+                const float d = m[a] * (chunk[k].lo[0] + chunk[k].hi[0]) / 2 + m[3 + a] * (chunk[k].lo[1] + chunk[k].hi[1]) / 2 +
+                                m[6 + a] * (chunk[k].lo[2] + chunk[k].hi[2]) / 2 + m[9 + a];
+                middle += d * d;
+            }
+            const float key = sqrtf(middle) - chunk[k].ahead;
+            int i = ndrawn++;
+            for (; i && drawn[i - 1].key < key; --i) drawn[i] = drawn[i - 1];
+            drawn[i] = (drawn_t){ nearest, key, k };
+        }
+    }
+    return ndrawn;
+}
+
+/* Sets every face's `steps`. In turns, as leaving one out uncovers others: what each picture shows of every face still
+ * drawn, and what is missing where one left out was, both counting for more where more is missing about them, and for
+ * little where a cutout of about the same colour is next behind. The last two turns only put faces back. */
+static void choose_steps(face_t *faces, int nface, const chunk_t *chunk, int nchunk, const uint8_t *cells, const sample_t *samples, int count) {
+    enum { TURNS = 6, LAST = TURNS - 2 };
+    float (*most)[STEPS] = malloc((size_t)nface * sizeof *most);   /* in one picture, at each step */
+    for (int f = 0; f < nface; ++f) faces[f].steps = ALL_STEPS;
+    for (int turn = 0; turn < TURNS; ++turn) {
+        memset(most, 0, (size_t)nface * sizeof *most);
+#pragma omp parallel num_threads(THREADS)
+        {
+            picture_t *p = malloc(sizeof *p);
+            float *lost = calloc((size_t)nface, sizeof *lost);
+            uint8_t *step = calloc((size_t)nchunk, 1);
+            int *seen = malloc(PIXELS * sizeof *seen), *under = malloc(PIXELS * sizeof *under);
+            float *weight = malloc(PIXELS * sizeof *weight), missing[HEIGHT / TILE][WIDTH / TILE];
+#pragma omp for schedule(dynamic, 8)
+            for (int s = turn < LAST ? turn & 1 : 0; s < count; s += turn < LAST ? 2 : 1) {
+                const sample_t *c = &samples[s];
+                const float focus = c->focus * K, row = K * (512 - c->centre_y) - (384 * K - 240) * 0.5f;
+                float m[12];
+                memcpy(m, c->view, sizeof m);
+                m[9] += (float)(s / 2 % 3 - 1) * SIDE;
+                drawn_t drawn[256];
+                const int ndrawn = chunks_of(c, m, chunk, cells, drawn);
+                memset(p->n, 0, sizeof p->n);
+                for (int i = 0; i < ndrawn; ++i) {
+                    const chunk_t *k = &chunk[drawn[i].k];
+                    step[drawn[i].k] = (uint8_t)step_of(drawn[i].nearest);
+                    for (int f = k->first; f < k->first + k->count; ++f) quad(p, faces[f].v, m, focus, row, f, i, &faces[f]);
+                }
+                memset(missing, 0, sizeof missing);
+                for (int i = 0; i < PIXELS; ++i) {
+                    const hit_t *h = p->at[i];
+                    struct { float z; int face; } near[DEEP];
+                    int n = 0;
+                    for (int j = 0; j < p->n[i]; ++j) {
+                        const int f = h[j].face;
+                        if (h[j].clear || faces[f].glass) continue;
+                        const float z = h[j].z * (faces[f].decal ? 0.997f : 1.0f);
+                        int k = n++;
+                        for (; k && nearer(faces, z, f, near[k - 1].z, near[k - 1].face); --k) near[k] = near[k - 1];
+                        near[k].z = z; near[k].face = f;
+                    }
+                    seen[i] = under[i] = -1;
+                    if (!n) continue;
+#define KEPT(f) (faces[f].steps >> step[faces[f].chunk] & 1)
+                    const face_t *a = &faces[near[0].face], *b = NULL;   /* seen, and what would be without it */
+                    int behind = 1;
+                    while (behind < n && !KEPT(near[behind].face)) ++behind;
+                    if (behind < n) b = &faces[near[behind].face];
+                    int apart = 0;
+                    for (int x = 0; b && x < 3; ++x) apart += abs(a->rgb[x] - b->rgb[x]);
+                    seen[i] = near[0].face; weight[i] = b && a->cutout && b->cutout && apart < 72 ? SAME : 1;
+                    if (!KEPT(seen[i])) missing[i / WIDTH / TILE][i % WIDTH / TILE] += weight[i];
+                    else if (a->decal)   /* drawn only where the surface under it is */
+                        for (int j = 1; j < n && under[i] < 0; ++j) if (KEPT(near[j].face) && !faces[near[j].face].decal) under[i] = near[j].face;
+#undef KEPT
+                }
+                for (int i = 0; i < PIXELS; ++i) {
+                    if (seen[i] < 0) continue;
+                    const float crowd = fmaxf(1, missing[i / WIDTH / TILE][i % WIDTH / TILE] / LEAST);
+                    lost[seen[i]] += weight[i] * crowd;
+                    if (under[i] >= 0) lost[under[i]] += crowd;
+                }
+                for (int i = 0; i < ndrawn; ++i) for (int f = chunk[drawn[i].k].first; f < chunk[drawn[i].k].first + chunk[drawn[i].k].count; ++f) {
+                    if (!(lost[f] > 0)) continue;
+                    float *const at = &most[f][step[drawn[i].k]];
+#pragma omp critical(most)
+                    if (lost[f] / c->slack > *at) *at = lost[f] / c->slack;
+                    lost[f] = 0;
+                }
+            }
+            free(p); free(lost); free(step); free(seen); free(under); free(weight);
+        }
+        for (int f = 0; f < nface; ++f) for (int s = 0; s < STEPS && !faces[f].glass; ++s) {
+            if (!(faces[f].steps >> s & 1)) { if (most[f][s] > LEAST * 1.5f) faces[f].steps |= (uint8_t)(1 << s); }
+            else if (turn < LAST && most[f][s] <= LEAST && (((unsigned)f * 2654435761u >> 20) + (unsigned)(s + turn)) % 2 == 0) faces[f].steps &= (uint8_t)~(1 << s);   /* half of them a turn */
+        }
+    }
+    int left[STEPS] = { 0 };
+    for (int f = 0; f < nface; ++f) for (int s = 0; s < STEPS; ++s) left[s] += faces[f].steps >> s & 1;
+    printf("quads drawn, of %d: %d up to %.0f units, %d to %.0f, %d to %.0f, %d beyond\n", nface, left[0], STEP_FROM[1], left[1],
+           STEP_FROM[2], left[2], STEP_FROM[3], left[3]);
+    free(most);
+}
+
 int main(int argc, char **argv) {
     if (argc < 4) { fprintf(stderr, "usage: %s SCN VIEW OTHERS [ORDER [strict]]\n", argv[0]); return 2; }
     if (argc > 5) { CAR = 0.3f; OBJECT = 4.0f; }
@@ -305,9 +426,10 @@ int main(int argc, char **argv) {
     const float unit = bef(file + 16);
     const uint8_t *mats = file + 88, *batches = mats + nmat * 16, *cells = batches + nbatch * 16, *chunks = cells + 1024;
     const uint8_t *sets = chunks + nchunk * CHUNK_BYTES, *origins = sets + nset * 32;
-    const uint8_t *blob = file + ((88 + nmat * 16 + nbatch * 16 + 1024 + nchunk * CHUNK_BYTES + nset * 32 + nchunk * 12 + 15) & ~15u);
     int nface = 0;
     for (uint32_t b = 0; b < nbatch; ++b) nface += be16(batches + 16 * b + 6);
+    const uint8_t *steps = origins + nchunk * 12;
+    const uint8_t *blob = file + ((88 + nmat * 16 + nbatch * 16 + 1024 + nchunk * CHUNK_BYTES + nset * 32 + nchunk * 12 + (uint32_t)nface + 15) & ~15u);
     face_t *faces = calloc((size_t)nface, sizeof *faces);
     chunk_t *chunk = calloc(nchunk, sizeof *chunk);
     uint8_t *with_depth = calloc((size_t)nface, 1);
@@ -326,7 +448,7 @@ int main(int argc, char **argv) {
             for (int q = 0; q < be16(r + 6); ++q, ++at) {
                 face_t *f = &faces[at];
                 f->chunk = (uint16_t)k; f->unit = nunit - 1; f->decal = kind == 2 || kind == 4; f->glass = kind == 5; f->set = kind == 3 || kind == 4;
-                f->small = q >= be16(r + 12); f->one_sided = flags & 1;
+                f->steps = steps[at] & ALL_STEPS; f->one_sided = flags & 1;
                 with_depth[at] = kind == 5 || !(flags & 2);
                 for (int v = 0; v < 4; ++v) {
                     const int i = q * 4 + v;
@@ -336,6 +458,12 @@ int main(int argc, char **argv) {
                     const int mine = f->set ? be16(sets + 32 * material + 4 + 4 * (pair[16 + 4 * (i & 1) + 3] >> 5)) : material;
                     const uint8_t *t = mats + 16 * mine;
                     if (!f->glass && CUTOUT(mine)) { f->cutout = 1; f->w = be16(t); f->h = be16(t + 2); f->flags = be16(t + 4); f->texels = blob + be32(t + 12); }
+                    if (f->cutout && !v) {   /* about its colour: a middle light's by the mean of its texels' */
+                        const uint8_t *ramps = blob + be32(t + 8), *lumas = ramps + 192;
+                        int sum = 0, n = 0;
+                        for (int i = 0; i < f->w * f->h; ++i) { const int c = f->texels[i / 2] >> (i & 1 ? 0 : 4) & 15; if (c != 15) { sum += lumas[c]; ++n; } }
+                        for (int c = 0; c < 3; ++c) f->rgb[c] = (uint8_t)fminf(255, ramps[64 * c + 40] * (n ? sum / (32.0f * (float)n) : 0));
+                    }
                 }
             }
         }
@@ -352,6 +480,7 @@ int main(int argc, char **argv) {
     const int nother = (int)(size / 52);
 
     const int only_check = argc < 5;
+    if (!only_check) choose_steps(faces, nface, chunk, (int)nchunk, cells, samples, (int)count[0]);
     float *area = calloc((size_t)nface, sizeof *area), *alone = calloc((size_t)nface, sizeof *alone);   /* wrong whatever the others' */
     pairs_t all = { 0 };
     uint32_t pictures = 0;
@@ -370,34 +499,18 @@ int main(int argc, char **argv) {
                 const sample_t *c = &samples[s];
                 if (check && c->slack != 1) continue;
                 const float focus = c->focus * K, row = K * (512 - c->centre_y) - (384 * K - 240) * 0.5f, *m = c->view;
-                struct { float nearest, key; int k; } drawn[256];
-                int ndrawn = 0;
+                drawn_t drawn[256];
+                const int ndrawn = chunks_of(c, m, chunk, cells, drawn);
                 memset(p->n, 0, sizeof p->n);
-                for (int cell = 0; cell < 256; ++cell) {
-                    if (!(c->cells[cell >> 5] >> (cell & 31) & 1)) continue;
-                    for (int k = be16(cells + 4 * cell), end = k + be16(cells + 4 * cell + 2); k < end && ndrawn < 256; ++k) {
-                        float nearest;
-                        if (!chunk_visible(&chunk[k], m, c->focus, c->centre_y, &nearest)) continue;
-                        float middle = 0;
-                        for (int a = 0; a < 3; ++a) {
-                            const float d = m[a] * (chunk[k].lo[0] + chunk[k].hi[0]) / 2 + m[3 + a] * (chunk[k].lo[1] + chunk[k].hi[1]) / 2 +
-                                            m[6 + a] * (chunk[k].lo[2] + chunk[k].hi[2]) / 2 + m[9 + a];
-                            middle += d * d;
-                        }
-                        const float key = sqrtf(middle) - chunk[k].ahead;
-                        int i = ndrawn++;
-                        for (; i && drawn[i - 1].key < key; --i) drawn[i] = drawn[i - 1];
-                        drawn[i].nearest = nearest; drawn[i].key = key; drawn[i].k = k;
-                    }
-                }
                 if (pass == 1 && c->slack == 1) for (int i = 0; i < ndrawn; ++i) {
 #pragma omp atomic
                     chunk[drawn[i].k].drawn += 1;
                 }
                 for (int i = 0; i < ndrawn; ++i) {
                     const chunk_t *k = &chunk[drawn[i].k];
+                    const int step = step_of(drawn[i].nearest);
                     for (int f = k->first; f < k->first + k->count; ++f)
-                        if (!faces[f].small || drawn[i].nearest <= FAR_DISTANCE) quad(p, faces[f].v, m, focus, row, f, i, &faces[f]);
+                        if (faces[f].steps >> step & 1) quad(p, faces[f].v, m, focus, row, f, i, &faces[f]);
                 }
                 for (int b = 0; b < (int)count[1]; ++b) {
                     const float z = m[2] * boards[b][0][0] + m[5] * boards[b][0][1] + m[8] * boards[b][0][2] + m[11];
@@ -490,9 +603,9 @@ int main(int argc, char **argv) {
         if (check) {
             int with = 0;
             for (int f = 0; f < nface; ++f) with += with_depth[f];
-            printf("%s: %d of %d quads with depth; %.0f%% of the scenery's pixels in %u pictures without; wrong in one: %.0f pixels, "
-                   "at most %.0f, and %.0f where a car would show\n", argv[1], with, nface, 100 * free_pixels / (free_pixels + depth_pixels),
-                   pictures, wrong / pictures, most, wrong_cars / pictures);
+            printf("%s: %d of %d quads with depth; %.0f scenery pixels in one of %u pictures, %.0f%% without; wrong in one: %.0f pixels, "
+                   "at most %.0f, and %.0f where a car would show\n", argv[1], with, nface, (free_pixels + depth_pixels) / pictures, pictures, 100 * free_pixels / (free_pixels + depth_pixels),
+                   wrong / pictures, most, wrong_cars / pictures);
             break;
         }
         /* The order, then the cut, then both again for the faces left without depth. */
@@ -534,13 +647,6 @@ int main(int argc, char **argv) {
                     }
                 }
                 arrange(mine, n, place, set_of, chunk[k].drawn * LOAD_COST);
-                /* In a run of one set or colour the small faces come last: far chunks leave them out (convert_cells.py emit). */
-                for (int i = 0, run; i < n; i += run) {
-                    int kept = 0, small = 0;
-                    for (run = 0; i + run < n && faces[mine[i + run]].unit == faces[mine[i]].unit; ++run)
-                        if (faces[mine[i + run]].small) queue[small++] = mine[i + run]; else mine[i + kept++] = mine[i + run];
-                    memcpy(mine + i + kept, queue, (size_t)small * sizeof *mine);
-                }
                 for (int i = 0; i < n; ++i) place[mine[i]] = i;
             }
             /* The cut: a face on the source's side is drawn without depth, on the sink's with. */
@@ -564,13 +670,15 @@ int main(int argc, char **argv) {
                 if (faces[f].set && (!f || faces[f - 1].unit != faces[f].unit))
                     edge(units + 2 * faces[f].unit, units + 2 * faces[f].unit + 1, chunk[faces[f].chunk].drawn * LOAD_COST, 0);
             while (layers(nodes, from, to, queue)) { memcpy(walk, first, (size_t)nodes * sizeof *walk); push(from, to, 1e30f); }
-            for (int f = 0; f < nface; ++f) with_depth[f] = depth_of[f] < 0;
+            for (int f = 0; f < nface; ++f) with_depth[f] = depth_of[f] < 0 || !faces[f].steps;   /* never drawn: out of the order's way */
         }
         uint16_t *order = malloc((size_t)nface * sizeof *order);
         for (int f = 0; f < nface; ++f) order[f] = with_depth[f] ? WITH_DEPTH : (uint16_t)place[f];
         FILE *out = fopen(argv[4], "wb");
         for (uint32_t k = 0; out && k < nchunk; ++k) fwrite(&chunk[k].ahead, 4, 1, out);
-        if (!out || fwrite(order, sizeof *order, (size_t)nface, out) != (size_t)nface || fclose(out)) { perror(argv[4]); return 1; }
+        uint8_t *at_steps = malloc((size_t)nface);
+        for (int f = 0; f < nface; ++f) at_steps[f] = faces[f].steps;
+        if (!out || fwrite(order, sizeof *order, (size_t)nface, out) != (size_t)nface || fwrite(at_steps, 1, (size_t)nface, out) != (size_t)nface || fclose(out)) { perror(argv[4]); return 1; }
         break;   /* the check is of the file made with it: the order in a chunk is the file's */
     }
     return 0;
