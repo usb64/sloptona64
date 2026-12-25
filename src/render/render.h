@@ -136,8 +136,8 @@ typedef struct {
     uint8_t all_anim;           /* the moving scenery's parts drawn at every distance, as before plan row 51 */
     uint8_t tri_list;           /* the objects' triangles sent one command each, as before plan row 57 (strips) */
     uint8_t rain_fog;           /* rain's fog: 0 the RDP's own (plan row 87), 1 the two sheets it was, 2 none */
-    uint16_t far_from;          /* scenery chunks this far or farther drawn without their small faces (0: from 200,
-                                 * convert_cells.py's FAR_DISTANCE, as built; the benchmark's `far 120` row, row 61) */
+    uint16_t far_from;          /* scenery chunks this far or farther drawn as those beyond 150, their farthest step
+                                 * (render.c's STEP_FROM, plan row 154; 0: as built; Potato's 70, row 61) */
     uint8_t small_tri;          /* the scenery's triangles too small to see left out (plan row 102): 0 those under a
                                  * pixel, as built; 1 none; n those of less than 2^(n-1) / 32 of a pixel (6 the default's,
                                  * 7 two pixels, 8 four) */
