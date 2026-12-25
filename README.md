@@ -3,7 +3,8 @@
 # Sloptona 64
 
 Daytona USA, Sega's arcade racer of 1993, on a real Nintendo 64: the arcade's three courses, up to 40 cars, its own handling and
-opponents, its music and voices. An unofficial fan port, made with an Expansion Pak and a flash cartridge in mind.
+opponents, its music and voices. An unofficial fan port, made with an Expansion Pak and a flash cartridge in mind. Its code was written
+with AI ([below](#credits-and-licence)).
 
 **There is no game in here.** You need your own copy of the arcade ROM set, and your own computer turns it into a Nintendo 64 ROM.
 Do not share the ROM that comes out: it holds the game's data.
@@ -117,7 +118,9 @@ disc image as well, makes `sloptona64-saturn.z64`, about 46 MB.
   licensed by SEGA or Nintendo, and it is not for sale.
 - **The game's code** is that of [daytona-arcade-recomp](https://github.com/alphanu1/daytona-arcade-recomp) by Ben Templeman and
   contributors, a C rewrite of the arcade's program, patched for the N64.
-- **The Nintendo 64 port** (rendering, sound, screens, converters, builder) is by windowWizard, written with Claude Code.
+- **The Nintendo 64 port** (rendering, sound, screens, converters, builder) is by windowWizard.
+- **AI use:** the port's code and documentation were written with AI (Claude Code, by Anthropic), directed by windowWizard and tested on a
+  real console.
 - It stands on [libdragon](https://github.com/DragonMinded/libdragon), [tiny3d](https://github.com/HailToDodongo/tiny3d),
   [MAME](https://www.mamedev.org)'s knowledge of the Model 2 board, and Berkeley SoftFloat.
 
