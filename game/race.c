@@ -367,6 +367,7 @@ static unsigned signal_parts(float focus, const uint16_t *catalog, unsigned cata
 
 static void duo_stop(void);
 void race_stop(void) {
+    if (watched) race_watch(0);   /* or the attract after it would draw by the watched car's lists */
     duo_stop();
     free(signal_data); free(signal_frames);
     signal_data = NULL; signal_frames = NULL;

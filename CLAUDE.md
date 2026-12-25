@@ -31,6 +31,8 @@ same (same lines and speeds, lap times within a small margin). The renderer, sou
 - `make game-saturn REGION=USA`: `sloptona64-saturn.z64`, the second version (Rules). Needs the Saturn disc's image too.
 - The game's code is compiled and placed by a profile (`PROFILE=use`, the default). After a large change to what a race runs,
   make it again: `docs/building.md`, "The profile".
+- After changes to the race, the HUD or the menus: `sh tools/native/fuzz_race.sh` (random races on a PC, with memory checks) and the
+  random players in ares (`tools/ares/monkey.patch`): `docs/testing.md`, "Random players". They found what scripted runs had not.
 - `make racetest`: replays a recorded arcade race. Its hash
   (`8619a63dc931b76e` until gameplay first changes) only flags that gameplay
   changed: when a change is meant, update the expected hash in the same commit

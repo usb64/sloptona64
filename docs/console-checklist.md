@@ -1,15 +1,20 @@
 # Console checklist
 
-## This batch (built from `dev`, 25 December, the tenth): your seven final tasks, and the trees
+## This batch (built from `dev`, 25 December, the eleventh): made ready for a first release
 
 | ROM | What |
 |---|---|
-| `sloptona64-usa.z64` | The game, 26.3 MB: the boot menu and its options menu at power-on |
-| `sloptona64-saturn-usa.z64` | The same game with the Saturn's soundtrack beside the arcade's, 46.7 MB |
+| `sloptona64-usa.z64` | The game, 25.4 MB: the boot menu and its options menu at power-on |
+| `sloptona64-saturn-usa.z64` | The same game with the Saturn's soundtrack beside the arcade's, 45.8 MB |
 
-They replace those of `ecaaec2` and `1fb1513`; the benchmark's first line shows the commit.
+They replace every earlier one; the benchmark's first line shows the commit.
 
 ## 1. First: what only a console shows
+- [ ] **The benchmark, one photo** (OPTIONS MENU, last page, START BENCHMARK, about five minutes). The scenery is sent to the graphics
+      chip in smaller pieces now, only what is in the picture (plan rows 167 to 170): how much faster is that on a console?
+- [ ] **The edges of the picture** (row 167): does scenery ever go missing at the left or right edge, above all in turns, in the other
+      views, in a crash, in MIRROR MODE and in the free camera (R)?
+- [ ] **A race start to finish on each course**, Expert last: does the scenery come in as you reach it, without a stutter?
 - [ ] **Z+START** in the menus, as a race loads, in a race, over the results, several times in a row, with and without a Rumble
       Pak: does the game always come back to the boot menu? If not: what is on the screen (black, a frozen picture, text)?
 - [ ] **WEATHER, NIGHT:** the lines through the lights gone? In the intro (your two photos), on each course, at your resolution.
@@ -17,8 +22,8 @@ They replace those of `ecaaec2` and `1fb1513`; the benchmark's first line shows 
 - [ ] **WEATHER, RAIN:** drops that stream past you at speed and fall straight when you stand, splashes on the road, spray behind
       the cars. Too much, too little? FPS COUNTER on: is it smooth in the pack?
 - [ ] **The menus:** the back going to the left, smoothly? Everything easy to read on your TV, the small line at the foot too?
-- [ ] **The benchmark:** OPTIONS MENU, last page, START BENCHMARK, about five minutes, one photo of the last screen. It runs at the
-      defaults now whatever is set, so it compares with `1fb1513`: 35.5, 41.2, 40.0 fps, and 23.6 in Beginner's avenue.
+- The benchmark runs at the defaults now whatever is set, so it compares with `1fb1513`: 35.5, 41.2, 40.0 fps, and 23.6 in
+      Beginner's avenue.
 - [ ] **The scenery ahead, on all three courses** (plan row 154): does anything pop up, or is a piece missing? Trees, hills, the
       bridge, the stands. Try the edges of the road, driving the wrong way, and a crash.
 - [ ] **Expert's palms** (plan row 160): do all of them stand on their trunks now, near and far?
@@ -26,8 +31,10 @@ They replace those of `ecaaec2` and `1fb1513`; the benchmark's first line shows 
       but does not stop. PAUSE: everything hangs still. The victory lap has the weather; the portrait, results and name entry do not.
 - [ ] **OPTIONS MENU:** C left and C right turn the pages, R puts the rows at their defaults. Is the line at the foot clear?
 - [ ] Did the benchmark look and run as when you drive? Anywhere it was slower or faster than you know the game?
-- [ ] If you still have it: one photo of the final table of `sloptona64-bench-usa.z64` (`8fdd8a0`). `race` was 31.6 ms, `night`
-      37.1, `rain` 34.0, `2 players` 81.5 (24 December): all should be lower now.
+- [ ] **SOUND TEST:** the credit now names the recompilation this is a port of; the cube stays clear of the text.
+- [ ] **The course map** (plan row 171): in a race hold the D-pad left, C left and C up: the map grows (C right: as it was, C down: smaller).
+      Before, this stopped the game.
+- [ ] **A long session** (row 172): after the console has been on for more than 35 minutes, a rain race: is the rain as loud as always?
 
 ## 2. In the game (`sloptona64-usa.z64`)
 New in the last batch (plan rows 144 to 152). None of it has been on a console yet; the first three matter most.

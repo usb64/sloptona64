@@ -26,7 +26,7 @@ reads one):
 mkdir -p ~/roms/merged && python3 tools/merge_romset.py ~/roms/daytona93.zip ~/roms/daytona.zip ~/roms/merged/daytona93.zip
 ```
 
-A full `daytona93.zip` (40 files, the author's of 23 December 2026) holds everything already: link it as it is, no merging.
+A full `daytona93.zip` (40 files) holds everything already: link it as it is, no merging.
 
 Older MAME `daytona93` sets carry Revision A's sound program
 (`epr-16720`/`16721`) instead of `epr-16489`/`16490`. Upstream's importer
@@ -67,7 +67,7 @@ Daytona USA (1995, the USA disc) and a SOUNDTRACK row in the options menu. The d
 `.cue` with its `.bin` files (one a track or one in all), a `.cue` with an `.iso` and `.wav` files, or the whole USA disc as
 one `.bin` or `.iso` without a `.cue`; all of these were checked to give the same music. An `.iso` of the data track alone
 holds none, and the tool says so. `tools/saturn_assets.py` converts 18 of them (docs/audio.md). The build stops if a ROM
-is over 64 MB; this one is at 46.6.
+is over 64 MB; this one is at 45.8.
 
 ## The profile
 
