@@ -12,7 +12,7 @@ typedef struct {
     uint8_t spectator;  /* the boot menu's SPECTATOR: the computer drives the player's car, the pad has the cameras (game/main.c run_race) */
     uint8_t multiplayer; /* the boot menu's MULTIPLAYER: two drivers, a half of the picture each (race_set_multiplayer);
                          * with time_trial, HEAD TO HEAD: the two alone on the course, no records */
-    uint8_t benchmark;  /* the boot menu's BENCHMARK: the computer races every course, then a screen of numbers (game/main.c run_benchmark) */
+    uint8_t benchmark;  /* the options menu's START BENCHMARK: the computer races every course, then a screen of numbers (game/main.c run_benchmark) */
     uint8_t resolution; /* the race's picture: 0 low, 1 normal, 2 high, 3 arcade, 4 potato (game/main.c RESOLUTIONS) */
     uint8_t superspeed; /* 0 off, 1 (X.5) every car at one and a half times the speed, 2 (X1) at twice, 3 (X2) at four times, 4 (Chaos) X2 with the player flipping easily (race_set_superspeed) */
     uint8_t music;      /* 0 on, 1 the boot and options menus silent, 2 off everywhere (sound_music_enable) */
@@ -50,6 +50,8 @@ typedef struct { int down, across; uint8_t a, leave; /* START or B */ } menu_inp
 menu_input_t menu_input(unsigned how);
 /* Their back: the course select's art darkened (NULL: black). */
 void menu_back(const screen2d_t *art);
+/* What the game goes by at the defaults, for the benchmark: the settings chosen, and saved, stay (its end is the full reset). */
+void settings_benchmark(void);
 /* The menus' last piece of music, kept over Z+START's reset: the next is another. */
 extern unsigned menu_piece;
 /* joypad_poll, and Z+START anywhere: the full reset back to the boot menu (game/main.c). Call it between frames only. */

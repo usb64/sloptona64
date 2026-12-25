@@ -87,10 +87,10 @@ changed shows what that cost is.
 
 ### In the game itself: how fast the races are
 
-Push **L** at the boot menu (or take START BENCHMARK there) and leave the pad alone: the computer drives whole laps with
-all the opponents, three on Beginner, one on Advanced, one on Expert, with the resolution, weather and sound of the options
-menu. After about five minutes one screen holds the numbers until START: photograph it. (With DISABLE CUSTOM CONTENT on
-there is no such row and L does nothing.)
+Take **START BENCHMARK** (OPTIONS MENU, the last page) and leave the pad alone: the computer drives whole laps with
+all the opponents, three on Beginner, one on Advanced, one on Expert, always at the default settings (Normal resolution, clear
+weather, all the sound): the settings chosen are kept, and back after it. After about five minutes one screen holds the numbers
+until START: photograph it. (With CUSTOM CONTENT off there is no such row.)
 
 | on the screen | what |
 |---|---|

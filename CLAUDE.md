@@ -69,10 +69,10 @@ same (same lines and speeds, lap times within a small margin). The renderer, sou
 - 2D drawing goes through `screen2d_mode`, `screen2d_blit` and `screen2d_darken` (`game/screen2d.h`), in 320x240
   coordinates: every screen but the boot menu, its options and the benchmark's results runs at the chosen resolution, which nothing
   else may switch.
-- The game has its own benchmark (the user, 24 December 2026: "just push 1 button and for the game to do the rest"): L on the boot menu,
-  `run_benchmark` in `game/main.c`, `docs/hardware.md` §4. Its first line shows the commit built: commit, then build the ROMs to send.
+- The game has its own benchmark (the user, 24 December 2026: "just push 1 button and for the game to do the rest"): START BENCHMARK in the options menu
+  (moved there by the user, 25 December; L on the boot menu does nothing), always at the default settings, `run_benchmark` in `game/main.c`, `docs/hardware.md` §4. Its first line shows the commit built: commit, then build the ROMs to send.
 - The boot menu starts a mode (not saved); settings players see are rows of its options menu
-  (`game/game_settings.c`; `stock` in a row's entry says whether it stays with DISABLE CUSTOM CONTENT on), saved by `game/save.c` (two copies of each block with a
+  (`game/game_settings.c`; `stock` in a row's entry says whether it stays with CUSTOM CONTENT off), saved by `game/save.c` (two copies of each block with a
   number and a CRC, written in turn; after a change there run `tools/save_test.c`, its build line in it). Modes such as the time trial change
   nothing in the normal game: their cuts apply in their race only.
 - One ROM holds both languages: ask `game_country()` (0 USA, 1 Japan, 2 export), not `GAME_COUNTRY`, for what differs.

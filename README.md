@@ -37,13 +37,13 @@ them on your machine. Built ROMs hold converted game data: never share them.
   and the bottom half of the screen, side by side at the start in a race with
   the computer's cars), head to head (the same, only the two of you), a time
   trial (your car alone on the course, with its own saved best times),
-  Spectator mode (the computer drives, you move the camera and, with the
-  D-pad's left and right, go from car to car) or the benchmark (L starts it:
-  the computer races all three courses with your settings, then shows how fast they ran).
-- **Options** (from the boot menu):
+  or Spectator mode (the computer drives, you move the camera and, with the
+  D-pad's left and right, go from car to car).
+- **Options** (from the boot menu; four pages: game, picture, sound, system):
   - *Weather*: normal; night with floodlights and headlights that light the
-    cars; snow; rain with its sound, its fog and now and then a tornado that
-    throws the cars it touches; autumn at sunset with falling leaves.
+    cars; snow; rain that streams past at speed, splashes on the road and
+    flies up behind the cars, with its sound, its fog and now and then a
+    tornado that throws the cars it touches; autumn at sunset with falling leaves.
   - *Superspeed*: every car at one and a half (X.5), two (X1) or four times
     (X2) the speed and acceleration, where any car you touch flies, or Chaos:
     X2 with your car flipping far more easily. The intro follows it.
@@ -61,8 +61,10 @@ them on your machine. Built ROMs hold converted game data: never share them.
   - *Controls*: both players' buttons, on a picture of the controller.
   - *Resize Screen*: the picture's size and place on your TV.
   - An FPS counter, a debug screen (L in a race), Direct Boot (past the boot
-    menu), a sound test, clearing the saved settings and records, and Disable
-    Custom Content, which leaves the arcade's game and the plain settings.
+    menu), a sound test, clearing the saved settings and records, and Custom
+    Content: off, it leaves the arcade's game and the plain settings.
+  - *Start Benchmark*: the computer races all three courses at the default
+    settings, whatever yours are, then shows how fast they ran.
 - **Music**: press or hold any C button between the transmission screen and
   the start of the race to hear Pounding Pavement, on any course.
 - **Extras**: Z+START resets the game from anywhere; a Rumble Pak that follows the engine;

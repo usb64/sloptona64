@@ -1545,6 +1545,37 @@ void race_frame_lights(render_frame_t *f) {
     f->pool_count = light_pools(f->view, nm_race_duo.car ? f->focus * RENDER_SPLIT_X : f->focus);
 }
 
+/* Rain: the road under the player's car, for the drops' splashes, and the spray behind each fast car near the camera. A
+ * car's speed is what it moved since the last frame. */
+static void frame_rain(render_frame_t *f) {
+    enum { CARS = sizeof race.cars / sizeof *race.cars, SPRAYS = 8 };
+    static struct { uint64_t at; struct { float x, z, speed; } car[CARS]; } seats[2];
+    static render_spray_t sprays[2][SPRAYS];
+    if (!render_raining()) return;
+    const unsigned seat = nm_race_duo.second ? 1 : 0;
+    const uint64_t now = get_ticks();
+    const float dt = TIMER_MICROS(now - seats[seat].at) * 1e-6f, *view = f->view;
+    seats[seat].at = now;
+    unsigned n = 0;
+    const unsigned count = attract == 1 ? presentation.count : race.count;
+    for (unsigned i = 0; i < count && i < CARS && n < SPRAYS; ++i) {
+        if (i && ((nm_race_solo && !attract && i != nm_race_duo.car) || (i != nm_race_duo.car && !(watched ? watch.level : presentation.detail_level)[i]))) continue;
+        const nm_player_t *car = attract == 1 ? &presentation.cars[i] : &race.cars[i].car;
+        float part[12];
+        if (!nm_intro_shadow_pose(math, car, part)) continue;
+        if (i == watched) { memcpy(f->ground, part + 9, 3 * sizeof(float)); memcpy(f->ground + 3, part + 3, 3 * sizeof(float)); }
+        typeof(seats[0].car[0]) *was = &seats[seat].car[i];
+        const float dx = part[9] - was->x, dz = part[11] - was->z, moved = sqrtf(dx * dx + dz * dz);
+        was->x = part[9]; was->z = part[11];
+        if (dt < 0.5f && dt > 0.001f && moved < 400.0f * dt) was->speed += (moved / dt - was->speed) * 0.2f;
+        const float strength = fminf(1.0f, (was->speed - 22.0f) * (1.0f / 45.0f)), l = sqrtf(part[6] * part[6] + part[8] * part[8]);
+        const float depth = view[2] * part[9] + view[5] * part[10] + view[8] * part[11] + view[11];
+        if (strength <= 0.05f || l < 0.5f || part[4] < 0.5f || depth < -2.0f || depth > 90.0f) continue;
+        sprays[seat][n++] = (render_spray_t){ { part[9], part[10], part[11] }, { part[6] / l, 0, part[8] / l }, i == watched ? strength * 0.6f : strength };
+    }
+    f->sprays = sprays[seat]; f->spray_count = n;
+}
+
 /* The scenery cells of the view about a second on (NULL: not known), for the renderer to read before they are drawn: the
  * follow camera's own choice (nm_scenery_select) for the car moved and turned as the course's first driving line is over
  * its next AHEAD_ROWS rows (one a road profile, about 8 units; a car covers some 80 a second at speed). */
@@ -1608,6 +1639,7 @@ static void frame_list(render_frame_t *f, const uint16_t *catalog, unsigned cata
         f->object_count = world_parts(f->cells, catalog, catalog_count, objects, f->object_count, room);
         f->object_count = clock_parts(catalog, catalog_count, objects, f->object_count, room);
         race_frame_lights(f);   /* none in the attract (race_set_lights 0): the victory lap's at night */
+        frame_rain(f);
         return;
     }
     f->object_count = signal_parts(f->focus, catalog, catalog_count, objects, f->object_count, room);
@@ -1615,6 +1647,7 @@ static void frame_list(render_frame_t *f, const uint16_t *catalog, unsigned cata
     f->object_count = crew_parts(catalog, catalog_count, objects, f->object_count, room);
     f->object_count = clock_parts(catalog, catalog_count, objects, f->object_count, room);
     race_frame_lights(f);
+    frame_rain(f);
     if (!tornado.due && tornado.strength > 0) {
         static render_tornado_t funnel;
         memcpy(funnel.at, tornado.at, sizeof funnel.at);

@@ -1162,9 +1162,12 @@ static void run_race(int course, int watch, const unsigned transmission[2], unsi
 
 /* The boot menu's BENCHMARK: a stretch of each course raced by the computer, as Spectator's, with the settings as they are, and
  * the numbers on one screen, to photograph, until START. */
+static void settings_effects(void);
 static void run_benchmark(void) {
     static const uint8_t order[3] = { 0, 2, 1 };
-    settings.spectator = 1; settings.time_trial = settings.multiplayer = 0;
+    settings_benchmark();   /* the same whatever is chosen: clear weather, the normal resolution (the user, 25 December) */
+    settings_effects();
+    resolution_set();
     report_on = 0;
     memset(&recorder, 0, sizeof recorder);
     recorder.on = 1;

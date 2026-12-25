@@ -42,6 +42,8 @@ typedef struct {
 
 /* The rain's tornado: its foot in the world, 0..1 how much of it there is, its age in seconds (its turning and swaying). */
 typedef struct { float at[3], strength, age; } render_tornado_t;
+/* The mist behind a fast car in the rain: the car's place on the road and the way it goes (level, one unit), in the world; 0..1. */
+typedef struct { float at[3], dir[3], strength; } render_spray_t;
 
 typedef struct {
     float view[12];             /* world to view, column-major 3x4 */
@@ -85,6 +87,10 @@ typedef struct {
     const render_pool_t *pools;
     unsigned pool_count;
     const render_tornado_t *tornado;   /* NULL: none */
+    const render_spray_t *sprays;      /* rain: what the cars throw up (render_raining) */
+    unsigned spray_count;
+    float ground[6];            /* rain: a point of the road at the player's car and the road's up there, in the world: the
+                                 * drops splash on that plane (all 0: not known) */
 } render_frame_t;
 
 /* Set the display up (320x240, 16-bit, three buffers) and load the actor
@@ -116,6 +122,8 @@ enum { RENDER_CLEAR, RENDER_NIGHT, RENDER_SNOW, RENDER_RAIN, RENDER_AUTUMN, REND
 void render_set_weather(int w);
 /* Whether the last frame's camera was in a tunnel or under a bridge (snow, rain and autumn): nothing falls there. */
 int render_sheltered(void);
+/* 1 in the rain, where it falls: a frame's sprays and ground are drawn. */
+int render_raining(void);
 /* The scenery's 64-texel textures halved along one axis at the next course load (1) or full (0, the default). */
 void render_set_small_textures(int on);
 /* Draw a frame's 3D part; the caller may draw 2D after it, then render_end. */

@@ -8,10 +8,20 @@
 enum { BOOT_WORDS = (0x1000 - 0x40) / 4 };
 #define OURS 2   /* the reset's type past the console's own two (the power, its button): Z+START, plus what is kept */
 
-/* Until a register's bits are clear, or 100 ms: a chip that never settles must not hold the reset up. */
+/* Until a register's bits are clear, or 200 ms: a chip that never settles must not hold the reset up. */
 static void settle(uint32_t address, uint32_t bits) {
     const uint32_t t0 = TICKS_READ();
-    while (REG(address) & bits && TICKS_SINCE(t0) < TICKS_FROM_MS(100)) { }
+    while (REG(address) & bits && TICKS_SINCE(t0) < TICKS_FROM_MS(200)) { }
+}
+
+/* The video chip off, as at power-on and as libdragon's vi_close does it: in the vertical blank only. Its registers written
+ * while it reads a picture can hang it for good (n64brew's wiki of VI_H_VIDEO; plan row 155), and left on, the
+ * game's next start would set it up again while it runs. */
+static void video_off(void) {
+    const uint32_t t0 = TICKS_READ();
+    if (REG(0xA4400000) & 3)
+        for (uint32_t line = 0; (line < 2 || line > 8) && TICKS_SINCE(t0) < TICKS_FROM_MS(100);) line = REG(0xA4400010) & 0x3FF;
+    for (unsigned i = 0; i < 14; ++i) REG(0xA4400000 + 4 * i) = 0;
 }
 
 int game_was_reset(unsigned *kept) {
@@ -36,12 +46,13 @@ void game_reset(unsigned keep) {
     settle((uint32_t)DP_STATUS, DP_STATUS_DMA_BUSY | DP_STATUS_PIPE_BUSY | DP_STATUS_BUSY);
     settle(0xA4600010, 3);               /* PI */
     settle(0xA4800018, 3);               /* SI: the pads' */
-    REG(0xA4500008) = 0;                 /* AI: no more sound */
-    REG(0xA4500004) = 0;
-    REG(0xA440000C) = 0x3FF;             /* VI: a black picture until the game sets it up again */
-    REG(0xA4400024) = 0;
+    settle(0xA450000C, 1u << 30);        /* AI: the two buffers it holds played out (nothing refills it), then off */
+    REG(0xA4500008) = 0;
+    video_off();
+    C1_WRITE_FCR31(0);                   /* the FPU's traps (fpu_ieee_init) off: their handler goes with the memory */
     /* The boot code of the cartridge's header into the RSP's memory, and what the console's own ROM leaves for it. */
-    for (unsigned i = 0; i < BOOT_WORDS; ++i) REG(0xA4000040 + 4 * i) = io_read(0xB0000040 + 4 * i);
+    for (unsigned i = 0; i < BOOT_WORDS; ++i) REG(0xA4000040 + 4 * i) = io_read(0x10000040 + 4 * i);
+    C0_WRITE_STATUS(C0_STATUS_CU0 | C0_STATUS_CU1 | C0_STATUS_FR);
     register uint32_t s3 asm("s3") = 0, s4 asm("s4") = tv, s5 asm("s5") = OURS + keep, s6 asm("s6") = 0x3F, s7 asm("s7") = 0;
     asm volatile("li $sp, 0xA4001FF0\n\tli $t0, 0xA4000040\n\tjr $t0\n\tnop" :: "r"(s3), "r"(s4), "r"(s5), "r"(s6), "r"(s7));
     __builtin_unreachable();

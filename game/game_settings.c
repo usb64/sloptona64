@@ -1,7 +1,8 @@
 /* The boot menu and its options menu: game/game_settings.h. The course select's art (select.t2d) darkened behind the
- * arcade's characters (the attract layer's atlas); in the options menu one row a setting, from the table below, eight a
- * page. */
+ * arcade's characters (the attract layer's atlas); in the options menu one row a setting, from the table below, a
+ * page a section. */
 #include <libdragon.h>
+#include <math.h>
 #include <string.h>
 #include "game_settings.h"
 #include "attract_layer.h"
@@ -19,40 +20,43 @@ static const game_settings_t DEFAULTS = { .resolution = 1 };
 static game_settings_t chosen = { .resolution = 1 };   /* the rows' values, as saved */
 game_settings_t settings = { .resolution = 1 };        /* what the game goes by (settings_apply) */
 
-/* The options menu's rows, in its order: each value's line, the byte it sets, that byte's place in the save and its test
- * switch (game/testopt.h). A new setting is a row here, with the next free place, and its effect where the race is set
- * up (main.c run_race). All settings lines are of one length: the labels and the values line up. stock: there with custom
+/* The options menu's rows, in its order, a page a section: each value's line, the byte it sets, that byte's place in the save
+ * and its test switch (game/testopt.h). A new setting is a row here, with the next free place, and its effect where the race is
+ * set up (main.c run_race). All lines are of one length: the labels and the values line up. stock: there with custom
  * content disabled too. `run`: no setting, a row that does something of its own. */
-enum { RUN_SETTING, RUN_CONTROLS, RUN_SOUND_TEST, RUN_RESIZE, RUN_CUSTOM, RUN_CLEAR };
-typedef struct { const char *line[5]; uint8_t count, saved, *value, stock, run; const char *option; } row_t;
+enum { RUN_SETTING, RUN_CONTROLS, RUN_SOUND_TEST, RUN_RESIZE, RUN_CUSTOM, RUN_CLEAR, RUN_BENCHMARK };
+enum { GAME, PICTURE, SOUND, SYSTEM };
+static const char *const sections[] = { "GAME", "PICTURE", "SOUND", "SYSTEM" };
+typedef struct { uint8_t section; const char *line[5]; uint8_t count, saved, *value, stock, run; const char *option; } row_t;
 static const row_t rows[] = {
-    { { "WEATHER            NORMAL", "WEATHER             NIGHT", "WEATHER              SNOW",
-        "WEATHER              RAIN", "WEATHER            AUTUMN" }, 5, 0, &chosen.weather, 0, 0, "weather" },
-    { { "SUPERSPEED            OFF", "SUPERSPEED            X.5", "SUPERSPEED             X1", "SUPERSPEED             X2",
-        "SUPERSPEED          CHAOS" }, 5, 3, &chosen.superspeed, 0, 0, "superspeed" },
-    { { "MIRROR MODE           OFF", "MIRROR MODE            ON" }, 2, 16, &chosen.mirror, 0, 0, "mirror" },
-    { { "RESOLUTION            LOW", "RESOLUTION         NORMAL", "RESOLUTION           HIGH",
-        "RESOLUTION         ARCADE", "RESOLUTION         POTATO" }, 5, 2, &chosen.resolution, 1, 0, "resolution" },
-    { { "FILTERING              ON", "FILTERING             OFF" }, 2, 10, &chosen.unfiltered, 0, 0, "unfiltered" },
-    { { "MUSIC                  ON", "MUSIC         NOT IN MENU", "MUSIC                 OFF" }, 3, 4, &chosen.music, 1, 0, "music_set" },
-    { { "SOUNDTRACK         ARCADE", "SOUNDTRACK         SATURN" }, 2, 14, &chosen.saturn, 0, 0, "saturn" },   /* not in every ROM */
-    { { "SOUND EFFECTS          ON", "SOUND EFFECTS         OFF" }, 2, 11, &chosen.effects_off, 1, 0, "effects_off" },
-    { { "ENGINE VOL         NORMAL", "ENGINE VOL            LOW", "ENGINE VOL            OFF" }, 3, 5, &chosen.engine, 1, 0, "engine_vol" },
-    { { "RUMBLE             NORMAL", "RUMBLE               HIGH", "RUMBLE                OFF", "RUMBLE                LOW" }, 4, 15, &chosen.rumble, 1, 0, "rumble" },
-    { { "LANGUAGE    INTERNATIONAL", "LANGUAGE         JAPANESE" }, 2, 12, &chosen.japanese, 0, 0, "japanese" },
-    { { "FPS COUNTER           OFF", "FPS COUNTER            ON" }, 2, 7, &chosen.fps, 1, 0, "fps" },   /* 1 and 6 were TIME TRIAL and SPECTATOR */
-    { { "DEBUG MODE            OFF", "DEBUG MODE             ON" }, 2, 8, &chosen.debug, 0, 0, "debug" },
-    { { "DIRECT BOOT           OFF", "DIRECT BOOT            ON" }, 2, 9, &chosen.direct_boot, 0, 0, "direct_boot" },
-    { { "CHANGE CONTROLS" }, .run = RUN_CONTROLS },
-    { { "RESIZE SCREEN" }, .stock = 1, .run = RUN_RESIZE },
-    { { "SOUND TEST" }, .run = RUN_SOUND_TEST },
-    { { "DISABLE CUSTOM CONTENT", "ENABLE CUSTOM CONTENT" }, 2, 13, &chosen.stock, 1, RUN_CUSTOM, "stock" },
-    { { "CLEAR SAVED DATA" }, .stock = 1, .run = RUN_CLEAR },
+    { GAME, { "WEATHER            NORMAL", "WEATHER             NIGHT", "WEATHER              SNOW",
+              "WEATHER              RAIN", "WEATHER            AUTUMN" }, 5, 0, &chosen.weather, 0, 0, "weather" },
+    { GAME, { "SUPERSPEED            OFF", "SUPERSPEED            X.5", "SUPERSPEED             X1", "SUPERSPEED             X2",
+              "SUPERSPEED          CHAOS" }, 5, 3, &chosen.superspeed, 0, 0, "superspeed" },
+    { GAME, { "MIRROR MODE           OFF", "MIRROR MODE            ON" }, 2, 16, &chosen.mirror, 0, 0, "mirror" },
+    { GAME, { "LANGUAGE    INTERNATIONAL", "LANGUAGE         JAPANESE" }, 2, 12, &chosen.japanese, 0, 0, "japanese" },
+    { GAME, { "RUMBLE             NORMAL", "RUMBLE               HIGH", "RUMBLE                OFF", "RUMBLE                LOW" }, 4, 15, &chosen.rumble, 1, 0, "rumble" },
+    { GAME, { "CHANGE CONTROLS         >" }, .run = RUN_CONTROLS },
+    { PICTURE, { "RESOLUTION            LOW", "RESOLUTION         NORMAL", "RESOLUTION           HIGH",
+                 "RESOLUTION         ARCADE", "RESOLUTION         POTATO" }, 5, 2, &chosen.resolution, 1, 0, "resolution" },
+    { PICTURE, { "FILTERING              ON", "FILTERING             OFF" }, 2, 10, &chosen.unfiltered, 0, 0, "unfiltered" },
+    { PICTURE, { "FPS COUNTER           OFF", "FPS COUNTER            ON" }, 2, 7, &chosen.fps, 1, 0, "fps" },   /* 1 and 6 were TIME TRIAL and SPECTATOR */
+    { PICTURE, { "RESIZE SCREEN           >" }, .stock = 1, .run = RUN_RESIZE },
+    { SOUND, { "MUSIC                  ON", "MUSIC         NOT IN MENU", "MUSIC                 OFF" }, 3, 4, &chosen.music, 1, 0, "music_set" },
+    { SOUND, { "SOUNDTRACK         ARCADE", "SOUNDTRACK         SATURN" }, 2, 14, &chosen.saturn, 0, 0, "saturn" },   /* not in every ROM */
+    { SOUND, { "SOUND EFFECTS          ON", "SOUND EFFECTS         OFF" }, 2, 11, &chosen.effects_off, 1, 0, "effects_off" },
+    { SOUND, { "ENGINE VOLUME      NORMAL", "ENGINE VOLUME         LOW", "ENGINE VOLUME         OFF" }, 3, 5, &chosen.engine, 1, 0, "engine_vol" },
+    { SOUND, { "SOUND TEST              >" }, .run = RUN_SOUND_TEST },
+    { SYSTEM, { "DIRECT BOOT           OFF", "DIRECT BOOT            ON" }, 2, 9, &chosen.direct_boot, 0, 0, "direct_boot" },
+    { SYSTEM, { "DEBUG MODE            OFF", "DEBUG MODE             ON" }, 2, 8, &chosen.debug, 0, 0, "debug" },
+    { SYSTEM, { "START BENCHMARK         >" }, .run = RUN_BENCHMARK },
+    { SYSTEM, { "CUSTOM CONTENT         ON", "CUSTOM CONTENT        OFF" }, 2, 13, &chosen.stock, 1, RUN_CUSTOM, "stock" },
+    { SYSTEM, { "CLEAR SAVED DATA        >" }, .stock = 1, .run = RUN_CLEAR },
 };
-enum { ROWS = sizeof rows / sizeof rows[0], PAGE = 8, LINES = PAGE + 4 };
+enum { ROWS = sizeof rows / sizeof rows[0], LINES = 10 };   /* a section: six rows at most */
 static const char *const boot_rows[] = { "START SOLO GAME", "START MULTIPLAYER GAME", "START HEAD TO HEAD GAME", "START TIME TRIAL GAME",
-                                         "START SPECTATOR MODE", "START BENCHMARK (L)", "OPTIONS MENU" };
-enum { BOOT_SOLO, BOOT_MULTIPLAYER, BOOT_VERSUS, BOOT_TIME_TRIAL, BOOT_SPECTATOR, BOOT_BENCHMARK, BOOT_OPTIONS, BOOT_ROWS };
+                                         "START SPECTATOR MODE", "OPTIONS MENU" };
+enum { BOOT_SOLO, BOOT_MULTIPLAYER, BOOT_VERSUS, BOOT_TIME_TRIAL, BOOT_SPECTATOR, BOOT_OPTIONS, BOOT_ROWS, BOOT_BENCHMARK };
 enum { ASK_IDLE, ASK_SURE, ASK_DONE };   /* CLEAR and DISABLE: asked, then done by a second push */
 
 enum { SAVED_BYTES = 20, WAS_BYTES = 16 };   /* before 25 December: 16, SUPERSPEED without its X.5 */
@@ -65,6 +69,11 @@ static void settings_apply(void) {
     settings.benchmark = was.benchmark;
     if (chosen.stock)   /* the hidden rows at their defaults: chosen, and so the save, keeps them */
         settings.weather = settings.superspeed = settings.unfiltered = settings.japanese = settings.debug = settings.direct_boot = settings.saturn = settings.mirror = 0;
+}
+
+void settings_benchmark(void) {
+    settings = DEFAULTS;
+    settings.benchmark = settings.spectator = 1;
 }
 
 /* The settings as saved before 23 December (save.c): a byte of all of them, the engine's volume before it. */
@@ -137,18 +146,43 @@ menu_input_t menu_input(unsigned how) {
     return in;
 }
 
+/* The course select's back (select_screen.c ROLE_COURSE_BG), going to the left a quarter of a pixel each sixtieth of a second,
+ * between the pixels too: whole ones, four frames apart, were steps to see. Its whole width, wider than the screen, is one
+ * turn of the arcade's layer, so its ends meet (tools/scene/convert_select.py). Darkened as it is drawn, dithered: its
+ * colours move smoothly too. */
 void menu_back(const screen2d_t *art) {
-    if (art && art->file) {
-        /* The course select's back (select_screen.c ROLE_COURSE_BG), going to the right, 15 pixels a second: its whole
-         * width, wider than the screen, is one turn of the arcade's layer, so its ends meet (tools/scene/convert_select.py). */
-        const int turn = screen2d_part(art, 1)->image.width, x = (int)(get_ticks_ms() / 66 % (unsigned)turn);
-        screen2d_mode(0);
-        screen2d_draw(art, 1, x, 0);
-        screen2d_draw(art, 1, x - turn, 0);
-        screen2d_darken(170);
-    } else {
+    if (!art || !art->file) {
         rdpq_set_mode_fill(RGBA32(0, 0, 0, 255));
         rdpq_fill_rectangle(0, 0, 320, 240);
+        return;
+    }
+    static float at;
+    static uint64_t last;
+    const uint64_t now = get_ticks();
+    /* By whole frames: the time between two is never even to the last bit. */
+    float frames = last ? roundf(TIMER_MICROS(now - last) * 60e-6f) : 0;
+    last = now;
+    if (frames < 1) frames = 1;
+    if (frames > 6) frames = 6;
+    const surface_t *const image = &screen2d_part(art, 1)->image;
+    const int turn = image->width;
+    at += 0.25f * frames;
+    if (at >= turn) at -= turn;
+    const int kept = (int)ceilf(turn - at), across = kept < 320 ? kept : 320;   /* pixels before the seam */
+    rdpq_set_mode_standard();
+    rdpq_mode_combiner(RDPQ_COMBINER1((TEX0, 0, PRIM, 0), (0, 0, 0, 1)));
+    rdpq_mode_filter(FILTER_BILINEAR);
+    rdpq_mode_dithering(DITHER_SQUARE_NONE);
+    rdpq_set_prim_color(RGBA32(80, 80, 80, 255));   /* the art's two greys to colours the screen has: no dither in them */
+    enum { STRIP = 6 };   /* rows of 321 texels the texture memory holds */
+    for (int y = 0; y < 240 && y < image->height; y += STRIP) {
+        const int end = y + STRIP < image->height ? y + STRIP : image->height, first = (int)at;
+        rdpq_tex_upload_sub(TILE0, image, NULL, first, y, first + 321 < turn ? first + 321 : turn, end);
+        rdpq_texture_rectangle(TILE0, 0, y, across, end, at, y);
+        if (across < 320) {
+            rdpq_tex_upload_sub(TILE0, image, NULL, 0, y, 321 - across, end);
+            rdpq_texture_rectangle(TILE0, across, y, 320, end, at + across - turn, y);
+        }
     }
 }
 
@@ -163,7 +197,11 @@ static void menu_music(void) {
 
 /* The chosen row's blinking: three times a second. */
 #define BLINK(frame) ((frame) % 20 < 12)
-/* The rows shown: a page of the options menu's, and all it has. */
+/* A line in small letters across the picture's foot. */
+static void menu_hint(const char *text) {
+    rdpq_text_print(&(rdpq_textparms_t){ .width = 320, .align = ALIGN_CENTER }, 1, 0, 219, text);
+}
+/* The rows shown, of all the options menu's. */
 static unsigned rows_shown(uint8_t out[ROWS]) {
     unsigned n = 0;
     for (unsigned r = 0; r < ROWS; ++r)
@@ -171,10 +209,11 @@ static unsigned rows_shown(uint8_t out[ROWS]) {
     return n;
 }
 
-/* The options menu, over the boot menu's back: until START or B. */
-static void options_run(const screen2d_t *art) {
+/* The options menu, over the boot menu's back: until START or B. 1: START BENCHMARK pushed. */
+static int options_run(const screen2d_t *art) {
     const game_settings_t before = chosen;
     unsigned at = (unsigned)testopt("menu", 1) - 1, ask = ASK_IDLE;
+    int benchmark = 0;
     int pushes = testopt("menu_push", 0);   /* a check without a pad: A pushed on that row so many times */
     debugf("GAME options menu\n");
     for (uint32_t frame = 0;; ++frame) {
@@ -189,6 +228,7 @@ static void options_run(const screen2d_t *art) {
         if (across && row->run == RUN_SETTING) *row->value = (uint8_t)((*row->value + row->count + across) % row->count);
         else if (across > 0 && row->run == RUN_CONTROLS) controls_run(art);
         else if (across > 0 && row->run == RUN_RESIZE) resize_run(art);
+        else if (across > 0 && row->run == RUN_BENCHMARK) { benchmark = 1; break; }
         else if (across > 0 && row->run == RUN_SOUND_TEST) { sound_test_run(art); menu_music(); }
         else if (across && row->run == RUN_CUSTOM) {   /* off is asked first, as the clearing is; on again is not */
             if (chosen.stock || (ask == ASK_SURE && across > 0)) {
@@ -211,24 +251,30 @@ static void options_run(const screen2d_t *art) {
         const char *line[LINES];
         uint8_t place[LINES];
         unsigned n = 0;
-        const unsigned first = at / PAGE * PAGE, pages = (count + PAGE - 1) / PAGE;
-        char title[24];
-        snprintf(title, sizeof title, pages > 1 ? "OPTIONS MENU %u/%u" : "OPTIONS MENU", at / PAGE + 1, pages);
-        line[n] = title; place[n++] = 3;
         count = rows_shown(shown);
-        for (unsigned r = first; r < count && r < first + PAGE; ++r) {   /* the chosen row blinks */
+        const unsigned section = rows[shown[at]].section;
+        unsigned first = at, page = 0, pages = 0;
+        while (first && rows[shown[first - 1]].section == section) --first;
+        for (unsigned r = 0; r < count; ++r)
+            if (!r || rows[shown[r]].section != rows[shown[r - 1]].section) { ++pages; page += r <= at; }
+        char title[32];
+        snprintf(title, sizeof title, "%s OPTIONS %u/%u", sections[section], page, pages);
+        line[n] = title; place[n++] = 3;
+        for (unsigned r = first; r < count && rows[shown[r]].section == section; ++r) {   /* the chosen row blinks */
             const row_t *const q = &rows[shown[r]];
             const char *text = q->line[q->value ? *q->value % q->count : 0];
-            if (r == at && ask == ASK_SURE) text = q->run == RUN_CLEAR ? "CLEAR ALL?  RIGHT AGAIN" : "ARE YOU SURE?  RIGHT AGAIN";
-            if (r == at && ask == ASK_DONE) text = "SAVED DATA CLEARED";
-            line[n] = r != at || BLINK(frame) ? text : NULL; place[n++] = (uint8_t)(9 + 4 * (r - first));
+            if (r == at && ask == ASK_SURE) text = q->run == RUN_CLEAR ? "CLEAR ALL?    PUSH AGAIN " : "ARE YOU SURE? PUSH AGAIN ";
+            if (r == at && ask == ASK_DONE) text = "SAVED DATA CLEARED       ";
+            line[n] = r != at || BLINK(frame) ? text : NULL; place[n++] = (uint8_t)(9 + 5 * (r - first));
         }
-        line[n] = "PUSH START"; place[n++] = 44;
+        line[n] = "PUSH START"; place[n++] = 42;
         attract_layer_lines(line, place, n);
+        menu_hint("Left, Right: change     B: back");
         render_end();
         sound_update();
     }
     if (memcmp(&before, &chosen, sizeof chosen)) settings_save();
+    return benchmark;
 }
 
 /* The game's version, small, in the bottom right corner. A release's name is the user's to choose. */
@@ -241,17 +287,16 @@ void settings_run(void) {
     unsigned at = 0, no_pad = 0;   /* no_pad: two players asked for without a second controller: said until one is there */
     menu_music();
     debugf("GAME boot menu\n");
-    if (testopt("menu", 0)) options_run(&art);
-    for (uint32_t frame = 0;; ++frame) {
+    int benchmark = testopt("menu", 0) && options_run(&art);
+    for (uint32_t frame = 0; !benchmark; ++frame) {
         static const uint8_t STOCK[] = { BOOT_SOLO, BOOT_OPTIONS };
         const unsigned count = settings.stock ? sizeof STOCK : BOOT_ROWS;
         const menu_input_t in = menu_input(0);
         if (in.down) { at = (at + count + (unsigned)in.down) % count; frame = 0; }
         if (at >= count) at = count - 1;   /* OPTIONS MENU, where it was changed */
         const unsigned mode = settings.stock ? STOCK[at] : at;
-        if (!settings.stock && joypad_get_buttons_pressed(JOYPAD_PORT_1).l) { at = BOOT_BENCHMARK; break; }   /* one push */
         if (in.a || joypad_get_buttons_pressed(JOYPAD_PORT_1).start) {
-            if (mode == BOOT_OPTIONS) { options_run(&art); frame = 0; at = settings.stock ? 1 : BOOT_OPTIONS; continue; }
+            if (mode == BOOT_OPTIONS) { benchmark = options_run(&art); frame = 0; at = settings.stock ? 1 : BOOT_OPTIONS; continue; }
             if ((mode != BOOT_MULTIPLAYER && mode != BOOT_VERSUS) || joypad_is_connected(JOYPAD_PORT_2)) { at = mode; break; }
             no_pad = 1;
         }
@@ -265,16 +310,16 @@ void settings_run(void) {
         line[n] = "BOOT MENU"; place[n++] = 3;
         for (unsigned r = 0; r < count; ++r) {
             line[n] = r != at || BLINK(frame) ? boot_rows[settings.stock ? STOCK[r] : r] : NULL;
-            place[n++] = (uint8_t)(settings.stock ? 15 + 5 * r : 9 + 4 * r);
+            place[n++] = (uint8_t)(settings.stock ? 17 + 7 * r : r == BOOT_OPTIONS ? 35 : 9 + 5 * r);   /* the modes, then the options */
         }
-        line[n] = "Accessible at any time by"; place[n++] = 36;
-        line[n] = "Holding Z and pressing START"; place[n++] = 39;
-        line[n] = no_pad ? "CONNECT CONTROLLER 2" : "PUSH START"; place[n++] = 44;
+        line[n] = no_pad ? "CONNECT CONTROLLER 2" : "PUSH START"; place[n++] = 42;
         attract_layer_lines(line, place, n);
-        rdpq_text_print(&(rdpq_textparms_t){ .width = 288, .align = ALIGN_RIGHT }, 1, 16, 228, GAME_VERSION);
+        menu_hint("Hold Z and press START: this menu, at any time");
+        rdpq_text_print(&(rdpq_textparms_t){ .width = 288, .align = ALIGN_RIGHT }, 1, 16, 230, GAME_VERSION);
         render_end();
         sound_update();
     }
+    if (benchmark) at = BOOT_BENCHMARK;
     sound_music_enable(settings.music < 2);   /* 1: only this screen silent */
     settings.time_trial = at == BOOT_TIME_TRIAL || at == BOOT_VERSUS;
     settings.spectator = at == BOOT_SPECTATOR;

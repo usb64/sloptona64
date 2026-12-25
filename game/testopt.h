@@ -34,7 +34,7 @@
  *   spectator=1 the boot menu's Spectator; watch=N with it: the picture on the car N places ahead of the player's
  *   orbit=N    the free camera N degrees round the car; tilt=N: its height, in hundredths (5)
  *   time_trial=1 the boot menu's Time Trial
- *   benchmark=1 the boot menu's Benchmark; benchmark=N: N seconds of each course in place of its laps
+ *   benchmark=1 the options menu's Benchmark, at the default settings whatever others are given; benchmark=N: N seconds of each course in place of its laps
  *   multiplayer=1 the boot menu's Multiplayer; autopilot=1 with it: the computer drives both cars (as Spectator's), or a time trial's one;
  *              with time_trial=1 the boot menu's Head to Head
  *   fps=1      the FPS counter; debug=1: L opens the report

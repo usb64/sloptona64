@@ -2612,7 +2612,12 @@ static void submit_pools(const render_frame_t *f, const float m[12], const float
     t3d_state_set_drawflags(T3D_FLAG_SHADED);
     T3DMat4FP *mats = pool_mats + slot * POOL_MAX;
     for (int tested = 0; tested < 2; ++tested) {   /* the lamps' pools, then the headlights and glows, depth-tested (not written) */
-        if (tested) { rdpq_mode_begin(); rdpq_mode_zbuf(!opt.no_zbuf, false); rdpq_mode_end(); }
+        if (tested && !opt.no_zbuf) {
+            rdpq_mode_begin(); rdpq_mode_zbuf(true, false); rdpq_mode_zmode(ZMODE_STANDARD); rdpq_mode_end();
+            /* The triangles must carry their depths too: without, the console's RDP tests what the last triangle left (rows
+             * of light on and off along the road), the emulators 0, always in front (plan row 156). */
+            t3d_state_set_drawflags(T3D_FLAG_SHADED | T3D_FLAG_DEPTH);
+        }
         for (unsigned k = 0; k < n; ++k) {
             const unsigned kind = f->pools[k].kind;
             if ((kind != RENDER_POOL_LAMP) != tested) continue;
@@ -2941,6 +2946,79 @@ static void submit_tornado(const render_tornado_t *f, const float m[12], const f
     rdpq_mode_pop();
 }
 
+static uint8_t sheltered[2];   /* the camera under a roof, a half's each (draw_precipitation) */
+int render_sheltered(void) { return sheltered[0] && sheltered[1]; }
+
+/* ---- The cars' spray in the rain -------------------------------------------- */
+/* Three soft clouds behind each fast car, larger and thinner the farther back, never two frames the same size: fans facing the
+ * eye, in view space, all in one matrix and mode, blended, depth-tested, not written. */
+enum { SPRAY_CARS = 8, SPRAY_PUFFS = 3, SPRAY_FAN = 10, SPRAY_MAX = SPRAY_CARS * SPRAY_PUFFS, SPRAY_LOAD = 6 };   /* fans a vertex load */
+static void submit_spray(const render_frame_t *f, const float m[12], const float eye[3], uint32_t slot) {
+    static T3DVertPacked *verts;
+    static T3DMat4FP *mats;
+    static uint32_t seed = 1;
+    if (!verts) {
+        const size_t size = POOL_RING * SPRAY_MAX * (SPRAY_FAN / 2) * sizeof *verts;
+        verts = malloc_uncached_aligned(16, size);
+        mats = malloc_uncached(POOL_RING * sizeof *mats);
+        memset(verts, 0, size);
+    }
+    static const struct { float back, up, wide, high, alpha; } PUFF[SPRAY_PUFFS] = {
+        { 3.0f, 0.45f, 1.6f, 0.75f, 200 }, { 5.4f, 0.85f, 2.3f, 1.25f, 150 }, { 9.0f, 1.2f, 3.2f, 1.7f, 96 } };
+    T3DVertPacked *v = verts + slot * SPRAY_MAX * (SPRAY_FAN / 2);
+    /* The world's up in the view, and across it on the screen. */
+    const float ul = sqrtf(m[3] * m[3] + m[4] * m[4]);
+    if (ul < 0.2f) return;
+    const float ux = m[3] / ul, uy = m[4] / ul;
+    unsigned n = 0;
+    for (unsigned k = 0; k < f->spray_count && k < SPRAY_CARS; ++k)
+        for (unsigned j = 0; j < SPRAY_PUFFS; ++j) {
+            const render_spray_t *s = &f->sprays[k];
+            float d[3], c[3];
+            for (int a = 0; a < 3; ++a) d[a] = s->at[a] - PUFF[j].back * s->dir[a] + (a == 1 ? PUFF[j].up : 0.0f) - eye[a];
+            for (int r = 0; r < 3; ++r) c[r] = m[r] * d[0] + m[3 + r] * d[1] + m[6 + r] * d[2];
+            /* Not in the eye: thinner from 7 units to 2. */
+            const float near = fminf(1.0f, (c[2] - 2.0f) * 0.2f);
+            if (near <= 0.0f || fabsf(c[0]) > 1.2f * c[2] + 4.0f) continue;
+            seed = seed * 1664525u + 1013904223u;
+            const float size = 0.85f + (float)(seed >> 24) * (0.3f / 255.0f), w = PUFF[j].wide * size, h = PUFF[j].high * (1.85f - size);
+            const uint32_t rgb = 0xdce2ec00, alpha = (uint32_t)(PUFF[j].alpha * s->strength * near);
+            for (unsigned i = 0; i < SPRAY_FAN; ++i) {
+                const unsigned at = SPRAY_FAN * n + i;
+                const float turn = (float)i * (float)(M_PI / 4) + POOL_TURN, x = i ? w * cosf(turn) : 0, y = i ? h * sinf(turn) : 0;
+                int16_t *p = at & 1 ? v[at / 2].posB : v[at / 2].posA;
+                p[0] = (int16_t)((c[0] + x * uy + y * ux) * POOL_UNIT);
+                p[1] = (int16_t)((c[1] - x * ux + y * uy) * POOL_UNIT);
+                p[2] = (int16_t)(c[2] * POOL_UNIT);
+                *(at & 1 ? &v[at / 2].rgbaB : &v[at / 2].rgbaA) = i ? rgb : rgb | alpha;
+            }
+            ++n;
+        }
+    if (!n) return;
+    static const float view_frame[12] = { 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 };   /* local = view space */
+    object_matrix(&mats[slot], view_frame, m, eye, 1.0f / POOL_UNIT);
+    rdpq_mode_push();
+    rdpq_mode_begin();
+    rdpq_mode_combiner(RDPQ_COMBINER_SHADE);
+    rdpq_mode_blender(RDPQ_BLENDER_MULTIPLY);
+    rdpq_mode_zbuf(!opt.no_zbuf, false);
+    rdpq_mode_zmode(ZMODE_STANDARD);
+    rdpq_mode_alphacompare(0);
+    rdpq_mode_end();
+    t3d_state_set_drawflags((opt.no_zbuf ? 0 : T3D_FLAG_DEPTH) | T3D_FLAG_SHADED);
+    t3d_matrix_push(&mats[slot]);
+    for (unsigned from = 0; from < n; from += SPRAY_LOAD) {
+        const unsigned fans = n - from < SPRAY_LOAD ? n - from : SPRAY_LOAD;
+        t3d_vert_load(v + SPRAY_FAN / 2 * from, 0, SPRAY_FAN * fans);
+        for (unsigned k = 0; k < fans; ++k)
+            for (unsigned i = 0; i < 8; ++i) t3d_tri_draw(SPRAY_FAN * k, SPRAY_FAN * k + 1 + i, SPRAY_FAN * k + 1 + (i + 1) % 8);
+        t3d_tri_sync();
+    }
+    t3d_matrix_pop(1);
+    rdpq_mode_pop();
+}
+int render_raining(void) { return weather == RENDER_RAIN && !opt.no_fall && !render_sheltered(); }
+
 /* ---- Snow, rain and leaves falling ------------------------------------------ */
 /* What stands over the course (tools/scene/convert_overhead.py): tiles of OVER_TILE units, sorted by x then z, with the
  * height of the roof there (a tunnel, a bridge) and of the trees; those round the camera laid out in a grid a frame. */
@@ -2948,8 +3026,6 @@ enum { ROOFS, TREES, OVER_GRID = 16, OVER_NONE = -32768 };
 #define OVER_TILE 4.0f
 static struct { uint8_t *file; const uint32_t *keys[2]; const int16_t *heights[2]; uint32_t n[2]; } over;
 static int16_t over_grid[2][OVER_GRID][OVER_GRID];
-static uint8_t sheltered[2];   /* a half's each */
-int render_sheltered(void) { return sheltered[0] && sheltered[1]; }
 
 static void overhead_load(const char *scene) {
     if (weather != RENDER_SNOW && weather != RENDER_RAIN && weather != RENDER_AUTUMN) return;
@@ -2990,7 +3066,8 @@ static int under(int t, const float p[3]) {
 /* FLAKES points in the world in a box about the camera, a little ahead of it, falling along the world's down (the
  * view's, as the camera hardly rolls) and wrapped round the box: the car's motion streams them past as it does the
  * scenery. Projected as the scenery is (arcade_projection, the race's fit) and drawn over the 3D, under the HUD,
- * without depth: snow as white points (1 to 3 pixels square), rain as see-through streaks, leaves in a wider, lower box
+ * without depth: snow as white points (1 to 3 pixels square), rain as see-through streaks along each drop's way past the
+ * camera (draw_streak), with its splashes on the road, leaves in a wider, lower box
  * as they turn, by the trees and below their tops only. None under a roof, and none at all while the camera is under
  * one: they would show through its walls. */
 enum { FLAKES = 320, LEAF_COLOURS = 4 };
@@ -3001,13 +3078,41 @@ static float flake_rand(void) {   /* -1..1 */
     return (float)(flake_seed >> 8) * (2.0f / 16777216.0f) - 1.0f;
 }
 
-static void draw_precipitation(const float m[12], const float eye[3]) {
+/* A streak from its thin tail (x0, y0) to its head (x1, y1), `wide` pixels there, as one raw triangle of the RDP's (8 words, as
+ * rdpq_triangle_cpu makes them): widened across the way it runs less, so that no row or column of it is left out. */
+static unsigned streak_words(uint32_t *w, float x0, float y0, float x1, float y1, float wide) {
+    const int flat = fabsf(x1 - x0) > fabsf(y1 - y0);
+    float v[3][2] = { { x0, y0 }, { x1 - (flat ? 0 : wide * 0.5f), y1 - (flat ? wide * 0.5f : 0) },
+                      { x1 + (flat ? 0 : wide * 0.5f), y1 + (flat ? wide * 0.5f : 0) } };
+    for (int i = 0; i < 3; ++i) v[i][1] = floorf(v[i][1] * 4.0f) * 0.25f;
+    const float *a = v[0], *b = v[1], *c = v[2], *swap;
+    if (a[1] > b[1]) { swap = a; a = b; b = swap; }
+    if (b[1] > c[1]) { swap = b; b = c; c = swap; }
+    if (a[1] > b[1]) { swap = a; a = b; b = swap; }
+    const float hx = c[0] - a[0], hy = c[1] - a[1], mx = b[0] - a[0], my = b[1] - a[1], ly = c[1] - b[1];
+    if (hy < 0.25f) return 0;
+    const float ish = hx / hy, ism = my > 0 ? mx / my : 0, isl = ly > 0 ? (c[0] - b[0]) / ly : 0, fy = floorf(a[1]) - a[1];
+    w[0] = 0x08000000u | (hx * my - hy * mx < 0 ? 1u << 23 : 0) | ((uint32_t)(int32_t)(c[1] * 4) & 0x3fff);
+    w[1] = ((uint32_t)(int32_t)(b[1] * 4) & 0x3fff) << 16 | ((uint32_t)(int32_t)(a[1] * 4) & 0x3fff);
+#define FIXED(f) ((uint32_t)(int32_t)((f) * 65536.0f))
+    w[2] = FIXED(b[0]); w[3] = FIXED(isl); w[4] = FIXED(a[0] + fy * ish); w[5] = FIXED(ish); w[6] = FIXED(a[0] + fy * ism); w[7] = FIXED(ism);
+#undef FIXED
+    return 8;
+}
+
+static void draw_precipitation(const render_frame_t *f, const float m[12], const float eye[3]) {
     /* A half's own, of half the flakes: they fall about its camera. */
-    static struct { uint64_t last; float age, cover; int set; } halves[2];
+    static struct { uint64_t last; float age, cover, eye[3], speed[3]; int set; } halves[2];
     const unsigned second = window.y != 0, first = second ? FLAKES / 2 : 0, end = SPLIT && !second ? FLAKES / 2 : FLAKES;
     const uint64_t now = get_ticks();
     float dt = halves[second].last ? TIMER_MICROS(now - halves[second].last) * 1e-6f : 0.0f;
     halves[second].last = now;
+    /* The camera's speed, for the rain's streaks; a cut to another camera is none. */
+    for (int a = 0; a < 3; ++a) {
+        const float moved = eye[a] - halves[second].eye[a], speed = dt > 0.001f ? moved / dt : 0.0f;
+        halves[second].eye[a] = eye[a];
+        if (fabsf(speed) < 400.0f) halves[second].speed[a] += (speed - halves[second].speed[a]) * 0.35f;
+    }
     if (dt > 0.1f) dt = 0.1f;
     const int snow = weather == RENDER_SNOW, leaves = weather == RENDER_AUTUMN, fill = snow || leaves;
     static const float BOX[3] = { 10, 10, 10 }, LEAF_BOX[3] = { 22, 8, 22 };
@@ -3050,6 +3155,14 @@ static void draw_precipitation(const float m[12], const float eye[3]) {
      * of its own. Edges in quarters; fill mode's far ones are part of the rectangle, one-cycle mode's are not. */
     uint32_t w[T3D_RDP_SEND_MAX & ~1];
     unsigned n = 0;
+    /* Rain: a drop's way past the camera while a picture's shutter is open, in the view's axes, at most 2.5 units. */
+    float way[3] = { 0 };
+    if (!fill) {
+        float past[3], length = 0;
+        for (int a = 0; a < 3; ++a) { past[a] = (-16.0f * up[a] - halves[second].speed[a]) * 0.02f; length += past[a] * past[a]; }
+        length = sqrtf(length);
+        for (int r = 0; r < 3; ++r) way[r] = (m[r] * past[0] + m[3 + r] * past[1] + m[6 + r] * past[2]) * (length > 2.5f ? 2.5f / length : 1.0f);
+    }
 #define FLAKE_CMD(a, b) do { \
         if (n == sizeof w / sizeof *w) { t3d_rdp_send(w, n); n = 0; } \
         w[n++] = (a); w[n++] = (b); } while (0)
@@ -3083,11 +3196,50 @@ static void draw_precipitation(const float m[12], const float eye[3]) {
         } else if (leaves) {   /* flat, then on its edge, as it sways */
             const int d = v[2] < 8.0f ? 4 : v[2] < 16.0f ? 3 : 2, thin = sway[i & 7] > 0.3f;
             FLAKE_RECT(x, y, x + d, y + d - thin);
-        } else {   /* a drop's fall in a frame or so, as a streak */
-            int len = (int)(fo * 0.5f * iz);
-            if (len < 2) len = 2;
-            if (len > 14) len = 14;
-            FLAKE_RECT(x, y, x + 1, y + len > H ? H : y + len);
+        } else {   /* its tail where the drop came from; brighter the nearer */
+            const float tz = v[2] - way[2];
+            if (tz < 0.5f) continue;
+            const float hx = kx * (160.0f + fx * v[0] * iz), hy = ky * (row - fo * v[1] * iz);
+            float dx = kx * (160.0f + fx * (v[0] - way[0]) / tz) - hx, dy = ky * (row - fo * (v[1] - way[1]) / tz) - hy;
+            const float long_ = fabsf(dx) + fabsf(dy), most = 44.0f * ky;
+            float k = long_ > most ? most / long_ : 1.0f;
+            if (hy + dy * k < 0.0f) k = -hy / dy;   /* the lower half's picture ends there */
+            if (long_ * k < 2.0f) { dx = 0; dy = -2; k = 1; }   /* the camera with it: a dot */
+            if (n + 10 > sizeof w / sizeof *w) { t3d_rdp_send(w, n); n = 0; }
+            const unsigned words = streak_words(w + n + 2, hx + dx * k, Y + hy + dy * k, hx, Y + hy, fmaxf(1.3f, 3.4f * iz) * kx);
+            if (!words) continue;
+            w[n] = 0xfa000000;   /* SET_PRIM_COLOR: needs no sync */
+            w[n + 1] = 0xc8d0dc00 | (uint32_t)(v[2] < 3.0f ? 132 : v[2] < 8.0f ? 108 : 78);
+            n += 2 + words;
+        }
+    }
+    /* The splashes: a drop's crown on the road, then its ring, seen from low a dash that widens and fades. */
+    if (!fill && f->ground[4] > 0.5f) {
+        enum { SPLASHES = 56 };
+        static struct { float x, z, age; } splash[SPLASHES];
+        for (unsigned i = second ? SPLASHES / 2 : 0; i < (SPLIT && !second ? SPLASHES / 2 : SPLASHES); ++i) {
+            splash[i].age += dt * 7.0f;   /* a seventh of a second each */
+            if (splash[i].age >= 1.0f) {
+                /* Ahead of the camera, wider the farther; none seen twice at one place. */
+                const float far = 3.0f + 8.5f * (flake_rand() + 1.0f), side = flake_rand() * (1.5f + 0.8f * far);
+                const float ax = m[2], az = m[8], al = sqrtf(ax * ax + az * az);
+                if (al < 0.1f) continue;
+                splash[i].x = eye[0] + (ax * far + az * side) / al;
+                splash[i].z = eye[2] + (az * far - ax * side) / al;
+                splash[i].age = 0.3f * (flake_rand() + 1.0f) * 0.5f;   /* not all in step */
+            }
+            const float *g = f->ground, x = splash[i].x, z = splash[i].z;
+            float at_[3];
+            const float p[3] = { x, g[1] - ((x - g[0]) * g[3] + (z - g[2]) * g[5]) / g[4], z };
+            for (int r = 0; r < 3; ++r) at_[r] = m[r] * (p[0] - eye[0]) + m[3 + r] * (p[1] - eye[1]) + m[6 + r] * (p[2] - eye[2]);
+            if (at_[2] < 1.5f || under(ROOFS, p)) continue;
+            const float iz = 1.0f / at_[2], age = splash[i].age;
+            const int sx = (int)(kx * (160.0f + fx * at_[0] * iz)), sy = (int)(ky * (row - fo * at_[1] * iz));
+            const int half = (int)(kx * fo * iz * (0.03f + 0.14f * age)), tall = age < 0.35f ? (int)(ky * fo * iz * 0.1f) + 1 : 1;
+            if (sx - half < 0 || sx + half + 1 >= W || sy - tall < 0 || sy >= H - 1) continue;
+            FLAKE_CMD(0xfa000000, 0xd6dce800 | (uint32_t)(170.0f * (1.0f - age)));
+            FLAKE_RECT(sx - half, sy, sx + half + 1, sy + 1);
+            if (tall > 1) FLAKE_RECT(sx, sy - tall, sx + 1, sy);
         }
     }
 #undef FLAKE_RECT
@@ -3183,6 +3335,9 @@ static void picture(unsigned w, unsigned h) {
     r.width = (int)w; r.height = (int)h;
     if (h > 240) r.interlaced = INTERLACE_HALF;   /* a field shows 240 lines at most */
     display_change(r, DEPTH_16_BPP, room_buffers, GAMMA_NONE, vi_filter(w));
+    /* Here, for render_room too: a viewport left at the arcade's size drew past the end of smaller buffers. */
+    t3d_viewport_set_area(&viewport, 0, 0, (int)w, (int)h);
+    kx = w / 320.0f; ky = h / 240.0f;
 }
 void render_sharp(int on) {
     if (sharp == on) return;
@@ -3192,8 +3347,6 @@ void render_sharp(int on) {
 void render_resolution(unsigned w, unsigned h) {
     if (display_get_width() == w && display_get_height() == h) return;
     picture(w, h);
-    t3d_viewport_set_area(&viewport, 0, 0, (int)w, (int)h);
-    kx = w / 320.0f; ky = h / 240.0f;
 }
 
 void render_begin_2d(void) {
@@ -3780,8 +3933,9 @@ void render_begin(const render_frame_t *f) {
     }
     if (foggy()) t3d_fog_set_enabled(false);
     if (weather == RENDER_RAIN && opt.rain_fog == 1 && f->cells && f->fit == 0 && !opt.no_scenery) submit_fog(m, eye, frame_count);
+    if (f->spray_count && f->fit == 0) submit_spray(f, m, eye, frame_count % POOL_RING);
     if (f->tornado && f->fit == 0) submit_tornado(f->tornado, m, eye, frame_count % POOL_RING);
-    if (over.file && f->cells && f->fit == 0 && !opt.no_fall) draw_precipitation(m, eye);
+    if (over.file && f->cells && f->fit == 0 && !opt.no_fall) draw_precipitation(f, m, eye);
     PASS_MARK(3);
     SEGMENT(2);
     counts.cpu_ticks[2] += prepared;

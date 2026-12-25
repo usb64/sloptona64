@@ -1,30 +1,32 @@
 # Console checklist
 
-## This batch (built from `dev`, 25 December, the ninth): the trees, for speed
-
-Everything of the last batch (your list of 20, below) and one change: trees and other scenery that others hide from where you
-drive are no longer drawn, and far textures are loaded smaller (plan row 154). All three courses, most of it in Beginner's avenue.
+## This batch (built from `dev`, 25 December, the tenth): your seven final tasks, and the trees
 
 | ROM | What |
 |---|---|
 | `sloptona64-usa.z64` | The game, 26.3 MB: the boot menu and its options menu at power-on |
 | `sloptona64-saturn-usa.z64` | The same game with the Saturn's soundtrack beside the arcade's, 46.7 MB |
 
-They replace those of `1fb1513`; the benchmark's first line shows `ecaaec2`.
+They replace those of `ecaaec2` and `1fb1513`; the benchmark's first line shows the commit.
 
-## 1. The benchmark: push L, one photo
-- [ ] **Push L at the boot menu, leave the pad alone for about five minutes, one photo of the last screen**, with the same settings as
-      last time (Normal resolution, clear weather). `1fb1513` gave 35.5, 41.2 and 40.0 fps, and 23.6 in Beginner's avenue (plan §0).
-- [ ] **In a race, look at the scenery ahead, on all three courses:** does anything pop up, or is a piece missing? Trees, hills, the
-      bridge, the stands. Try the edges of the road, driving the wrong way, and a crash. If so: the course and about where.
-- [ ] Did it look and run as when you drive? Anywhere it was slower or faster than you know the game?
+## 1. First: what only a console shows
+- [ ] **Z+START** in the menus, as a race loads, in a race, over the results, several times in a row, with and without a Rumble
+      Pak: does the game always come back to the boot menu? If not: what is on the screen (black, a frozen picture, text)?
+- [ ] **WEATHER, NIGHT:** the lines through the lights gone? In the intro (your two photos), on each course, at your resolution.
+      The light now stops at a wall or a hill: does it look right?
+- [ ] **WEATHER, RAIN:** drops that stream past you at speed and fall straight when you stand, splashes on the road, spray behind
+      the cars. Too much, too little? FPS COUNTER on: is it smooth in the pack?
+- [ ] **The menus:** the back going to the left, smoothly? Everything easy to read on your TV, the small line at the foot too?
+- [ ] **The benchmark:** OPTIONS MENU, last page, START BENCHMARK, about five minutes, one photo of the last screen. It runs at the
+      defaults now whatever is set, so it compares with `1fb1513`: 35.5, 41.2, 40.0 fps, and 23.6 in Beginner's avenue.
+- [ ] **The scenery ahead, on all three courses** (plan row 154): does anything pop up, or is a piece missing? Trees, hills, the
+      bridge, the stands. Try the edges of the road, driving the wrong way, and a crash.
+- [ ] Did the benchmark look and run as when you drive? Anywhere it was slower or faster than you know the game?
 - [ ] If you still have it: one photo of the final table of `sloptona64-bench-usa.z64` (`8fdd8a0`). `race` was 31.6 ms, `night`
       37.1, `rain` 34.0, `2 players` 81.5 (24 December): all should be lower now.
 
 ## 2. In the game (`sloptona64-usa.z64`)
 New in the last batch (plan rows 144 to 152). None of it has been on a console yet; the first three matter most.
-- [ ] **Z+START** in the menus, as a race loads, in a race, over the results, several times in a row: does the game always come back
-      to the boot menu, and does it run as before then?
 - [ ] **Rumble**, with a Rumble Pak: does it follow the engine at idle, low and high revs? A big jolt in a crash and smaller ones as
       the car lands? The course and transmission choices, the revving and idling engine before the race? With two players, each their
       own car? OPTIONS MENU, RUMBLE: LOW, NORMAL, HIGH, OFF: is NORMAL right?
