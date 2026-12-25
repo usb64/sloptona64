@@ -69,6 +69,12 @@ one `.bin` or `.iso` without a `.cue`; all of these were checked to give the sam
 holds none, and the tool says so. `tools/saturn_assets.py` converts 18 of them (docs/audio.md). The build stops if a ROM
 is over 64 MB; this one is at 45.8.
 
+## The same ROM as the builder's
+
+The HTML builder's ROMs are these, byte for byte (a new release compares them by SHA-256). The game shows the commit it was built from, so
+build at the release's tag (`git checkout` the tag, then `git submodule update --init --recursive` and the patches) to get the same bytes;
+at any other commit at least those letters differ. The compiler matters as well: libdragon's toolchain with GCC 16.2.0.
+
 ## The profile
 
 The game's hot files are compiled with counts of which branches races take, and its functions placed so that those a frame

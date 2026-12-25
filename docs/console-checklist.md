@@ -22,7 +22,7 @@ They replace every earlier one; the benchmark's first line shows the commit.
 - [ ] **WEATHER, RAIN:** drops that stream past you at speed and fall straight when you stand, splashes on the road, spray behind
       the cars. Too much, too little? FPS COUNTER on: is it smooth in the pack?
 - [ ] **The menus:** the back going to the left, smoothly? Everything easy to read on your TV, the small line at the foot too?
-- The benchmark runs at the defaults now whatever is set, so it compares with `1fb1513`: 35.5, 41.2, 40.0 fps, and 23.6 in
+- The benchmark runs at the defaults now whatever is set, so it compares with your last photo (`1fb1513` on it): 35.5, 41.2, 40.0 fps, and 23.6 in
       Beginner's avenue.
 - [ ] **The scenery ahead, on all three courses** (plan row 154): does anything pop up, or is a piece missing? Trees, hills, the
       bridge, the stands. Try the edges of the road, driving the wrong way, and a crash.

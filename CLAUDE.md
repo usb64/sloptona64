@@ -32,7 +32,8 @@ same (same lines and speeds, lap times within a small margin). The renderer, sou
 - The game's code is compiled and placed by a profile (`PROFILE=use`, the default). After a large change to what a race runs,
   make it again: `docs/building.md`, "The profile".
 - After changes to the race, the HUD or the menus: `sh tools/native/fuzz_race.sh` (random races on a PC, with memory checks) and the
-  random players in ares (`tools/ares/monkey.patch`): `docs/testing.md`, "Random players". They found what scripted runs had not.
+  random players in ares (`tools/ares/monkey.patch`): `docs/testing.md`, "Random players". They found what scripted runs had not. Before a
+  release `tools/ares/sweep.py` too: every pair of settings on every course.
 - `make racetest`, then `tools/run-ares.sh sloptona64-racetest.z64 --timeout 300 --until "RACETEST END"`: replays a recorded arcade race. Its hash
   (`8619a63dc931b76e` until gameplay first changes) only flags that gameplay
   changed: when a change is meant, update the expected hash in the same commit
@@ -44,6 +45,8 @@ same (same lines and speeds, lap times within a small margin). The renderer, sou
   `.gitignore` covers `build/`, `*.z64`, `roms/` and `assets/`.
 - Work on `dev` (renamed by the user from `claude/n64-performance-optimization-7z4ozu`) and push it. Fast-forward
   `main`, the default branch, only when the user asks.
+- Commit messages carry no link to a Claude session (the user, 25 December 2026: they were taken out of the whole history that day, which gave
+  every commit a new ID; photos and ROMs from before show the old ones).
 - The user builds and tests USA only (`REGION=USA`). 32 kHz audio stays. Built ROMs go in `out/` (ignored).
 - Two versions of the game (the user, 24 December 2026): the arcade soundtrack (`make game`, `sloptona64.z64`) and arcade +
   Saturn soundtracks (`make game-saturn`, `sloptona64-saturn.z64`). Build, check and send both. Every change goes into both:

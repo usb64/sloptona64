@@ -6,7 +6,7 @@ distance (row 154), the scenery beside the picture left out (row 167), the log o
 
 How to read this file: §0 the console's numbers, newest first; §6 where things stand, what is next, and how to
 set up a machine; §7 every problem and change, a row each. §§1-5 are the original diagnosis of early December, written
-from the source at `241279a` before any build, and kept for its reasoning: most of it has been built or dropped since
+from the source at `671eb3f` before any build, and kept for its reasoning: most of it has been built or dropped since
 (§7 says which).
 
 References used: libdragon preview `39d0d60` (the pinned build) and tiny3d
@@ -14,7 +14,10 @@ References used: libdragon preview `39d0d60` (the pinned build) and tiny3d
 
 ## 0. Console measurements
 
-### 24 December 2026, night (build `1fb1513`, the author's photo of the game's own benchmark): whole laps, 35 to 41 fps
+Builds are named by their commit. All commits got new IDs on 25 December 2026, when their messages were cleaned; this document has the new
+ones, the photos the old (the newest photo's `1fb1513` is `92f85a6` here).
+
+### 24 December 2026, night (build `92f85a6`, the author's photo of the game's own benchmark): whole laps, 35 to 41 fps
 
 Normal resolution, clear weather, all opponents, the computer driving (row 140). The first console numbers for whole laps, so not
 to be compared with the older photos' `race` line (one scripted run of 40 s, 31.6 ms).
@@ -94,7 +97,7 @@ at 39 s, tick 2750, one frame held), before row 167:
 - **The mixer and VADPCM**: 0.9 ms at 32 kHz with ten engine layers; nothing in them stands out.
 - **Room**: 184 of the program's 4,096 bytes are free, some 112 more in effects the game does not use.
 
-### Counted, 24 December 2026, evening (build `8fdd8a0`): the benchmark against real races; distance; geometry (estimates)
+### Counted, 24 December 2026, evening (build `3cb8969`): the benchmark against real races; distance; geometry (estimates)
 
 The author asked why the benchmark's races run better than the game, whether a shorter draw distance would help, and what the course's
 and the player's car's geometry could still give. Counted in ares and over the race cameras of `courseN.view`; milliseconds of RDP are
@@ -123,7 +126,7 @@ the study's fit (above), not the console's. A reading of the counters can hold t
   picture, Advanced 5,600, Expert 1,900) could be one texture: 0.6 ms on Beginner, little elsewhere.
 - **Built since:** the trees (row 141) and a benchmark that is the game's own race (row 140). Whether RDP savings show in a frame depends on what rows 117 to 139 left as the limit: the next photo says.
 
-### 24 December 2026 (build `05584ec`): the depth buffer is the largest single cost, and two players wait for the CPU
+### 24 December 2026 (build `cc20b0b`): the depth buffer is the largest single cost, and two players wait for the CPU
 
 | Row | frame | RDP busy | CPU |
 |---|---|---|---|
@@ -153,7 +156,7 @@ the study's fit (above), not the console's. A reading of the counters can hold t
 - The simulation is 0.45 ms a tick more than on 23 December (6.42), in every line: the code multiplayer added, or where it
   put the rest in the instruction cache. Not looked into.
 
-### 23 December 2026, third photo (build `a555f3a`): rows 102 and 103 confirmed; the cost is pixels, not triangles
+### 23 December 2026, third photo (build `c559731`): rows 102 and 103 confirmed; the cost is pixels, not triangles
 
 | Row | frame | RDP busy | CPU |
 |---|---|---|---|
@@ -184,7 +187,7 @@ the study's fit (above), not the console's. A reading of the counters can hold t
   (three courses, tick 900). Better sorting cannot gain much. What each pixel costs can: the depth buffer took 4.9 ms of
   the RDP at 192x144 (21 December), never measured at full size. The benchmark's `no depth` does (row 110).
 
-### 23 December 2026, second photo (build `487176f`): row 91 confirmed, the RDP is the limit again
+### 23 December 2026, second photo (build `9f7c7e0`): row 91 confirmed, the RDP is the limit again
 
 | Row | frame | RDP busy | CPU |
 |---|---|---|---|
@@ -215,7 +218,7 @@ the study's fit (above), not the console's. A reading of the counters can hold t
 - `Bgrd` +11.5 ms of RDP: the new rolling start's camera looks along the whole field (row 92), for those seconds only.
   `Blap` +4: Beginner's trees are whole again (row 93).
 
-### 23 December 2026 (the author's photo; benchmark build `b362c69` or `7d52deb`, the table does not say): the CPU is a limit again
+### 23 December 2026 (the author's photo; benchmark build `8a1f86d` or `64908a5`, the table does not say): the CPU is a limit again
 
 | Row | frame | RDP busy | CPU |
 |---|---|---|---|
@@ -248,7 +251,7 @@ the study's fit (above), not the console's. A reading of the counters can hold t
 - Rain's new fog (row 87) takes 3.7 ms off the RDP and 0.9 off the frame: kept; the rest waits behind the CPU.
 - Superspeed's X1 costs 1.9 ms and X2 6.7. Beginner mid-lap (`Blap`) 26.9 to 23.9 ms; the other stops as before.
 
-### 22 December 2026 (build `4c59cd6`, the author's photo): rows 75 to 79, and the 60 fps mode's last table
+### 22 December 2026 (build `693f6ca`, the author's photo): rows 75 to 79, and the 60 fps mode's last table
 
 | Row | frame | RDP busy | CPU |
 |---|---|---|---|
@@ -277,7 +280,7 @@ the study's fit (above), not the console's. A reading of the counters can hold t
 - **The free camera is 2.6 ms over the race** (it was several times it).
 - **A pixel costs 0.21 to 0.28 us of the RDP** (the 60 fps lines: 19,200, 27,648 and 49,152 pixels): row 81's estimates.
 - **The 60 fps mode, removed 22 December (the author) at 53 fps.** For whoever takes it up again (its code: `git show
-  03ffb84:game/main.c`, `fps60`): the player alone, clear weather, no moving scenery, props or crew, 160x120 stretched,
+  c562b77:game/main.c`, `fps60`): the player alone, clear weather, no moving scenery, props or crew, 160x120 stretched,
   a flat sky, draw distance 500, small faces out from 80, back faces culled. From 40.0 ms (19 December) to 24.6 (the
   queue and row 71) to 18.8 (the half-size picture). What its tables say about the last 2.1 ms: the RDP is no longer the
   limit (13.9 of 18.8), nor the draw distance (0.1) nor the HUD (0.3). Still open: what the RSP takes (transform and
@@ -285,7 +288,7 @@ the study's fit (above), not the console's. A reading of the counters can hold t
   21 December, by drawing the scenery sorted without it; the CPU's list work spread over the waits; a steady 60 also needs
   the worst frames, not the average, under 16.7.
 
-### 21 December 2026 (build `92360ca`, the author's photo): the race at 30 fps
+### 21 December 2026 (build `fbaa8ad`, the author's photo): the race at 30 fps
 
 | Row | frame | RDP busy | CPU |
 |---|---|---|---|
@@ -321,7 +324,7 @@ the study's fit (above), not the console's. A reading of the counters can hold t
   costs 1.3 ms, night 2.3, rain 3.8.
 - **The 60 fps mode: 40.0 to 24.6 ms (41 fps).** The z-buffer is its largest cost (5.3 ms), but no one cut reaches 16.7.
 
-### 19 December 2026 (build `6f7358d`, the benchmark with the `60fps` line)
+### 19 December 2026 (build `7f8f613`, the benchmark with the `60fps` line)
 
 | Row | frame | RDP busy | CPU | wait |
 |---|---|---|---|---|
@@ -338,7 +341,7 @@ strip first, and a failed start shows as such.
   splits it: RDP busy and the CPU's wait per race line, and the mode without the HUD, at 60%, without the z-buffer
   and without textures.
 
-### 18 December 2026, third photo and three race videos (build `9fbcac6`)
+### 18 December 2026, third photo and three race videos (build `d2c793e`)
 
 | Row | frame | RDP busy | CPU |
 |---|---|---|---|
@@ -357,7 +360,7 @@ fr 66.9 obj 18.3 dr 260; rain nofog fr 59.4 obj 13.5 dr 126.
   the player's car gone), then a crash: an RSP timeout (`rspq_next_buffer`, 200 ms) in the sky's texture rectangles,
   its crash screen out of memory for its own frame buffers.
 
-### 18 December 2026, second photo (the benchmark with the `tri list` row: build `4284c83` or later)
+### 18 December 2026, second photo (the benchmark with the `tri list` row: build `8a4831f` or later)
 
 | Row | frame | RDP busy | CPU | wait |
 |---|---|---|---|---|
@@ -377,7 +380,7 @@ Race stage: **race fr 54.7 sim 6.63 obj 13.6 snd 5.4 dry 0 dr 51**; snow fr 56.2
 - **Rain** costs 9.9 ms of frame over the clear race (objects' CPU 2.5 of it) and drops 213 ticks: the next weather
   item. Snow 1.5 ms.
 
-### 18 December 2026 (build `f8236b4`, the author's photo of the benchmark)
+### 18 December 2026 (build `10da03b`, the author's photo of the benchmark)
 
 Benchmark (ms; stops Bgrd Blap Egrd E700 Agrd). The photo ends at the snow line: the table had grown past the screen
 (the `all anim` row's four lines), so the rain line and the `sim ex near tgp Os` line were not drawn. Fixed in the next
@@ -410,7 +413,7 @@ ULC music: frame 61.4, sound 12.3, 160 dropped. Full textures: frame 55.2. Night
 - **Half-size scenery textures** (row 47): no change in the race (55.2 full, 55.1 half).
 - **Night** (row 42) costs 3.1 ms of frame: the music's echo 2.0 of it.
 
-### 17 December 2026 (build `47b9017`, the author's photo of the benchmark)
+### 17 December 2026 (build `d058b98`, the author's photo of the benchmark)
 
 Benchmark (ms; stops Bgrd Blap Egrd E700 Agrd):
 
@@ -437,7 +440,7 @@ what leaving each out saves): **music 11.0, effects 8.7, engine 3.9** of 16.4.
   waits for (libdragon `wav64_ulc.c`); the mixer also waits on high-priority syncs. The effects (VADPCM, streamed from
   the cartridge) cost almost as much.
 
-### 16 December 2026 (build `43d06dd`, the author's photos)
+### 16 December 2026 (build `2878748`, the author's photos)
 
 Benchmark (ms; stops Bgrd Blap Egrd E700 Agrd):
 
@@ -465,7 +468,7 @@ and it sounds too low quality." Cause and fix: docs/audio.md, Known differences 
 
 ### 13 November 2026
 
-15 photos of the report on a console (build `cd6f583`), default settings:
+15 photos of the report on a console (build `ba02890`), default settings:
 
 | Where | frame ms | sim | draw | sound | RDP pipe busy | scenery / cars pass | ticks dropped |
 |---|---|---|---|---|---|---|---|
@@ -595,7 +598,7 @@ steps at every distance.
 
 ## 3. Frame rate
 
-Last console figures in the history (`ab63b76`): frames 69-86 ms; RDP scenery
+Last console figures in the history (`ef8f2d8`): frames 69-86 ms; RDP scenery
 pass 34-63 ms; cars 16-30 ms. The texture sets, sky and sound changes since
 have no recorded console figures. The RDP is the bottleneck.
 
@@ -616,7 +619,7 @@ have no recorded console figures. The RDP is the bottleneck.
   16 December it need only be a close approximation in the game build (§6). Below about 14 fps the 4-tick cap drops ticks and
   the game slows (`game/main.c:327`, `387`).
 - **Sound**: `mixer_try_play` waits on the RSP's high-priority queue behind
-  drawing (10-26 ms a frame measured before `d8c43be` halved it). 44.1 kHz,
+  drawing (10-26 ms a frame measured before `73cef52` halved it). 44.1 kHz,
   16 channels (`game/sound.c:33-34`), ULC music at 11.5% of real time.
   Probable mechanism: the RSP spin-waits on the RDP at each static-buffer
   switch (one per block run) and is not preemptible there *(inference)*.
@@ -694,7 +697,7 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
 
 ### What to do next, in order
 
-**The game's own benchmark on the console** (§0, 24 December, night, build `1fb1513`): 35.5, 41.2 and 40.0 fps over whole laps of
+**The game's own benchmark on the console** (§0, 24 December, night, build `92f85a6`): 35.5, 41.2 and 40.0 fps over whole laps of
 Beginner, Advanced and Expert, 24 to 29 in the slowest two seconds. Since then: Beginner's avenue of trees (row 154), the scenery
 beside the picture left out (row 167), the log off the USB port (row 169). **The next photo of the options menu's benchmark says
 what they gave.** Two players: 12 fps (an older build).
@@ -717,6 +720,16 @@ what they gave.** Two players: 12 fps (an older build).
   5.2 (Advanced) to 6.3 MB (Expert) of heap while racing; without the Pak about 2 MB of heap would be left. It would need the
   scenery streamed far more, fewer car models, no moving scenery, and two frame buffers instead of three (slower).
 
+### A release, in order
+
+The user approves the push to `main`, says whether `builder/` joins the repository, and names the release. Then:
+
+1. `GAME_VERSION` in `game/game_settings.c` gets the name (the menus show it, so both ROMs change); commit, push `dev`.
+2. `builder/release.sh` from that commit: both ROMs, the page, all checks (about 40 minutes); read its `check-contents.txt`.
+3. Fast-forward `main` to that commit. The release's tag goes on it too: only there does the source give the page's exact ROMs.
+4. The release holds `sloptona64-builder.html` and nothing else: no ROM. Not marked "pre-release" on GitHub, or the README's link to the newest
+   release finds nothing.
+
 ### Things found that are easy to lose
 
 - **After a change to much of the code a race runs, the profile and the code's order are made again** (docs/building.md, "The
@@ -730,7 +743,7 @@ what they gave.** Two players: 12 fps (an older build).
   thousands of random races. Expert's animals are apart: their refusal only hides them until the next race.
 - **2D drawing goes through `screen2d_mode`, `screen2d_blit` and `screen2d_darken`** (`game/screen2d.h`), in 320x240
   coordinates: copy mode and fixed sizes are right at Normal only (row 86).
-- **The audio test reads `pass=12 fail=4`** in ares (22 December): windows up to 1.75 dB from MAME, its limit 1.5. It
+- **The audio test reads `pass=12 fail=4`** in ares (25 December): windows up to 2.1 dB from MAME, its limit 1.5. It
   checks the live MultiPCM engine, which the game does not use (docs/audio.md); not looked into.
 - **`dma_read` leaves the data cache alone.** Write back and invalidate the destination's lines before it and
   invalidate them after (`data_cache_hit_writeback_invalidate`, `data_cache_hit_invalidate`, lengths a multiple of
@@ -881,8 +894,8 @@ Each finding goes in this table before any change.
 | 30 | Texture loads and switches (the RDP estimator's palette term, 2 to 8 ms) | Per frame the RDP loads 150 to 400 KiB of texture and 70 to 320 palettes (ares, `ARES_RDP_COST`, the bench's stops); the estimator cannot split this from the rest (its texture-byte weight fits to 0, moving with the palette count) | **Not changed.** The scenery is already grouped: `use_set` loads a cell's whole texture set (up to 16 palettes, the textures packed in TMEM) with one stall. Grouping across cells would give up the near-to-far order (#26), and the console's textures-off test (§0: Expert's scenery pass 38 to 31 ms) caps all texture work at about 7 ms. **To measure on the console**: the bench's `one tex` row (it replaced `no world`, which measured 0.1 to 0.8 ms): textured as usual, no 3D texels loaded after the first (`render_options_t.one_texture`). In ares it takes the frame's texture loads from 220-420 KiB to 62-76 KiB (what is left: the sky and the HUD) and 1.5 to 2.9 ms off the CPU; the console's RDP difference is the most grouping could save. **Grouping the scenery, tried and dropped (16 December 2026).** Console bench: one texture everywhere saves 2.8 to 3.6 ms a frame. ares, scripted Beginner race (test switch `one_texture`: 2 scenery only, 3 objects only): loads 475 KiB a frame, 237 with the scenery on one texture, 336 with the objects. The scenery loads 2.5 to 4 times the texels it uses (Beginner 74-122 loads, 128-213 KiB, of 36-46 distinct textures, 63-80 KiB; Expert and Advanced alike), but each set already holds the most it can: 85% of the scenery's textures are 64x64 CI4, exactly the 2 KiB of TMEM a palette texture may use, so 58-70% of sets hold one material and 97% one texture (the 7-tile cap never binds). The repeats are the same texture in different chunks. Sorting the frame's set batches by texture across chunks (`draw_grouped_sets`, built behind a switch) cut the loads 21-29% (Beginner 483 to 379 KiB) with the picture unchanged (0 to 824 pixels of 431,250 differ, equal-depth faces), but cost 12 to 13 ms of CPU a frame (Beginner 22.8 to 14.4 fps): each set load set up 120 us, each palette switch 30 us, each batch 23 us, the sort 0.9 ms, all paid once at recording before. Even with those recorded once, about 2.5 to 3 ms of CPU against about 1 ms of RDP: removed. Left: smaller textures (32x64 halves the loads and the detail), or cars (139 KiB a frame). |
 | 31 | The third race in a row crashed (found in ares, 16 December, second session: the scripted Beginner race looped, `course=0 script=1`) | `load_actors`: the cars' faces (470 KiB) came back NULL from `malloc` and were written through. Not a leak (the heap at each race's start steady); fragmentation: `run_race` freed and loaded the cars while the previous course's cells were still in memory | **Fixed** (`7807497`): `run_race`, the attract and the benchmark free the last course (`render_course(NULL, NULL)`) before the cars load. Before: four runs of five crashed on the third race; since: two runs of five races each, the heap 3680 KiB at every start. To confirm on the console (the checklist's races in a row). |
 | 32 | The objects' CPU time (the cars' lighting and colouring), the largest single cost on the console (bench: 14 to 21 ms with waits) | `RENDER_STATS` and counters over the scripted Beginner race in ares: per frame 6–16 objects recoloured, 170–700 faces at about 3.4 us a face (the light's arithmetic: 0.6–2.4 ms), colouring 1–3.7 ms; and `instance_get` 0.5–4.5 ms: 10–140 instances rebuilt every 2 s (each a `fseek`+`fread` of its vertices, 450 us, and two blocks recorded, 110 us a batch), because a mesh idle for 60 frames was freed with the instances far under their budget (300–770 of 1280 KiB) | **Done** (`7807497`): idle meshes go only past half the budget; a new instance's vertices are one DMA. Lighting part 4.1 to 3.8 ms a frame (mean, ares). Not yet: the face loop itself (about 80 instructions a face, stalls between dependent float multiplies; at most about 1–2 ms a frame in ares). |
-| 33 | The standing start's tyre smoke and screech on Advanced and Expert were missing (the author, 16 December) | The player's contact effects (upstream `car_effects.h`: wheelspin smoke, off-road dust, sparks) were never drawn; their 82 models were already in the race-car export. The screech: the arcade's own sound log of Advanced's start (`m2segment ... --trace-sound`) sends `9e247f` (tyre skid, low) every 20 ticks while the rear wheels spin, and the port sent the same; but kit notes sent below velocity 127 (the mid-grip skid `9e135f`) missed the sound index (it lists `9exx7f`) and played nothing | **Done** (`5cc5bf2`): `player_parts` emits `nm_car_effects` in the body's frame (`nm_car_effect_frame` / `nm_car_effect_matrix`), the smoke on the glass path (translucent); ares, Advanced with the throttle held: smoke at both rear wheels from GO (tick about 430) to about 470. Kit notes `9exxvv` play `9exx7f` at vv/127. To confirm on the console (checklist). |
-| 34 | The cars' lighting maths (the author, 16 December) | `face_luma`: 138 instructions a face, 6 int-to-float conversions and 27 `nop`s (the VR4300 multiply fix); FPU traps: 44 in 1.77 million faces (none to win). Float copies of the faces would cost 0.5 MB of heap (31,088 faces) | **Done** (`1c5fd46`): the faces' bytes as floats from two 1 KiB tables; no specular beyond `RENDER_SPECULAR_DEPTH` 30 (a car under 6 rows tall). ares, ns a face: old 2943, tables 2898 (ares charges little for conversions), no specular 2047. The benchmark's last line shows the three (`light ns old/spec/none`): the console's numbers decide whether the tables pay. |
+| 33 | The standing start's tyre smoke and screech on Advanced and Expert were missing (the author, 16 December) | The player's contact effects (upstream `car_effects.h`: wheelspin smoke, off-road dust, sparks) were never drawn; their 82 models were already in the race-car export. The screech: the arcade's own sound log of Advanced's start (`m2segment ... --trace-sound`) sends `9e247f` (tyre skid, low) every 20 ticks while the rear wheels spin, and the port sent the same; but kit notes sent below velocity 127 (the mid-grip skid `9e135f`) missed the sound index (it lists `9exx7f`) and played nothing | **Done** (`8d3cc0b`): `player_parts` emits `nm_car_effects` in the body's frame (`nm_car_effect_frame` / `nm_car_effect_matrix`), the smoke on the glass path (translucent); ares, Advanced with the throttle held: smoke at both rear wheels from GO (tick about 430) to about 470. Kit notes `9exxvv` play `9exx7f` at vv/127. To confirm on the console (checklist). |
+| 34 | The cars' lighting maths (the author, 16 December) | `face_luma`: 138 instructions a face, 6 int-to-float conversions and 27 `nop`s (the VR4300 multiply fix); FPU traps: 44 in 1.77 million faces (none to win). Float copies of the faces would cost 0.5 MB of heap (31,088 faces) | **Done** (`81fe97a`): the faces' bytes as floats from two 1 KiB tables; no specular beyond `RENDER_SPECULAR_DEPTH` 30 (a car under 6 rows tall). ares, ns a face: old 2943, tables 2898 (ares charges little for conversions), no specular 2047. The benchmark's last line shows the three (`light ns old/spec/none`): the console's numbers decide whether the tables pay. |
 | 35 | The player's own physics (the author, 16 December) | Sampled (GAME_SAMPLE, scripted Beginner): the player's step 5% of the simulation; its own cost mostly whole-struct copies (`nm_player_t`, 608 bytes): every step copies the player, works on the copy and copies it back, about 8 copies a tick, 1.8% of the simulation. A further 2.3% sampled on one delay slot in `nm_player_speed_index_step` is the sampler, not work (a four-instruction clamp) | **Done** (upstream patch `0007-player-steps-in-place.patch`): the 20 copy-and-publish steps in `player.h` work on the player in place (a rejected step ends the race, so nothing reads the state after a failure). Race test hash unchanged (`8619a63dc931b76e`), 32.38 to 31.10 ms a tick in ares (its strict-FP build). |
 | 36 | The standing start's 3, 2, 1, GO sounds on Advanced and Expert were missing (the author, 16 December) | The signal's sounds come from its own routine (arcade `c594`: `9e29xx` as the bar falls in, `ae216e` at 3, 2, 1, `ae216f` and the GO voice `ae210c` at GO), which upstream never ported (HANDOFF.md, "Standing-start lamps"); `ae216e`/`ae216f` were also left out of the sound index (on neither upstream's bank list nor the front end's) | **Done**: `race.c` sends them by the signal timer (`race.start_timer`), as the arcade's sound logs of Advanced and Expert give them (the same 14 commands on both, counted back from GO at timer 0); `tools/soundtest_assets.py` indexes the two beeps. ares, Expert: all 14 play. |
 | 37 | The car-select screen's cars looked skewed (the author, 16 December) | Checked against the arcade's own frame (`m2segment --dump-frames`, frame 1715): the decals and door number were warped. Meshes and texels were right (identical to the race's export; rebuilt from the race's texture dump, no change; the race's cars side-on are right). Cause: after the select's 2D background `render_begin` called `rdpq_set_mode_standard`, which drops `t3d_frame_start`'s perspective correction and depth: the cars were drawn affine | **Fixed**: the background (and the report's no-sky fill) inside `rdpq_mode_push`/`pop`, as the sky already was. ares: the select's cars match the arcade's frame. |
@@ -987,7 +1000,7 @@ Each finding goes in this table before any change.
 | 135 | 30% of the data misses were on the 40 cars' records | A tick used 28 cache lines a car, its fields spread over 704 bytes | **Done, console to measure** (patch 0017): the members reordered by a search over every access of three races: about 45% fewer misses there, 13 to 19% of all. The race test's hash is unchanged. Patch 0019: the self-test's layout checks and digests follow the new order (it had not built since) |
 | 136 | Waiting for a frame buffer, the CPU took the memory from the RDP | The polling loop's data and the interrupts' evicted each other: 3,000 lines fetched a frame, by the luck of row 131's order | **Done** (`wait_step`): 10 us between two looks, touching nothing |
 | 137 | Two players wait for the CPU (row 118; the author, 24 December) | In two-player races the opponents 6 to 15 profiles ahead of a driver (50 to 120 m) and 3 to 5 behind stepped fully every tick. Found on the way, in every mode: a car's distance was counted with its laps (`rank_key`), so one being lapped was a lap away from the player it was beside, and coasted 3 ticks in 4 there; with two players it could also drive against the wrong one | **Done, console to measure** (`2 players` against `2p old AI`; `coast=1` is the old way). The near tier (row 46) on when two play, one full step in 2; off with Superspeed (too far between steps). Patch 0018: distances by the road, whatever the laps; and every car within 32 units of a driver, the distance at which the arcade's opponents start to block, dodge and pass, takes all its steps, in both tiers. `tools/native/two_drivers.c`, 24 races a course (full steps a tick; place, ticks a lap and passes as with the arcade's steps, well inside their spread): Beginner 17.2 to 15.7 of 37, Expert 12.1 to 10.8 of 28, Advanced 8.5 to 7.3 of 18; the cars ahead turn up to 0.3 to 0.7 degrees more unevenly between two pictures. No coasting car within 23 units of a driver (before the patch they could touch: 8,413 ticks under 12 units in 36 races). The race test unchanged |
-| 138 | Two players on Expert: scenery missing from about lap 2, in the end the road too (found in ares, 24 December, in a whole race) | A leak of row 133's: `instance_get` left `in->shared` as `realloc` found it, and an instance taken for a shared one had only the first of its two copies freed. 13 KB every 460 ticks with one player, 22 to 29 with two, in every mode and from one race to the next | **Done**: one line. What is left after `render_trim(1)` no longer grows (three races, to the byte on Expert). ROMs of `1034088` to `7b9c505` have it: not to be judged by, least of all the benchmark's last race lines |
+| 138 | Two players on Expert: scenery missing from about lap 2, in the end the road too (found in ares, 24 December, in a whole race) | A leak of row 133's: `instance_get` left `in->shared` as `realloc` found it, and an instance taken for a shared one had only the first of its two copies freed. 13 KB every 460 ticks with one player, 22 to 29 with two, in every mode and from one race to the next | **Done**: one line. What is left after `render_trim(1)` no longer grows (three races, to the byte on Expert). ROMs of `1034088` to `5f96e34` have it: not to be judged by, least of all the benchmark's last race lines |
 | 139 | Potato at Low's resolution (the author, 24 December) | 208x156 | **Done, console to measure** (`potato`): 256x192, 1.5 times the pixels; the cuts as they were. About 5 ms of RDP more than at 160x120 (18.2 ms a frame then) by the cost of Normal's pixels, less since row 117. **Why the resolutions run alike** (the author asked): of the RDP's 29 ms at Normal only about 12 go with the pixels; the triangles, the texture and palette loads and the depth buffer's upkeep are the same at every size, and at Low the CPU is the next limit (1.5 ms of wait left). Potato is faster for its cuts, not its size |
 | 140 | "the benchmark races look like they run noticeably better than how they do in the actual game … Would implementing a temporary benchmark mode into the main game rom be better?"; "I want to just push 1 button and for the game to do the rest" (the author, 24 December) | The benchmark ROM's race stage is one scripted run of 40 s that misses Beginner's slowest stretch (§0, evening) | **Done**: L on the boot menu, or its row START BENCHMARK (`run_benchmark`, `recorder_*` in `game/main.c`; docs/hardware.md §4). The game's own `run_race` with Spectator's driver and the settings as they are: three laps of Beginner, one of Advanced, one of Expert, then one screen. In ares: whole runs to the screen |
 | 141 | Trees: Beginner's last bend and start straight draw 150,000 pixels of cutouts a frame, nearly all with depth (§0, evening) | Row 117's tool took a cutout for a solid quad, so everything seen through its holes looked hidden, and it kept its depth. The clear edges of a tree's texture cost as much as the tree | **Built; the console to measure** (the game's benchmark; `race` against `all depth`). *`draw_order.c`* reads the cutouts' texels: a hole hides nothing. Its pictures also hold the race's own fixed objects (once missed: white shapes showed through Beginner's trees) and boards for cars across and along each lane. Scenery's pixels without depth: Beginner 39% to 68%, Expert 66% to 76%, Advanced 67% to 66%. Wrong in a picture, of 76,800: 61, 69 and 35 on average (18, 78 and 47 before), 1,120 at most, on Beginner mostly a tree over a tree, which counts half (`LEAVES`); where a car would show through, 50, 56 and 46. *`convert_cells.py` `crop_cutout`*: a cutout's empty edges cut off, as one quad or two with a shared edge: Beginner 5,607 to 5,906 faces, 8% fewer cutout pixels; the other courses have next to none. An object or a car seen through a face weighs more on Beginner (`strict`), where the trees stand between them |
@@ -1003,7 +1016,7 @@ Each finding goes in this table before any change.
 | 151 | Superspeed in the attract, its cars crashing into each other (5) | | **Done** (patch 0021): the cinematic and the demo at the setting's pace from the first tick, any two cars that touch crash; the victory lap stays at the arcade's |
 | 152 | Rain's tornado (4) | | **Done** (`game/tornado.h`, `submit_tornado`, patch 0021): one race in 5 in the rain, 10 to 45 s after GO, for 75 to 120 s; it wanders along the course from side to side, lifts and hurries through tunnels, throws every car it touches and is heard within 170 units. `tornado=2` for one at once. Its cost only while it is seen: some 140 triangles, close up a lot of see-through pixels; no benchmark line |
 | 153 | The profile made again after the list (rows 130, 131) | A race runs new code: rumble, night's lights, the tornado | **Done**: seven races' counts and three traces anew; the new order misses the instruction cache 8% less often in them than the old one (counted, not a speed) |
-| 154 | The trees again: Beginner's avenue, the slowest place in the game (§0: 23.6 fps, the RDP 38 ms) | Seen from down the road most trees stand behind others: in the dearest pictures half the scenery faces drawn show nothing at all, and most of the textures loaded are for trees with more texels than pixels | **Built; the console to measure** (the game's benchmark against `1fb1513`'s). (1) *What is drawn from how far*: `draw_order.c` `choose_steps` draws whole races' pictures (row 117's cameras, moved 4 units to either side too, and turned round as in a crash) and for each of four distance steps of a chunk (its nearest point up to 30 units, 80, 150, beyond) leaves out every face no picture would change by more than 10 pixels without; a tree with a like tree behind counts a 20th. Nor may a square of 16 by 16 pixels miss more than about 15 in all: without that limit a far hillside went missing on Advanced and parts of a bridge on Expert, each face small, all of them gone. Drawn past 30 units: Beginner 2,583 of 5,920 quads, Expert 8,859 of 26,067, Advanced 8,160 of 15,547. Changed in a picture: 70 of its 76,800 pixels on average, 250 to 490 at most. (2) *Far textures at half size* (`convert_cells.py` `small_axes`, `render.c` `mat_smaller`): at the last two steps, along the axes where a texture has at least 1.5 texels a pixel; 20 to 40 KB a course; not at a resolution over 320 across. The chunks' blocks hold a step each (`record_cell`), chosen by distance as they were near and far before. Counted in ares, whole frames of the same stretches, cars and HUD included (before, after): triangles the scenery sends 3,370 to 2,062 Beginner, 4,726 to 2,625 Expert, 3,196 to 1,727 Advanced; textures 497 to 422 KB, 390 to 306, 384 to 341; the RDP's work by row 88's model 9, 11 and 6% less, by the trees 12 to 14%. The attract, the pit stop and the free camera draw everything, as before |
+| 154 | The trees again: Beginner's avenue, the slowest place in the game (§0: 23.6 fps, the RDP 38 ms) | Seen from down the road most trees stand behind others: in the dearest pictures half the scenery faces drawn show nothing at all, and most of the textures loaded are for trees with more texels than pixels | **Built; the console to measure** (the game's benchmark against `92f85a6`'s). (1) *What is drawn from how far*: `draw_order.c` `choose_steps` draws whole races' pictures (row 117's cameras, moved 4 units to either side too, and turned round as in a crash) and for each of four distance steps of a chunk (its nearest point up to 30 units, 80, 150, beyond) leaves out every face no picture would change by more than 10 pixels without; a tree with a like tree behind counts a 20th. Nor may a square of 16 by 16 pixels miss more than about 15 in all: without that limit a far hillside went missing on Advanced and parts of a bridge on Expert, each face small, all of them gone. Drawn past 30 units: Beginner 2,583 of 5,920 quads, Expert 8,859 of 26,067, Advanced 8,160 of 15,547. Changed in a picture: 70 of its 76,800 pixels on average, 250 to 490 at most. (2) *Far textures at half size* (`convert_cells.py` `small_axes`, `render.c` `mat_smaller`): at the last two steps, along the axes where a texture has at least 1.5 texels a pixel; 20 to 40 KB a course; not at a resolution over 320 across. The chunks' blocks hold a step each (`record_cell`), chosen by distance as they were near and far before. Counted in ares, whole frames of the same stretches, cars and HUD included (before, after): triangles the scenery sends 3,370 to 2,062 Beginner, 4,726 to 2,625 Expert, 3,196 to 1,727 Advanced; textures 497 to 422 KB, 390 to 306, 384 to 341; the RDP's work by row 88's model 9, 11 and 6% less, by the trees 12 to 14%. The attract, the pit stop and the free camera draw everything, as before |
 | 155 | Z+START crashes on the console (the author, 25 December) | Row 146's reset wrote the video chip's `VI_H_VIDEO` wherever the picture was: written while a picture is drawn it can hang the chip for good (n64brew's wiki, Video Interface), which no emulator does. It also left the chip on through the restart, read the boot code by `io_read`'s old addresses (a warning over USB for each of 1,008 words, interrupts off) and left the FPU's traps on with their handler wiped | **Done, the console to test** (`game/reset.c`): the sound's last buffers played out, the video chip turned off in the vertical blank as libdragon's `vi_close` does, the traps off, the CPU's status as the console's own start leaves it. In ares it comes back as before |
 | 156 | Night's lights as horizontal lines, on the console only (the author's two photos, 25 December) | `submit_pools` tested the headlights and glows against the depth buffer, but its triangles were sent without depths (`T3D_FLAG_DEPTH` missing). The RDP then tests what an earlier triangle left behind: the light fights the road in rows of equal depth. The emulators take 0, always in front, so the pictures there were whole (row 106 looked for it in the edges) | **Done, the console to see** (the flag). Every other place that draws with the test was checked: they have it. The light now also stops at walls and brows, as the test was meant to do |
 | 157 | The benchmark at the default settings, and in the options menu (the author, 25 December) | It ran at the settings chosen, so photos could not be compared | **Done** (`settings_benchmark`; the settings chosen stay saved). START BENCHMARK is on the options' last page, L on the boot menu does nothing. Going from Arcade back to Normal crashed at first: `render_room` set the picture's size without the viewport's, so the race drew past the smaller buffers; `picture` now sets both |

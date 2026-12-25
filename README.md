@@ -30,7 +30,8 @@ No tools to install. The builder is one HTML file that makes the ROM in your bro
 
 **Minimum computer: a dual-core processor and 4 GB of memory**, with a current Chrome, Edge or Firefox. A faster computer builds
 faster; the builder looks at what yours has. *Low-memory mode* is there for 4 GB computers, *Mute* for the music, and *Simple Builder*
-at the bottom of the page turns the show off. The ROM is the same every way, and the same as one built from source.
+at the bottom of the page turns the show off. The ROM is the same every way, and the same as one built from source at the release's tag
+(the game shows the commit it was built from).
 
 ## Play it
 

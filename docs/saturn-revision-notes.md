@@ -2,8 +2,8 @@
 
 The game is built from `daytona93`. For a day it was also built whole from MAME's `daytonas` ("With Saturn Adverts");
 the author halted that and had it undone. This page keeps what it found. The work itself is in the history of `dev`:
-`7aa12fc` to `68f97fd`, taken back by the commit that added this page (`git show 7aa12fc`; its build steps:
-`git show 68f97fd:docs/building.md`). It has nothing to do with `sloptona64-saturn.z64` of 24 December, the game with the
+`e0ebb33` to `56ec810`, taken back by the commit that added this page (`git show e0ebb33`; its build steps:
+`git show 56ec810:docs/building.md`). It has nothing to do with `sloptona64-saturn.z64` of 24 December, the game with the
 Saturn disc's *music* beside the arcade's (docs/building.md, docs/audio.md).
 
 ## State when it was halted
