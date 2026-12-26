@@ -33,7 +33,7 @@ programs that the converters start.
 visitor's set. The result is the same program.
 
 **Worked out beforehand.** The drawing order of the scenery (`tools/scene/draw_order.c`, many minutes on every core) comes with the page:
-`data/*.order`, by the scenery's hash, a list of face numbers. In the same way `data/loops.json` holds where the four race songs
+`data/*.order`, by the scenery's hash, a list of face numbers, and which of Beginner's are hidden from where (a place given from a numbered face on). In the same way `data/loops.json` holds where the four race songs
 loop and what they repeat (`loops.py`): finding that took 15 minutes a song and over a gigabyte of memory.
 
 **The show.** The build's first steps are those whose results the show needs: `web/show.py` makes the car, the road and the trees of the

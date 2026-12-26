@@ -1734,6 +1734,7 @@ int main(void) {
     options.one_texture = (uint8_t)testopt("one_texture", 0);
     options.objects_last = (uint8_t)testopt("objects_last", 0);
     options.whole_chunks = (uint8_t)testopt("whole_chunks", 0);
+    options.no_zones = (uint8_t)testopt("no_zones", 0);
     options.whole_ground = (uint8_t)testopt("whole_ground", 0);   /* the panorama's ground all the way down (row 134) */
     options.cpu_light = (uint8_t)testopt("cpu_light", 0);   /* the cars' faces lit by the CPU (plan row 133) */
     options.no_textures = (uint8_t)testopt("no_textures", 0);

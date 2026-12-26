@@ -13,6 +13,7 @@
  *   no_sky=1, no_zbuf=1, no_hud=1, no_textures=1, no_scenery=1, no_objects=1, half_screen=1
  *              the report's toggles, at boot
  *   one_texture=N  no texels loaded after the first: 1 everywhere, 2 the scenery only, 3 the objects only
+ *   no_zones=1     Beginner's scenery hidden from where the camera is drawn too, and with depth (before plan row 181)
  *   whole_chunks=1 every face of a scenery chunk that is seen, not only the groups in view (before plan row 167)
  *   tornado=N  rain's tornado: 1 rarely, as built, 0 never, 2 and on in every race, two seconds after GO, 200 units ahead,
  *              each number another way

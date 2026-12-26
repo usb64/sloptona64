@@ -25,7 +25,7 @@
 #include <rspq_constants.h>
 
 typedef struct { uint16_t w, h, flags; const uint8_t *ramps, *texels; uint8_t sx_shift, sy_shift; } mat_rec_t;
-/* A batch (convert_cells.py, SCND): `tris` counts its quads, `steps` has a bit for each step any of them is drawn at
+/* A batch (convert_cells.py, SCNE): `tris` counts its quads, `steps` has a bit for each step any of them is drawn at
  * (draw_make). */
 typedef struct { uint8_t kind, luma; uint16_t material, verts, tris; uint32_t vert_off; uint16_t steps, flags; } batch_rec_t;
 /* Batch flags (convert_cells.py): one-sided faces, wound so that their normal faces the viewer, culled from behind as
@@ -139,8 +139,55 @@ static batch_rec_t batch_at(uint32_t i) {
 /* The scene's vertices, in cell order, are read a cell at a time (cell_load): where the ROM has them, a quad in QUAD_ROM
  * bytes, and the first's offset (batch_rec_t.vert_off counts from the blob, whose end they were, 64 bytes a quad). */
 enum { QUAD_ROM = 44 };
+enum { GROUP = 8 };   /* the quads drawn or left out together, by a box (group_t); convert_cells.py's too */
 static pi_addr_t scene_rom;
 static uint32_t scene_first;
+
+/* Squares of the course (convert_cells.py zones; Beginner's alone, plan row 181): while a race's camera is in one, the groups of
+ * quads (group_t) that are not drawn as elsewhere: a bit a quad for those left out, being hidden from there, and for those
+ * with depth that need none and are drawn after their chunk's others that have none. */
+typedef struct { uint32_t length; float lo[3], hi[3], ahead[3], turned; uint8_t groups[]; } zone_t;
+static const uint8_t *zones, *zones_end;   /* in the scene file */
+static const zone_t *zone_now;             /* whose groups zone_out and zone_early hold; NULL: none */
+static uint8_t *zone_out, *zone_early;
+static unsigned zone_groups;
+/* The groups of batches i to end - 1. */
+static unsigned groups_of(uint32_t i, uint32_t end) {
+    unsigned groups = 0;
+    for (; i < end; ++i) groups += (batch_at(i).tris + GROUP - 1u) / GROUP;
+    return groups;
+}
+static void zones_load(const uint8_t *at) {
+    zones = at + 4; zones_end = zones + be32(at);
+    zone_now = NULL; zone_out = zone_early = NULL;
+    if (zones == zones_end) return;
+    zone_groups = groups_of(0, nbatch);
+    zone_out = calloc(2, zone_groups);
+    if (zone_out) zone_early = zone_out + zone_groups; else zones = zones_end;   /* no memory: everything drawn */
+}
+/* Whether the view (its matrix, its eye) is one the square's pictures were taken from: a car thrown about or off the road
+ * sees what they did not. */
+static int zone_holds(const zone_t *z, const float m[12], const float eye[3]) {
+    for (int a = 0; a < 3; ++a) if (!(eye[a] >= z->lo[a] && eye[a] <= z->hi[a])) return 0;
+    return m[2] * z->ahead[0] + m[5] * z->ahead[1] + m[8] * z->ahead[2] >= z->turned;
+}
+static int zone_find(const float m[12], const float eye[3]) {
+    if (zone_now && zone_holds(zone_now, m, eye)) return 1;
+    for (const uint8_t *at = zones; at < zones_end; at += sizeof(zone_t) + ((const zone_t *)at)->length) {
+        const zone_t *const z = (const zone_t *)at;
+        if (!zone_holds(z, m, eye)) continue;
+        zone_now = z;
+        memset(zone_out, 0, 2 * zone_groups);
+        unsigned g = 0;
+        for (uint32_t i = 0; i + 3 <= z->length; i += 3) {
+            g += z->groups[i];
+            if (g >= zone_groups) break;
+            zone_out[g] |= z->groups[i + 1]; zone_early[g] |= z->groups[i + 2];
+        }
+        return 1;
+    }
+    return 0;
+}
 
 static void load_scene(const char *name) {
     int bytes = 0;
@@ -151,13 +198,15 @@ static void load_scene(const char *name) {
     assertf(file, "%s: out of memory", name);
     read_fed(file, size, scene_file);
     fclose(scene_file);
-    assertf(!memcmp(file, "SCND", 4), "%s: not a scene file (SCND: rebuild it)", name);
+    assertf(!memcmp(file, "SCNE", 4), "%s: not a scene file (SCNE: rebuild it)", name);
     nmat = be32(file + 4); nbatch = be32(file + 8); nchunk = be32(file + 12);
     nset = be32(file + 84);
     uint32_t table = 88 + nmat * 16 + nbatch * 16 + 256 * 4 + nchunk * CHUNK_BYTES + nset * 32 + nchunk * 12;
     quad_steps = file + table;
     for (uint32_t i = 0; i < nbatch; ++i) table += be16(file + 88 + nmat * 16 + 16 * i + 6);
-    table += (16 - table % 16) % 16;
+    table = (table + 3) & ~3u;
+    const uint8_t *const squares = file + table;
+    table = (table + 4 + be32(squares) + 15) & ~15u;
     scene_rom = vertices_rom(name); scene_first = size - table;
     inv_scale = bef(file + 16);
     const uint8_t *cam = file + 20;
@@ -169,6 +218,7 @@ static void load_scene(const char *name) {
     set_table = chunk_table + nchunk * CHUNK_BYTES;
     origin_table = set_table + nset * 32;
     blob = file + table;
+    zones_load(squares);
     assertf(((uintptr_t)blob & 7) == 0, "scene data misaligned");
     data_cache_hit_writeback(file, size);
 }
@@ -1082,7 +1132,7 @@ static uint32_t *place;                 /* each batch's place in its buffer */
  * would miss from there (tools/scene/draw_order.c choose_steps, plan row 154), or with all_depth, whose cameras are others,
  * the first two: every quad, or from FAR_DISTANCE on without the small ones. */
 enum { STEPS = 4, FAR_DISTANCE = 200, FAR_BIT = 16, NEAR_BIT = 32 };   /* convert_cells.py's bits */
-enum { GROUP = 8, LOAD_QUADS = 16 };   /* the quads in a box; in a vertex load, at most */
+enum { LOAD_QUADS = 16 };   /* the quads in a vertex load, at most */
 typedef struct { int16_t box[6]; uint8_t at[STEPS]; } group_t;   /* least, most, in the chunk's units; a bit a quad drawn at each step */
 typedef struct {
     const uint8_t *verts;
@@ -1091,7 +1141,7 @@ typedef struct {
                                      * the third step, those of the last */
     uint8_t words[3];               /* their lengths */
     uint8_t steps, mode, surface, one_sided;
-    uint16_t count;                 /* of groups */
+    uint16_t count, first;          /* of groups; the first one's place among the scene's (zone_out) */
 } draw_t;
 typedef struct { draw_t *draws; uint16_t free, count; } chunk_draws_t;   /* the first `free` without the depth buffer, farthest first */
 static const float STEP_FROM[STEPS] = { -INFINITY, 30, 80, 150 };   /* draw_order.c's */
@@ -3520,8 +3570,7 @@ static int cell_load_mode(unsigned c, uint32_t frame, int ahead) {
     heap_stats_t h0, h1;
     sys_get_heap_stats(&h0);
     const uint32_t i0 = be16(chunk_table + CHUNK_BYTES * first), i1 = (uint32_t)be16(last_chunk) + be16(last_chunk + 2);
-    unsigned groups = 0;
-    for (uint32_t i = i0; i < i1; ++i) groups += (batch_at(i).tris + GROUP - 1u) / GROUP;
+    const unsigned groups = groups_of(i0, i1), groups_first = zone_out ? groups_of(0, i0) : 0;
     uint8_t *verts = memalign(16, bytes);
     draw_t *draws = memalign(16, (i1 - i0) * sizeof *draws + groups * sizeof(group_t));   /* the batches', then their groups */
     if (!verts || !draws) { free(verts); free(draws); if (!ahead) ++counts.skipped; return 0; }
@@ -3538,6 +3587,7 @@ static int cell_load_mode(unsigned c, uint32_t frame, int ahead) {
         chunks[k] = (chunk_draws_t){ .draws = draws + (be16(ch) - i0), .count = be16(ch + 2) };
         for (unsigned b = 0; b < chunks[k].count; ++b) {
             draw_make(&chunks[k].draws[b], be16(ch) + b, verts + (batch_at(be16(ch) + b).vert_off - lo), g);
+            chunks[k].draws[b].first = (uint16_t)(groups_first + (unsigned)(g - (group_t *)(draws + (i1 - i0))));
             chunks[k].free += chunks[k].draws[b].surface & SURFACE_NO_DEPTH ? 1 : 0;   /* they come first (convert_cells.py) */
             g += chunks[k].draws[b].count;
         }
@@ -3605,6 +3655,7 @@ static void unload_course(void) {
     free(chunk_order); chunk_order = NULL;
     free_uncached(chunk_mats); chunk_mats = NULL;
     free(place); free(set_place); free(set_batch); set_place = NULL; free_uncached(static_palettes);
+    free(zone_out); zone_out = NULL; zone_now = NULL; zones = zones_end = NULL;
     free(file); file = NULL;
     free(sky.file); sky.file = NULL;
     overhead_free();
@@ -3768,8 +3819,9 @@ static inline int beside_picture(const edge_t e[2], const int16_t box[6]) {
     return 0;
 }
 
-/* The frame's chunks: their batches without the depth buffer (farthest chunk first), or the others (nearest first). */
-static void draw_chunks(uint32_t slot, unsigned ordered, int free_part, unsigned small_scenery, unsigned small_objects,
+/* The frame's chunks: their batches without the depth buffer (farthest chunk first), or the others (nearest first).
+ * in_zone: zone_out holds what this view leaves out; early: and zone_early what it draws without depth. */
+static void draw_chunks(uint32_t slot, unsigned ordered, int free_part, int in_zone, int early, unsigned small_scenery, unsigned small_objects,
                         const float m[12], const float eye[3]) {
     t3d_state_set_small_triangles(small_scenery);
     draw_state_t st = DRAW_STATE_INIT;
@@ -3783,8 +3835,10 @@ static void draw_chunks(uint32_t slot, unsigned ordered, int free_part, unsigned
         edge_t edges[2];
         if (!all) edges_set(edges, m, eye, c->chunk);
         int pushed = 0;
-        for (const draw_t *d = ch->draws + (free_part ? 0 : ch->free), *end = ch->draws + (free_part ? ch->free : ch->count); d < end; ++d) {
+        for (const draw_t *d = ch->draws + (free_part ? 0 : ch->free), *end = ch->draws + (free_part && !early ? ch->free : ch->count); d < end; ++d) {
             if (!(d->steps >> step & 1)) continue;
+            const int now_free = free_part && d >= ch->draws + ch->free;   /* only its quads that need no depth from here */
+            const unsigned surface = d->surface | (now_free ? SURFACE_NO_DEPTH : 0u);
             int open = 0;
             unsigned from = 0, n = 0;   /* the quads of the next vertex load */
 #define LOAD() do { if (n) { t3d_vert_load((const T3DVertPacked *)(d->verts + from * 64), 0, n * 4); \
@@ -3792,6 +3846,9 @@ static void draw_chunks(uint32_t slot, unsigned ordered, int free_part, unsigned
             for (unsigned k = 0; k < d->count; ++k) {
                 const group_t *g = &d->groups[k];
                 unsigned at = g->at[step];
+                if (in_zone) at &= ~(unsigned)zone_out[d->first + k];
+                if (now_free) at &= zone_early[d->first + k];
+                else if (early && !free_part) at &= ~(unsigned)zone_early[d->first + k];
                 if (!at || (!all && beside_picture(edges, g->box))) continue;
                 if (!open) {
                     open = 1;
@@ -3802,10 +3859,10 @@ static void draw_chunks(uint32_t slot, unsigned ordered, int free_part, unsigned
                         if (st.mode == 3) t3d_state_set_alpha_to_tile(false);
                         st.mode = -1;
                     }
-                    if (st.mode != d->mode || st.surface != d->surface) {
+                    if (st.mode != d->mode || st.surface != surface) {
                         setup_t setup;
                         setup_new(&setup);
-                        use_mode(&st, &setup, d->mode, d->surface);
+                        use_mode(&st, &setup, d->mode, surface);
                         setup_send(&setup);
                     }
                     if (d->mode && loaded != d->textures[size]) {
@@ -4010,13 +4067,15 @@ void render_begin(const render_frame_t *f) {
     const unsigned small_scenery = opt.small_tri ? opt.small_tri - 1u : 5, small_objects = small_scenery < 3 ? small_scenery : 3;
     /* Plan row 117: first the scenery that hides nothing drawn after it (draw_order.c), farthest first and without the
      * depth buffer, which took 11.5 ms of the race's 28.6 on the RDP. */
-    draw_chunks(slot, ordered, 1, small_scenery, small_objects, m, eye);
+    const int in_zone = !all_depth && !SPLIT && !opt.no_zones && f->fit == 0 && zone_find(m, eye);
+    const int early = in_zone && !f->pool_count;   /* the pools again: laid over what is there, tested where it has depth */
+    draw_chunks(slot, ordered, 1, in_zone, early, small_scenery, small_objects, m, eye);
     const int objects = !opt.no_objects && !opt.no_submit;
     if (objects && !f->pool_count && !opt.objects_last) submit_objects(frame_count, 1);   /* not at night: its light pools are
                                                                 * laid over the ground without a depth test */
     /* The rest of the scenery, nearest first: the z-buffer then rejects the hidden pixels of what is behind before they
      * are textured and written. */
-    draw_chunks(slot, ordered, 0, small_scenery, small_objects, m, eye);
+    draw_chunks(slot, ordered, 0, in_zone, early, small_scenery, small_objects, m, eye);
     PASS_MARK(2);
     queue_submit(slot, 1);   /* the RSP starts on it while the rest is written */
     SEGMENT(1);

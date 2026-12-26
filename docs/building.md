@@ -313,7 +313,7 @@ same focus). Which scenery is drawn from how far away (plan row 154), which with
 depth buffer, and in what order (row 117), is worked out in the same step, from whole races
 driven on this PC (`tools/native/autopilot_race.c`, `tools/scene/draw_order.c`, built by `make`
 with the host's gcc and its OpenMP): about six minutes for the three courses on
-four cores. `tools/scene/convert_overhead.py` makes `courseN.ovr` from the
+four cores. For Beginner also what is hidden from each square of the course (row 181). `tools/scene/convert_overhead.py` makes `courseN.ovr` from the
 same cells: the tunnels, bridges and trees round the road, where the
 weathers' rain, snow and leaves fall or do not. The 2D layer over them is
 upstream's port of the arcade's writers (`include/attract_2d.h`: the

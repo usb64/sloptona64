@@ -13,6 +13,8 @@ They replace every earlier one; the benchmark's first line shows the commit.
 - [x] **The benchmark, one photo** (26 December, build `dde2e57`): 39.4, 46.7 and 49.1 fps, from 35.5, 41.2 and 40.0 (plan §0).
 - [ ] **Expert, 55 s into the lap** (plan row 180; in the next ROMs, not in "Pre-release 1"): START BENCHMARK, one photo. Expert's slowest two
       seconds were 32.4 fps there. In the race, do the horses on the hills and the birds still look right, near and far?
+- [ ] **Beginner's avenue of trees**, 10 s into a lap (plan row 181; in the next ROMs too, the same photo): 26.6 fps there before. In the race, do
+      trees appear, vanish or change places as you drive through? Try the edges of the road, the grass, and turning round.
 - [ ] **The edges of the picture** (row 167): does scenery ever go missing at the left or right edge, above all in turns, in the other
       views, in a crash, in MIRROR MODE and in the free camera (R)?
 - [ ] **A race start to finish on each course**, Expert last: does the scenery come in as you reach it, without a stutter?

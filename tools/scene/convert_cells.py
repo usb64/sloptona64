@@ -47,7 +47,7 @@ view. A chunk's textured faces go in texture sets (up to 7 textures sharing
 TMEM's 2 KiB of texels, loaded together, each face's vertices naming its
 tile in their alpha's top 3 bits: tiny3d's alpha-to-tile).
 
-Output, big-endian (read by src/render/render.c): header ("SCN9", counts of
+Output, big-endian (read by src/render/render.c): header ("SCNE", counts of
 materials, batches and chunks, 1/scale), camera, the count of texture sets,
 materials, batches, a 256-entry cell table (first chunk, chunks), the chunks
 (first batch, batches, box min and max), the texture sets (32 bytes each:
@@ -57,7 +57,8 @@ the specular faces lit per frame, is no longer made), 2 static decal, 3 static t
 the set), 5 glass (the arcade's half-coverage faces: drawn last in their chunk, half blended, depth not written). A chunk's
 batches drawn without the depth buffer come first, their flags' bit 1 set (--order: tools/scene/draw_order.c). After the
 origins a byte a quad (padded to 16), in the vertices' order: a bit for each distance step it is drawn at in a race
-(draw_order.c choose_steps), FAR_BIT, NEAR_BIT; a batch record's last but one halfword has those of all its quads. A batch record's triangle field counts its quads: its vertices are
+(draw_order.c choose_steps), FAR_BIT, NEAR_BIT; a batch record's last but one halfword has those of all its quads. After those bytes (padded to 4) the length of what follows, and
+the squares of the course where the camera is that have quads of their own left out or drawn without depth (zones: Beginner). A batch record's triangle field counts its quads: its vertices are
 four per quad (tiny3d's unindexed quads, one command per vertex load); its last halfword is 1 for one-sided faces
 (the arcade's attribute bit 17 clear: culled from behind, wound so that their normal faces the viewer).
 Every output is ROM-derived: build/ only.
@@ -861,12 +862,17 @@ def main():
     chunks = len(unit_extent)
     with open(args.output + ".order", "rb") as f:
         ahead = np.fromfile(f, np.float32, chunks)
-        places, steps = np.fromfile(f, np.uint16, len(quads)), np.fromfile(f, np.uint8)
+        places, steps = np.fromfile(f, np.uint16, len(quads)), np.fromfile(f, np.uint8, len(quads))
+        squares = np.fromfile(f, np.dtype([("by", np.int32), ("where", np.float32, 10), ("quads", np.uint8, len(quads))]))
+        for n, (fc, quad) in enumerate(quads):
+            fc.setdefault("squares", {})[quad] = n
+        for square in squares:      # its box is kept from a quad's first corner on
+            fc, quad = quads[square["by"]]
+            square["where"][:6] += np.array([fc["v"][quad[0]][:3]] * 2, np.float32).reshape(6)
         for (fc, quad), place, step in zip(quads, places, steps, strict=True):
             fc.setdefault("place", {})[quad] = int(place)
             fc.setdefault("steps", {})[quad] = int(step)
-    write(args, materials, batches, faces, texture_files, unit_origin, scale, matrix, focus, center, skipped, ahead)
-    subprocess.run([tool, args.output, views, others], check=True)
+    write(args, materials, batches, faces, texture_files, unit_origin, scale, matrix, focus, center, skipped, ahead, squares)
     for name in (others, args.output + ".order"):
         os.remove(name)
     split(args.output)
@@ -891,7 +897,8 @@ def find_order(tool, scene, views, others, out, more):
         os.replace(kept + ".new", kept)
 
 
-WITH_DEPTH = 65535   # a quad's "place" (draw_order.c): drawn with the depth buffer; under it, without, in that order in its chunk
+WITH_DEPTH = 32768   # a quad's "place" (draw_order.c), from here on: drawn with the depth buffer; under it, without, in that order in its chunk
+GROUP = 8            # quads: render.c's
 
 
 def quads_of(fc):
@@ -915,6 +922,8 @@ def split(path):
     sets, = struct.unpack(">I", data[84:88])
     quads = sum(struct.unpack(">H", data[88 + 16 * (materials + b) + 6:][:2])[0] for b in range(batches))
     table = 88 + 16 * (materials + batches) + 4 * 256 + 32 * (units + sets) + 12 * units + quads
+    table += -table % 4
+    table += 4 + struct.unpack(">I", data[table:table + 4])[0]   # (zones)
     first, = struct.unpack(">I", data[88 + 16 * materials + 8:][:4])
     at = table + -table % 16 + first
     with open(os.path.splitext(path)[0] + ".vtx", "wb") as f:
@@ -927,8 +936,34 @@ def split(path):
         f.write(data[:at])
 
 
-def write(args, materials, batches, faces, texture_files, unit_origin, scale, matrix, focus, center, skipped, ahead=None):
-    """The scene file; returns each of its quads: its face, its vertices. ahead: per chunk (draw_order.c)."""
+def zones(squares, quads, counts):
+    """draw_order.c's squares of the course, for render.c (zone_find): the length of it all (a u32), then of each its length (a
+    u32), where the camera must be (lo, hi), the way it must look and the least cosine to that (10 floats), and of every group of
+    quads that is not drawn as elsewhere three bytes: how many groups on from the last such one, the quads left out, those drawn without
+    depth (a bit each). Padded to 4 with groups that change nothing."""
+    out = b""
+    who = np.array([fc["squares"][quad] for fc, quad in quads]) if len(squares) else None
+    for square in squares:
+        does, groups, first = square["quads"][who], [], 0
+        for n in counts:
+            for k in range(first, first + n, GROUP):
+                these = does[k:min(k + GROUP, first + n)]
+                groups.append([sum((int(d) >> bit & 1) << i for i, d in enumerate(these)) for bit in (0, 1)])
+            first += n
+        entries, last = b"", 0
+        for g, (left, free) in enumerate(groups):
+            if left or free:
+                while g - last > 255:
+                    entries += bytes((255, 0, 0)); last += 255
+                entries += bytes((g - last, left, free)); last = g
+        while len(entries) % 4:
+            entries += bytes(3)
+        out += struct.pack(">I10f", len(entries), *square["where"]) + entries
+    return struct.pack(">I", len(out)) + out
+
+
+def write(args, materials, batches, faces, texture_files, unit_origin, scale, matrix, focus, center, skipped, ahead=None, squares=()):
+    """The scene file; returns each of its quads: its face, its vertices. ahead: per chunk, squares: of the course (draw_order.c)."""
     quad_faces = []
     out_batches = []
     texture_sets = []     # per set: [(material, top luma)], its tile = the member's index
@@ -1045,12 +1080,12 @@ def write(args, materials, batches, faces, texture_files, unit_origin, scale, ma
     place = lambda e: e[0].get("place", {}).get(e[4], WITH_DEPTH)
     for cell in sorted({u[0] for u in units}):
         mine = [u for u in units if u[0] == cell]
-        free = sorted((place(e), k, i) for k, u in enumerate(mine) for i, e in enumerate(u[4]) if place(e) != WITH_DEPTH)
+        free = sorted((place(e), k, i) for k, u in enumerate(mine) for i, e in enumerate(u[4]) if place(e) < WITH_DEPTH)
         for k, run in itertools.groupby(free, key=lambda f: f[1]):
             u = mine[k]
             emit(*u[:4], [u[4][i] for _, _, i in run], u[5] | 2)
         for u in mine:
-            emit(*u[:4], sorted((e for e in u[4] if place(e) == WITH_DEPTH), key=lambda e: -steps_of(e[0], e[4])), u[5])   # like by like: fewer vertex loads
+            emit(*u[:4], sorted((e for e in u[4] if place(e) >= WITH_DEPTH), key=place), u[5])   # like by like: fewer vertex loads
 
     blob = bytearray()
 
@@ -1115,7 +1150,7 @@ def write(args, materials, batches, faces, texture_files, unit_origin, scale, ma
         assert idx == list(range(idx[0], idx[0] + len(idx)))
         lo, hi = unit_box[u]
         chunk_table += struct.pack(">HH7f", idx[0], len(idx), *lo, *hi, 0 if ahead is None else ahead[n])
-    header = struct.pack(">4sIIIf", b"SCND", len(materials), len(out_batches), len(units), 1.0 / scale)
+    header = struct.pack(">4sIIIf", b"SCNE", len(materials), len(out_batches), len(units), 1.0 / scale)
     origin_table = b"".join(struct.pack(">3i", *unit_origin[u]) for u in units)
     camera = struct.pack(">12f2f2f", *matrix, *focus, *center)
     set_table = bytearray()
@@ -1125,6 +1160,8 @@ def write(args, materials, batches, faces, texture_files, unit_origin, scale, ma
             set_table += struct.pack(">HBB", mi, min(255, top), axes)
     table = header + camera + struct.pack(">I", len(texture_sets)) + b"".join(mat_records) + \
         b"".join(batch_records) + bytes(cell_table) + bytes(chunk_table) + bytes(set_table) + origin_table + all_steps
+    table += bytes(-len(table) % 4)
+    table += zones(squares, quad_faces, [len(b[5]) for b in out_batches])
     pad = (-len(table)) % 16
     with open(args.output, "wb") as out:
         out.write(table + bytes(pad) + blob)

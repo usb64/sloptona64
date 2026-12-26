@@ -165,6 +165,7 @@ typedef struct {
                                  * CPU held to the RSP's pace (the benchmark's comparison) */
     uint8_t objects_last;       /* every object after the scenery, as before plan row 76 (the benchmark's comparison) */
     uint8_t all_depth;          /* the scenery all with the depth buffer, as before plan row 117 (the benchmark's comparison) */
+    uint8_t no_zones;           /* the scenery hidden from a square of the course drawn there too, and with depth, as before plan row 181 */
     uint8_t whole_chunks;       /* a chunk's faces beside the picture sent to the RSP as well, as before plan row 167 */
     uint8_t whole_ground;       /* the panorama's ground drawn all the way down, as before plan row 134 (the benchmark's comparison) */
     uint8_t cpu_light;          /* the cars' faces lit by the CPU, as before plan row 133 (the benchmark's comparison) */
