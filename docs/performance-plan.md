@@ -1,8 +1,7 @@
 # Performance, stability, z-fighting and memory: diagnosis and plan
 
-**Status (25 December 2026):** whole laps run at 35 to 41 fps on the console in clear weather, 24 to 29 in the slowest two seconds
-(§0, the game's own benchmark: START BENCHMARK in the options menu). Built since and waiting for a photo: Beginner's trees by
-distance (row 154), the scenery beside the picture left out (row 167), the log off the USB port (row 169).
+**Status (26 December 2026):** whole laps run at 39 to 49 fps on the console in clear weather, 27 to 38 in the slowest two seconds
+(§0, the game's own benchmark: START BENCHMARK in the options menu, the build of Pre-release 1).
 
 How to read this file: §0 the console's numbers, newest first; §6 where things stand, what is next, and how to
 set up a machine; §7 every problem and change, a row each. §§1-5 are the original diagnosis of early December, written
@@ -16,6 +15,29 @@ References used: libdragon preview `39d0d60` (the pinned build) and tiny3d
 
 Builds are named by their commit. All commits got new IDs on 25 December 2026, when their messages and authors were set right; this document has the new
 ones, the photos the old (the newest photo's `1fb1513` is `6b7e19f` here).
+
+### 26 December 2026 (build `dde2e57`, Pre-release 1, the author's photo of the game's own benchmark): whole laps, 39 to 49 fps
+
+The same laps and settings as the photo below (Normal resolution, clear weather, all opponents, the computer driving), so the two compare.
+
+| | fps | before | slowest 2 s | before | RDP ms | CPU ms | sim | sound | objects |
+|---|---|---|---|---|---|---|---|---|---|
+| Beginner, 3 laps | 39.4 | 35.5 | 26.6 | 23.6 | 22.6 | 19.4 | 8.6 | 1.0 | 29 |
+| Advanced, 1 lap | 46.7 | 41.2 | 38.1 | 26.1 | 18.4 | 17.8 | 5.3 | 1.2 | 19 |
+| Expert, 1 lap | 49.1 | 40.0 | 32.4 | 29.0 | 16.4 | 15.7 | 6.0 | 1.0 | 20 |
+
+Slowest places (fps, RDP, CPU): Beginner lap 3 at 10 s 26.6, 34.5, 26.5 and lap 2 at 10 s 28.1, 33.2, 27.2; Advanced at 39 s 38.1, 21.5,
+22.5 and at 23 s 41.0, 21.2, 18.4; Expert at 55 s 32.4, 17.0, 30.7 and at 33 s 32.9, 20.5, 20.1. Least memory free 276 KB (255), no
+scenery skipped, the sound never dry, 2 ticks dropped in the five laps, as before.
+
+- **Faster everywhere: 11, 13 and 23%.** One photo cannot say which row gave how much: rows 154 (Beginner's trees), 167 to 170 (scenery
+  beside the picture left out) and 169 (the log off the USB port) are all in it, with everything else since `6b7e19f`.
+- **Much of it is less waiting, not less work.** The RDP's time fell by 0.6 to 1.4 ms and the CPU's did not fall (its simulation did, by 1.2
+  to 1.8), while a frame is 2.8 to 4.6 ms shorter. The part of a frame the longer processor does not fill went from 4.2, 5.3 and
+  7.7 ms to 2.8, 3.0 and 4.0.
+- **Beginner's avenue is still the worst place** and still the RDP's: 34.5 ms, from 37.9.
+- **New: Expert at 55 s waits for the CPU alone**, 30.7 ms of a 30.9 ms frame with the RDP at 17.0, about twice Expert's average. Not
+  explained yet. **Next by this photo:** that place, then the avenue.
 
 ### 24 December 2026, night (build `6b7e19f`, the author's photo of the game's own benchmark): whole laps, 35 to 41 fps
 
@@ -697,10 +719,9 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
 
 ### What to do next, in order
 
-**The game's own benchmark on the console** (§0, 24 December, night, build `6b7e19f`): 35.5, 41.2 and 40.0 fps over whole laps of
-Beginner, Advanced and Expert, 24 to 29 in the slowest two seconds. Since then: Beginner's avenue of trees (row 154), the scenery
-beside the picture left out (row 167), the log off the USB port (row 169). **The next photo of the options menu's benchmark says
-what they gave.** Two players: 12 fps (an older build).
+**The game's own benchmark on the console** (§0, 26 December, build `dde2e57`): 39.4, 46.7 and 49.1 fps over whole laps of
+Beginner, Advanced and Expert, 27 to 38 in the slowest two seconds. **Next: Expert at 55 s**, where the CPU takes twice its usual time
+(find what runs there), then Beginner's avenue, the RDP's. Two players: 12 fps (an older build).
 
 - If two players stay under 20 fps, next is what `race_seat` copies twice a tick (about 2 KB each way): let the driver who went
   second go first in the next tick. Four players only once two are fast enough: two more drivers' ticks and views.

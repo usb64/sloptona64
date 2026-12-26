@@ -96,8 +96,8 @@ and the start to race to Pounding Pavement.
 
 ## How fast it runs
 
-On a console, over whole laps with all opponents (24 December 2026): 35 frames a second on Beginner, 41 on Advanced
-and 40 on Expert, 24 to 29 in their slowest places. Night, rain and two players are slower. More speed is what is being worked on.
+On a console, over whole laps with all opponents (26 December 2026): 39 frames a second on Beginner, 47 on Advanced
+and 49 on Expert, 27 to 38 in their slowest places. Night, rain and two players are slower. More speed is what is being worked on.
 
 ## Build it from source
 

@@ -10,8 +10,7 @@
 They replace every earlier one; the benchmark's first line shows the commit.
 
 ## 1. First: what only a console shows
-- [ ] **The benchmark, one photo** (OPTIONS MENU, last page, START BENCHMARK, about five minutes). The scenery is sent to the graphics
-      chip in smaller pieces now, only what is in the picture (plan rows 167 to 170): how much faster is that on a console?
+- [x] **The benchmark, one photo** (26 December, build `dde2e57`): 39.4, 46.7 and 49.1 fps, from 35.5, 41.2 and 40.0 (plan §0).
 - [ ] **The edges of the picture** (row 167): does scenery ever go missing at the left or right edge, above all in turns, in the other
       views, in a crash, in MIRROR MODE and in the free camera (R)?
 - [ ] **A race start to finish on each course**, Expert last: does the scenery come in as you reach it, without a stutter?
@@ -22,8 +21,8 @@ They replace every earlier one; the benchmark's first line shows the commit.
 - [ ] **WEATHER, RAIN:** drops that stream past you at speed and fall straight when you stand, splashes on the road, spray behind
       the cars. Too much, too little? FPS COUNTER on: is it smooth in the pack?
 - [ ] **The menus:** the back going to the left, smoothly? Everything easy to read on your TV, the small line at the foot too?
-- The benchmark runs at the defaults now whatever is set, so it compares with your last photo (`1fb1513` on it): 35.5, 41.2, 40.0 fps, and 23.6 in
-      Beginner's avenue.
+- The benchmark runs at the defaults whatever is set, so the next photo compares with the last: 39.4, 46.7, 49.1 fps, and 26.6 in Beginner's
+      avenue.
 - [ ] **The rock by Beginner's 777 arch** (plan row 178, your picture): whole again, in the intro and in races? Expert's long fences and thin
       signs on all courses now show from both sides: does any of them flicker?
 - [ ] **Advanced's intro**, the camera beside a wheel (plan row 179): the road is there now. Is the view still the arcade's?
