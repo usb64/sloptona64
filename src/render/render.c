@@ -1342,9 +1342,16 @@ static const uint16_t *anim_apply(const struct anim *a, const amesh_t *mesh, uin
     dma_read(act.anim_frame, act.anim_rom + a->data + anim_maps_size(a) + f * anim_frame_size(a), anim_frame_size(a));
     data_cache_hit_invalidate(act.anim_frame, lines);
     const uint8_t *points = act.anim_frame, *uvs = points + 6u * a->points;
-    for (unsigned v = 0; v < mesh->nverts; ++v) {
-        memcpy(verts + (v >> 1) * 32 + 8 * (v & 1), points + 6u * a->map[v], 6);
-        if (a->uvs) memcpy(verts + (v >> 1) * 32 + 24 + 4 * (v & 1), uvs + 4u * a->map[mesh->nverts + v], 4);
+    /* A pair of vertices at a time, by halves: a memcpy of 6 bytes goes byte by byte (nothing says they lie on even ones). */
+    const uint16_t *at = a->map, *uv_at = a->uvs ? a->map + mesh->nverts : NULL;
+    uint16_t *to = (uint16_t *)verts;
+    for (unsigned v = 0; v < mesh->nverts; v += 2, to += 16) {
+        const uint16_t *p = (const uint16_t *)points + 3u * *at++, *q = (const uint16_t *)points + 3u * *at++;
+        to[0] = p[0]; to[1] = p[1]; to[2] = p[2];
+        to[4] = q[0]; to[5] = q[1]; to[6] = q[2];
+        if (!uv_at) continue;
+        const uint16_t *s = (const uint16_t *)uvs + 2u * *uv_at++, *r = (const uint16_t *)uvs + 2u * *uv_at++;
+        to[12] = s[0]; to[13] = s[1]; to[14] = r[0]; to[15] = r[1];
     }
     const uint8_t *rec = act.anim_frame + anim_head_size(a);
     for (unsigned fi = 0; fi < mesh->nface; ++fi, rec += 8) {
@@ -1555,6 +1562,7 @@ struct instance {
     uint8_t coloured[ACT_VERT_RING];
     uint32_t coloured_at[ACT_VERT_RING];    /* the frame each buffer was last coloured */
     uint8_t frame[ACT_VERT_RING];   /* an animated mesh's frame each buffer holds */
+    uint8_t shown;              /* an animated mesh's buffer last drawn: drawn again while it will do (RENDER_POSE_STEP) */
     uint16_t *mats[ACT_VERT_RING];  /* an animated mesh whose materials change: those each block was recorded with */
     /* A mesh drawn in parts (act.split 2): a block a batch in place of block[], and each batch's bounding sphere
      * (centre, radius: the mesh's units) for the frame its vertices hold. */
@@ -1919,6 +1927,7 @@ static struct instance *instance_get(unsigned mi, unsigned draw, uint32_t frame)
         if (!grown) return NULL;
         act.buffers[mi] = grown;
         struct instance *in = &act.buffers[mi][draw];
+        in->shown = 0;
         in->shared = 0;   /* realloc's bytes are what was there: taken for one copy, the other was never freed */
         /* heap_fits tests the largest piece alone: another allocation can still fail when the heap is broken up. */
         void *vb[ACT_VERT_RING], *pb[ACT_VERT_RING];
@@ -2177,6 +2186,14 @@ static unsigned obj_count;
 #ifndef RENDER_RECOLOUR_DEPTH
 #define RENDER_RECOLOUR_DEPTH 8.0f
 #endif
+/* An animated thing with a place of its own (Expert's horses and birds) keeps its pose, one frame of its animation, for
+ * as many frames of it as it is times this many of its own radii away, and its light with it: its legs are then at most about
+ * one of the N64's rows from where they belong. Where it stands is right in every picture. Seven horses 3 to 15 rows tall,
+ * each posed and lit anew for every one, were the CPU's longest stretch of Expert (§0, 26 December: 30.7 ms a frame, 55 s
+ * into the lap; plan row 180). */
+#ifndef RENDER_POSE_STEP
+#define RENDER_POSE_STEP 8.0f
+#endif
 /* Object to world: the view's inverse (rigid) times M, then the mesh's units (inv). world = R^T (M p - t),
  * scaled by RENDER_OBJECT_DEPTH and eye-relative, as the view is. */
 static void object_matrix(T3DMat4FP *out, const float M[12], const float m[12], const float eye[3], float inv) {
@@ -2225,6 +2242,19 @@ static unsigned car_lamps(const render_pool_t *pools, unsigned count, const floa
     const float most = all < 1.0f ? all : 1.0f;
     for (int a = 0; a < 3; ++a) L[a] = L[a] * (1.0f - most) + sum[a] / all * most;
     return (unsigned)(most * (LAMP_LEVELS - 1) + 0.5f);
+}
+
+/* Whether a buffer's colours still hold: the light and the depth axis have turned less than about half a degree in the
+ * object since it was coloured (a parked car, a prop, a car running straight): its faces' light changes by under 2 of
+ * 256 levels. Farther than RENDER_RECOLOUR_DEPTH (a car about 34 of the arcade's 384 rows tall) the angle allowed grows
+ * with the distance: a car a few pixels tall shows no step of a few degrees, and its faces are most of the cars' colouring. */
+static int light_stands(const struct instance *in, unsigned buf, const float Lo[3], const float Z[3], float depth, unsigned light,
+                        uint32_t frame) {
+    const float *lit = in->lit[buf];
+    float d = 0;
+    for (int c = 0; c < 3; ++c) d = fmaxf(d, fmaxf(fabsf(Lo[c] - lit[c]), fabsf(Z[c] - lit[3 + c])));
+    return d < 6e-5f * fmaxf(1.0f, depth * (1.0f / RENDER_RECOLOUR_DEPTH)) || light == 3 ||
+           (depth >= RENDER_SPECULAR_DEPTH && frame - in->coloured_at[buf] < RENDER_FAR_RECOLOUR);
 }
 
 static void prepare_objects(const render_frame_t *f, const render_object_t *objects, unsigned count, const float m[12], const float eye[3],
@@ -2315,63 +2345,68 @@ static void prepare_objects(const render_frame_t *f, const render_object_t *obje
         if (!in) { ++counts.skipped; continue; }
         ++act.drawn[mi];
         act.last_drawn[mi] = frame;
-        /* The buffer's colours still hold when the light and the depth axis have turned less than about half a
-         * degree in the object since it was coloured (a parked car, a prop, a car running straight): its faces'
-         * light changes by under 2 of 256 levels. Farther than RENDER_RECOLOUR_DEPTH (a car about 34 of the
-         * arcade's 384 rows tall) the angle allowed grows with the distance: a car a few pixels tall shows no
-         * step of a few degrees, and its faces are most of the cars' colouring. */
-        float *lit = in->lit[ring];
-        const int scroll = objects[k].scroll && (in->uv[ring][0] != reflection[0] || in->uv[ring][1] != reflection[1]);
+        const struct anim *an = act.anim_of && objects[k].anim && act.anim_of[mi] != 0xffff ? &act.anim[act.anim_of[mi]] : NULL;
+        /* The buffer drawn: by turns, a frame each. An animated mesh's: the one last shown while its pose still will do
+         * and its light does, else the other, which the RDP finished with before (it has waited for two frames ago). */
+        unsigned buf = ring;
+        int hold = 0;   /* drawn as it was: the RDP may still be reading this buffer, nothing below writes to it */
+        if (an) {
+            const unsigned want = objects[k].frame % an->frames, was = in->frame[in->shown];
+            const unsigned off = want > was ? want - was : was - want;
+            const unsigned step = objects[k].radius > 0 && M[11] > 0 ? (unsigned)(M[11] / (RENDER_POSE_STEP * objects[k].radius)) : 0;
+            buf = in->shown;
+            hold = in->coloured[buf] && (off < an->frames - off ? off : an->frames - off) <= step &&
+                   (frame - in->coloured_at[buf] <= step || light_stands(in, buf, Lo, Z, M[11], objects[k].light, frame));
+            if (!hold) buf ^= 1;
+        }
+        float *lit = in->lit[buf];
+        const int scroll = objects[k].scroll && (in->uv[buf][0] != reflection[0] || in->uv[buf][1] != reflection[1]);
         /* An animated mesh (the frame-counter animations) at another frame than its buffer holds: that frame's
          * corners and normals, its batches' materials (the block again when a texture changes), coloured again. */
-        const struct anim *an = act.anim_of && objects[k].anim && act.anim_of[mi] != 0xffff ? &act.anim[act.anim_of[mi]] : NULL;
         const uint16_t *amats = NULL;
-        const int reframe = an && in->frame[ring] != objects[k].frame % an->frames;
+        /* (a placed one's again with any new light: its faces' normals are the mesh's, another copy's pose by now) */
+        const int reframe = an && !hold && (in->frame[buf] != objects[k].frame % an->frames || objects[k].radius > 0);
         if (reframe) {
             const unsigned f = objects[k].frame % an->frames;
-            amats = anim_apply(an, &mesh, in->verts[ring], f);
-            in->frame[ring] = (uint8_t)f;
+            amats = anim_apply(an, &mesh, in->verts[buf], f);
+            in->frame[buf] = (uint8_t)f;
             if (amats) {
                 int retex = 0;
                 for (unsigned bi = 0; bi < mesh.nbatch && !retex; ++bi)
-                    retex = mat_read(act.mats, act.data, amats[bi]).texels != mat_read(act.mats, act.data, in->mats[ring][bi]).texels;
-                memcpy(in->mats[ring], amats, mesh.nbatch * 2);
+                    retex = mat_read(act.mats, act.data, amats[bi]).texels != mat_read(act.mats, act.data, in->mats[buf][bi]).texels;
+                memcpy(in->mats[buf], amats, mesh.nbatch * 2);
                 if (retex) {
                     unsigned npal = 0;
                     for (unsigned bi = 0; bi < mesh.nbatch; ++bi)
                         npal += (mat_read(act.mats, act.data, amats[bi]).flags & MAT_TEXTURED) != 0;
-                    if (in->parts[ring]) {
-                        for (unsigned bi = 0; bi < mesh.nbatch; ++bi) rspq_block_free(in->parts[ring][bi]);
-                        record_parts(mi, in->verts[ring], in->pals[ring], npal, amats, act.strips[mi], in->parts[ring]);
+                    if (in->parts[buf]) {
+                        for (unsigned bi = 0; bi < mesh.nbatch; ++bi) rspq_block_free(in->parts[buf][bi]);
+                        record_parts(mi, in->verts[buf], in->pals[buf], npal, amats, act.strips[mi], in->parts[buf]);
                     } else {
-                        rspq_block_free(in->block[ring]);
-                        in->block[ring] = record_instance(mi, in->verts[ring], in->pals[ring], npal, amats, act.strips[mi]);
+                        rspq_block_free(in->block[buf]);
+                        in->block[buf] = record_instance(mi, in->verts[buf], in->pals[buf], npal, amats, act.strips[mi]);
                     }
                 }
             }
-            if (in->spheres[ring]) part_spheres(&mesh, in->verts[ring], in->spheres[ring]);   /* its points moved */
+            if (in->spheres[buf]) part_spheres(&mesh, in->verts[buf], in->spheres[buf]);   /* its points moved */
         }
         /* In parts: only the batches in view are drawn, and an object with none is not coloured either (coloured
          * again when next in view: its frame may have changed meanwhile). */
-        if (in->parts[ring]) {
-            const uint64_t mask = parts_in_view(M, inv, (const float (*)[4])in->spheres[ring], mesh.nbatch,
+        if (in->parts[buf]) {
+            const uint64_t mask = parts_in_view(M, inv, (const float (*)[4])in->spheres[buf], mesh.nbatch,
                                                 objects[k].anim && !opt.all_anim ? RENDER_ANIM_FAR : INFINITY);
-            if (!mask) { if (reframe) in->coloured[ring] = 0; continue; }
-            obj_parts[k] = in->parts[ring]; obj_nparts[k] = (uint8_t)mesh.nbatch; obj_mask[k] = mask;
+            if (!mask) { if (reframe) in->coloured[buf] = 0; continue; }
+            obj_parts[k] = in->parts[buf]; obj_nparts[k] = (uint8_t)mesh.nbatch; obj_mask[k] = mask;
         }
+        in->shown = (uint8_t)buf;
         const int spec = M[11] < RENDER_SPECULAR_DEPTH;
-        if (in->coloured[ring] && !scroll && !reframe) {
-            float d = 0;
-            for (int c = 0; c < 3; ++c) d = fmaxf(d, fmaxf(fabsf(Lo[c] - lit[c]), fabsf(Z[c] - lit[3 + c])));
-            if (d < 6e-5f * fmaxf(1.0f, M[11] * (1.0f / RENDER_RECOLOUR_DEPTH)) || objects[k].light == 3 ||
-                (!spec && frame - in->coloured_at[ring] < RENDER_FAR_RECOLOUR)) {
-                obj_block[k] = in->block[ring];
-                continue;
-            }
+        if (hold || (in->coloured[buf] && !scroll && !reframe && light_stands(in, buf, Lo, Z, M[11], objects[k].light, frame))) {
+            obj_block[k] = in->block[buf];
+            continue;
         }
         for (int c = 0; c < 3; ++c) { lit[c] = Lo[c]; lit[3 + c] = Z[c]; }
-        in->coloured[ring] = 1;
-        in->coloured_at[ring] = frame;
+        in->coloured[buf] = 1;
+        in->coloured_at[buf] = frame;
         if (an) for (unsigned fi = 0; fi < mesh.nface; ++fi) act.lumas[fi] = anim_luma(&faces[fi], Lo, To, objects[k].radius > 0);
         else for (unsigned fi = 0; fi < mesh.nface; ++fi) act.lumas[fi] = face_luma(&faces[fi], Lo, To, Z, L[2], spec);
         if (weather == RENDER_AUTUMN) for (unsigned fi = 0; fi < mesh.nface; ++fi) act.lumas[fi] = harsh[act.lumas[fi]];
@@ -2379,12 +2414,12 @@ static void prepare_objects(const render_frame_t *f, const render_object_t *obje
 
         /* Colours: solid faces exactly; textured batches get the palette of
          * their brightest face and each face a shade relative to it. */
-        uint8_t *verts = in->verts[ring];
-        uint16_t *pals = in->pals[ring];
-        uint8_t *tops = in->tops[ring];
+        uint8_t *verts = in->verts[buf];
+        uint16_t *pals = in->pals[buf];
+        uint8_t *tops = in->tops[buf];
         for (unsigned bi = 0; bi < mesh.nbatch; ++bi) {
             const abatch_t b = abatch_at(mesh.first_batch + bi);
-            const mat_rec_t mt = mat_read(act.mats, act.data, an && in->mats[ring] ? in->mats[ring][bi] : b.material & 0x3fff);
+            const mat_rec_t mt = mat_read(act.mats, act.data, an && in->mats[buf] ? in->mats[buf][bi] : b.material & 0x3fff);
             const unsigned f0 = b.first_face - mesh.first_face;
             const uint32_t alpha = mt.flags & MAT_GLASS ? 0x80 : 0xff;
             if (mt.flags & MAT_TEXTURED) {
@@ -2415,13 +2450,13 @@ static void prepare_objects(const render_frame_t *f, const render_object_t *obje
             }
         }
         if (scroll) {
-            reflection_shift(verts, &mesh, in->uv[ring], reflection);
-            in->uv[ring][0] = reflection[0]; in->uv[ring][1] = reflection[1];
+            reflection_shift(verts, &mesh, in->uv[buf], reflection);
+            in->uv[buf][0] = reflection[0]; in->uv[buf][1] = reflection[1];
         }
         data_cache_hit_writeback(verts, (size_t)mesh.nverts * 16);
         STAT_MARK(1);
 
-        obj_block[k] = in->block[ring];
+        obj_block[k] = in->block[buf];
 #ifdef RENDER_STATS
         render_stat_batches += mesh.nbatch;
 #endif

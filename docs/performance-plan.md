@@ -36,8 +36,8 @@ scenery skipped, the sound never dry, 2 ticks dropped in the five laps, as befor
   to 1.8), while a frame is 2.8 to 4.6 ms shorter. The part of a frame the longer processor does not fill went from 4.2, 5.3 and
   7.7 ms to 2.8, 3.0 and 4.0.
 - **Beginner's avenue is still the worst place** and still the RDP's: 34.5 ms, from 37.9.
-- **New: Expert at 55 s waits for the CPU alone**, 30.7 ms of a 30.9 ms frame with the RDP at 17.0, about twice Expert's average. Not
-  explained yet. **Next by this photo:** that place, then the avenue.
+- **New: Expert at 55 s waits for the CPU alone**, 30.7 ms of a 30.9 ms frame with the RDP at 17.0, about twice Expert's average: its
+  horses, done in row 180. **Next by this photo:** the avenue.
 
 ### 24 December 2026, night (build `6b7e19f`, the author's photo of the game's own benchmark): whole laps, 35 to 41 fps
 
@@ -720,8 +720,8 @@ race test (its hash only flags a gameplay change; see §6), then the console rep
 ### What to do next, in order
 
 **The game's own benchmark on the console** (§0, 26 December, build `dde2e57`): 39.4, 46.7 and 49.1 fps over whole laps of
-Beginner, Advanced and Expert, 27 to 38 in the slowest two seconds. **Next: Expert at 55 s**, where the CPU takes twice its usual time
-(find what runs there), then Beginner's avenue, the RDP's. Two players: 12 fps (an older build).
+Beginner, Advanced and Expert, 27 to 38 in the slowest two seconds. Expert at 55 s, where the CPU took twice its usual time, was its horses:
+done in row 180, **to be measured** (the next photo: Expert's "slowest" line). **Next:** Beginner's avenue, the RDP's. Two players: 12 fps (an older build).
 
 - If two players stay under 20 fps, next is what `race_seat` copies twice a tick (about 2 KB each way): let the driver who went
   second go first in the next tick. Four players only once two are fast enough: two more drivers' ticks and views.
@@ -732,7 +732,7 @@ Beginner, Advanced and Expert, 27 to 38 in the slowest two seconds. **Next: Expe
 - **Open, small:** Potato on Advanced showed a line one row high across the road at 160x120, a sliver where two chunks meet;
   not seen since it is larger (rows 126, 139). The same for one picture in a two-player race (ares, 24 December): Beginner, the lower
   half, just past the start line on lap 2, the ground's colour through a crack one row high.
-- **Waiting for the console:** rows 100, 104 to 109, 111 to 141 and 143 to 179; rows 80 to 84, 86, 89 and 92 to 101 by eye.
+- **Waiting for the console:** rows 100, 104 to 109, 111 to 141 and 143 to 180; rows 80 to 84, 86, 89 and 92 to 101 by eye.
 - Night's echo costs 1.8 ms. If it is wanted back: the cave made at build time, a second quiet 8 kHz piece beside each race
   piece, mixed by the RSP (about 6 MB of ROM for the four).
 - Not worth more work: the cars' levels of detail, the far faces, the cars' textures (rows 61, 67), smaller scenery textures (47),
@@ -1063,6 +1063,7 @@ Each finding goes in this table before any change.
 | 177 | A car's face could flash in a wrong flat colour | Row 133's light picks one of up to eight tiles by its brightness, and the most a group of faces can get was worked out about 9% low: 37 of the 1,965 groups recorded for the intro and Beginner were one tile short, and the face turned right at the light took what the last load had left in tile 7. libdragon's checker found it (`GAME_VALIDATE`, docs/testing.md) | **Done** (`lit_batch`): worked out from what the RSP is given. 37 more tiles set in 15,436; the checker is silent through the whole intro |
 | 178 | A wall of rock missing by Beginner's 777 arch, in the intro and in races (the author's picture, 25 December) | The wall and the bushes on it are two faces on the same four points. Row 163's rounding put the gap between them at 1e-7 instead of 0, so `scenery_decals` made the *wall* a decal of the *bushes*: in decal depth it is drawn only where they are not see-through. Looking for others of the kind found thin panels whose front and back lie in one plane, each a one-sided face: one was a decal on the other, which is never drawn from that side | **Done**: a gap under 1e-4 is none (`LEAST_GAP`); a panel's two sides are never decals of each other (`back_to_back`): 8 faces on Beginner, 48 on Expert (its long fences among them), 38 on Advanced, 202 on cars and objects. `tools/ares/attract_check.py` compares the whole intro with the arcade's own frames (`testing.md`) |
 | 179 | Advanced's road missing for three seconds of its intro (found by the check that row 178 brought, 25 December) | The arcade's camera rides beside a wheel, 0.1 above the road (Expert's at 0.2), and a drawn point of ours may lie 0.25 off the arcade's: the camera was under the road, which is drawn from above only | **Done**: no camera of the intro or the victory lap goes lower than 0.35 above the ground (`raise_camera`, `game/race.c`). The road is there in every picture; the intro of all three courses was compared with the arcade's frames |
+| 180 | Expert's slowest stretch, 55 s into the lap: 30.7 ms of CPU a frame, twice its usual time (§0, 26 December) | Expert's horses. All seven come within range there, 3 to 15 rows tall and mostly behind hills, and each got a new pose from the cartridge (2 KB), 500 corners placed a byte at a time and 132 faces lit, for every picture: up to 172,000 corners in two seconds | **Done** (`prepare_objects`, `RENDER_POSE_STEP`): a placed animated thing keeps its pose, and its light with it, for a frame of its animation for every 8 of its own radii of distance: at most about a row's difference. Near ones are as before. The corners go by halves, two at a time (`anim_apply`). Over ticks 3400 to 3700 of a race the horses and birds take 65,000 corners instead of 578,000 (counted in two races, not quite alike). A drawing that is kept is never written to: the RDP may still read it. To be measured on the console |
 
 ### Execution order
 
